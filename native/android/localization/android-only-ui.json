@@ -2168,8 +2168,8 @@
     },
     {
       "id": "qmplus_no_courses",
-      "zh": "暂无当前学期 EBU 课程。",
-      "en": "No current-term EBU courses.",
+      "zh": "暂无当前学期课程。",
+      "en": "No current-term courses.",
       "kind": "strings"
     },
     {

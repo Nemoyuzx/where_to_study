@@ -49,7 +49,7 @@ private struct QMplusConnectionView: View {
                         .font(.caption).foregroundStyle(theme.secondaryText)
                 }
                 Text(model.localized(store.statusKey)).font(.caption).foregroundStyle(theme.secondaryText)
-                Text(model.localized("登录完成后会自动同步一次 EBU 课程与活动；失败时可手动重试。"))
+                Text(model.localized("登录完成后会自动同步一次课程与活动，失败时可手动重试。"))
                     .font(.caption).foregroundStyle(theme.secondaryText)
                 if let code = store.navigationFailureCode {
                     Text(code).font(.caption.monospaced()).foregroundStyle(theme.secondaryText)

@@ -73,7 +73,7 @@
     <string name="qmplus_local_data_clear_pending">本地业务数据已清除，QMplus 网页会话正在异步清除；完成前不能再次连接。</string>
     <string name="qmplus_partial">本次同步不完整，保留先前已知活动；未读到的活动不代表已完成或已删除。</string>
     <string name="qmplus_fetched_at">最近同步：%1$s</string>
-    <string name="qmplus_no_courses">暂无当前学期 EBU 课程。</string>
+    <string name="qmplus_no_courses">暂无当前学期课程。</string>
     <string name="course_source_teaching_cloud">教学云平台</string>
     <string name="course_directory_count">%1$d 门</string>
     <string name="course_pending_count">待交 %1$d</string>

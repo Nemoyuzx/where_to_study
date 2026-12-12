@@ -9,7 +9,10 @@ import org.junit.Test
 
 class AppLocaleLogicTest {
     @Test fun knownChromeCatalogUsesDistinctCompiledResourceIDs() {
-        assertEquals(1430, NativeUiTextCatalog.resources.size)
+        assertEquals(1429, NativeUiTextCatalog.resources.size)
+        assertEquals(R.string.qmplus_no_courses, NativeUiTextCatalog.resources["暂无当前学期课程。"])
+        assertTrue("其他／学期未确认的课程" in NativeUiTextCatalog.resources)
+        assertFalse("EBU 课程" in NativeUiTextCatalog.resources)
         assertEquals(NativeUiTextCatalog.resources.size, NativeUiTextCatalog.resources.values.toSet().size)
         assertTrue(NativeUiTextCatalog.resources.values.all { it != 0 })
         assertTrue("设置" in NativeUiTextCatalog.resources)

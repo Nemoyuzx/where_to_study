@@ -189,7 +189,7 @@ export default function CourseHub({command,language,hasAcademicAccount,onOpenAcc
       {qm?.partial&&<p role="status">{text('同步不完整，可能保留上次成功数据及其原同步时间。', 'Partial synchronization; previous data and its original timestamp may be retained.')}</p>}
       {!qm&&<p>{text('请在设置连接 QMplus，并在官方网页完成 SSO／MFA。', 'Connect QMplus in Settings and complete official SSO/MFA.')}</p>}
       <div className="course-list">{qmCourses.map(course=><CourseRow key={course.id} course={course} items={qmActivities(course)} language={language} source="qmplus" onOpen={()=>open('qmplus',course)}/>)}</div>
-      {otherQmCourses.length>0&&<details className="course-other-terms"><summary>{text('其他／学期未确认的 EBU 课程', 'Other / unconfirmed courses')} ({otherQmCourses.length})</summary><div className="course-list">{otherQmCourses.map(course=><CourseRow key={course.id} course={course} items={[]} language={language} source="qmplus" onOpen={()=>open('qmplus',course)}/>)}</div></details>}
+      {otherQmCourses.length>0&&<details className="course-other-terms"><summary>{text('其他／学期未确认的课程', 'Other / unconfirmed courses')} ({otherQmCourses.length})</summary><div className="course-list">{otherQmCourses.map(course=><CourseRow key={course.id} course={course} items={[]} language={language} source="qmplus" onOpen={()=>open('qmplus',course)}/>)}</div></details>}
       {qm&&<small>{text('最近同步', 'Last synchronized')}：{time(qm.fetched_at,language)} · QMplus</small>}
       </>}
     </>}

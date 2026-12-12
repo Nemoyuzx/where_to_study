@@ -239,6 +239,29 @@ test('QM details directly provide completed assignments and Quiz windows without
   assert.ok(calls.every(c=>!new URL(c.url).pathname.includes('calendar')))
   assert.ok(calls.filter(c=>c.options.method==='POST').every(c=>['core_course_get_enrolled_courses_by_timeline_classification','core_courseformat_get_state'].includes(JSON.parse(c.options.body)[0].methodname)))
 })
+test('BBC courses without a year use course dates and only confirmed current courses load activities',async()=>{
+  const now=Date.parse('2026-10-03T10:00:00Z')
+  const requests=[]
+  const ctx=page({fetch:async(_url,options)=>{
+    const [{methodname,args}]=JSON.parse(options.body)
+    if(methodname.includes('enrolled_courses'))return response({courses:[
+      {id:23,fullname:'  BBC6521 Project  ',startdate:now/1000-86400,enddate:now/1000+86400},
+      {id:24,fullname:'BBC6522 Project'},
+      {id:25,fullname:'BBC6523 Project',enddate:now/1000-86400},
+      {id:26,fullname:'Bbc6524 Project - 2026/27'},
+      {id:27,fullname:'ebu1234 Sample - 2026/27'}
+    ],nextoffset:0})
+    assert.equal(methodname,'core_courseformat_get_state')
+    requests.push(args.courseid)
+    return response(JSON.stringify({cm:[]}))
+  }})
+  const snapshot=await ctx.WTSQmSync({now})
+  assert.equal(snapshot.partial,false)
+  assert.deepEqual(Array.from(snapshot.courses,c=>[c.name,c.current_term_status]),[
+    ['BBC6521 Project','current'],['BBC6522 Project','unknown'],['BBC6523 Project','other']
+  ])
+  assert.deepEqual(requests,[23])
+})
 test('QM rejected response aborts transfer and cancels its body before releasing the flight',async()=>{
   let aborted=false,cancelled=false
   const ctx=page({fetch:async(url,options)=>{

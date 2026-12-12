@@ -86,7 +86,7 @@
     <string name="ui_generated_17833c4bd8f7c2">"数量仅统计已同步且明确提交状态的作业。时间按北京时间展示，伦敦时间遵守夏令时。"</string>
     <string name="ui_generated_17847bee97a4f7">"示例成绩，未连接学校服务"</string>
     <string name="ui_generated_17cef164f92212">"民俗信息仅供参考 · 第三方来源：UAPI"</string>
-    <string name="ui_generated_17dbd8355b5e29">"登录完成后会自动同步一次 EBU 课程与活动；失败时可手动重试。"</string>
+    <string name="ui_generated_17dbd8355b5e29">"登录完成后会自动同步一次课程与活动，失败时可手动重试。"</string>
     <string name="ui_generated_17e5be2984a3c6">"无法保存移动网络设置，请重试。"</string>
     <string name="ui_generated_17fff140548bbf">"学年学期"</string>
     <string name="ui_generated_186be2232e2c9b">"数据源"</string>
@@ -531,7 +531,7 @@
     <string name="ui_generated_9586e7491b5dbd">"当天没有课程作业截止"</string>
     <string name="ui_generated_958c4bbf1e4d5a">"中号"</string>
     <string name="ui_generated_960567769d479c">"退出并清除 QMplus 会话及已保存登录资料"</string>
-    <string name="ui_generated_9614c9084183e5">"其他／学期未确认的 EBU 课程"</string>
+    <string name="ui_generated_9614c9084183e5">"其他／学期未确认的课程"</string>
     <string name="ui_generated_972279090941cd">"不同意，暂不使用"</string>
     <string name="ui_generated_978971f7bbd114">"本机获取时间："</string>
     <string name="ui_generated_97b5e548717da0">"QMplus 安全设置未能保存，请重试。"</string>
@@ -834,7 +834,6 @@
     <string name="ui_generated_f0456de5fa75e8">"本学期没有已删除课程。"</string>
     <string name="ui_generated_f079d9d65e9133">"打开 QMplus 官方课程页"</string>
     <string name="ui_generated_f0c58227c753f6">"课程恢复未保存，请重试"</string>
-    <string name="ui_generated_f0d56a750c980b">"EBU 课程"</string>
     <string name="ui_generated_f0ed77791a4599">"其它学期"</string>
     <string name="ui_generated_f19c9933747cd7">"取色器"</string>
     <string name="ui_generated_f1a73f9bd31880">"自定义日程地址必须是无凭据的 HTTPS URL。"</string>
