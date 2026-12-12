@@ -418,8 +418,8 @@ test(
     assert.doesNotMatch(fetchAndVerify, /releases\/download\/continuous/);
 
     const expectedPins = {
-      x86_64: ["602435573", "49d6a17160675a6bd1781699aae6bdf7692d98552e02a3671d2183d10547842e"],
-      aarch64: ["602435012", "518f4b49a561c157b23fd1ba4e857b8fa2271a038ac711bdedab6f018acbe7e5"],
+      x86_64: ["817812036", "31e9f25d8f6169cd27cf443facf36232f95a47dd890b007adcda375cacc1b098"],
+      aarch64: ["817810337", "158b3310cc30fbebd934accc0d14a4975125882ad45a52623b7d8bccb0be7d7d"],
     };
     const fixture = mkdtempSync(path.join(tmpdir(), "wts-appimage-tool-pin-"));
     const bin = path.join(fixture, "bin");
