@@ -909,12 +909,14 @@
     <string name="ui_generated_8ff421866994b1">"QMplus 自动填写组件不可用，请手动登录。"</string>
     <string name="ui_generated_3cf67584b60ed9">"已提交 QMplus 官方登录步骤，正在等待页面确认…"</string>
     <string name="ui_generated_d222d33eaa6802">"支持蜂窝网络的 iPhone／iPad 可在系统设置管理“连接助理”（较旧系统为“Wi-Fi 助理”）。Wi-Fi 较弱时是否使用蜂窝数据由系统、机型及网络条件决定。"</string>
+    <string name="ui_generated_f0b7ff331ab192">"无法读取钥匙串，教务和教学云同步已暂停。请在设置中重新授权。"</string>
     <string name="ui_generated_8fdb3689e1a572">"本应用不会自动开启或更改系统网络辅助，也不能保证 Wi-Fi 与蜂窝网络同时使用。蜂窝数据或个人热点可能产生额外费用，请自行确认套餐。"</string>
     <string name="ui_generated_d111eaf886ff2e">"查看 Apple 官方网络辅助说明"</string>
     <string name="ui_generated_3469cc9b84ec62">"正在填写 QMplus 官方登录密码…"</string>
     <string name="ui_generated_0f472efd10e9f7">"正在填写 QMplus 官方登录账号…"</string>
     <string name="ui_generated_1a61edb546454e">"正在打开 QMplus 官方 SSO 登录…"</string>
     <string name="ui_generated_a16987f886401d">"系统网络辅助"</string>
+    <string name="ui_generated_6a84698a4758f2">"重新授权"</string>
     <string name="ui_generated_cf1c3b50baf4c5">"仅在已核验的官方登录页自动选择精确匹配的已保存账号，并填写账号和密码，各步骤最多一次。未匹配的账号选择、MFA、验证码、保持登录、风险及协议确认仍须本人操作。"</string>
     <string name="ui_generated_fd4480c6c08ea3">"关闭“启用 QMplus”只暂停连接和同步，保留登录资料、会话及课程缓存。关闭自动填写、删除登录资料或退出并清除数据，请使用对应操作。"</string>
     <string name="ui_generated_b5e960a8c37808">"QMplus 网页会话需要清理，请重新启动应用。"</string>

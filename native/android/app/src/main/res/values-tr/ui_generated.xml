@@ -909,12 +909,14 @@
     <string name="ui_generated_8ff421866994b1">"QMplus otomatik doldurma kullanılamıyor. Elle giriş yapın."</string>
     <string name="ui_generated_3cf67584b60ed9">"Resmi QMplus giriş adımı gönderildi. Sayfa onayı bekleniyor…"</string>
     <string name="ui_generated_d222d33eaa6802">"Hücresel destekli iPhone veya iPad\'de sistem ayarlarından Bağlantı Yardımını (eski sistemlerde Wi-Fi Yardımı) yönetin. Wi-Fi zayıfken hücresel kullanım; sisteme, cihaza ve ağ koşullarına bağlıdır."</string>
+    <string name="ui_generated_f0b7ff331ab192">"Anahtar Zinciri’nden veri okunamadı. Akademik sistem ve Teaching Cloud ile eşitleme duraklatıldı. Ayarlar’dan yeniden erişim izni verin."</string>
     <string name="ui_generated_8fdb3689e1a572">"Uygulama sistem ağ yardımını açmaz veya değiştirmez; Wi-Fi ve hücresel verinin eşzamanlı kullanımını garanti etmez. Hücresel veri veya Kişisel Erişim Noktası ek ücrete neden olabilir. Paketinizi kontrol edin."</string>
     <string name="ui_generated_d111eaf886ff2e">"Apple\'ın resmi ağ yardımı açıklamasını oku"</string>
     <string name="ui_generated_3469cc9b84ec62">"Resmi QMplus giriş parolası dolduruluyor…"</string>
     <string name="ui_generated_0f472efd10e9f7">"Resmi QMplus giriş hesabı dolduruluyor…"</string>
     <string name="ui_generated_1a61edb546454e">"Resmi QMplus SSO girişi açılıyor…"</string>
     <string name="ui_generated_a16987f886401d">"Sistem ağ yardımı"</string>
+    <string name="ui_generated_6a84698a4758f2">"Yeniden izin ver"</string>
     <string name="ui_generated_cf1c3b50baf4c5">"Yalnızca doğrulanmış resmi giriş sayfalarında kayıtlı hesapla tam eşleşen hesap otomatik seçilir, kullanıcı adı ve parola doldurulur; her adım en fazla bir kez denenir. Eşleşmeyen hesap seçimi, MFA, CAPTCHA, oturumu açık tutma, risk ve koşul onayları sizin işleminizi gerektirir."</string>
     <string name="ui_generated_fd4480c6c08ea3">"“QMplus’ı etkinleştir” seçeneğini kapatmak yalnızca bağlantı ve eşitlemeyi duraklatır; kayıtlı giriş bilgileri, oturum ve ders önbelleği korunur. Otomatik doldurmayı kapatmak, giriş bilgilerini silmek veya bağlantıyı kesip verileri temizlemek için ilgili kontrolleri kullanın."</string>
     <string name="ui_generated_b5e960a8c37808">"QMplus web oturumunun temizlenmesi gerekiyor. Lütfen uygulamayı yeniden başlatın."</string>

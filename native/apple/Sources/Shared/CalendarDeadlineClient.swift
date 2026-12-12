@@ -981,7 +981,7 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
     private var revision: UInt64 = 0
     private var nextFlightID: UInt64 = 0
 
-    init(credentialStore: any CredentialStoring = KeychainCredentialStore(), businessCache: CourseBusinessCacheStorage = .shared) {
+    init(credentialStore: any CredentialStoring = AcademicCredentials.shared, businessCache: CourseBusinessCacheStorage = .shared) {
         self.credentialStore = credentialStore
         self.businessCache = businessCache
         fetchAllProvider = nil
@@ -1262,6 +1262,7 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
                     inFlightFetches.removeValue(forKey: account)
                 }
                 if let partial = error as? UCloudPartialAssignmentError,
+                   revision == flight.revision, try normalizedCurrentCredentials() == normalizedCredentials,
                    activeScope == scope, businessCache.isCurrent(scope, kind: .assignments) {
                     assignmentPartial = true
                     if let cache, cache.account == account {

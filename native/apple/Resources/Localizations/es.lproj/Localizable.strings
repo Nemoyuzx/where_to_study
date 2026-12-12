@@ -307,6 +307,7 @@
 "无法同步公开活动或校内通知，请稍后重试。" = "No se pueden sincronizar los eventos públicos o avisos del campus. Inténtalo más tarde.";
 "无法清除原账号的课表与空教室缓存，账号未更改。" = "No se pudieron borrar el horario y la caché de aulas de la cuenta anterior; la cuenta no cambió.";
 "无法确认 QMplus 登录信息的保存状态，请重新保存或删除。" = "No se puede verificar el estado de los datos de acceso de QMplus. Guárdalos de nuevo o elimínalos.";
+"无法读取钥匙串，教务和教学云同步已暂停。请在设置中重新授权。" = "No se han podido leer los datos del llavero. Se ha pausado la sincronización con el sistema académico y la plataforma docente en la nube. Vuelve a autorizar el acceso en Ajustes.";
 "无班次" = "Sin salidas";
 "无课" = "Sin clases";
 "日" = "Día";
@@ -627,6 +628,7 @@
 "通过电子邮件联系" = "Contactar por correo";
 "部分考试时间待定" = "Algunas horas de examen están pendientes";
 "部分课前提醒暂未安排，重新打开应用时重试" = "No se pudieron programar algunos recordatorios; vuelve a abrir la app para reintentarlo";
+"重新授权" = "Volver a autorizar";
 "重新查看并选择" = "Revisar y elegir de nuevo";
 "重要事件" = "Eventos importantes";
 "重要事件暂不可用" = "Eventos importantes no disponibles";

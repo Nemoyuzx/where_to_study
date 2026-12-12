@@ -1,11 +1,147 @@
 import XCTest
 #if os(macOS)
+import Security
 @testable import WhereToStudyMac
 #elseif os(iOS)
 @testable import WhereToStudyiOS
 #endif
 
 final class LocalDataClearTests: XCTestCase {
+    #if os(macOS)
+    @MainActor
+    func testSilentCredentialRefusalPausesAcademicDataUntilReauthorization() async throws {
+        let suite = "AcademicCredentialReauthorization.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let account = UUID().uuidString
+        var cachedSchedule = Self.schedule
+        cachedSchedule.examSchedule = ExamSchedule(termID: cachedSchedule.termID,
+            accountKey: CourseDeletionLogic.accountKey(account), fetchedAt: cachedSchedule.fetchedAt,
+            status: "fresh", message: "", items: [])
+        defaults.set(false, forKey: "automaticTermDetectionEnabled")
+        defaults.set(cachedSchedule.termID, forKey: "termID")
+        defaults.set(cachedSchedule.termStartDate, forKey: "termStartDate")
+        defaults.set(true, forKey: AppModel.qmplusEnabledKey)
+        let item = InteractionRequiredAcademicCredentialItem(credentials: Credentials(
+            account: account, password: UUID().uuidString, teachingCloudPassword: UUID().uuidString
+        ))
+        let scheduleStore = RecordingScheduleStore(schedule: cachedSchedule)
+        let deletionStore = RecoverableCourseDeletionStore(records: [])
+        deletionStore.setReadable(true)
+        let scheduleClient = RecordingScheduleClient(snapshot: cachedSchedule)
+        let year = Calendar.shanghai.component(.year, from: .now)
+        let model = AppModel(
+            credentialStore: MacAcademicCredentialStore(
+                item: item, cache: CourseBusinessCacheStorage(directory: nil, enabled: false)
+            ),
+            scheduleStore: scheduleStore,
+            courseDeletionStore: deletionStore,
+            scheduleClient: scheduleClient,
+            classroomStore: InMemoryClassroomStore(cache: nil),
+            holidayStore: InMemoryHolidayStore(snapshot: Self.holidays(year: year)),
+            dailyCourseNotificationScheduler: NoopNotificationScheduler(),
+            now: { Self.scheduleNow },
+            defaults: defaults,
+            deferLocalDataLoading: true
+        )
+        await model.awaitInitialLocalData()
+
+        XCTAssertTrue(model.credentialAccessPaused)
+        XCTAssertFalse(model.isReauthorizingCredentials)
+        XCTAssertEqual(item.silentLoadCount, 1)
+        XCTAssertEqual(item.interactiveLoadCount, 0)
+        XCTAssertTrue(model.account.isEmpty)
+        XCTAssertFalse(model.hasSavedPassword)
+        XCTAssertFalse(model.hasSavedTeachingCloudPassword)
+        XCTAssertTrue(model.password.isEmpty)
+        XCTAssertTrue(model.teachingCloudPassword.isEmpty)
+        XCTAssertNil(model.schedule)
+        XCTAssertEqual(try scheduleStore.load()?.fetchedAt, cachedSchedule.fetchedAt)
+        model.refreshSchedule()
+        XCTAssertEqual(scheduleClient.callCount, 0)
+        XCTAssertEqual(item.interactiveLoadCount, 0)
+
+        await model.qmplus.prepareCachedSnapshot()
+        let request = try XCTUnwrap(model.qmplus.beginSynchronization())
+        model.qmplus.receive(Data("""
+            {"schema_version":1,"source":"qmplus","fetched_at":"2026-10-03T12:00:00Z",
+             "ok":true,"partial":false,"courses":[],"activities":[],"warnings":[]}
+            """.utf8), request: request)
+        let qmplusSnapshot = try XCTUnwrap(model.qmplus.snapshot)
+        XCTAssertFalse(model.qmplus.isSyncing)
+
+        let credentialRevision = model.assignmentCredentialRevision
+        await model.reauthorizeCredentials()
+
+        XCTAssertFalse(model.credentialAccessPaused)
+        XCTAssertFalse(model.isReauthorizingCredentials)
+        XCTAssertEqual(item.interactiveLoadCount, 1)
+        XCTAssertEqual(model.account, account)
+        XCTAssertTrue(model.hasSavedPassword)
+        XCTAssertTrue(model.hasSavedTeachingCloudPassword)
+        XCTAssertTrue(model.canPreserveSavedTeachingCloudPassword)
+        XCTAssertTrue(model.password.isEmpty)
+        XCTAssertTrue(model.teachingCloudPassword.isEmpty)
+        XCTAssertEqual(model.schedule?.fetchedAt, cachedSchedule.fetchedAt)
+        XCTAssertEqual(model.qmplus.snapshot, qmplusSnapshot)
+        XCTAssertGreaterThan(model.assignmentCredentialRevision, credentialRevision)
+        XCTAssertEqual(scheduleClient.callCount, 0)
+    }
+
+    @MainActor
+    func testReauthorizationNeverAdoptsAnotherAccountsSchedule() async throws {
+        let suite = "AcademicCredentialMismatch.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: "automaticTermDetectionEnabled")
+        var snapshot = Self.schedule
+        snapshot.examSchedule = ExamSchedule(termID: snapshot.termID,
+            accountKey: CourseDeletionLogic.accountKey(UUID().uuidString), fetchedAt: snapshot.fetchedAt,
+            status: "fresh", message: "", items: [])
+        let credentials = Credentials(account: UUID().uuidString, password: UUID().uuidString)
+        let model = AppModel(credentialStore: MacAcademicCredentialStore(
+            item: InteractionRequiredAcademicCredentialItem(credentials: credentials),
+            cache: CourseBusinessCacheStorage(directory: nil, enabled: false)),
+            scheduleStore: InMemoryScheduleStore(schedule: snapshot),
+            classroomStore: InMemoryClassroomStore(cache: nil),
+            holidayStore: InMemoryHolidayStore(snapshot: Self.holidays(year: Calendar.shanghai.component(.year, from: .now))),
+            dailyCourseNotificationScheduler: NoopNotificationScheduler(), defaults: defaults)
+        await model.reauthorizeCredentials()
+        XCTAssertTrue(model.hasSavedPassword)
+        XCTAssertEqual(model.account, credentials.account)
+        XCTAssertNil(model.schedule)
+    }
+
+    @MainActor
+    func testInitialDemoSkipsAcademicCredentialReads() throws {
+        let suite = "DemoAcademicCredentials.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let item = InteractionRequiredAcademicCredentialItem(credentials: Credentials(
+            account: UUID().uuidString, password: UUID().uuidString
+        ))
+        let model = AppModel(
+            runtimeMode: .sample(review: true),
+            credentialStore: MacAcademicCredentialStore(
+                item: item, cache: CourseBusinessCacheStorage(directory: nil, enabled: false)
+            ),
+            scheduleStore: InMemoryScheduleStore(schedule: Self.schedule),
+            courseDeletionStore: FailingCourseDeletionStore(),
+            classroomStore: InMemoryClassroomStore(cache: nil),
+            holidayStore: InMemoryHolidayStore(snapshot: nil),
+            dailyCourseNotificationScheduler: NoopNotificationScheduler(),
+            now: { Self.scheduleNow },
+            defaults: defaults
+        )
+
+        XCTAssertEqual(item.silentLoadCount, 0)
+        XCTAssertEqual(item.interactiveLoadCount, 0)
+        XCTAssertFalse(model.credentialAccessPaused)
+        XCTAssertFalse(model.hasSavedPassword)
+        XCTAssertEqual(model.schedule?.fetchedAt, Self.schedule.fetchedAt)
+    }
+    #endif
+
     @MainActor
     func testIndependentQMplusSourceSurvivesBUPTAccountChangesAndClearsWithAllData() throws {
         let suite = "IndependentQMplusModel.\(UUID().uuidString)"
@@ -1187,6 +1323,42 @@ private final class InMemoryCredentialStore: CredentialStoring, @unchecked Senda
         credentials = nil
     }
 }
+
+#if os(macOS)
+private final class InteractionRequiredAcademicCredentialItem: AcademicCredentialItem, @unchecked Sendable {
+    private let lock = NSLock()
+    private var credentials: Credentials?
+    private var recordedSilentLoadCount = 0
+    private var recordedInteractiveLoadCount = 0
+
+    init(credentials: Credentials) {
+        self.credentials = credentials
+    }
+
+    var silentLoadCount: Int { lock.withLock { recordedSilentLoadCount } }
+    var interactiveLoadCount: Int { lock.withLock { recordedInteractiveLoadCount } }
+
+    func load() throws -> Credentials? {
+        lock.withLock { recordedSilentLoadCount += 1 }
+        throw CredentialStoreError.keychain(errSecInteractionNotAllowed)
+    }
+
+    func loadInteractively() throws -> Credentials? {
+        lock.withLock {
+            recordedInteractiveLoadCount += 1
+            return credentials
+        }
+    }
+
+    func save(_ credentials: Credentials) throws {
+        lock.withLock { self.credentials = credentials }
+    }
+
+    func clear() throws {
+        lock.withLock { credentials = nil }
+    }
+}
+#endif
 
 private struct InMemoryScheduleStore: ScheduleStoring {
     let schedule: ScheduleSnapshot?

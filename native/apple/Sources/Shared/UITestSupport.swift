@@ -62,6 +62,10 @@ enum AppLaunchConfiguration {
             || NSClassFromString("XCTestCase") != nil
     }
 
+    static var allowsSystemCredentials: Bool {
+        !isXCTestRunning && !isUITesting && !isUITestingLive && !isReviewDemo
+    }
+
     @MainActor
     static func makeModel() -> AppModel {
         // Hosted XCTest sessions must not launch real account/cache work while

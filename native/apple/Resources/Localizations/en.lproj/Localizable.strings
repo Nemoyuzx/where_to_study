@@ -307,6 +307,7 @@
 "无法同步公开活动或校内通知，请稍后重试。" = "Unable to sync public events or on-campus notices. Try again later.";
 "无法清除原账号的课表与空教室缓存，账号未更改。" = "The previous account's schedule and room cache could not be cleared, so the account was not changed.";
 "无法确认 QMplus 登录信息的保存状态，请重新保存或删除。" = "Cannot verify saved QMplus sign-in details. Save them again or delete them.";
+"无法读取钥匙串，教务和教学云同步已暂停。请在设置中重新授权。" = "Unable to read the Keychain. Syncing with the academic system and Teaching Cloud is paused. Reauthorize access in Settings.";
 "无班次" = "No departures";
 "无课" = "No classes";
 "日" = "Day";
@@ -627,6 +628,7 @@
 "通过电子邮件联系" = "Contact by Email";
 "部分考试时间待定" = "Some exam times are pending";
 "部分课前提醒暂未安排，重新打开应用时重试" = "Some before-class reminders could not be scheduled; reopen the app to retry";
+"重新授权" = "Reauthorize";
 "重新查看并选择" = "Review and Choose Again";
 "重要事件" = "Important Events";
 "重要事件暂不可用" = "Important Events Unavailable";

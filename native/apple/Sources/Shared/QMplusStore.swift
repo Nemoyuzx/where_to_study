@@ -148,7 +148,7 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     init(defaults: UserDefaults = .standard,
          credentialStore: (any QMplusCredentialStoring)? = nil,
          authorizationJournal: (any QMplusCredentialAuthorizationJournaling)? = nil,
-         allowsCredentialStorage: Bool = !AppLaunchConfiguration.isXCTestRunning && !AppLaunchConfiguration.isUITesting && !AppLaunchConfiguration.isReviewDemo,
+         allowsCredentialStorage: Bool = AppLaunchConfiguration.allowsSystemCredentials,
          businessCache: CourseBusinessCacheStorage? = nil,
          credentialBackend: QMplusCredentialBackend = .current,
          preparationWait: @escaping @MainActor @Sendable () async throws -> Void = {

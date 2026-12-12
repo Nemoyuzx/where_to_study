@@ -223,6 +223,10 @@ final class AppModel: ObservableObject {
         didSet { if !teachingCloudPassword.isEmpty { useAcademicPasswordForTeachingCloud = false } }
     }
     @Published private(set) var hasSavedPassword = false
+    @Published private(set) var credentialAccessPaused = false
+    #if os(macOS)
+    @Published private(set) var isReauthorizingCredentials = false
+    #endif
     @Published private(set) var hasSavedTeachingCloudPassword = false
     @Published private(set) var useAcademicPasswordForTeachingCloud = false
     @Published private(set) var assignmentCredentialRevision = 0
@@ -322,7 +326,7 @@ final class AppModel: ObservableObject {
 
     init(
         runtimeMode: AppRuntimeMode = .live,
-        credentialStore: any CredentialStoring = KeychainCredentialStore(),
+        credentialStore: any CredentialStoring = AcademicCredentials.shared,
         scheduleStore: any ScheduleStoring = FileScheduleStore(),
         courseDeletionStore: any CourseDeletionStoring = FileCourseDeletionStore(),
         scheduleClient: any ScheduleFetching = SJDScheduleClient(),
@@ -353,7 +357,7 @@ final class AppModel: ObservableObject {
         self.scheduleClient = scheduleClient
         gradeStore = GradeQueryStore(client: gradeClient)
         qmplus = QMplusStore(defaults: defaults, allowsCredentialStorage: !runtimeMode.isSample
-            && !AppLaunchConfiguration.isXCTestRunning && !AppLaunchConfiguration.isUITesting && !AppLaunchConfiguration.isReviewDemo)
+            && AppLaunchConfiguration.allowsSystemCredentials)
         self.classroomStore = classroomStore
         self.classroomClient = classroomClient
         self.holidayStore = holidayStore
@@ -429,6 +433,16 @@ final class AppModel: ObservableObject {
             favoriteDeadlines = Self.loadFavoriteDeadlines(defaults: defaults)
         }
         qmplus.setFeatureEnabled(qmplusEnabled)
+        #if os(macOS)
+        if !isSampleMode, let store = credentialStore as? MacAcademicCredentialStore {
+            store.observePause { [weak self, weak store] in
+                Task { @MainActor in
+                    guard let self, !self.isSampleMode, store?.isPaused == true else { return }
+                    self.pauseCredentialAccess()
+                }
+            }
+        }
+        #endif
         loadCredentials()
         loadCourseDeletions()
         loadInitialLocalData()
@@ -544,7 +558,7 @@ final class AppModel: ObservableObject {
 
     private func assignSchedule(_ snapshot: ScheduleSnapshot?) {
         rawSchedule = snapshot
-        guard isSampleMode || !courseDeletionLoadFailed else {
+        guard isSampleMode || (!courseDeletionLoadFailed && !credentialAccessPaused) else {
             schedule = nil
             return
         }
@@ -562,6 +576,7 @@ final class AppModel: ObservableObject {
     private func refreshEffectiveSchedule() {
         courseDeletionRevision &+= 1
         assignSchedule(rawSchedule)
+        guard !credentialAccessPaused else { return }
         synchronizeWidgetSchedule()
         synchronizeSelectedSlots()
         cancelDailyCourseNotifications()
@@ -661,6 +676,10 @@ final class AppModel: ObservableObject {
 
     func enterReviewDemo() {
         guard canEnterReviewDemo else { return }
+        #if os(macOS)
+        (credentialStore as? MacAcademicCredentialStore)?.setSampleMode(true)
+        credentialAccessPaused = false
+        #endif
         invalidatePendingOperations()
         dailyCourseNotificationRevision &+= 1
         courseNotificationTask?.cancel()
@@ -708,6 +727,9 @@ final class AppModel: ObservableObject {
 
     func exitReviewDemo() {
         guard canExitSampleMode else { return }
+        #if os(macOS)
+        (credentialStore as? MacAcademicCredentialStore)?.setSampleMode(false)
+        #endif
         invalidatePendingOperations()
         runtimeMode = .live
         colorTheme = ColorThemeConfiguration.load(defaults: defaults)
@@ -1269,6 +1291,7 @@ final class AppModel: ObservableObject {
             try CourseBusinessCacheStorage.shared.mutateUCloudCredentials {
                 try credentialStore.clear()
             }
+            credentialAccessPaused = false
         } catch {
             failures.append("账户密码")
         }
@@ -1761,6 +1784,7 @@ final class AppModel: ObservableObject {
     }
 
     private func loadCredentials() {
+        guard !isSampleMode else { return }
         do {
             guard let credentials = try credentialStore.load() else {
                 password = ""
@@ -1770,12 +1794,77 @@ final class AppModel: ObservableObject {
             account = credentials.account
             password = ""
             updateSavedCredentialState(credentials)
+        } catch CredentialStoreError.authorizationRequired {
+            pauseCredentialAccess()
         } catch {
             password = ""
             updateSavedCredentialState(nil)
             statusMessage = error.localizedDescription
         }
     }
+
+    private func pauseCredentialAccess() {
+        guard !credentialAccessPaused else { return }
+        credentialAccessPaused = true
+        if hasSavedPassword {
+            invalidatePendingAccountRequests()
+            courseNotificationTask?.cancel()
+            dailyCourseNotificationRevision &+= 1
+            dailyCourseNotificationScheduler.invalidate(revision: dailyCourseNotificationRevision)
+        }
+        hasSavedPassword = false
+        hasSavedTeachingCloudPassword = false
+        hasRequestedAutomaticScheduleRefresh = false
+    }
+
+    #if os(macOS)
+    func reauthorizeCredentials() async {
+        guard !isSampleMode, credentialAccessPaused, !isReauthorizingCredentials,
+              let store = credentialStore as? MacAcademicCredentialStore else { return }
+        isReauthorizingCredentials = true
+        defer { isReauthorizingCredentials = false }
+        let generation = localDataGeneration
+        let revision = assignmentCredentialRevision
+        let previousAccount = savedCredentialAccount
+        do {
+            await awaitInitialLocalData()
+            guard !isSampleMode, generation == localDataGeneration,
+                  revision == assignmentCredentialRevision else { return }
+            let knownAccountKey = previousAccount.map(CourseDeletionLogic.accountKey)
+                ?? rawSchedule?.examSchedule?.accountKey
+            let credentials = try await Task.detached(priority: .userInitiated) {
+                try store.reauthorize(knownAccountKey: knownAccountKey)
+            }.value
+            guard !isSampleMode, generation == localDataGeneration,
+                  revision == assignmentCredentialRevision else { return }
+            credentialAccessPaused = false
+            if (account.isEmpty || account == previousAccount) && password.isEmpty && teachingCloudPassword.isEmpty {
+                account = credentials?.account ?? ""
+            }
+            updateSavedCredentialState(credentials, preserveDraft: true)
+            assignmentCredentialRevision &+= 1
+            setStatusMessage("")
+            // The schedule and exam records come from one authenticated fetch.
+            // Legacy snapshots without an owner cannot establish a new identity.
+            let ownerMatches = credentials.map { value in
+                if let exams = rawSchedule?.examSchedule {
+                    return exams.accountKey == CourseDeletionLogic.accountKey(value.account)
+                        && exams.termID == rawSchedule?.termID
+                }
+                return previousAccount == value.account
+            } ?? false
+            assignSchedule(hasSavedPassword && ownerMatches ? rawSchedule : nil)
+            synchronizeSelectedSlots()
+            synchronizeWidgetSchedule()
+            reconcileDailyCourseNotifications(requestPermissionIfNeeded: false)
+            if canPreserveSavedPassword && password.isEmpty { refreshScheduleAutomaticallyIfNeeded() }
+        } catch {
+            guard !isSampleMode, generation == localDataGeneration,
+                  revision == assignmentCredentialRevision else { return }
+            setStatusMessage(CredentialStoreError.pausedMessage)
+        }
+    }
+    #endif
 
     private func credentialsForRequest() throws -> Credentials {
         try CredentialSettingsLogic.credentialsForRequest(
@@ -1785,10 +1874,11 @@ final class AppModel: ObservableObject {
         )
     }
 
-    private func updateSavedCredentialState(_ credentials: Credentials?) {
+    private func updateSavedCredentialState(_ credentials: Credentials?, preserveDraft: Bool = false) {
         savedCredentialAccount = credentials?.account
         hasSavedPassword = !(credentials?.password.isEmpty ?? true)
         hasSavedTeachingCloudPassword = !(credentials?.teachingCloudPassword?.isEmpty ?? true)
+        guard !preserveDraft else { return }
         teachingCloudPassword = ""
         useAcademicPasswordForTeachingCloud = false
     }
@@ -1939,7 +2029,7 @@ final class AppModel: ObservableObject {
             } else {
                 assignSchedule(cachedSchedule)
             }
-            synchronizeWidgetSchedule()
+            if !credentialAccessPaused { synchronizeWidgetSchedule() }
         } catch {
             assignSchedule(nil)
             synchronizeWidgetSchedule()
@@ -2052,6 +2142,8 @@ final class AppModel: ObservableObject {
             dailyCourseNotificationScheduler.cancelPending(revision: revision)
             return
         }
+        // A locked Keychain does not mean the user removed the account.
+        guard !credentialAccessPaused else { return }
         guard !courseDeletionLoadFailed else {
             dailyCourseNotificationScheduler.clearPending(revision: revision)
             dailyCourseNotificationStatusMessage = "本地课程删除记录读取失败"

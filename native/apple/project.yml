@@ -55,6 +55,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.nemoyu.wheretostudy.native.macos
         PRODUCT_NAME: Where To Study
         PRODUCT_MODULE_NAME: WhereToStudyMac
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/macOS/LegacyKeychain.h
         MACOSX_DEPLOYMENT_TARGET: "13.0"
         CODE_SIGN_ENTITLEMENTS: Resources/WhereToStudyMac.entitlements
         ENABLE_APP_SANDBOX: YES

@@ -909,12 +909,14 @@
     <string name="ui_generated_8ff421866994b1">"Komponen autolengkap QMplus tidak tersedia. Log masuk secara manual."</string>
     <string name="ui_generated_3cf67584b60ed9">"Langkah log masuk rasmi QMplus telah dihantar. Menunggu pengesahan halaman…"</string>
     <string name="ui_generated_d222d33eaa6802">"Pada iPhone atau iPad yang menyokong selular, urus Connectivity Assist (Wi-Fi Assist pada sistem lama) dalam Tetapan Sistem. Penggunaan data selular ketika Wi-Fi lemah bergantung pada sistem, peranti dan keadaan rangkaian."</string>
+    <string name="ui_generated_f0b7ff331ab192">"Data Keychain tidak dapat dibaca. Penyegerakan dengan sistem akademik dan Teaching Cloud dihentikan sementara. Benarkan akses semula dalam Tetapan."</string>
     <string name="ui_generated_8fdb3689e1a572">"Aplikasi ini tidak menghidupkan atau mengubah bantuan rangkaian sistem secara automatik dan tidak dapat menjamin Wi-Fi serta rangkaian selular digunakan serentak. Data selular atau Hotspot Peribadi mungkin dikenakan caj tambahan. Semak pelan anda."</string>
     <string name="ui_generated_d111eaf886ff2e">"Baca panduan rasmi Apple tentang bantuan rangkaian"</string>
     <string name="ui_generated_3469cc9b84ec62">"Sedang mengisi kata laluan log masuk QMplus pada halaman rasmi…"</string>
     <string name="ui_generated_0f472efd10e9f7">"Sedang mengisi akaun log masuk QMplus pada halaman rasmi…"</string>
     <string name="ui_generated_1a61edb546454e">"Sedang membuka halaman log masuk SSO rasmi QMplus…"</string>
     <string name="ui_generated_a16987f886401d">"Bantuan rangkaian sistem"</string>
+    <string name="ui_generated_6a84698a4758f2">"Benarkan semula"</string>
     <string name="ui_generated_cf1c3b50baf4c5">"Hanya laman log masuk rasmi yang disahkan boleh memilih akaun yang sepadan tepat dengan akaun tersimpan dan mengisi nama pengguna serta kata laluan, dengan setiap langkah dicuba paling banyak sekali. Pemilihan akaun yang tidak sepadan, MFA, CAPTCHA, kekal log masuk serta pengesahan risiko dan terma masih perlu anda lakukan sendiri."</string>
     <string name="ui_generated_fd4480c6c08ea3">"Mematikan “Dayakan QMplus” hanya menjeda sambungan dan penyegerakan; maklumat log masuk tersimpan, sesi dan cache kursus dikekalkan. Gunakan kawalan berasingan untuk mematikan autofill, memadam maklumat log masuk atau memutuskan sambungan dan mengosongkan data."</string>
     <string name="ui_generated_b5e960a8c37808">"Sesi web QMplus perlu dipadam. Sila mulakan semula aplikasi."</string>

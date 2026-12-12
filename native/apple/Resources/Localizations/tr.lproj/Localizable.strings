@@ -307,6 +307,7 @@
 "无法同步公开活动或校内通知，请稍后重试。" = "Herkese açık etkinlikler veya kampüs duyuruları eşitlenemedi. Daha sonra deneyin.";
 "无法清除原账号的课表与空教室缓存，账号未更改。" = "Önceki hesabın programı ve sınıf önbelleği temizlenemedi; hesap değiştirilmedi.";
 "无法确认 QMplus 登录信息的保存状态，请重新保存或删除。" = "Kayıtlı QMplus giriş bilgileri doğrulanamadı. Yeniden kaydedin veya silin.";
+"无法读取钥匙串，教务和教学云同步已暂停。请在设置中重新授权。" = "Anahtar Zinciri’nden veri okunamadı. Akademik sistem ve Teaching Cloud ile eşitleme duraklatıldı. Ayarlar’dan yeniden erişim izni verin.";
 "无班次" = "Sefer yok";
 "无课" = "Ders yok";
 "日" = "Gün";
@@ -627,6 +628,7 @@
 "通过电子邮件联系" = "E-postayla ulaş";
 "部分考试时间待定" = "Bazı sınav saatleri henüz belli değil";
 "部分课前提醒暂未安排，重新打开应用时重试" = "Bazı ders öncesi hatırlatmalar planlanamadı; yeniden denemek için uygulamayı tekrar açın";
+"重新授权" = "Yeniden izin ver";
 "重新查看并选择" = "Yeniden incele ve seç";
 "重要事件" = "Önemli etkinlikler";
 "重要事件暂不可用" = "Önemli etkinlikler kullanılamıyor";

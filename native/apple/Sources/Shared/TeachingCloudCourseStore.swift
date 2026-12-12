@@ -183,7 +183,10 @@ final class TeachingCloudCourseStore: ObservableObject {
         } catch {
             guard revision == generation, owner == nextOwner, !Task.isCancelled,
                   flight?.id == selected.id else { return }
-            if let serviceError = error as? CalendarDeadlineError {
+            if case CredentialStoreError.authorizationRequired = error {
+                errorMessage = CredentialStoreError.pausedMessage
+                showsAccountAction = true
+            } else if let serviceError = error as? CalendarDeadlineError {
                 errorMessage = serviceError.localizedDescription
                 showsAccountAction = true
             } else {

@@ -909,12 +909,14 @@
     <string name="ui_generated_8ff421866994b1">"QMplusの自動入力機能を利用できません。手動でログインしてください。"</string>
     <string name="ui_generated_3cf67584b60ed9">"QMplusの公式ログイン手順を送信しました。ページの確認を待機中…"</string>
     <string name="ui_generated_d222d33eaa6802">"モバイル通信に対応するiPhone／iPadでは、システム設定で「接続アシスト」（以前のシステムでは「Wi-Fiアシスト」）を管理できます。Wi-Fiの電波が弱いときにモバイルデータを使用するかどうかは、システム、機種、ネットワークの状態によって決まります。"</string>
+    <string name="ui_generated_f0b7ff331ab192">"キーチェーンにアクセスできないため、教務システムと教育クラウドの同期を一時停止しました。設定でアクセスを再許可してください。"</string>
     <string name="ui_generated_8fdb3689e1a572">"本アプリはシステムのネットワーク支援機能を自動で有効化・変更せず、Wi-Fiとモバイル通信の同時使用も保証しません。モバイルデータやインターネット共有には追加料金がかかる場合があります。契約プランを確認してください。"</string>
     <string name="ui_generated_d111eaf886ff2e">"Apple公式のネットワーク支援機能の説明を確認"</string>
     <string name="ui_generated_3469cc9b84ec62">"QMplus公式ログインのパスワードを入力中…"</string>
     <string name="ui_generated_0f472efd10e9f7">"QMplus公式ログインのアカウントを入力中…"</string>
     <string name="ui_generated_1a61edb546454e">"QMplus公式SSOログインを開いています…"</string>
     <string name="ui_generated_a16987f886401d">"システムのネットワーク支援"</string>
+    <string name="ui_generated_6a84698a4758f2">"アクセスを再許可"</string>
     <string name="ui_generated_cf1c3b50baf4c5">"確認済みの公式ログインページでのみ、保存済みアカウントと完全に一致するアカウントを選択し、ユーザー名とパスワードを自動入力します。各手順は1回までです。一致しないアカウントの選択、MFA、CAPTCHA、サインイン状態の維持、リスクや利用規約の確認は本人が行ってください。"</string>
     <string name="ui_generated_fd4480c6c08ea3">"「QMplus を有効にする」をオフにすると接続と同期だけが停止し、保存済みのログイン情報、セッション、授業キャッシュは保持されます。自動入力の停止、ログイン情報の削除、切断とデータ消去には、それぞれの操作を使用してください。"</string>
     <string name="ui_generated_b5e960a8c37808">"QMplus のウェブセッションを消去する必要があります。アプリを再起動してください。"</string>

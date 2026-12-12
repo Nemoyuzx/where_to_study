@@ -909,12 +909,14 @@
     <string name="ui_generated_8ff421866994b1">"Thành phần tự điền QMplus không khả dụng. Hãy đăng nhập thủ công."</string>
     <string name="ui_generated_3cf67584b60ed9">"Đã gửi bước đăng nhập chính thức của QMplus. Đang chờ trang xác nhận…"</string>
     <string name="ui_generated_d222d33eaa6802">"Trên iPhone hoặc iPad hỗ trợ di động, hãy quản lý Connectivity Assist (Wi-Fi Assist trên hệ thống cũ) trong Cài đặt hệ thống. Việc dùng dữ liệu di động khi Wi-Fi yếu phụ thuộc vào hệ thống, thiết bị và điều kiện mạng."</string>
+    <string name="ui_generated_f0b7ff331ab192">"Không đọc được dữ liệu từ Keychain. Đồng bộ với hệ thống học vụ và nền tảng học tập đã tạm dừng. Hãy cấp lại quyền truy cập trong Cài đặt."</string>
     <string name="ui_generated_8fdb3689e1a572">"Ứng dụng không tự bật hoặc thay đổi hỗ trợ mạng của hệ thống và không thể bảo đảm dùng Wi-Fi cùng dữ liệu di động đồng thời. Dữ liệu di động hoặc Điểm truy cập cá nhân có thể phát sinh phí. Hãy kiểm tra gói cước."</string>
     <string name="ui_generated_d111eaf886ff2e">"Xem hướng dẫn chính thức của Apple về hỗ trợ mạng"</string>
     <string name="ui_generated_3469cc9b84ec62">"Đang điền mật khẩu đăng nhập QMplus trên trang chính thức…"</string>
     <string name="ui_generated_0f472efd10e9f7">"Đang điền tài khoản đăng nhập QMplus trên trang chính thức…"</string>
     <string name="ui_generated_1a61edb546454e">"Đang mở trang đăng nhập SSO chính thức của QMplus…"</string>
     <string name="ui_generated_a16987f886401d">"Hỗ trợ mạng của hệ thống"</string>
+    <string name="ui_generated_6a84698a4758f2">"Cấp lại quyền"</string>
     <string name="ui_generated_cf1c3b50baf4c5">"Chỉ trên trang đăng nhập chính thức đã được xác minh, ứng dụng mới tự chọn tài khoản khớp chính xác với tài khoản đã lưu và điền tên đăng nhập cùng mật khẩu, mỗi bước tối đa một lần. Việc chọn tài khoản không khớp, MFA, CAPTCHA, duy trì đăng nhập và xác nhận rủi ro hoặc điều khoản vẫn do bạn thực hiện."</string>
     <string name="ui_generated_fd4480c6c08ea3">"Tắt “Bật QMplus” chỉ tạm dừng kết nối và đồng bộ; thông tin đăng nhập đã lưu, phiên và bộ nhớ đệm khóa học vẫn được giữ lại. Hãy dùng các thao tác riêng để tắt tự điền, xóa thông tin đăng nhập hoặc ngắt kết nối và xóa dữ liệu."</string>
     <string name="ui_generated_b5e960a8c37808">"Cần xóa phiên web QMplus. Vui lòng khởi động lại ứng dụng."</string>
