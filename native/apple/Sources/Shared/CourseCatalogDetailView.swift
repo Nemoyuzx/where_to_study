@@ -143,7 +143,7 @@ private struct CourseCatalogDetailView: View {
             Text(model.localized("本课已同步活动")).font(.headline)
             Text(model.localized("以下内容仅来自本机已同步缓存；未列出不代表已经提交或没有作业。"))
                 .font(.caption).foregroundStyle(theme.secondaryText)
-            let activities = CourseListEvidence.qmplusActivities(courseID: course.id, snapshot: qmplus.snapshot)
+            let activities = CourseListEvidence.qmplusActivities(courseID: course.id, snapshot: qmplus.displaySnapshot)
             if activities.isEmpty {
                 Text(model.localized("当前缓存没有本课活动；无截止日期的活动也会保留。"))
                     .font(.callout).foregroundStyle(theme.secondaryText)

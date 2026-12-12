@@ -31,7 +31,7 @@ struct QMplusActivity: Codable, Equatable, Identifiable, Sendable {
     let closesAt: String?
     let cutoffAt: String?
     let timeLimitSeconds: Int?
-    let status: String?
+    var status: String?
     let detailStatus: String
     let rawTimeText: String?
     enum CodingKeys: String, CodingKey {
@@ -47,7 +47,7 @@ struct QMplusSnapshot: Codable, Equatable, Sendable {
     let source: String
     let fetchedAt: String
     let courses: [QMplusCourse]
-    let activities: [QMplusActivity]
+    var activities: [QMplusActivity]
     let warnings: [String]
     enum CodingKeys: String, CodingKey {
         case source, courses, activities, warnings

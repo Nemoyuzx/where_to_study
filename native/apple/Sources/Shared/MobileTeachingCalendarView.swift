@@ -652,7 +652,7 @@ struct MobileTeachingCalendarView: View {
     private func timelineContent(days: [Date]) -> some View {
         let key = snapshotCacheKey(for: days, scope: "timeline")
         let cached = snapshotCache.timelineValues(for: key) { days.map(timelineDay) }
-        let timelineDays = CourseDeadlineCalendarProjection.applying(to: cached, snapshot: qmplus.snapshot,
+        let timelineDays = CourseDeadlineCalendarProjection.applying(to: cached, snapshot: qmplus.displaySnapshot,
             enabled: model.qmplusEnabled, showsOtherTerms: courseSession.showsOtherQMplusTerms,
             assignments: CourseListEvidence.cachedAssignments(query: calendarDeadlines.assignmentQueryItems,
                 byDate: calendarDeadlines.assignmentsByDate))

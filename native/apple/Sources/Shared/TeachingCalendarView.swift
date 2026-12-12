@@ -3437,14 +3437,14 @@ struct TeachingCalendarView: View {
         let firstDate = days.first.map { StrictContractDateParser.string(from: $0) } ?? "empty"
         let key = "\(firstDate)|\(days.count)"
         let cached = timelineSnapshotCache.value(for: key) { days.map(timelineDay) }
-        return CourseDeadlineCalendarProjection.applying(to: cached, snapshot: qmplus.snapshot,
+        return CourseDeadlineCalendarProjection.applying(to: cached, snapshot: qmplus.displaySnapshot,
             enabled: model.qmplusEnabled, showsOtherTerms: courseSession.showsOtherQMplusTerms,
             assignments: CourseListEvidence.cachedAssignments(query: calendarDeadlines.assignmentQueryItems,
                 byDate: calendarDeadlines.assignmentsByDate))
     }
 
     private func timelineAllDayEvents(on date: Date) -> [CalendarAllDayEvent] {
-        allDayEvents(on: date) + CourseDeadlineCalendarProjection.qmplusEvents(on: date, snapshot: qmplus.snapshot,
+        allDayEvents(on: date) + CourseDeadlineCalendarProjection.qmplusEvents(on: date, snapshot: qmplus.displaySnapshot,
             enabled: model.qmplusEnabled, showsOtherTerms: courseSession.showsOtherQMplusTerms)
     }
 
