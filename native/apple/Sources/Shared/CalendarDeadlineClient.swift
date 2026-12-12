@@ -186,6 +186,17 @@ struct AssignmentDeadlineItem: Codable, Identifiable, Equatable, Sendable {
         self.status = status
         self.courseID = courseID
     }
+
+    func hidingSubmissionStatus() -> AssignmentDeadlineItem {
+        AssignmentDeadlineItem(
+            id: id,
+            title: title,
+            courseName: courseName,
+            deadline: deadline,
+            status: nil,
+            courseID: courseID
+        )
+    }
 }
 
 protocol PublicDeadlineFetching: Sendable {
@@ -230,6 +241,7 @@ struct AssignmentDeadlineResult: Sendable {
     var retainingPrevious = false
     var cachePersistenceFailed = false
     var coversAllCourses = true
+    var fromCache = false
 }
 
 private struct UCloudPartialAssignmentError: Error, Sendable {
@@ -1045,16 +1057,17 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
         guard let cache, let scope = activeScope, isAssignmentScopeCurrent(scope) else { return nil }
         return .init(items: cache.items, fetchedAt: Self.timestamp(cache.fetchedAt), scope: scope,
                      partial: assignmentPartial || cache.partial, retainingPrevious: assignmentRetainingPrevious,
-                     cachePersistenceFailed: assignmentPersistenceFailed)
+                     cachePersistenceFailed: assignmentPersistenceFailed, fromCache: true)
     }
 
     func fetchAssignmentResult(force: Bool) async throws -> AssignmentDeadlineResult {
         let credentials = try normalizedCurrentCredentials()
         let scope = activeScope, requestRevision = revision
-        _ = try await accountWideItems(force: force)
+        let (_, fromCache) = try await accountWideItemsWithOrigin(force: force)
         guard requestRevision == revision, try normalizedCurrentCredentials() == credentials, activeScope == scope,
-              let result = try await cachedAssignmentResult() else { throw CancellationError() }
+              var result = try await cachedAssignmentResult() else { throw CancellationError() }
         guard result.scope == scope, requestRevision == revision else { throw CancellationError() }
+        result.fromCache = fromCache
         return result
     }
 
@@ -1209,6 +1222,10 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
     }
 
     private func accountWideItems(force: Bool = false) async throws -> [AssignmentDeadlineItem] {
+        try await accountWideItemsWithOrigin(force: force).items
+    }
+
+    private func accountWideItemsWithOrigin(force: Bool = false) async throws -> (items: [AssignmentDeadlineItem], fromCache: Bool) {
         let normalizedCredentials = try normalizedCurrentCredentials()
         restoreDiskCacheIfNeeded()
         guard let scope = activeScope else { throw CancellationError() }
@@ -1216,7 +1233,7 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
         let allItems: [AssignmentDeadlineItem]
         if !force, assignmentAttempted, assignmentPreparations.isEmpty, inFlightFetches[account] == nil,
            let cache, cache.account == account, Self.isRecent(assignmentLastAttemptAt) {
-            allItems = cache.items
+            return (cache.items, true)
         } else {
             let flight: InFlightFetch
             let isFlightLeader: Bool
@@ -1232,7 +1249,15 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
                 defer { assignmentPreparations.remove(flightID) }
                 let requestRevision = revision
                 let fetchAllProvider = fetchAllProvider
-                let currentCourses = fetchAllProvider == nil ? try await fetchCurrentCourses(force: force) : nil
+                let currentCourses: [TeachingCloudCourse]?
+                do {
+                    currentCourses = fetchAllProvider == nil ? try await fetchCurrentCourses(force: force) : nil
+                } catch {
+                    if !(error is CancellationError), activeScope == scope, cache?.account == account {
+                        assignmentRetainingPrevious = true
+                    }
+                    throw error
+                }
                 guard requestRevision == revision else { throw CancellationError() }
                 // Course loading suspends this actor; a second caller may have
                 // selected the assignment flight before we resume.
@@ -1267,7 +1292,7 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
                     assignmentPartial = true
                     if let cache, cache.account == account {
                         assignmentRetainingPrevious = true
-                        return cache.items
+                        return (cache.items, false)
                     }
                     let next = Cache(account: account, fetchedAt: .now, items: partial.items, partial: true)
                     cache = next
@@ -1279,7 +1304,10 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
                         guard businessCache.isCurrent(scope, kind: .assignments) else { throw CancellationError() }
                         assignmentPersistenceFailed = true
                     }
-                    return next.items
+                    return (next.items, false)
+                }
+                if !(error is CancellationError), activeScope == scope, cache?.account == account {
+                    assignmentRetainingPrevious = true
                 }
                 throw error
             }
@@ -1309,7 +1337,7 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
                     storage: businessCache, restored: false)
             }
         }
-        return allItems
+        return (allItems, false)
     }
 
     func reset() async {
@@ -1853,7 +1881,7 @@ enum AssignmentDeadlineParser {
         }
     }
 
-    private static func parseAssignmentDate(_ value: String) -> Date? {
+    static func parseAssignmentDate(_ value: String) -> Date? {
         if let date = PublicDeadlineClientDateBridge.parseISO8601(value) { return date }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -2089,6 +2117,32 @@ final class CalendarDeadlineStore: ObservableObject {
     @Published private(set) var isRefreshingAssignmentQuery = false
     @Published private(set) var isPartialAssignmentQuery = false
     @Published private(set) var isRetainingPreviousAssignments = false
+
+    /// Hides unconfirmed Teaching Cloud submission statuses ("未提交" / "已提交")
+    /// whenever the store only holds disk-restored, partial, or retained stale data.
+    /// Deadlines, links, and original fetch timestamps remain intact.
+    var hidesUnconfirmedSubmissionStatus: Bool {
+        isRetainingPreviousAssignments || isPartialAssignmentQuery
+    }
+
+    var displayAssignmentQueryItems: [AssignmentDeadlineItem]? {
+        guard let items = assignmentQueryItems else { return nil }
+        guard hidesUnconfirmedSubmissionStatus else { return items }
+        return items.map { $0.hidingSubmissionStatus() }
+    }
+
+    var displayAssignmentsByDate: [String: [AssignmentDeadlineItem]] {
+        guard hidesUnconfirmedSubmissionStatus else { return assignmentsByDate }
+        return assignmentsByDate.mapValues { items in
+            items.map { $0.hidingSubmissionStatus() }
+        }
+    }
+
+    func markRetainingPreviousAssignments() {
+        if assignmentQueryItems != nil || !assignmentsByDate.isEmpty {
+            isRetainingPreviousAssignments = true
+        }
+    }
     private var assignmentQueryAttempted = false
     @Published private(set) var isLoadingPublicFeed = false
     @Published private(set) var publicFeedError = ""
@@ -2487,6 +2541,7 @@ final class CalendarDeadlineStore: ObservableObject {
             }
             assignmentsByDate = updatedAssignments
             assignmentUnavailableByDate = updatedUnavailable
+            markRetainingPreviousAssignments()
         }
     }
 
@@ -2518,7 +2573,7 @@ final class CalendarDeadlineStore: ObservableObject {
         } catch {
             guard requestRevision == assignmentRevision else { return }
             assignmentQueryError = "课程作业获取失败，请检查个人账户中的教学云密码或稍后重试。"
-            isRetainingPreviousAssignments = assignmentQueryItems != nil
+            markRetainingPreviousAssignments()
         }
     }
 

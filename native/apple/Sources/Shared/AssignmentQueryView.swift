@@ -75,7 +75,7 @@ struct AssignmentQueryView: View {
                 }
                 PersonalAccountQueryButton(identifier: "assignments.account")
             }
-            if let items = store.assignmentQueryItems {
+            if let items = store.displayAssignmentQueryItems {
                 let filtered = AssignmentQueryLogic.filtered(items, query: session.query, showsEnded: session.showsEnded,
                     today: StrictContractDateParser.string(from: .now))
                 if filtered.isEmpty {

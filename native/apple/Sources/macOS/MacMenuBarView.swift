@@ -20,9 +20,14 @@ struct MacMenuBarLabel: View {
 struct MacMenuBarView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var navigation: PrimaryNavigationState
+    @ObservedObject private var courseSync: CourseSyncScheduler
     @Environment(\.openWindow) private var openWindow
 
     private let calendar = Calendar.shanghai
+
+    init(courseSync: CourseSyncScheduler) {
+        self.courseSync = courseSync
+    }
 
     var body: some View {
         Button("打开主窗口") { showMainWindow() }
@@ -45,6 +50,18 @@ struct MacMenuBarView: View {
             model.refreshClassrooms(force: true)
         }
         .disabled(model.isRefreshingClassrooms)
+        Button(courseSync.isSyncing ? "正在同步课程与作业…" : "立即同步课程与作业") {
+            model.refreshCoursesAndAssignmentsNow()
+        }
+        .disabled(courseSync.isSyncing || model.isSampleMode)
+        if let lastSync = courseSync.lastSuccessfulSyncAt {
+            Text("上次课程同步：\(CourseSyncPolicy.formattedTimestamp(lastSync, language: model.appLanguage))")
+        }
+        if courseSync.teachingCloudState.isPausedForAuthentication || courseSync.qmplusState.isPausedForAuthentication {
+            Button("课程后台同步已暂停（点此重新认证）") {
+                showMainWindow(section: .settings)
+            }
+        }
         Divider()
         Button("退出 Where To Study") {
             NSApplication.shared.terminate(nil)

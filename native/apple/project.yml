@@ -143,6 +143,10 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSCalendarsFullAccessUsageDescription: 将个人课表课程或你主动选择的收藏日程写入系统日历，并在重复导入时更新已有事件。
         NSCalendarsUsageDescription: 将个人课表课程或你主动选择的收藏日程写入系统日历。
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.nemoyu.wheretostudy.course-sync
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

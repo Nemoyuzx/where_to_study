@@ -13,7 +13,7 @@ final class QMplusSnapshotTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = QMplusStore(defaults: defaults, allowsCredentialStorage: false)
         var checks = 0
-        await store.launchWarmOnce(sampleMode: false, canStart: { checks += 1; return false })
+        await store.refreshOnEntry(sampleMode: false, canStart: { checks += 1; return false })
         XCTAssertEqual(checks, 1)
         XCTAssertFalse(store.hasActiveConnection)
         XCTAssertFalse(store.isShowingConnection)
@@ -26,13 +26,47 @@ final class QMplusSnapshotTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = QMplusStore(defaults: defaults, allowsCredentialStorage: false)
-        let task = Task { @MainActor in await store.launchWarmOnce(sampleMode: false) }
+        let task = Task { @MainActor in await store.refreshOnEntry(sampleMode: false) }
         task.cancel()
         await task.value
         XCTAssertFalse(store.hasActiveConnection)
         XCTAssertNil(store.webView)
         XCTAssertTrue(store.beginConnectionOwner(quiet: true), "The cancelled startup must leave the sole owner available")
         store.endPresentation()
+    }
+
+    func testReentryRefreshesAfterSuccessAndFailureButPreservesInFlightAndManualLogin() throws {
+        let suite = "QMplusReentry.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = QMplusStore(defaults: defaults, allowsCredentialStorage: false)
+        XCTAssertTrue(store.prepareAutomaticRefresh())
+        XCTAssertTrue(store.beginConnectionOwner(quiet: true))
+        XCTAssertFalse(store.prepareAutomaticRefresh())
+        let first = try XCTUnwrap(store.beginSynchronization())
+        XCTAssertFalse(store.prepareAutomaticRefresh())
+        store.receive(try payload(), request: first)
+        XCTAssertFalse(store.hasActiveConnection)
+        XCTAssertTrue(store.prepareAutomaticRefresh())
+
+        XCTAssertTrue(store.beginConnectionOwner(quiet: true))
+        let failed = try XCTUnwrap(store.beginSynchronization())
+        store.finishFailure(request: failed)
+        XCTAssertTrue(store.requiresManualContinuation)
+        XCTAssertTrue(store.prepareAutomaticRefresh())
+        XCTAssertFalse(store.hasActiveConnection)
+        XCTAssertTrue(store.isRetainingPreviousSnapshot)
+
+        XCTAssertTrue(store.beginConnectionOwner(quiet: false))
+        let owner = store.currentConnectionContext
+        store.stopAutomaticLoginForInactiveScene()
+        store.resumeAuthenticationRecognitionForActiveScene()
+        XCTAssertFalse(store.prepareAutomaticRefresh())
+        XCTAssertEqual(store.currentConnectionContext.presentation, owner.presentation)
+        XCTAssertTrue(store.isShowingConnection)
+        store.setFeatureEnabled(false)
+        XCTAssertFalse(store.prepareAutomaticRefresh())
+        XCTAssertNil(store.webView)
     }
 
     func testReconnectionRequestsFreshDashboardWithoutReplayingCallbackOrAttachingSecrets() {
@@ -316,6 +350,49 @@ final class QMplusSnapshotTests: XCTestCase {
         XCTAssertEqual(QMplusCourseSelection(snapshot: retained, showsOtherTerms: false).activities.map(\.id), ["2", "4"])
         XCTAssertEqual(CourseListEvidence.qmplusCounts(activities: retained.activities), CourseSubmissionCounts(pending: 0, submitted: 1))
         XCTAssertNil(store.webView, "The partial regression uses only synthetic business snapshots")
+    }
+
+    func testRetainedSubmissionIsHiddenUntilSuccessfulRefresh() throws {
+        let suite = "QMplusSubmissionRefresh.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = QMplusStore(defaults: defaults, allowsCredentialStorage: false)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: payload()) as? [String: Any])
+        var item = try XCTUnwrap((object["activities"] as? [[String: Any]])?.first)
+        var courses = try XCTUnwrap(object["courses"] as? [[String: Any]])
+        courses[0]["name"] = "EBU Synthetic course"
+        object["courses"] = courses
+        item["kind"] = "assignment"
+        item["url"] = "https://qmplus.qmul.ac.uk/mod/assign/view.php?id=2"
+        item["title"] = "Synthetic assignment"
+        item["due_at"] = "2026-10-15T09:00:00Z"
+        item["status"] = "No submissions have been made yet"
+        object["activities"] = [item]
+        let first = try XCTUnwrap(store.beginSynchronization())
+        store.receive(try JSONSerialization.data(withJSONObject: object), request: first)
+        let original = try XCTUnwrap(store.displaySnapshot)
+        XCTAssertEqual(CourseListEvidence.qmplusCounts(activities: original.activities).pending, 1)
+
+        let failed = try XCTUnwrap(store.beginSynchronization())
+        store.finishFailure(request: failed)
+        let retained = try XCTUnwrap(store.displaySnapshot)
+        XCTAssertEqual(store.snapshot, original)
+        XCTAssertEqual(retained.activities.first?.dueAt, "2026-10-15T09:00:00Z")
+        XCTAssertNil(retained.activities.first?.status)
+        XCTAssertFalse(CourseListEvidence.qmplusCounts(activities: retained.activities).hasEvidence)
+        let due = try XCTUnwrap(QMplusSnapshotPolicy.utcDate(item["due_at"] as? String))
+        let events = CourseDeadlineCalendarProjection.qmplusEvents(on: due, snapshot: retained, enabled: true)
+        XCTAssertEqual(events.map(\.pendingSubmission), [false])
+
+        let retry = try XCTUnwrap(store.beginSynchronization())
+        XCTAssertEqual(store.displaySnapshot, retained)
+        item["status"] = "Submitted for grading"
+        object["activities"] = [item]
+        object["fetched_at"] = "2026-10-15T08:00:00.000Z"
+        store.receive(try JSONSerialization.data(withJSONObject: object), request: retry)
+        let refreshed = try XCTUnwrap(store.displaySnapshot)
+        XCTAssertEqual(CourseListEvidence.qmplusCounts(activities: refreshed.activities),
+                       CourseSubmissionCounts(pending: 0, submitted: 1))
     }
 
     func testPartialRetainsPreviousSnapshotAndDisconnectRejectsLatePublication() throws {

@@ -126,6 +126,9 @@ struct NewAssignmentPendingQueue {
         Task { @MainActor in
             guard storage.isCurrent(scope, kind: kind) else { return }
             shared.enqueue(Batch(scope: scope, kind: kind, storage: storage, items: additions))
+            if !restored {
+                CourseSyncSystemNotifier.postNewAssignments(additions, kind: kind)
+            }
         }
     }
 
