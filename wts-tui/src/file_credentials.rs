@@ -309,22 +309,18 @@ mod tests {
         }
     }
 
-    fn temporary_password(label: &str) -> String {
-        static SEED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-        let seed = SEED.get_or_init(|| {
-            let mut bytes = [0_u8; 16];
-            getrandom::fill(&mut bytes).expect("generate isolated synthetic test seed");
-            bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-        });
-        format!("synthetic-{label}-{seed}")
+    fn temporary_password() -> String {
+        let mut bytes = [0_u8; 16];
+        getrandom::fill(&mut bytes).expect("generate random test password");
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
     }
 
     #[test]
     fn credentials_round_trip_overwrite_and_clear() {
         let directory = TestDirectory::new("round-trip");
         let path = directory.credentials_path();
-        let first_password = temporary_password("first");
-        let second_password = temporary_password("second");
+        let first_password = temporary_password();
+        let second_password = temporary_password();
         assert_eq!(load_from(&path).unwrap(), None);
 
         save_to(&path, &fixture("2023000000", &first_password)).unwrap();
@@ -362,7 +358,7 @@ mod tests {
 
         let directory = TestDirectory::new("permissions");
         let path = directory.credentials_path();
-        let password = temporary_password("permissions");
+        let password = temporary_password();
         save_to(&path, &fixture("2023000000", &password)).unwrap();
 
         assert_eq!(

@@ -416,14 +416,10 @@ fn set_desktop_notification_preferences(
 
 #[cfg(test)]
 mod local_data_coordination_tests {
-    fn temporary_password(label: &str) -> String {
-        static SEED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-        let seed = SEED.get_or_init(|| {
-            let mut bytes = [0_u8; 16];
-            getrandom::fill(&mut bytes).expect("generate isolated synthetic test seed");
-            bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-        });
-        format!("synthetic-{label}-{seed}")
+    fn temporary_password() -> String {
+        let mut bytes = [0_u8; 16];
+        getrandom::fill(&mut bytes).expect("generate random test password");
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
     }
     use super::*;
     use std::fs;
@@ -438,11 +434,7 @@ mod local_data_coordination_tests {
         let generation = coordinator.begin();
         let (account, password, epoch) = coordinator
             .with_current_account(generation, || {
-                Ok((
-                    "synthetic-account",
-                    temporary_password("old-fixture"),
-                    sessions.epoch(),
-                ))
+                Ok(("synthetic-account", temporary_password(), sessions.epoch()))
             })
             .unwrap();
         // A same-account password change does not change LOCAL_DATA generation.
@@ -472,7 +464,7 @@ mod local_data_coordination_tests {
                 .run_at(
                     replacement_epoch,
                     account,
-                    &temporary_password("new-fixture"),
+                    &temporary_password(),
                     || async { Ok((42, std::time::Duration::from_secs(60))) },
                     |token| async move { Ok(token) }
                 )
@@ -507,7 +499,7 @@ mod local_data_coordination_tests {
             .run_at(
                 epoch,
                 "old",
-                &temporary_password("fixture"),
+                &temporary_password(),
                 || async { panic!("cleared account must not restore its session") },
                 |token| async move { Ok(token) }
             )

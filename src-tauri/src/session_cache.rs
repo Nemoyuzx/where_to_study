@@ -248,20 +248,16 @@ pub fn token_ttl(token: &str, declared: Option<u64>) -> Duration {
 
 #[cfg(test)]
 mod tests {
-    fn temporary_password(label: &str) -> String {
-        static SEED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-        let seed = SEED.get_or_init(|| {
-            let mut bytes = [0_u8; 16];
-            getrandom::fill(&mut bytes).expect("generate isolated synthetic test seed");
-            bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-        });
-        format!("synthetic-{label}-{seed}")
+    fn temporary_password() -> String {
+        let mut bytes = [0_u8; 16];
+        getrandom::fill(&mut bytes).expect("generate random test password");
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
     }
     use super::*;
     use std::sync::atomic::AtomicUsize;
     #[tokio::test]
     async fn reuses_and_refreshes_only_auth_expiry() {
-        let password = temporary_password("session");
+        let password = temporary_password();
         let cache = SessionCache::new();
         let logins = AtomicUsize::new(0);
         for _ in 0..3 {
@@ -318,7 +314,7 @@ mod tests {
         cache
             .run(
                 "u",
-                &temporary_password("changed"),
+                &temporary_password(),
                 || async {
                     Ok((
                         logins.fetch_add(1, Ordering::SeqCst),
@@ -333,7 +329,7 @@ mod tests {
     }
     #[tokio::test]
     async fn concurrent_login_and_stale_clear() {
-        let password = temporary_password("session");
+        let password = temporary_password();
         let cache = SessionCache::new();
         let count = AtomicUsize::new(0);
         let fetch = || {
@@ -391,7 +387,7 @@ mod tests {
 
     #[tokio::test]
     async fn retry_is_bounded_and_stale_failure_keeps_newer_session() {
-        let password = temporary_password("session");
+        let password = temporary_password();
         let cache = SessionCache::new();
         let count = AtomicUsize::new(0);
         let result: ServiceResult<()> = cache
@@ -438,7 +434,7 @@ mod tests {
 
     #[tokio::test]
     async fn unpolled_future_cannot_adopt_epoch_after_clear() {
-        let password = temporary_password("session");
+        let password = temporary_password();
         let cache = SessionCache::new();
         let logins = AtomicUsize::new(0);
         let old = cache.run(
@@ -458,7 +454,7 @@ mod tests {
 
     #[tokio::test]
     async fn credential_snapshot_epoch_is_not_recaptured_at_request_creation() {
-        let password = temporary_password("session");
+        let password = temporary_password();
         let cache = SessionCache::new();
         let captured_with_credentials = cache.epoch();
         cache.clear();
@@ -490,7 +486,7 @@ mod tests {
 
     #[tokio::test]
     async fn cleared_login_and_queued_request_cannot_repopulate_new_epoch() {
-        let password = temporary_password("session");
+        let password = temporary_password();
         let cache = SessionCache::new();
         let epoch = cache.epoch();
         let started = tokio::sync::Notify::new();
@@ -542,7 +538,7 @@ mod tests {
 
     #[tokio::test]
     async fn second_stage_expiry_after_clear_cannot_reauthenticate() {
-        let password = temporary_password("session");
+        let password = temporary_password();
         let cache = SessionCache::new();
         let logins = AtomicUsize::new(0);
         let result: ServiceResult<()> = cache

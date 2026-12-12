@@ -716,14 +716,10 @@ mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
 
-    fn temporary_password(label: &str) -> String {
-        static SEED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-        let seed = SEED.get_or_init(|| {
-            let mut bytes = [0_u8; 16];
-            getrandom::fill(&mut bytes).expect("generate isolated synthetic test seed");
-            bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-        });
-        format!("synthetic-{label}-{seed}")
+    fn temporary_password() -> String {
+        let mut bytes = [0_u8; 16];
+        getrandom::fill(&mut bytes).expect("generate random test password");
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
     }
 
     #[test]
@@ -748,9 +744,9 @@ mod tests {
     #[test]
     fn academic_password_change_invalidates_academic_queries_with_unchanged_independent_cloud_password(
     ) {
-        let test_password_0 = temporary_password("old-academic");
-        let test_password_1 = temporary_password("independent-cloud");
-        let test_password_2 = temporary_password("new-academic");
+        let test_password_0 = temporary_password();
+        let test_password_1 = temporary_password();
+        let test_password_2 = temporary_password();
         let mut previous = fixture_credentials("fixture-account", test_password_0.as_str());
         previous.teaching_cloud_password = Some(test_password_1.as_str().into());
         let plan = prepare_save_with(fixture_request(Some(test_password_2.as_str())), || {
@@ -770,9 +766,9 @@ mod tests {
 
     #[test]
     fn cloud_password_change_does_not_invalidate_unchanged_academic_credentials() {
-        let test_password_0 = temporary_password("academic");
-        let test_password_1 = temporary_password("old-cloud");
-        let test_password_2 = temporary_password("new-cloud");
+        let test_password_0 = temporary_password();
+        let test_password_1 = temporary_password();
+        let test_password_2 = temporary_password();
         let mut previous = fixture_credentials("fixture-account", test_password_0.as_str());
         previous.teaching_cloud_password = Some(test_password_1.as_str().into());
         let mut request = fixture_request(None);
@@ -788,8 +784,8 @@ mod tests {
 
     #[test]
     fn same_credentials_and_unrelated_preferences_do_not_invalidate_academic_queries() {
-        let test_password_0 = temporary_password("independent-cloud");
-        let test_password_1 = temporary_password("academic");
+        let test_password_0 = temporary_password();
+        let test_password_1 = temporary_password();
         let mut previous = fixture_credentials("fixture-account", test_password_1.as_str());
         previous.teaching_cloud_password = Some(test_password_0.as_str().into());
         for password in [None, Some(test_password_1.as_str())] {
@@ -811,7 +807,7 @@ mod tests {
 
     #[test]
     fn changed_account_invalidates_academic_queries_even_when_password_text_is_unchanged() {
-        let test_password_0 = temporary_password("same-academic");
+        let test_password_0 = temporary_password();
         let previous = fixture_credentials("fixture-account", test_password_0.as_str());
         let mut request = fixture_request(Some(test_password_0.as_str()));
         request.account = "other-account".into();
@@ -825,10 +821,10 @@ mod tests {
 
     #[test]
     fn independent_cloud_password_preserves_blanks_clears_explicitly_and_never_crosses_accounts() {
-        let test_password_0 = temporary_password("academic");
-        let test_password_1 = format!(" {} ", temporary_password("cloud-secret"));
-        let test_password_2 = temporary_password("replacement");
-        let test_password_3 = temporary_password("other-academic");
+        let test_password_0 = temporary_password();
+        let test_password_1 = format!(" {} ", temporary_password());
+        let test_password_2 = temporary_password();
+        let test_password_3 = temporary_password();
         let mut previous = fixture_credentials("fixture-account", test_password_0.as_str());
         previous.teaching_cloud_password = Some(test_password_1.as_str().into());
         let preserved =
@@ -867,15 +863,9 @@ mod tests {
 
     #[test]
     fn cloud_secret_is_only_in_secure_payload_not_settings_or_public_response() {
-        let test_password_extra_0 = temporary_password(
-            "cloud_secret_is_only_in_secure_payload_not_settings_or_public_response-0",
-        );
-        let test_password_extra_1 = temporary_password(
-            "cloud_secret_is_only_in_secure_payload_not_settings_or_public_response-1",
-        );
-        let test_password_extra_2 = temporary_password(
-            "cloud_secret_is_only_in_secure_payload_not_settings_or_public_response-2",
-        );
+        let test_password_extra_0 = temporary_password();
+        let test_password_extra_1 = temporary_password();
+        let test_password_extra_2 = temporary_password();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join(SETTINGS_FILE_NAME);
         let mut request = fixture_request(Some(test_password_extra_0.as_str()));
@@ -1199,8 +1189,7 @@ mod tests {
 
     #[test]
     fn missing_password_preserves_existing_secure_password() {
-        let test_password_extra_0 =
-            temporary_password("missing_password_preserves_existing_secure_password-0");
+        let test_password_extra_0 = temporary_password();
         let directory = tempfile::tempdir().expect("create temporary directory");
         let path = directory.path().join("settings.json");
         let stored = fixture_credentials("fixture-account", test_password_extra_0.as_str());
@@ -1224,8 +1213,7 @@ mod tests {
 
     #[test]
     fn empty_password_preserves_existing_secure_password() {
-        let test_password_extra_0 =
-            temporary_password("empty_password_preserves_existing_secure_password-0");
+        let test_password_extra_0 = temporary_password();
         let directory = tempfile::tempdir().expect("create temporary directory");
         let path = directory.path().join("settings.json");
         let stored = fixture_credentials("fixture-account", test_password_extra_0.as_str());
@@ -1246,10 +1234,8 @@ mod tests {
 
     #[test]
     fn explicit_password_can_replace_credentials_for_a_changed_account() {
-        let test_password_extra_0 =
-            temporary_password("explicit_password_can_replace_credentials_for_a_changed_account-0");
-        let test_password_extra_1 =
-            temporary_password("explicit_password_can_replace_credentials_for_a_changed_account-1");
+        let test_password_extra_0 = temporary_password();
+        let test_password_extra_1 = temporary_password();
         let directory = tempfile::tempdir().expect("create temporary directory");
         let path = directory.path().join("settings.json");
         let stored = fixture_credentials("fixture-account", test_password_extra_0.as_str());
@@ -1270,9 +1256,7 @@ mod tests {
 
     #[test]
     fn invalid_term_start_date_is_rejected_before_credentials_are_loaded() {
-        let test_password_extra_0 = temporary_password(
-            "invalid_term_start_date_is_rejected_before_credentials_are_loaded-0",
-        );
+        let test_password_extra_0 = temporary_password();
         for invalid in ["2026-02-30", "2026-13-01", "2026-2-03"] {
             let credentials_loaded = Cell::new(false);
             let mut request = fixture_request(Some(test_password_extra_0.as_str()));
@@ -1297,9 +1281,7 @@ mod tests {
 
     #[test]
     fn automatic_settings_can_keep_empty_term_defaults_but_manual_settings_cannot() {
-        let test_password_extra_0 = temporary_password(
-            "automatic_settings_can_keep_empty_term_defaults_but_manual_settings_cannot-0",
-        );
+        let test_password_extra_0 = temporary_password();
         let mut automatic = fixture_request(Some(test_password_extra_0.as_str()));
         automatic.term_id.clear();
         automatic.term_start_date.clear();
@@ -1322,9 +1304,7 @@ mod tests {
 
     #[test]
     fn malformed_manual_term_id_is_rejected_before_credentials_are_loaded() {
-        let test_password_extra_0 = temporary_password(
-            "malformed_manual_term_id_is_rejected_before_credentials_are_loaded-0",
-        );
+        let test_password_extra_0 = temporary_password();
         for invalid in ["garbage", "2025-2026-3", "2025-26-1"] {
             let credentials_loaded = Cell::new(false);
             let mut request = fixture_request(Some(test_password_extra_0.as_str()));
@@ -1349,12 +1329,8 @@ mod tests {
 
     #[test]
     fn explicit_password_for_same_account_does_not_change_account_scope() {
-        let test_password_extra_0 = temporary_password(
-            "explicit_password_for_same_account_does_not_change_account_scope-0",
-        );
-        let test_password_extra_1 = temporary_password(
-            "explicit_password_for_same_account_does_not_change_account_scope-1",
-        );
+        let test_password_extra_0 = temporary_password();
+        let test_password_extra_1 = temporary_password();
         let directory = tempfile::tempdir().expect("create temporary directory");
         let path = directory.path().join("settings.json");
         let stored = fixture_credentials("fixture-account", test_password_extra_0.as_str());
@@ -1375,8 +1351,7 @@ mod tests {
 
     #[test]
     fn legacy_secure_credentials_receive_a_new_opaque_scope() {
-        let test_password_extra_0 =
-            temporary_password("legacy_secure_credentials_receive_a_new_opaque_scope-0");
+        let test_password_extra_0 = temporary_password();
         let mut legacy = fixture_credentials("fixture-account", test_password_extra_0.as_str());
         legacy.account_scope.clear();
 
@@ -1392,12 +1367,8 @@ mod tests {
 
     #[test]
     fn changed_account_credential_failure_never_persists_identity_or_password() {
-        let test_password_extra_0 = temporary_password(
-            "changed_account_credential_failure_never_persists_identity_or_password-0",
-        );
-        let test_password_extra_1 = temporary_password(
-            "changed_account_credential_failure_never_persists_identity_or_password-1",
-        );
+        let test_password_extra_0 = temporary_password();
+        let test_password_extra_1 = temporary_password();
         let directory = tempfile::tempdir().expect("create temporary directory");
         let path = directory.path().join("settings.json");
         let stored = fixture_credentials("fixture-account", test_password_extra_0.as_str());
@@ -1417,10 +1388,8 @@ mod tests {
 
     #[test]
     fn settings_write_failure_rolls_back_same_account_credentials() {
-        let test_password_extra_0 =
-            temporary_password("settings_write_failure_rolls_back_same_account_credentials-0");
-        let test_password_extra_1 =
-            temporary_password("settings_write_failure_rolls_back_same_account_credentials-1");
+        let test_password_extra_0 = temporary_password();
+        let test_password_extra_1 = temporary_password();
         let directory = tempfile::tempdir().expect("create temporary directory");
         let blocking_file = directory.path().join("not-a-directory");
         fs::write(&blocking_file, b"block settings parent").expect("create blocking file");
@@ -1448,10 +1417,8 @@ mod tests {
 
     #[test]
     fn settings_write_failure_clears_new_changed_account_credentials() {
-        let test_password_extra_0 =
-            temporary_password("settings_write_failure_clears_new_changed_account_credentials-0");
-        let test_password_extra_1 =
-            temporary_password("settings_write_failure_clears_new_changed_account_credentials-1");
+        let test_password_extra_0 = temporary_password();
+        let test_password_extra_1 = temporary_password();
         let directory = tempfile::tempdir().expect("create temporary directory");
         let blocking_file = directory.path().join("not-a-directory");
         fs::write(&blocking_file, b"block settings parent").expect("create blocking file");
@@ -1478,8 +1445,7 @@ mod tests {
 
     #[test]
     fn changing_account_without_a_new_password_is_rejected() {
-        let test_password_extra_0 =
-            temporary_password("changing_account_without_a_new_password_is_rejected-0");
+        let test_password_extra_0 = temporary_password();
         let directory = tempfile::tempdir().expect("create temporary directory");
         let path = directory.path().join("settings.json");
         let stored = fixture_credentials("fixture-account", test_password_extra_0.as_str());
@@ -1507,7 +1473,12 @@ mod tests {
     fn same_account_without_an_existing_password_is_rejected() {
         let directory = tempfile::tempdir().expect("create temporary directory");
         let path = directory.path().join("settings.json");
-        let stored = fixture_credentials("fixture-account", "");
+        let stored = Credentials {
+            account: "fixture-account".to_string(),
+            password: String::new(),
+            teaching_cloud_password: None,
+            account_scope: FIXTURE_SCOPE.to_string(),
+        };
 
         let error = save_to_path(
             &path,
@@ -1523,8 +1494,7 @@ mod tests {
 
     #[test]
     fn empty_account_and_password_clear_secure_credentials() {
-        let test_password_extra_0 =
-            temporary_password("empty_account_and_password_clear_secure_credentials-0");
+        let test_password_extra_0 = temporary_password();
         let directory = tempfile::tempdir().expect("create temporary directory");
         let path = directory.path().join("settings.json");
         let stored = fixture_credentials("fixture-account", test_password_extra_0.as_str());
@@ -1548,7 +1518,7 @@ mod tests {
 
     #[test]
     fn password_without_an_account_is_rejected() {
-        let test_password_extra_0 = temporary_password("password_without_an_account_is_rejected-0");
+        let test_password_extra_0 = temporary_password();
         let directory = tempfile::tempdir().expect("create temporary directory");
         let path = directory.path().join("settings.json");
         let mut request = fixture_request(Some(test_password_extra_0.as_str()));
@@ -1573,8 +1543,7 @@ mod tests {
 
     #[test]
     fn stored_password_is_only_merged_for_the_same_account() {
-        let test_password_extra_0 =
-            temporary_password("stored_password_is_only_merged_for_the_same_account-0");
+        let test_password_extra_0 = temporary_password();
         let stored = fixture_credentials("saved-user", test_password_extra_0.as_str());
         let mut matching_account = Some("saved-user".to_string());
         let mut matching_password = None;
