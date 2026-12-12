@@ -39,10 +39,13 @@ enum DailyCourseNotificationForegroundPolicy {
     static func presentationOptions(
         identifier: String,
         isEnabled: Bool,
-        preClassEnabled: Bool = false
+        preClassEnabled: Bool = false,
+        newAssignmentEnabled: Bool = true
     ) -> UNNotificationPresentationOptions {
         guard (isEnabled && identifier.hasPrefix(DailyCourseNotificationPlanner.identifierPrefix))
             || (preClassEnabled && identifier.hasPrefix(PreClassNotificationPlanner.identifierPrefix))
+            || (newAssignmentEnabled && identifier.hasPrefix(CourseSyncNotificationIdentifiers.newAssignmentPrefix))
+            || identifier.hasPrefix(CourseSyncNotificationIdentifiers.mfaRequiredPrefix)
         else { return [] }
         return [.banner, .list, .sound]
     }
@@ -65,10 +68,12 @@ final class DailyCourseNotificationForegroundDelegate: NSObject,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        let newAssignmentEnabled = (defaults.object(forKey: CourseAutoSyncSettings.newAssignmentNotificationsKey) as? Bool) ?? true
         completionHandler(DailyCourseNotificationForegroundPolicy.presentationOptions(
             identifier: notification.request.identifier,
             isEnabled: defaults.bool(forKey: DailyCourseNotificationSettings.enabledKey),
-            preClassEnabled: defaults.bool(forKey: PreClassNotificationSettings.enabledKey)
+            preClassEnabled: defaults.bool(forKey: PreClassNotificationSettings.enabledKey),
+            newAssignmentEnabled: newAssignmentEnabled
         ))
     }
 }

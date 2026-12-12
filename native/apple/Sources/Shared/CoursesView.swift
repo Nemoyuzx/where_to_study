@@ -70,6 +70,7 @@ private struct CourseLoadKey: Equatable {
 }
 
 struct CoursesView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var model: AppModel
     @Environment(\.appTheme) private var theme
     @ObservedObject var session: CoursesViewSession
@@ -112,8 +113,19 @@ struct CoursesView: View {
             .navigationTitle(model.localized("课程"))
             #endif
         .accessibilityIdentifier("screen.courses")
-        .onAppear { dismissDisabledQMplusDetails() }
+        .onAppear {
+            dismissDisabledQMplusDetails()
+            if !model.isSampleMode, scenePhase == .active {
+                Task { await model.courseSync.triggerSync(.coursePageEntry) }
+            }
+        }
         .onChange(of: model.qmplusEnabled) { _ in dismissDisabledQMplusDetails() }
+        .task(id: session.selectedMode) {
+            guard (session.selectedMode == .currentCourses || session.selectedMode == .assignments),
+                  scenePhase == .active, !model.isSampleMode else { return }
+            await model.awaitInitialLocalData()
+            await model.courseSync.triggerSync(.coursePageEntry)
+        }
         .task(id: loadKey) {
             switch session.selectedMode {
             case .currentCourses:
@@ -149,7 +161,10 @@ struct CoursesView: View {
                         Task {
                             await assignmentStore.loadAssignmentQuery(sampleMode: model.isSampleMode, force: true)
                             await teachingCloud.restoreCachedCourses(owner: loadKey.owner, sampleMode: model.isSampleMode)
-                            await teachingCloud.load(owner: loadKey.owner, sampleMode: model.isSampleMode)
+                            let coursesSucceeded = await teachingCloud.load(owner: loadKey.owner, sampleMode: model.isSampleMode, force: true)
+                            if !model.isSampleMode, coursesSucceeded, assignmentStore.assignmentQueryError.isEmpty {
+                                model.courseSync.recordExternalSyncSuccess(for: .teachingCloud)
+                            }
                         }
                     }.disabled(teachingCloud.isRefreshing || assignmentStore.isRefreshingAssignmentQuery)
                         .accessibilityIdentifier("courses.ucloud.refresh")
@@ -251,7 +266,7 @@ private struct QMplusCourseSection: View {
             }
             Text(model.localized("QMplus 使用独立的官方网页登录，与北邮教务账号无关。"))
                 .font(.caption).foregroundStyle(theme.secondaryText)
-            if let snapshot = store.snapshot {
+            if let snapshot = store.displaySnapshot {
                 let selected = QMplusCourseSelection(snapshot: snapshot, showsOtherTerms: session.showsOtherQMplusTerms)
                 Text((CourseListEvidence.qmplusShanghaiTime(snapshot.fetchedAt) ?? snapshot.fetchedAt) + model.localized("（北京时间）"))
                     .font(.caption).foregroundStyle(theme.secondaryText)

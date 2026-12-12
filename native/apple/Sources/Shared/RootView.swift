@@ -44,12 +44,6 @@ private struct CourseStartupPrewarmID: Equatable {
     let isSceneActive: Bool
 }
 
-private struct QMplusStartupPrewarmID: Equatable {
-    let enabled: Bool
-    let sampleMode: Bool
-    let isSceneActive: Bool
-}
-
 private struct AlmanacPrewarmID: Equatable {
     let date: String
     let enabled: Bool
@@ -295,33 +289,27 @@ struct RootView: View {
             isSceneActive: scenePhase == .active
         )) {
             await model.awaitInitialLocalData()
-            guard !Task.isCancelled, scenePhase == .active, !model.isSampleMode,
-                  model.hasSavedPassword else { return }
+            guard !Task.isCancelled, scenePhase == .active, !model.isSampleMode else { return }
             let account = model.account
             let revision = model.assignmentCredentialRevision
             let owner = "\(account)|\(revision)|false"
             let services = calendarServices.services(sampleMode: false)
-            await services.teachingCloudCourses.restoreCachedCourses(owner: owner, sampleMode: false)
-            await services.deadlines.restoreCachedAssignments(sampleMode: false)
+            if model.hasSavedPassword {
+                await services.teachingCloudCourses.restoreCachedCourses(owner: owner, sampleMode: false)
+                await services.deadlines.restoreCachedAssignments(sampleMode: false)
+            }
+            if model.qmplusEnabled {
+                await model.qmplus.prepareCachedSnapshot()
+            }
             guard !Task.isCancelled, scenePhase == .active, !model.isSampleMode,
                   account == model.account, revision == model.assignmentCredentialRevision else { return }
-            await UCloudAssignmentClient.shared.launchWarmOnce()
+            await model.courseSync.triggerSync(.appLaunch)
             guard !Task.isCancelled, scenePhase == .active, !model.isSampleMode,
                   account == model.account, revision == model.assignmentCredentialRevision else { return }
-            await services.teachingCloudCourses.restoreCachedCourses(owner: owner, sampleMode: false)
-            await services.deadlines.restoreCachedAssignments(sampleMode: false)
-        }
-        .task(id: QMplusStartupPrewarmID(
-            enabled: model.qmplusEnabled,
-            sampleMode: model.isSampleMode,
-            isSceneActive: scenePhase == .active
-        )) {
-            await model.awaitInitialLocalData()
-            guard !Task.isCancelled, scenePhase == .active, !model.isSampleMode,
-                  model.qmplusEnabled else { return }
-            await model.qmplus.launchWarmOnce(sampleMode: false, canStart: {
-                scenePhase == .active && model.qmplusEnabled && !model.isSampleMode
-            })
+            if model.hasSavedPassword {
+                await services.teachingCloudCourses.restoreCachedCourses(owner: owner, sampleMode: false)
+                await services.deadlines.restoreCachedAssignments(sampleMode: false)
+            }
         }
         .task(id: AssignmentDeadlinePrewarmID(
             account: model.account,
@@ -404,9 +392,23 @@ struct RootView: View {
             #if os(iOS) || os(macOS)
             if phase != .active { settingsSession.languageTransition.finishImmediately() }
             #endif
+            #if os(iOS)
+            if !model.isSampleMode {
+                model.courseSync.handleForegroundStateChanged(isForeground: phase == .active)
+            }
+            #endif
             if phase == .active {
                 model.refreshClassroomsIfNeeded()
                 model.refreshDailyCourseNotificationAuthorization()
+            }
+        }
+        .onReceive(model.courseSync.$lastSuccessfulSyncAt.dropFirst()) { _ in
+            guard !model.isSampleMode, scenePhase == .active else { return }
+            let owner = "\(model.account)|\(model.assignmentCredentialRevision)|false"
+            let services = calendarServices.services(sampleMode: false)
+            Task {
+                await services.teachingCloudCourses.restoreCachedCourses(owner: owner, sampleMode: false)
+                await services.deadlines.restoreCachedAssignments(sampleMode: false)
             }
         }
         .onChange(of: model.account) { _ in

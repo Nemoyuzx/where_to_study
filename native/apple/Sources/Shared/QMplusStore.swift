@@ -28,7 +28,6 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     let credentialDraft: QMplusCredentialDraft
     let credentialBackend: QMplusCredentialBackend
     private var identifierKey: String { credentialBackend.profileIdentifierKey }
-    private static var warmedBusinessScopes = Set<CourseBusinessCacheScope>()
     private let businessCache: CourseBusinessCacheStorage
     private var businessCacheRevision: UInt64 = 0
     private var businessCacheBlocked = false
@@ -41,6 +40,16 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     @Published private(set) var automaticLoginDiagnostic: String?
     private var manualContinuationRequested = false
     @Published private(set) var snapshot: QMplusSnapshot?
+    // Keep the original cache intact. A retained deadline is still useful,
+    // but its submission status may predate a submission on the website.
+    var displaySnapshot: QMplusSnapshot? {
+        guard isRetainingPreviousSnapshot, var display = snapshot else { return snapshot }
+        for index in display.activities.indices where display.activities[index].kind == .assignment {
+            display.activities[index].status = nil
+        }
+        return display
+    }
+
     @Published private(set) var isSyncing = false
     @Published private(set) var isPartial = false
     @Published private(set) var isRetainingPreviousSnapshot = false
@@ -50,6 +59,9 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     @Published private(set) var navigationFailureCode: String?
     @Published private(set) var featureEnabled = true
     private var preservingAutomaticSheetDismissal = false
+    private var isPassiveBackgroundSync = false
+    private var activeSyncContinuation: CheckedContinuation<CourseSyncSourceOutcome, Never>?
+    var onSynchronizationSucceeded: (@MainActor () -> Void)?
     func setFeatureEnabled(_ enabled: Bool) {
         guard featureEnabled != enabled else { return }
         featureEnabled = enabled
@@ -100,7 +112,6 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     private let autofillLedger = QMplusAutofillLedger()
     private var automaticLoginSuspended = false
     private var authenticationRecognitionSuspended = false
-    private var backgroundOnly = false
     private var autofillPipeline: QMplusAutofillPipeline?
     private var autofillDocument: OwnedAutofillDocument?
     private var pausedAutofillDocument: OwnedAutofillDocument?
@@ -123,7 +134,7 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
             presentation: loginGate.presentation, credentialRevision: credentialAuthorization.credentialRevision)
     }
     private var isQuietConnection: Bool { loginGate.ownerKind == .quiet }
-    var quietBrowser: WKWebView? { isQuietConnection && !requiresManualContinuation ? (popupWebView ?? webView) : nil }
+    var quietBrowser: WKWebView? { isQuietConnection && !requiresManualContinuation && !isPassiveBackgroundSync ? (popupWebView ?? webView) : nil }
 
     func browserMountLease(for browser: WKWebView, role: QMplusBrowserMountLease.Role) -> QMplusBrowserMountLease? {
         guard hasActiveConnection else { return nil }
@@ -170,19 +181,161 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
         }
     }
 
-    /// Await this before Root's independent startup warm job. No credentials or
+    /// Restore cached data before the first automatic refresh. No credentials or
     /// browser state are read by cache restore; decoding runs off the main actor.
     func prepareCachedSnapshot() async {
         if let task = businessCacheRestoreTask { await task.value }
         else { await restoreCachedBusinessSnapshot() }
     }
 
-    func launchWarmOnce(sampleMode: Bool, canStart: @MainActor () -> Bool = { true }) async {
+    func refreshOnEntry(sampleMode: Bool, canStart: @MainActor () -> Bool = { true }) async {
         guard featureEnabled, !sampleMode else { return }
         await prepareCachedSnapshot()
-        guard !Task.isCancelled, canStart(), featureEnabled, !businessCacheBlocked,
-              let scope = try? currentBusinessScope(), !Self.warmedBusinessScopes.contains(scope) else { return }
+        guard !Task.isCancelled, canStart(), prepareAutomaticRefresh() else { return }
         connect(sampleMode: sampleMode, background: true)
+    }
+
+    /// Foreground refresh entry point used by CourseSyncScheduler. Starts the
+    /// normal quiet/visible WebKit flow and awaits its terminal outcome so the
+    /// scheduler tracks real completion, backoff, and auth/MFA state.
+    func performForegroundRefresh(
+        sampleMode: Bool,
+        canStart: @MainActor () -> Bool = { true }
+    ) async -> CourseSyncSourceOutcome {
+        guard featureEnabled, !sampleMode, credentialBackend.isSupported else { return .skipped }
+        await prepareCachedSnapshot()
+        guard !Task.isCancelled, canStart(), prepareAutomaticRefresh() else { return .skipped }
+        guard activeSyncContinuation == nil else { return .skipped }
+        connect(sampleMode: sampleMode, background: true)
+        guard hasActiveConnection || connectionPreparationTask != nil else { return .skipped }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if !self.hasActiveConnection && self.connectionPreparationTask == nil {
+                    continuation.resume(returning: .skipped)
+                } else {
+                    self.activeSyncContinuation = continuation
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.resolveActiveSync(.skipped)
+                if self.isQuietConnection { self.endPresentation() }
+            }
+        }
+    }
+
+    /// Passive background session check used when the macOS app is resident in
+    /// the menu bar or inactive. Never activates the app, never reveals a sheet,
+    /// and never runs credential autofill.
+    func performPassiveBackgroundSync(sampleMode: Bool) async -> CourseSyncSourceOutcome {
+        guard featureEnabled, !sampleMode, credentialBackend.isSupported, supportsPersistentIsolation,
+              !hasActiveConnection, !isPreparingConnection, !isSyncing, activeSyncContinuation == nil else {
+            return .skipped
+        }
+        await prepareCachedSnapshot()
+        guard !Task.isCancelled, !hasActiveConnection, !isPreparingConnection, !isSyncing else {
+            return .skipped
+        }
+        // Only run background session sync when the user has a persistent QMplus profile.
+        guard snapshot != nil || defaults.string(forKey: identifierKey) != nil else {
+            return .skipped
+        }
+        guard beginConnectionOwner(quiet: true) else { return .skipped }
+        isPassiveBackgroundSync = true
+        automaticLoginSuspended = true
+        scheduleQuietPreflightTimeout()
+        navigationFailureCode = nil
+        canSynchronize = false
+        if webView == nil {
+            let configuration = WKWebViewConfiguration()
+            let store: WKWebsiteDataStore
+            if #available(iOS 17, macOS 14, *) {
+                let identifier = defaults.string(forKey: identifierKey).flatMap(UUID.init(uuidString:)) ?? UUID()
+                defaults.set(identifier.uuidString, forKey: identifierKey)
+                store = WKWebsiteDataStore(forIdentifier: identifier)
+            } else { store = .nonPersistent() }
+            configuration.websiteDataStore = store
+            let browser = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 600), configuration: configuration)
+            browser.navigationDelegate = self
+            browser.uiDelegate = self
+            dataStore = store
+            webView = browser
+        }
+        if let browser = webView {
+            observeCurrentBrowser(browser)
+            activeNavigation = browser.load(Self.dashboardRequest())
+        } else {
+            isPassiveBackgroundSync = false
+            endPresentation()
+            return .skipped
+        }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if !self.isPassiveBackgroundSync {
+                    continuation.resume(returning: .skipped)
+                } else {
+                    self.activeSyncContinuation = continuation
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.finishPassiveBackgroundSync(.skipped)
+            }
+        }
+    }
+
+    private func resolveActiveSync(_ outcome: CourseSyncSourceOutcome) {
+        if case .synced = outcome {
+            // Fresh snapshot retention state is set by receive().
+        } else if snapshot != nil {
+            isRetainingPreviousSnapshot = true
+        }
+        let continuation = activeSyncContinuation
+        activeSyncContinuation = nil
+        continuation?.resume(returning: outcome)
+    }
+
+    func finishPassiveBackgroundSync(_ outcome: CourseSyncSourceOutcome) {
+        guard isPassiveBackgroundSync || activeSyncContinuation != nil else {
+            if case .synced = outcome { return }
+            if snapshot != nil { isRetainingPreviousSnapshot = true }
+            return
+        }
+        isPassiveBackgroundSync = false
+        let continuation = activeSyncContinuation
+        activeSyncContinuation = nil
+        endPresentation()
+        if case .synced = outcome {
+            // Fresh snapshot retention state was set by receive().
+        } else if snapshot != nil {
+            // Every non-success background exit must mark the previous snapshot
+            // as retained so displaySnapshot strips potentially stale submission statuses.
+            isRetainingPreviousSnapshot = true
+        }
+        continuation?.resume(returning: outcome)
+    }
+
+    /// Test helper to exercise the real activeSyncContinuation lifecycle without
+    /// launching a live network WKWebView navigation.
+    func awaitSyncOutcomeForTesting(passiveBackground: Bool) async -> CourseSyncSourceOutcome {
+        isPassiveBackgroundSync = passiveBackground
+        return await withCheckedContinuation { continuation in
+            self.activeSyncContinuation = continuation
+        }
+    }
+
+    // Scene activation and course entry can coincide. Reuse ongoing work and
+    // never replace an interactive login or replay a submitted password.
+    func prepareAutomaticRefresh() -> Bool {
+        guard featureEnabled, !businessCacheBlocked, (try? currentBusinessScope()) != nil,
+              !isPreparingConnection, !isSyncing else { return false }
+        guard hasActiveConnection else { return true }
+        guard isQuietConnection, requiresManualContinuation, !isShowingConnection,
+              !manualContinuationRequested, popupWebView == nil,
+              !autofillLedger.passwordAttempted, !autofillLedger.continuationAttempted else { return false }
+        endPresentation()
+        return true
     }
 
     private func currentBusinessScope() throws -> CourseBusinessCacheScope {
@@ -265,7 +418,6 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
             if background { return }
             // Upgrade interaction permission on the same active owner. Do not
             // restart a live SSO/password flow just because Connect was tapped.
-            backgroundOnly = false
             if isQuietConnection, !hasActiveAutofillLedger, !isSyncing, webView?.isLoading != true {
                 endPresentation()
             } else {
@@ -276,7 +428,6 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
                 return
             }
         }
-        backgroundOnly = background
         requiresManualContinuation = false
         manualContinuationRequested = false
         if connectionPreparationTask != nil { return }
@@ -319,6 +470,7 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
             self.connectionPreparationTask = nil
             self.statusKey = "QMplus 官方网页登录失败，请重试"
             self.isRetainingPreviousSnapshot = self.snapshot != nil
+            self.resolveActiveSync(.networkError(self.statusKey))
         }
     }
 
@@ -348,9 +500,6 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
             webView = browser
         }
         if let browser = webView {
-            // Use the final persistent profile ID, not the pre-creation legacy
-            // scope. A cancelled scene must never consume this warm-once mark.
-            if backgroundOnly, let scope = try? currentBusinessScope() { Self.warmedBusinessScopes.insert(scope) }
             observeCurrentBrowser(browser)
             // Reconnection is a fresh dashboard GET, not a reload of a stale
             // welcome/error document or a replay of the SAML ACS POST.
@@ -379,6 +528,19 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     private func presentExistingConnection(stopAutofill: Bool = true, verificationRequired: Bool = false,
                                            explicitlyRequested: Bool = false, callerLine: Int = #line) {
         guard hasActiveConnection else { return }
+        let classifiedOutcome: CourseSyncSourceOutcome
+        if verificationRequired {
+            classifiedOutcome = .requiresMFA("QMplus 需要多因素认证（MFA），请回到应用完成验证。")
+        } else if navigationFailureCode != nil || mainHTTPFailureCode != nil {
+            classifiedOutcome = .networkError("QMplus 网络连接异常，将稍后重试。")
+        } else {
+            classifiedOutcome = .authExpired("QMplus 登录已失效，请回到应用重新登录。")
+        }
+        if isPassiveBackgroundSync {
+            finishPassiveBackgroundSync(classifiedOutcome)
+            return
+        }
+        resolveActiveSync(classifiedOutcome)
         if let browser = popupWebView ?? webView, isAutofillApplicationInactive(browser) {
             stopAutomaticLoginForInactiveScene(); return
         }
@@ -407,6 +569,7 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
         suspendAutofillForCurrentDocument(); cancelAuthenticationProbe()
         quietPreflightTimeoutTask?.cancel(); quietPreflightTimeoutTask = nil
         requiresManualContinuation = true
+        isRetainingPreviousSnapshot = snapshot != nil
         if isShowingConnection {
             preservingAutomaticSheetDismissal = true
             isShowingConnection = false
@@ -485,7 +648,12 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
             do { try await Task.sleep(for: .seconds(20)) } catch { return }
             guard let self, self.hasActiveConnection, self.loginGate.presentation == presentation,
                   self.isQuietConnection, !self.isSyncing else { return }
+            if self.isPassiveBackgroundSync {
+                self.finishPassiveBackgroundSync(.networkError("QMplus 后台同步超时，将稍后重试。"))
+                return
+            }
             self.statusKey = "QMplus 会话核查超时，请在官方网页继续登录。"
+            self.resolveActiveSync(.networkError("QMplus 会话核查超时，将稍后重试。"))
             self.presentExistingConnection()
         }
     }
@@ -495,10 +663,18 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     }
 
     func stopAutomaticLoginForInactiveScene() {
+        if isPassiveBackgroundSync { return }
         foregroundReadinessTask?.cancel(); foregroundReadinessTask = nil
         // Preparation has no login owner yet, but still belongs to this scene.
         // Cancel it even when another window keeps the application active.
         connectionPreparationTask?.cancel(); connectionPreparationTask = nil
+        // Release any scheduler waiter immediately so background timers are not
+        // blocked behind a paused foreground scene, while preserving the active
+        // login owner for users switching to an Authenticator/MFA app.
+        if let continuation = activeSyncContinuation {
+            activeSyncContinuation = nil
+            continuation.resume(returning: .skipped)
+        }
         guard hasActiveConnection else { return }
         let wasSyncing = isSyncing
         automaticLoginSuspended = true
@@ -590,6 +766,11 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
             guard let self, self.generation == request, self.isSyncing else { return }
             self.endPendingSync()
             self.statusKey = "QMplus 同步超时，请重试"
+            if self.isPassiveBackgroundSync {
+                self.finishPassiveBackgroundSync(.networkError(self.statusKey))
+                return
+            }
+            self.resolveActiveSync(.networkError(self.statusKey))
             self.presentExistingConnection()
         }
         browser.evaluateJavaScript(script) { [weak self, weak browser] _, error in
@@ -698,6 +879,10 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
         timeoutTask?.cancel(); timeoutTask = nil
         isSyncing = false; canSynchronize = false
         isRetainingPreviousSnapshot = snapshot != nil
+        if isPassiveBackgroundSync {
+            finishPassiveBackgroundSync(.authExpired("QMplus 登录已失效，请回到应用重新登录。"))
+            return
+        }
         let context = loginGate.context
         if let browser = webView, popupWebView == nil,
            committedMainDocumentContext == context, Self.isSyncOrigin(browser.url),
@@ -710,6 +895,7 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
             statusKey = "正在确认 QMplus 登录状态…"
             loadAutomaticLoginEntry(in: browser, url: QMplusConnectionPolicy.loginEntryURL)
         } else {
+            resolveActiveSync(.authExpired("QMplus 登录已失效，请回到应用重新登录。"))
             endPresentation()
             statusKey = "QMplus 官方网页登录失败，请重试"
         }
@@ -729,8 +915,25 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
             FileHandle.standardError.write(Data("WTS_QM_SYNC completed=\(statusKey == "QMplus 同步完成") retained=\(isRetainingPreviousSnapshot) courses=\(snapshot?.courses.count ?? 0)\n".utf8))
         }
         #endif
+        let synced = statusKey == "QMplus 同步完成" && !isPartial
+        if synced {
+            onSynchronizationSucceeded?()
+        }
+        if isPassiveBackgroundSync {
+            if synced {
+                finishPassiveBackgroundSync(.synced(fetchedAt: .now))
+            } else {
+                finishPassiveBackgroundSync(.networkError(statusKey))
+            }
+            return
+        }
+        if synced {
+            resolveActiveSync(.synced(fetchedAt: .now))
+        } else {
+            resolveActiveSync(.networkError(statusKey))
+        }
         if isQuietConnection {
-            if statusKey == "QMplus 同步完成" { endPresentation() }
+            if synced { endPresentation() }
             else { presentExistingConnection() }
         }
     }
@@ -759,11 +962,20 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     }
 
     func endPresentation() {
+        if isPassiveBackgroundSync || activeSyncContinuation != nil {
+            let wasPassive = isPassiveBackgroundSync
+            isPassiveBackgroundSync = false
+            let continuation = activeSyncContinuation
+            activeSyncContinuation = nil
+            if wasPassive, snapshot != nil {
+                isRetainingPreviousSnapshot = true
+            }
+            continuation?.resume(returning: .skipped)
+        }
         foregroundReadinessTask?.cancel(); foregroundReadinessTask = nil
         automaticLoginDiagnostic = nil
         connectionPreparationTask?.cancel(); connectionPreparationTask = nil
         connectionPreparationRequested = false
-        backgroundOnly = false
         requiresManualContinuation = false
         manualContinuationRequested = false
         preservingAutomaticSheetDismissal = false
@@ -1066,6 +1278,7 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     }
 
     private func isAutofillApplicationInactive(_ browser: WKWebView) -> Bool {
+        if isPassiveBackgroundSync { return false }
         #if os(iOS)
         if let scene = browser.window?.windowScene { return scene.activationState != .foregroundActive }
         return false // First mounting still uses the bounded viewport wait.
@@ -1202,6 +1415,15 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
               browser.url != nil, committedMainDocumentContext == loginGate.context else { return }
         lastReviewedDocumentURL = browser.url
         guard Self.isSyncOrigin(browser.url) else {
+            if isPassiveBackgroundSync {
+                let lowerURL = browser.url?.absoluteString.lowercased() ?? ""
+                if lowerURL.contains("mfa") || lowerURL.contains("sas/processauth") || lowerURL.contains("fido") {
+                    finishPassiveBackgroundSync(.requiresMFA("QMplus 需要多因素认证（MFA），请回到应用完成验证。"))
+                } else {
+                    finishPassiveBackgroundSync(.authExpired("QMplus 登录已失效，请回到应用重新登录。"))
+                }
+                return
+            }
             if QMplusAutofillPolicy.isInspectableMicrosoftDocument(browser.url) {
                 startAutofill(in: browser)
             } else if waitForMicrosoftTransit(browser) {
@@ -1242,7 +1464,14 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
                     self.synchronize()
                 }
             } else if state == .error || self.mainHTTPFailureCode != nil {
-                self.presentExistingConnection()
+                if self.isPassiveBackgroundSync {
+                    self.finishPassiveBackgroundSync(.networkError("QMplus 网页返回异常，将稍后重试。"))
+                } else {
+                    self.resolveActiveSync(.networkError("QMplus 网页返回异常，将稍后重试。"))
+                    self.presentExistingConnection()
+                }
+            } else if state == .guest, self.isPassiveBackgroundSync {
+                self.finishPassiveBackgroundSync(.authExpired("QMplus 登录已失效，请回到应用重新登录。"))
             } else if state == .guest, self.hasActiveAutofillLedger,
                       QMplusAutofillPolicy.isQMplusLoginDocument(browser.url) {
                 self.advanceOfficialLogin(in: browser, context: context, documentURL: documentURL, attempt: attempt)
@@ -1443,6 +1672,11 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
         statusKey = "QMplus 官方网页登录失败，请重试"
         autofillLedger.stop()
         pausedAutofillDocument = nil
+        if isPassiveBackgroundSync {
+            finishPassiveBackgroundSync(.networkError("QMplus 网络连接异常，将稍后重试。"))
+            return
+        }
+        resolveActiveSync(.networkError("QMplus 网络连接异常，将稍后重试。"))
         presentExistingConnection()
     }
 

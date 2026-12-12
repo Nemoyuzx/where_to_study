@@ -1,0 +1,877 @@
+import Foundation
+import Combine
+import Network
+#if os(macOS)
+import AppKit
+#endif
+
+enum CourseAutoSyncSettings {
+    static let refreshOnAppLaunchKey = "courseAutoSync.refreshOnAppLaunch"
+    static let backgroundAutoRefreshKey = "courseAutoSync.backgroundAutoRefreshEnabled"
+    static let backgroundRefreshIntervalMinutesKey = "courseAutoSync.backgroundRefreshIntervalMinutes"
+    static let accelerateNearDeadlineKey = "courseAutoSync.accelerateNearDeadline"
+    static let newAssignmentNotificationsKey = "courseAutoSync.newAssignmentNotificationsEnabled"
+    static let lastSuccessfulSyncAtKey = "courseAutoSync.lastSuccessfulSyncAt"
+
+    static let allowedBackgroundIntervals = [15, 30, 60]
+    static let defaultBackgroundIntervalMinutes = 30
+
+    static func normalizedIntervalMinutes(_ minutes: Int) -> Int {
+        allowedBackgroundIntervals.contains(minutes) ? minutes : defaultBackgroundIntervalMinutes
+    }
+
+    static func loadConfiguration(defaults: UserDefaults) -> CourseAutoSyncConfiguration {
+        let refreshOnAppLaunch = (defaults.object(forKey: refreshOnAppLaunchKey) as? Bool) ?? true
+        let backgroundAutoRefresh = (defaults.object(forKey: backgroundAutoRefreshKey) as? Bool) ?? true
+        let rawInterval = (defaults.object(forKey: backgroundRefreshIntervalMinutesKey) as? NSNumber)?.intValue
+            ?? defaultBackgroundIntervalMinutes
+        let accelerateNearDeadline = (defaults.object(forKey: accelerateNearDeadlineKey) as? Bool) ?? true
+        let newAssignmentNotifications = (defaults.object(forKey: newAssignmentNotificationsKey) as? Bool) ?? true
+        return CourseAutoSyncConfiguration(
+            refreshOnAppLaunch: refreshOnAppLaunch,
+            backgroundAutoRefreshEnabled: backgroundAutoRefresh,
+            backgroundRefreshIntervalMinutes: normalizedIntervalMinutes(rawInterval),
+            accelerateNearDeadline: accelerateNearDeadline,
+            newAssignmentNotificationsEnabled: newAssignmentNotifications
+        )
+    }
+
+    static func saveConfiguration(_ configuration: CourseAutoSyncConfiguration, defaults: UserDefaults) {
+        defaults.set(configuration.refreshOnAppLaunch, forKey: refreshOnAppLaunchKey)
+        defaults.set(configuration.backgroundAutoRefreshEnabled, forKey: backgroundAutoRefreshKey)
+        defaults.set(
+            normalizedIntervalMinutes(configuration.backgroundRefreshIntervalMinutes),
+            forKey: backgroundRefreshIntervalMinutesKey
+        )
+        defaults.set(configuration.accelerateNearDeadline, forKey: accelerateNearDeadlineKey)
+        defaults.set(configuration.newAssignmentNotificationsEnabled, forKey: newAssignmentNotificationsKey)
+    }
+
+    static func loadLastSuccessfulSyncAt(defaults: UserDefaults) -> Date? {
+        guard let timestamp = defaults.object(forKey: lastSuccessfulSyncAtKey) as? Double,
+              timestamp.isFinite, timestamp > 0
+        else { return nil }
+        return Date(timeIntervalSince1970: timestamp)
+    }
+
+    static func saveLastSuccessfulSyncAt(_ date: Date?, defaults: UserDefaults) {
+        if let date {
+            defaults.set(date.timeIntervalSince1970, forKey: lastSuccessfulSyncAtKey)
+        } else {
+            defaults.removeObject(forKey: lastSuccessfulSyncAtKey)
+        }
+    }
+
+    static func clear(defaults: UserDefaults) {
+        defaults.removeObject(forKey: refreshOnAppLaunchKey)
+        defaults.removeObject(forKey: backgroundAutoRefreshKey)
+        defaults.removeObject(forKey: backgroundRefreshIntervalMinutesKey)
+        defaults.removeObject(forKey: accelerateNearDeadlineKey)
+        defaults.removeObject(forKey: newAssignmentNotificationsKey)
+        defaults.removeObject(forKey: lastSuccessfulSyncAtKey)
+    }
+}
+
+struct CourseAutoSyncConfiguration: Equatable, Sendable {
+    var refreshOnAppLaunch: Bool = true
+    var backgroundAutoRefreshEnabled: Bool = true
+    var backgroundRefreshIntervalMinutes: Int = CourseAutoSyncSettings.defaultBackgroundIntervalMinutes
+    var accelerateNearDeadline: Bool = true
+    var newAssignmentNotificationsEnabled: Bool = true
+}
+
+enum CourseSyncTrigger: String, Equatable, Sendable {
+    case appLaunch
+    case foregroundReturn
+    case coursePageEntry
+    case foregroundTimer
+    case backgroundTimer
+    case networkReconnected
+    case systemWake
+    case manual
+    case iosBackgroundAppRefresh
+
+    var isBackgroundExecution: Bool {
+        switch self {
+        case .backgroundTimer, .iosBackgroundAppRefresh:
+            true
+        case .appLaunch, .foregroundReturn, .coursePageEntry, .foregroundTimer,
+             .networkReconnected, .systemWake, .manual:
+            false
+        }
+    }
+
+    /// Triggers caused by the user entering the app or the course page. They are
+    /// governed by the "refresh when entering the app" setting.
+    var isEntryTrigger: Bool {
+        switch self {
+        case .appLaunch, .foregroundReturn, .coursePageEntry:
+            true
+        case .foregroundTimer, .backgroundTimer, .networkReconnected, .systemWake,
+             .manual, .iosBackgroundAppRefresh:
+            false
+        }
+    }
+
+    var bypassesEntryCooldown: Bool {
+        !isEntryTrigger
+    }
+}
+
+enum CourseSyncSource: String, Equatable, Hashable, Sendable {
+    case teachingCloud
+    case qmplus
+}
+
+enum CourseSyncSourceOutcome: Equatable, Sendable {
+    case synced(fetchedAt: Date)
+    case skipped
+    case networkError(String)
+    case authExpired(String)
+    case requiresMFA(String)
+}
+
+enum CourseSyncSourceState: Equatable, Sendable {
+    case ready
+    case pausedAuthExpired(since: Date, message: String)
+    case pausedMFARequired(since: Date, message: String)
+    case backingOff(retryAfter: Date, failures: Int, message: String)
+
+    var isPausedForAuthentication: Bool {
+        switch self {
+        case .pausedAuthExpired, .pausedMFARequired: true
+        case .ready, .backingOff: false
+        }
+    }
+
+    var requiresMFA: Bool {
+        if case .pausedMFARequired = self { return true }
+        return false
+    }
+
+    var message: String? {
+        switch self {
+        case .ready: nil
+        case let .pausedAuthExpired(_, message),
+             let .pausedMFARequired(_, message),
+             let .backingOff(_, _, message):
+            message
+        }
+    }
+}
+
+enum CourseSyncPolicy {
+    static let foregroundInterval: TimeInterval = 15 * 60
+    static let nearDeadlineInterval: TimeInterval = 10 * 60
+    static let nearDeadlineWindow: TimeInterval = 24 * 60 * 60
+    /// Brief deduplication window for same-transition SwiftUI lifecycle bursts
+    /// (e.g. scene activation + course view appearance) while keeping intentional
+    /// re-entries immediate.
+    static let entryCooldown: TimeInterval = 2
+    static let initialRetryDelay: TimeInterval = 120
+
+    static func hasUpcomingDeadlineWithin24Hours(_ deadlines: [Date], now: Date) -> Bool {
+        deadlines.contains { deadline in
+            let remaining = deadline.timeIntervalSince(now)
+            return remaining > 0 && remaining <= nearDeadlineWindow
+        }
+    }
+
+    static func effectiveInterval(
+        configuration: CourseAutoSyncConfiguration,
+        isForeground: Bool,
+        hasNearDeadline: Bool
+    ) -> TimeInterval? {
+        let baseInterval: TimeInterval
+        if isForeground {
+            baseInterval = foregroundInterval
+        } else {
+            guard configuration.backgroundAutoRefreshEnabled else { return nil }
+            let minutes = CourseAutoSyncSettings.normalizedIntervalMinutes(configuration.backgroundRefreshIntervalMinutes)
+            baseInterval = TimeInterval(minutes * 60)
+        }
+        if configuration.accelerateNearDeadline && hasNearDeadline {
+            return min(baseInterval, nearDeadlineInterval)
+        }
+        return baseInterval
+    }
+
+    static func retryDelay(consecutiveFailures: Int, baseInterval: TimeInterval) -> TimeInterval {
+        let exponent = max(0, min(consecutiveFailures - 1, 4))
+        let delay = initialRetryDelay * pow(2.0, Double(exponent))
+        return min(baseInterval, delay)
+    }
+
+    static func shouldRunSource(
+        state: CourseSyncSourceState,
+        trigger: CourseSyncTrigger,
+        isAppForeground: Bool,
+        now: Date
+    ) -> Bool {
+        if trigger == .manual { return true }
+        let background = trigger.isBackgroundExecution || !isAppForeground
+        switch state {
+        case .ready:
+            return true
+        case .pausedAuthExpired:
+            // Never loop background login attempts after session expiry, but allow
+            // controlled foreground recovery when the user returns to the app.
+            if background { return false }
+            return trigger.isEntryTrigger
+        case .pausedMFARequired:
+            // Preserve ongoing MFA verification; resume only on explicit manual
+            // retry or markAuthenticated().
+            return false
+        case let .backingOff(retryAfter, _, _):
+            if background {
+                return now >= retryAfter
+            }
+            return true
+        }
+    }
+
+    static func classifyTeachingCloudError(_ error: Error) -> CourseSyncSourceOutcome {
+        if error is CredentialSettingsError {
+            return .authExpired(error.localizedDescription)
+        }
+        if let serviceError = error as? CalendarDeadlineError {
+            let text = serviceError.localizedDescription
+            if text.contains("验证码") || text.localizedCaseInsensitiveContains("mfa") {
+                return .requiresMFA(text)
+            }
+            if text.contains("统一认证") || text.contains("票据") || text.contains("密码")
+                || text.contains("令牌") || text.contains("401") || text.contains("403")
+                || text.contains("会话")
+            {
+                return .authExpired(text)
+            }
+            return .networkError(text)
+        }
+        let message = (error as? URLError)?.localizedDescription ?? error.localizedDescription
+        return .networkError(message)
+    }
+
+    static func collectDeadlineDates(
+        cloudItems: [AssignmentDeadlineItem],
+        qmplusSnapshot: QMplusSnapshot?,
+        calendar: Calendar = .shanghai
+    ) -> [Date] {
+        var dates: [Date] = []
+        for item in cloudItems {
+            if let parsed = AssignmentDeadlineParser.parseAssignmentDate(item.deadline) {
+                dates.append(parsed)
+            }
+        }
+        if let snapshot = qmplusSnapshot {
+            let selection = QMplusCourseSelection(snapshot: snapshot, showsOtherTerms: false)
+            for activity in selection.activities {
+                if let raw = activity.dueAt ?? activity.closesAt ?? activity.cutoffAt,
+                   let parsed = QMplusSnapshotPolicy.utcDate(raw)
+                {
+                    dates.append(parsed)
+                }
+            }
+        }
+        return dates
+    }
+
+    static func formattedTimestamp(
+        _ date: Date,
+        now: Date = .now,
+        language: AppLanguage = .simplifiedChinese,
+        calendar: Calendar = .shanghai
+    ) -> String {
+        let timeFormatter = DateFormatter()
+        timeFormatter.calendar = calendar
+        timeFormatter.timeZone = calendar.timeZone
+        timeFormatter.dateFormat = "HH:mm"
+        let time = timeFormatter.string(from: date)
+
+        if calendar.isDate(date, inSameDayAs: now) {
+            return "\(AppLocalization.string("今天", language: language)) \(time)"
+        }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+           calendar.isDate(date, inSameDayAs: tomorrow)
+        {
+            return "\(AppLocalization.string("明天", language: language)) \(time)"
+        }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+           calendar.isDate(date, inSameDayAs: yesterday)
+        {
+            return "\(AppLocalization.string("昨天", language: language)) \(time)"
+        }
+        let fullFormatter = DateFormatter()
+        fullFormatter.calendar = calendar
+        fullFormatter.timeZone = calendar.timeZone
+        fullFormatter.locale = language.locale
+        fullFormatter.dateFormat = language == .simplifiedChinese || language == .traditionalChinese
+            ? "M月d日 HH:mm" : "MMM d HH:mm"
+        return fullFormatter.string(from: date)
+    }
+}
+
+enum CourseSyncBackgroundTask {
+    static let identifier = "com.nemoyu.wheretostudy.course-sync"
+}
+
+@MainActor
+final class CourseSyncScheduler: ObservableObject {
+    @Published private(set) var configuration: CourseAutoSyncConfiguration
+    @Published private(set) var isSyncing = false
+    @Published private(set) var lastSuccessfulSyncAt: Date?
+    @Published private(set) var nextScheduledSyncAt: Date?
+    @Published private(set) var hasNearDeadlineAcceleration = false
+    @Published private(set) var teachingCloudState: CourseSyncSourceState = .ready
+    @Published private(set) var qmplusState: CourseSyncSourceState = .ready
+    @Published private(set) var isSystemSleeping = false
+    @Published private(set) var isAppForeground = true
+
+    private let defaults: UserDefaults
+    private let nowProvider: @Sendable () -> Date
+    private var syncTeachingCloudHandler: (@MainActor (CourseSyncTrigger) async -> CourseSyncSourceOutcome)?
+    private var syncQMplusHandler: (@MainActor (CourseSyncTrigger) async -> CourseSyncSourceOutcome)?
+    private var collectDeadlinesHandler: (@MainActor () async -> [Date])?
+    private var onMFARequiredHandler: (@MainActor (CourseSyncSource, String) -> Void)?
+    private var onScheduleIOSBackgroundRefreshHandler: (@MainActor (Date?) -> Void)?
+
+    private var activeSyncTask: Task<Bool, Never>?
+    private var activeSyncID: UUID?
+    private var activeSyncWasBackground = false
+    private var pendingForegroundTrigger: CourseSyncTrigger?
+    private var activeSyncWaiters: Set<UUID> = []
+    private var generation: UInt64 = 0
+    private var scheduledTimer: Timer?
+    private var lastEntryTriggerFinishedAt: Date?
+    private var didNotifyMFAForEpisode: Set<CourseSyncSource> = []
+    private var cachedDeadlines: [Date] = []
+
+    private var pathMonitor: NWPathMonitor?
+    private var lastNetworkSatisfied: Bool?
+    #if os(macOS)
+    private var sleepObserver: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
+    private var appActiveObserver: NSObjectProtocol?
+    private var appResignObserver: NSObjectProtocol?
+    #endif
+
+    init(
+        defaults: UserDefaults = .standard,
+        nowProvider: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.defaults = defaults
+        self.nowProvider = nowProvider
+        self.configuration = CourseAutoSyncSettings.loadConfiguration(defaults: defaults)
+        self.lastSuccessfulSyncAt = CourseAutoSyncSettings.loadLastSuccessfulSyncAt(defaults: defaults)
+    }
+
+    func configureHandlers(
+        syncTeachingCloud: @escaping @MainActor (CourseSyncTrigger) async -> CourseSyncSourceOutcome,
+        syncQMplus: @escaping @MainActor (CourseSyncTrigger) async -> CourseSyncSourceOutcome,
+        collectDeadlines: @escaping @MainActor () async -> [Date],
+        onMFARequired: @escaping @MainActor (CourseSyncSource, String) -> Void,
+        onScheduleIOSBackgroundRefresh: @escaping @MainActor (Date?) -> Void = { _ in }
+    ) {
+        syncTeachingCloudHandler = syncTeachingCloud
+        syncQMplusHandler = syncQMplus
+        collectDeadlinesHandler = collectDeadlines
+        onMFARequiredHandler = onMFARequired
+        onScheduleIOSBackgroundRefreshHandler = onScheduleIOSBackgroundRefresh
+        rescheduleTimer()
+    }
+
+    func startPlatformObservers() {
+        startNetworkMonitor()
+        #if os(macOS)
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        if sleepObserver == nil {
+            sleepObserver = workspaceCenter.addObserver(
+                forName: NSWorkspace.willSleepNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.handleSystemWillSleep() }
+            }
+        }
+        if wakeObserver == nil {
+            wakeObserver = workspaceCenter.addObserver(
+                forName: NSWorkspace.didWakeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.handleSystemDidWake() }
+            }
+        }
+        let appCenter = NotificationCenter.default
+        if appActiveObserver == nil {
+            appActiveObserver = appCenter.addObserver(
+                forName: NSApplication.didBecomeActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.handleForegroundStateChanged(isForeground: true) }
+            }
+        }
+        if appResignObserver == nil {
+            appResignObserver = appCenter.addObserver(
+                forName: NSApplication.didResignActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.handleForegroundStateChanged(isForeground: false) }
+            }
+        }
+        isAppForeground = NSApp?.isActive ?? true
+        #endif
+        rescheduleTimer()
+    }
+
+    func stopPlatformObservers() {
+        scheduledTimer?.invalidate()
+        scheduledTimer = nil
+        pathMonitor?.cancel()
+        pathMonitor = nil
+        #if os(macOS)
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        if let sleepObserver { workspaceCenter.removeObserver(sleepObserver); self.sleepObserver = nil }
+        if let wakeObserver { workspaceCenter.removeObserver(wakeObserver); self.wakeObserver = nil }
+        let appCenter = NotificationCenter.default
+        if let appActiveObserver { appCenter.removeObserver(appActiveObserver); self.appActiveObserver = nil }
+        if let appResignObserver { appCenter.removeObserver(appResignObserver); self.appResignObserver = nil }
+        #endif
+    }
+
+    func updateConfiguration(_ mutate: (inout CourseAutoSyncConfiguration) -> Void) {
+        var next = configuration
+        mutate(&next)
+        next.backgroundRefreshIntervalMinutes = CourseAutoSyncSettings.normalizedIntervalMinutes(
+            next.backgroundRefreshIntervalMinutes
+        )
+        guard next != configuration else { return }
+        configuration = next
+        CourseAutoSyncSettings.saveConfiguration(next, defaults: defaults)
+        rescheduleTimer()
+    }
+
+    func resetAllState() {
+        generation &+= 1
+        activeSyncTask?.cancel()
+        activeSyncTask = nil
+        activeSyncID = nil
+        activeSyncWasBackground = false
+        pendingForegroundTrigger = nil
+        activeSyncWaiters.removeAll()
+        isSyncing = false
+        scheduledTimer?.invalidate()
+        scheduledTimer = nil
+        CourseAutoSyncSettings.clear(defaults: defaults)
+        configuration = CourseAutoSyncSettings.loadConfiguration(defaults: defaults)
+        lastSuccessfulSyncAt = nil
+        nextScheduledSyncAt = nil
+        hasNearDeadlineAcceleration = false
+        teachingCloudState = .ready
+        qmplusState = .ready
+        didNotifyMFAForEpisode.removeAll()
+        cachedDeadlines = []
+        lastEntryTriggerFinishedAt = nil
+    }
+
+    func markAuthenticated(_ source: CourseSyncSource) {
+        switch source {
+        case .teachingCloud:
+            teachingCloudState = .ready
+        case .qmplus:
+            qmplusState = .ready
+        }
+        didNotifyMFAForEpisode.remove(source)
+        rescheduleTimer()
+    }
+
+    func recordExternalSyncSuccess(for source: CourseSyncSource) {
+        let runGeneration = generation
+        let now = nowProvider()
+        switch source {
+        case .teachingCloud:
+            teachingCloudState = .ready
+        case .qmplus:
+            qmplusState = .ready
+        }
+        didNotifyMFAForEpisode.remove(source)
+        lastSuccessfulSyncAt = now
+        CourseAutoSyncSettings.saveLastSuccessfulSyncAt(now, defaults: defaults)
+        Task { @MainActor [weak self] in
+            guard let self, self.generation == runGeneration else { return }
+            if let collectDeadlinesHandler = self.collectDeadlinesHandler {
+                let deadlines = await collectDeadlinesHandler()
+                guard self.generation == runGeneration else { return }
+                self.cachedDeadlines = deadlines
+            }
+            self.rescheduleTimer()
+        }
+    }
+
+    func handleForegroundStateChanged(isForeground: Bool) {
+        let wasForeground = isAppForeground
+        isAppForeground = isForeground
+        if isForeground && !wasForeground {
+            Task { @MainActor [weak self] in
+                await self?.triggerSync(.foregroundReturn)
+            }
+        } else if !isForeground && wasForeground {
+            if pendingForegroundTrigger != .manual {
+                pendingForegroundTrigger = nil
+            }
+            rescheduleTimer()
+            #if os(iOS)
+            onScheduleIOSBackgroundRefreshHandler?(nextScheduledSyncAt)
+            #endif
+        } else {
+            rescheduleTimer()
+        }
+    }
+
+    func handleSystemWillSleep() {
+        isSystemSleeping = true
+        scheduledTimer?.invalidate()
+        scheduledTimer = nil
+        nextScheduledSyncAt = nil
+        activeSyncTask?.cancel()
+    }
+
+    func handleSystemDidWake() {
+        isSystemSleeping = false
+        Task { @MainActor [weak self] in
+            await self?.triggerSync(.systemWake)
+        }
+    }
+
+    func handleNetworkStatusChanged(isSatisfied: Bool) {
+        let previous = lastNetworkSatisfied
+        lastNetworkSatisfied = isSatisfied
+        if previous == false && isSatisfied {
+            Task { @MainActor [weak self] in
+                await self?.triggerSync(.networkReconnected)
+            }
+        }
+    }
+
+    @discardableResult
+    func triggerSync(_ trigger: CourseSyncTrigger) async -> Bool {
+        if isSystemSleeping { return false }
+        if trigger.isEntryTrigger && (!configuration.refreshOnAppLaunch || !isAppForeground) {
+            rescheduleTimer()
+            return false
+        }
+        let requiresBackgroundPermission = trigger.isBackgroundExecution
+            || (!isAppForeground && (trigger == .networkReconnected || trigger == .systemWake))
+        if requiresBackgroundPermission && !configuration.backgroundAutoRefreshEnabled {
+            rescheduleTimer()
+            return false
+        }
+        // Single-flight: only one sync task may run at a time.
+        if let existing = activeSyncTask, let flightID = activeSyncID {
+            let qualifiesForForegroundFollowUp = trigger == .manual
+                || (isAppForeground && !trigger.isBackgroundExecution && activeSyncWasBackground)
+            if qualifiesForForegroundFollowUp {
+                if pendingForegroundTrigger != .manual {
+                    pendingForegroundTrigger = trigger
+                }
+            }
+            return await awaitFlight(existing, flightID: flightID)
+        }
+        let now = nowProvider()
+        let needsForegroundAuthRecovery = trigger.isEntryTrigger
+            && isAppForeground
+            && (isAuthExpired(teachingCloudState) || isAuthExpired(qmplusState))
+        if !trigger.bypassesEntryCooldown,
+           !needsForegroundAuthRecovery,
+           let lastFinished = lastEntryTriggerFinishedAt,
+           now.timeIntervalSince(lastFinished) < CourseSyncPolicy.entryCooldown
+        {
+            rescheduleTimer()
+            return false
+        }
+
+        let runGeneration = generation
+        let flightID = UUID()
+        let task = Task<Bool, Never> { @MainActor [weak self] in
+            guard let self else { return false }
+            return await self.executeSync(trigger: trigger, runGeneration: runGeneration)
+        }
+        activeSyncTask = task
+        activeSyncID = flightID
+        activeSyncWasBackground = trigger.isBackgroundExecution || !isAppForeground
+        activeSyncWaiters.removeAll()
+        isSyncing = true
+
+        let succeeded = await awaitFlight(task, flightID: flightID)
+        if activeSyncID == flightID {
+            activeSyncTask = nil
+            activeSyncID = nil
+            activeSyncWasBackground = false
+            activeSyncWaiters.removeAll()
+            isSyncing = false
+        }
+        if generation == runGeneration, let followUp = pendingForegroundTrigger {
+            pendingForegroundTrigger = nil
+            if followUp == .manual || isAppForeground {
+                // Launch the foreground follow-up in an independent Task so an
+                // expiring background task can complete immediately without
+                // cancelling the foreground refresh.
+                Task { @MainActor [weak self] in
+                    guard let self, self.generation == runGeneration else { return }
+                    guard followUp == .manual || self.isAppForeground else {
+                        self.rescheduleTimer()
+                        return
+                    }
+                    await self.triggerSync(followUp)
+                }
+                return succeeded
+            }
+        }
+        if generation == runGeneration {
+            rescheduleTimer()
+        }
+        return succeeded
+    }
+
+    private func awaitFlight(_ task: Task<Bool, Never>, flightID: UUID) async -> Bool {
+        let waiterID = UUID()
+        if activeSyncID == flightID {
+            activeSyncWaiters.insert(waiterID)
+        }
+        defer {
+            if activeSyncID == flightID {
+                activeSyncWaiters.remove(waiterID)
+            }
+        }
+        return await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                guard let self, self.activeSyncID == flightID else { return }
+                self.activeSyncWaiters.remove(waiterID)
+                // Cancel the underlying flight only when no other caller (e.g. a
+                // shared foreground surface) is still awaiting it.
+                if self.activeSyncWaiters.isEmpty {
+                    self.activeSyncTask?.cancel()
+                }
+            }
+        }
+    }
+
+    func updateCachedDeadlines(_ deadlines: [Date]) {
+        cachedDeadlines = deadlines
+        let now = nowProvider()
+        hasNearDeadlineAcceleration = configuration.accelerateNearDeadline
+            && CourseSyncPolicy.hasUpcomingDeadlineWithin24Hours(deadlines, now: now)
+        rescheduleTimer()
+    }
+
+    private func executeSync(trigger: CourseSyncTrigger, runGeneration: UInt64) async -> Bool {
+        let now = nowProvider()
+        var anySynced = false
+
+        if let syncTeachingCloudHandler,
+           CourseSyncPolicy.shouldRunSource(
+               state: teachingCloudState,
+               trigger: trigger,
+               isAppForeground: isAppForeground,
+               now: now
+           )
+        {
+            let outcome = await syncTeachingCloudHandler(trigger)
+            guard generation == runGeneration else { return false }
+            if applyOutcome(outcome, for: .teachingCloud, now: nowProvider()) {
+                anySynced = true
+            }
+        }
+
+        guard !Task.isCancelled, generation == runGeneration else { return false }
+
+        // On iOS, QMplus only runs for foreground triggers while the app is active;
+        // background tasks (and any background network reconnection) refresh Teaching Cloud only.
+        #if os(iOS)
+        let allowQMplusForPlatform = isAppForeground && !trigger.isBackgroundExecution
+        #else
+        let allowQMplusForPlatform = trigger != .iosBackgroundAppRefresh
+            && (isAppForeground || configuration.backgroundAutoRefreshEnabled || trigger == .manual)
+        #endif
+        if allowQMplusForPlatform,
+           let syncQMplusHandler,
+           CourseSyncPolicy.shouldRunSource(
+               state: qmplusState,
+               trigger: trigger,
+               isAppForeground: isAppForeground,
+               now: nowProvider()
+           )
+        {
+            let outcome = await syncQMplusHandler(trigger)
+            guard generation == runGeneration else { return false }
+            if applyOutcome(outcome, for: .qmplus, now: nowProvider()) {
+                anySynced = true
+            }
+        }
+
+        guard !Task.isCancelled, generation == runGeneration else { return false }
+
+        if let collectDeadlinesHandler {
+            let deadlines = await collectDeadlinesHandler()
+            guard generation == runGeneration else { return false }
+            cachedDeadlines = deadlines
+        }
+        let finishedAt = nowProvider()
+        if trigger.isEntryTrigger {
+            lastEntryTriggerFinishedAt = finishedAt
+        }
+        hasNearDeadlineAcceleration = configuration.accelerateNearDeadline
+            && CourseSyncPolicy.hasUpcomingDeadlineWithin24Hours(cachedDeadlines, now: finishedAt)
+
+        if anySynced {
+            lastSuccessfulSyncAt = finishedAt
+            CourseAutoSyncSettings.saveLastSuccessfulSyncAt(finishedAt, defaults: defaults)
+        }
+        return anySynced
+    }
+
+    @discardableResult
+    private func applyOutcome(
+        _ outcome: CourseSyncSourceOutcome,
+        for source: CourseSyncSource,
+        now: Date
+    ) -> Bool {
+        switch outcome {
+        case .synced:
+            setState(.ready, for: source)
+            didNotifyMFAForEpisode.remove(source)
+            return true
+        case .skipped:
+            return false
+        case let .authExpired(message):
+            setState(.pausedAuthExpired(since: now, message: message), for: source)
+            return false
+        case let .requiresMFA(message):
+            setState(.pausedMFARequired(since: now, message: message), for: source)
+            if didNotifyMFAForEpisode.insert(source).inserted {
+                onMFARequiredHandler?(source, message)
+            }
+            return false
+        case let .networkError(message):
+            let previousFailures: Int
+            if case let .backingOff(_, failures, _) = state(for: source) {
+                previousFailures = failures
+            } else {
+                previousFailures = 0
+            }
+            let nextFailures = previousFailures + 1
+            let baseInterval = CourseSyncPolicy.effectiveInterval(
+                configuration: configuration,
+                isForeground: isAppForeground,
+                hasNearDeadline: hasNearDeadlineAcceleration
+            ) ?? CourseSyncPolicy.foregroundInterval
+            let delay = CourseSyncPolicy.retryDelay(consecutiveFailures: nextFailures, baseInterval: baseInterval)
+            setState(
+                .backingOff(retryAfter: now.addingTimeInterval(delay), failures: nextFailures, message: message),
+                for: source
+            )
+            return false
+        }
+    }
+
+    private func isAuthExpired(_ state: CourseSyncSourceState) -> Bool {
+        if case .pausedAuthExpired = state { return true }
+        return false
+    }
+
+    private func state(for source: CourseSyncSource) -> CourseSyncSourceState {
+        switch source {
+        case .teachingCloud: teachingCloudState
+        case .qmplus: qmplusState
+        }
+    }
+
+    private func setState(_ newState: CourseSyncSourceState, for source: CourseSyncSource) {
+        switch source {
+        case .teachingCloud: teachingCloudState = newState
+        case .qmplus: qmplusState = newState
+        }
+    }
+
+    private func rescheduleTimer() {
+        scheduledTimer?.invalidate()
+        scheduledTimer = nil
+
+        guard !isSystemSleeping else {
+            nextScheduledSyncAt = nil
+            return
+        }
+
+        let now = nowProvider()
+        hasNearDeadlineAcceleration = configuration.accelerateNearDeadline
+            && CourseSyncPolicy.hasUpcomingDeadlineWithin24Hours(cachedDeadlines, now: now)
+
+        // If every configured source is paused for authentication in background,
+        // do not schedule background timers until foreground re-auth.
+        if !isAppForeground && teachingCloudState.isPausedForAuthentication && qmplusState.isPausedForAuthentication {
+            nextScheduledSyncAt = nil
+            #if os(iOS)
+            onScheduleIOSBackgroundRefreshHandler?(nil)
+            #endif
+            return
+        }
+
+        guard let baseInterval = CourseSyncPolicy.effectiveInterval(
+            configuration: configuration,
+            isForeground: isAppForeground,
+            hasNearDeadline: hasNearDeadlineAcceleration
+        ) else {
+            nextScheduledSyncAt = nil
+            #if os(iOS)
+            onScheduleIOSBackgroundRefreshHandler?(nil)
+            #endif
+            return
+        }
+
+        // If a source is backing off with a shorter retry delay, honor it.
+        var interval = baseInterval
+        for sourceState in [teachingCloudState, qmplusState] {
+            if case let .backingOff(retryAfter, _, _) = sourceState {
+                let remaining = max(15, retryAfter.timeIntervalSince(now))
+                interval = min(interval, remaining)
+            }
+        }
+
+        let targetDate = now.addingTimeInterval(interval)
+        nextScheduledSyncAt = targetDate
+
+        #if os(iOS)
+        if !isAppForeground {
+            onScheduleIOSBackgroundRefreshHandler?(targetDate)
+            return
+        }
+        #endif
+
+        let trigger: CourseSyncTrigger = isAppForeground ? .foregroundTimer : .backgroundTimer
+        let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                await self?.triggerSync(trigger)
+            }
+        }
+        // Allow macOS App Nap / energy coalescing while staying responsive.
+        timer.tolerance = max(15, interval * 0.1)
+        RunLoop.main.add(timer, forMode: .common)
+        scheduledTimer = timer
+    }
+
+    private func startNetworkMonitor() {
+        guard pathMonitor == nil else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let satisfied = path.status == .satisfied
+            Task { @MainActor [weak self] in
+                self?.handleNetworkStatusChanged(isSatisfied: satisfied)
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "com.nemoyu.wheretostudy.course-sync.network"))
+        pathMonitor = monitor
+    }
+}

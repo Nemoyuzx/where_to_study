@@ -1852,7 +1852,7 @@ enum AssignmentDeadlineParser {
         }
     }
 
-    private static func parseAssignmentDate(_ value: String) -> Date? {
+    static func parseAssignmentDate(_ value: String) -> Date? {
         if let date = PublicDeadlineClientDateBridge.parseISO8601(value) { return date }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")

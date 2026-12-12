@@ -209,6 +209,7 @@ final class AppModel: ObservableObject {
     let navigation = PrimaryNavigationState()
     let gradeStore: GradeQueryStore
     let qmplus: QMplusStore
+    let courseSync: CourseSyncScheduler
     @Published private(set) var colorTheme: ColorThemeConfiguration
     @Published var account = "" {
         didSet {
@@ -354,6 +355,7 @@ final class AppModel: ObservableObject {
         gradeStore = GradeQueryStore(client: gradeClient)
         qmplus = QMplusStore(defaults: defaults, allowsCredentialStorage: !runtimeMode.isSample
             && !AppLaunchConfiguration.isXCTestRunning && !AppLaunchConfiguration.isUITesting && !AppLaunchConfiguration.isReviewDemo)
+        courseSync = CourseSyncScheduler(defaults: defaults, nowProvider: now)
         self.classroomStore = classroomStore
         self.classroomClient = classroomClient
         self.holidayStore = holidayStore
@@ -429,9 +431,83 @@ final class AppModel: ObservableObject {
             favoriteDeadlines = Self.loadFavoriteDeadlines(defaults: defaults)
         }
         qmplus.setFeatureEnabled(qmplusEnabled)
+        configureCourseSync()
         loadCredentials()
         loadCourseDeletions()
         loadInitialLocalData()
+    }
+
+    private func configureCourseSync() {
+        qmplus.onSynchronizationSucceeded = { [weak self] in
+            self?.courseSync.recordExternalSyncSuccess(for: .qmplus)
+        }
+        courseSync.configureHandlers(
+            syncTeachingCloud: { [weak self] trigger in
+                guard let self, !self.isSampleMode, self.hasSavedPassword else {
+                    return .skipped
+                }
+                let force = trigger != .appLaunch
+                do {
+                    // fetchAssignmentResult already refreshes current courses via accountWideItems().
+                    let result = try await UCloudAssignmentClient.shared.fetchAssignmentResult(force: force)
+                    if result.partial || result.retainingPrevious {
+                        return .networkError("教学云同步不完整，将稍后重试。")
+                    }
+                    let fetchedAt = QMplusSnapshotPolicy.utcDate(result.fetchedAt) ?? self.now()
+                    return .synced(fetchedAt: fetchedAt)
+                } catch is CancellationError {
+                    return .skipped
+                } catch {
+                    return CourseSyncPolicy.classifyTeachingCloudError(error)
+                }
+            },
+            syncQMplus: { [weak self] trigger in
+                guard let self, !self.isSampleMode, self.qmplusEnabled else {
+                    return .skipped
+                }
+                if !trigger.isBackgroundExecution && self.courseSync.isAppForeground {
+                    return await self.qmplus.performForegroundRefresh(sampleMode: false, canStart: { [weak self] in
+                        guard let self else { return false }
+                        return !self.isSampleMode && self.qmplusEnabled && self.courseSync.isAppForeground
+                    })
+                }
+                return await self.qmplus.performPassiveBackgroundSync(sampleMode: false)
+            },
+            collectDeadlines: { [weak self] in
+                guard let self, !self.isSampleMode else { return [] }
+                let cloudItems = (try? await UCloudAssignmentClient.shared.cachedAssignmentResult()?.items) ?? []
+                return CourseSyncPolicy.collectDeadlineDates(
+                    cloudItems: cloudItems,
+                    qmplusSnapshot: self.qmplusEnabled ? self.qmplus.snapshot : nil
+                )
+            },
+            onMFARequired: { [weak self] source, _ in
+                guard let self, !self.isSampleMode else { return }
+                CourseSyncSystemNotifier.postMFARequired(source: source, defaults: self.defaults)
+            },
+            onScheduleIOSBackgroundRefresh: { earliestBeginDate in
+                #if os(iOS)
+                IOSBackgroundCourseSyncCoordinator.shared.scheduleRefresh(earliestBeginDate: earliestBeginDate)
+                #else
+                _ = earliestBeginDate
+                #endif
+            }
+        )
+        #if os(iOS)
+        if !AppLaunchConfiguration.isXCTestRunning && !AppLaunchConfiguration.isUITesting && !runtimeMode.isSample {
+            IOSBackgroundCourseSyncCoordinator.shared.attach(scheduler: courseSync)
+        }
+        #endif
+        if !AppLaunchConfiguration.isXCTestRunning && !AppLaunchConfiguration.isUITesting && !runtimeMode.isSample {
+            courseSync.startPlatformObservers()
+        }
+    }
+
+    func refreshCoursesAndAssignmentsNow() {
+        guard !isSampleMode else { return }
+        Task { @MainActor [weak self] in
+            await self?.courseSync.triggerSync(.manual)
+        }
     }
 
     var selectedCampusName: String {
@@ -839,6 +915,7 @@ final class AppModel: ObservableObject {
                 gradeStore.reset()
                 updateSavedCredentialState(credentials)
                 assignmentCredentialRevision &+= 1
+                courseSync.markAuthenticated(.teachingCloud)
             case .clear:
                 try CourseBusinessCacheStorage.shared.mutateUCloudCredentials {
                     try credentialStore.clear()
@@ -848,6 +925,7 @@ final class AppModel: ObservableObject {
                 gradeStore.reset()
                 updateSavedCredentialState(nil)
                 assignmentCredentialRevision &+= 1
+                courseSync.markAuthenticated(.teachingCloud)
             }
             let credentialsBecameAvailable = !hadStoredPassword && hasSavedPassword
             if accountChanged || credentialsBecameAvailable {
@@ -1243,6 +1321,7 @@ final class AppModel: ObservableObject {
             return
         }
         invalidatePendingOperations()
+        courseSync.resetAllState()
         setQMplusEnabled(false)
         qmplus.disconnect()
         if !qmplus.credentialAuthorization.removalNeedsAttention {
