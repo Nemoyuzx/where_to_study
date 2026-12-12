@@ -13,7 +13,7 @@ import { withoutLocalGitEnvironment } from '../scripts/security-preflight.mjs';
 const localGitNames = execFileSync('git', ['rev-parse', '--local-env-vars'], { encoding: 'utf8' }).trim().split(/\r?\n/);
 const fixtureEnvironment = withoutLocalGitEnvironment(process.env, localGitNames);
 
-const scan = code => analyzeRustTestCredentials(`#[cfg(test)] mod tests {\n${code}\n}`);
+const scan = (code, file) => analyzeRustTestCredentials(`#[cfg(test)] mod tests {\n${code}\n}`, file);
 const helper = `fn temporary_password(label: &str) -> String {
  static SEED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
  let seed = SEED.get_or_init(|| {
@@ -72,6 +72,21 @@ test('factory arguments are split at their actual nesting level', () => {
   assert.deepEqual(scan('fixture_credentials("fixed-account", "");'), []);
   assert.equal(scan('fixture_credentials(dynamic("x", "y"), Some(String::from("fixed")));').length, 1);
   assert.equal(scan('fixture_request(\nSome(("fixed").into())\n);').length, 1);
+});
+test('session cache tests reject fixed password arguments', () => {
+  const calls = [
+    ['lib', 'sessions.run_at(epoch, "account"', '&String::from("fixed")'],
+    ['classrooms', 'sessions.run("account"', 'r#"fixed"#'],
+    ['session_cache', 'cache.run_at(cache.epoch(), "account"', '"fixed"'],
+  ];
+  for (const [name, call, literal] of calls) {
+    const file = `src-tauri/src/${name}.rs`;
+    const analyze = password => scan(`${helper}\n${call}, ${password}, login, request);`, file);
+    const findings = analyze(literal);
+    assert.deepEqual(findings.map(finding => finding.rule), ['TEST_CREDENTIAL_ARGUMENT']);
+    assert.deepEqual(analyze('&temporary_password("label")'), []);
+  }
+  assert.deepEqual(scan(`${helper}\nworker.run("task", "fixed");`, 'src-tauri/src/lib.rs'), []);
 });
 test('temporary_password requires random process salt that reaches the returned fixture', () => {
   assert.deepEqual(scan(helper), []);

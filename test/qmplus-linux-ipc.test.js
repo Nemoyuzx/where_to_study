@@ -10,9 +10,9 @@ const readRaw=path=>readFileSync(new URL(`../${path}`,import.meta.url),'utf8')
 const read=path=>readRaw(path).replace(/\r\n/g,'\n')
 const source=read('src-tauri/src/qmplus_linux_ipc.rs')
 // Exact test-only upstream sources, with their original dual-license notices:
-// https://github.com/tauri-apps/tauri/tree/tauri-v2.12.1/crates/tauri/scripts
-const upstreamIpc=readRaw('test/fixtures/tauri-2.12.1/ipc.js')
-const upstreamCore=readRaw('test/fixtures/tauri-2.12.1/core.js')
+// https://github.com/tauri-apps/tauri/tree/tauri-v2.12.7/crates/tauri/scripts
+const upstreamIpc=readRaw('test/fixtures/tauri-2.12.7/ipc.js')
+const upstreamCore=readRaw('test/fixtures/tauri-2.12.7/core.js')
 const raw=name=>source.match(new RegExp(`const ${name}: &str = r#"([\\s\\S]*?)"#;`))[1]
 const stock=raw('STOCK_IPC_SCRIPT'),serializer=raw('STOCK_PROCESS_IPC_MESSAGE'),dispatch=raw('QMPLUS_DISPATCH')
 const hash=value=>createHash('sha256').update(value).digest('hex')
@@ -116,7 +116,7 @@ const normalise=value=>JSON.stringify(value,(_key,item)=>Object.prototype.toStri
 
 test('Git pins IPC source and upstream fixture bytes to LF on every checkout',()=>{
   const attributes=read('.gitattributes').split('\n').map(line=>line.trim())
-  for(const path of ['src-tauri/src/qmplus_linux_ipc.rs','test/fixtures/tauri-2.12.1/ipc.js','test/fixtures/tauri-2.12.1/core.js']) {
+  for(const path of ['src-tauri/src/qmplus_linux_ipc.rs','test/fixtures/tauri-2.12.7/ipc.js','test/fixtures/tauri-2.12.7/core.js']) {
     assert.ok(attributes.includes(`${path} text eol=lf`),path)
     assert.equal(readRaw(path).includes('\r'),false,path)
   }
@@ -171,12 +171,12 @@ test('Linux startup installs the scoped transport before building the applicatio
   assert.ok(run.indexOf('qmplus_linux_ipc::configure(builder)')<run.indexOf('.build(tauri::generate_context!())'))
 })
 
-test('the stock IPC and serializer copies are exact Tauri 2.12.1 bytes',()=>{
+test('the stock IPC and serializer copies are exact Tauri 2.12.7 bytes',()=>{
   assert.equal(hash(stock),'68ae690606006f733bde75dd8bb6748464954a22c7e83914a93b1abc221d7072')
   assert.equal(hash(serializer),'d51917f89e4d3d318d63f1f4f5a7ac7ea1399a5b85c81a840c4d606597f29132')
   assert.equal(hash(upstreamIpc),'3e3766fc90efa68003096cbf0a07c6a00cb31c5756d55b5a68ebbfd2930c4865')
   assert.equal(hash(upstreamCore),'71056442a732cca1f03572ccae96d68e16104c3a591c64de9618cd304e063070')
-  assert.deepEqual([...read('src-tauri/Cargo.lock').matchAll(/name = "tauri"\nversion = "([^"]+)"/g)].map(match=>match[1]),['2.12.1'])
+  assert.deepEqual([...read('src-tauri/Cargo.lock').matchAll(/name = "tauri"\nversion = "([^"]+)"/g)].map(match=>match[1]),['2.12.7'])
   assert.equal(stock.split('function sendIpcMessage(message) {').length,2)
   assert.match(source,/builder\.invoke_system\(initialization_script\(\)\)/)
   assert.match(source,/replace\("__TEMPLATE_invoke_key__", "__INVOKE_KEY__"\)/)

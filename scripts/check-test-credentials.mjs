@@ -4,7 +4,12 @@ import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const helperPaths = new Set(['classrooms', 'lib', 'session_cache', 'settings_store'].map(name => `src-tauri/src/${name}.rs`));
+const sessionCacheReceivers = new Map([
+  ['src-tauri/src/classrooms.rs', 'sessions'],
+  ['src-tauri/src/lib.rs', 'sessions'],
+  ['src-tauri/src/session_cache.rs', 'cache'],
+]);
+const helperPaths = new Set([...sessionCacheReceivers.keys(), 'src-tauri/src/settings_store.rs']);
 export function isSafeTrackedRustPath(value) {
   return typeof value === 'string' && value.endsWith('.rs') && !/[\\:\x00-\x1f\x7f]/u.test(value) && !path.posix.isAbsolute(value) && value.split('/').every(part => part && part !== '.' && part !== '..');
 }
@@ -120,6 +125,7 @@ function validHelper(body) {
 }
 export function analyzeRustTestCredentials(source, file = 'fixture.rs') {
   const tokens = lex(source); const findings = []; const seen = new Set(); const helpers = new Set();
+  const sessionCacheReceiver = sessionCacheReceivers.get(file);
   const report = (token, rule) => {
     const line = source.slice(0, token?.start ?? 0).split('\n').length;
     const key = `${line}:${rule}`;
@@ -149,6 +155,13 @@ export function analyzeRustTestCredentials(source, file = 'fixture.rs') {
       if (['fixture_credentials', 'fixture_request'].includes(token.value) && tokens[i - 1]?.value !== 'fn' && tokens[i + 1]?.value === '(') {
         const args = split(tokens, i + 2, matching(tokens, i + 1));
         if (fixedValue(args[token.value === 'fixture_credentials' ? 1 : 0] ?? [])) report(token, 'TEST_CREDENTIAL_FACTORY');
+      }
+      if (sessionCacheReceiver && tokens[i - 2]?.value === sessionCacheReceiver &&
+          tokens[i - 1]?.value === '.' && token.kind === 'id' &&
+          ['run', 'run_at'].includes(token.value) && tokens[i + 1]?.value === '(') {
+        const args = split(tokens, i + 2, matching(tokens, i + 1));
+        const password = args[token.value === 'run_at' ? 2 : 1] ?? [];
+        if (fixedValue(password)) report(password[0], 'TEST_CREDENTIAL_ARGUMENT');
       }
     }
   }
