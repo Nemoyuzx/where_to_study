@@ -239,6 +239,14 @@ test('QM details directly provide completed assignments and Quiz windows without
   assert.ok(calls.every(c=>!new URL(c.url).pathname.includes('calendar')))
   assert.ok(calls.filter(c=>c.options.method==='POST').every(c=>['core_course_get_enrolled_courses_by_timeline_classification','core_courseformat_get_state'].includes(JSON.parse(c.options.body)[0].methodname)))
 })
+test('QM course labels discard markup and unmatched delimiters before redaction',async()=>{
+  const ctx=page({fetch:async()=>response({courses:[
+    {id:23,fullname:'<b>BBC6521</b> Project <unfinished',shortname:'A>B <i>test</i> ses<b></b>skey=fixture'}
+  ],nextoffset:0})})
+  const snapshot=await ctx.WTSQmSync()
+  assert.equal(snapshot.courses[0].name,'BBC6521 Project unfinished')
+  assert.equal(snapshot.courses[0].short_name,'AB test [redacted]')
+})
 test('BBC courses without a year use course dates and only confirmed current courses load activities',async()=>{
   const now=Date.parse('2026-10-03T10:00:00Z')
   const requests=[]

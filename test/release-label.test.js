@@ -19,11 +19,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const validationScript = path.join(root, "scripts", "package-validation.sh");
 
 function validateReleaseLabel(label, script = validationScript) {
-  execFileSync(
-    "bash",
-    ["-c", 'source "$1"; validate_release_label "$2"', "validate", script, label],
-    { stdio: "pipe" },
-  );
+  // Read the test script by path in Node. Bash only receives the label as data.
+  execFileSync("bash", ["-s", "--", label], {
+    input: readFileSync(script, "utf8").replace(/\r\n/g, "\n") + '\nvalidate_release_label "$1"\n',
+    stdio: "pipe",
+  });
 }
 
 test("release labels accept stable and unnumbered alpha versions", () => {
