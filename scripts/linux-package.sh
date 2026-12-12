@@ -122,19 +122,19 @@ validate_extracted_bundle() {
 DEB_PATH="${LINUX_DEB_PATH:-$(require_single_artifact "$BUNDLE_DIR/deb" '*.deb' 'Debian package')}"
 APPIMAGE_PATH="${LINUX_APPIMAGE_PATH:-$(require_single_artifact "$BUNDLE_DIR/appimage" '*.AppImage' 'AppImage')}"
 
-# Official release asset IDs and SHA-256 metadata checked on 2026-10-06.
+# Official 2026-12-01 release assets verified against GitHub SHA-256 on 2026-12-12.
 # Upstream continuous assets can be replaced; every downloaded or cached tool
 # must still match its pinned digest before execution.
 case "$RELEASE_ARCHITECTURE" in
   x86_64)
     APPIMAGE_TOOL_ARCH="x86_64"
-    APPIMAGE_TOOL_ASSET_ID="602435573"
-    APPIMAGE_TOOL_SHA256="49d6a17160675a6bd1781699aae6bdf7692d98552e02a3671d2183d10547842e"
+    APPIMAGE_TOOL_ASSET_ID="817812036"
+    APPIMAGE_TOOL_SHA256="31e9f25d8f6169cd27cf443facf36232f95a47dd890b007adcda375cacc1b098"
     ;;
   aarch64)
     APPIMAGE_TOOL_ARCH="aarch64"
-    APPIMAGE_TOOL_ASSET_ID="602435012"
-    APPIMAGE_TOOL_SHA256="518f4b49a561c157b23fd1ba4e857b8fa2271a038ac711bdedab6f018acbe7e5"
+    APPIMAGE_TOOL_ASSET_ID="817810337"
+    APPIMAGE_TOOL_SHA256="158b3310cc30fbebd934accc0d14a4975125882ad45a52623b7d8bccb0be7d7d"
     ;;
 esac
 

@@ -71,7 +71,7 @@
     <string name="qmplus_hide_other_courses">"その他／学期未確認の授業（%1$d）を折りたたむ ⌃"</string>
     <string name="qmplus_loading">"授業を読み込み中…"</string>
     <string name="qmplus_local_data_clear_pending">"ローカルの業務データを消去しました。QMplusウェブセッションを非同期で消去中です。完了するまで再接続できません。"</string>
-    <string name="qmplus_no_courses">"今学期のEBU授業はありません。"</string>
+    <string name="qmplus_no_courses">"今学期の授業はありません。"</string>
     <string name="qmplus_not_connected">"QMplusに未接続です。設定の公式ページでSSO / MFAを完了して授業を同期してください。"</string>
     <string name="qmplus_not_published">"未公開／未確認"</string>
     <string name="qmplus_open_activity">"公式の活動ページを開く"</string>

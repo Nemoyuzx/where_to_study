@@ -86,7 +86,7 @@
     <string name="ui_generated_17833c4bd8f7c2">"A contagem inclui apenas tarefas sincronizadas com estado de entrega explícito. As datas usam o horário de Pequim; o horário de Londres respeita o horário de verão."</string>
     <string name="ui_generated_17847bee97a4f7">"Notas de demonstração, sem conexão aos serviços da universidade"</string>
     <string name="ui_generated_17cef164f92212">"Informações tradicionais apenas para referência · Fonte externa: UAPI"</string>
-    <string name="ui_generated_17dbd8355b5e29">"Após o login, as disciplinas e atividades EBU serão sincronizadas automaticamente uma vez. Em caso de falha, você pode tentar novamente manualmente."</string>
+    <string name="ui_generated_17dbd8355b5e29">"Após o login, as disciplinas e atividades serão sincronizadas automaticamente uma vez. Em caso de falha, você pode tentar novamente manualmente."</string>
     <string name="ui_generated_17e5be2984a3c6">"Não foi possível salvar a configuração de dados móveis. Tente novamente."</string>
     <string name="ui_generated_17fff140548bbf">"Ano e semestre"</string>
     <string name="ui_generated_186be2232e2c9b">"Fonte de dados"</string>
@@ -531,7 +531,7 @@
     <string name="ui_generated_9586e7491b5dbd">"Não há entregas de tarefas nesse dia"</string>
     <string name="ui_generated_958c4bbf1e4d5a">"Médio"</string>
     <string name="ui_generated_960567769d479c">"Sair e limpar a sessão e os dados de login salvos do QMplus"</string>
-    <string name="ui_generated_9614c9084183e5">"Outras disciplinas EBU / semestre não confirmado"</string>
+    <string name="ui_generated_9614c9084183e5">"Outras disciplinas / semestre não confirmado"</string>
     <string name="ui_generated_972279090941cd">"Não concordar e parar de usar"</string>
     <string name="ui_generated_978971f7bbd114">"Obtido no dispositivo em: "</string>
     <string name="ui_generated_97b5e548717da0">"Não foi possível salvar as configurações de segurança do QMplus. Tente novamente."</string>
@@ -834,7 +834,6 @@
     <string name="ui_generated_f0456de5fa75e8">"Não há disciplinas excluídas neste semestre."</string>
     <string name="ui_generated_f079d9d65e9133">"Abrir disciplina oficial do QMplus"</string>
     <string name="ui_generated_f0c58227c753f6">"A restauração da disciplina não foi salva. Tente novamente"</string>
-    <string name="ui_generated_f0d56a750c980b">"Disciplinas EBU"</string>
     <string name="ui_generated_f0ed77791a4599">"Outros semestres"</string>
     <string name="ui_generated_f19c9933747cd7">"Seletor de cores"</string>
     <string name="ui_generated_f1a73f9bd31880">"A URL da agenda personalizada deve usar HTTPS e não conter credenciais."</string>
@@ -910,12 +909,14 @@
     <string name="ui_generated_8ff421866994b1">"O preenchimento automático do QMplus está indisponível. Entre manualmente."</string>
     <string name="ui_generated_3cf67584b60ed9">"A etapa oficial de login do QMplus foi enviada. Aguardando a confirmação da página…"</string>
     <string name="ui_generated_d222d33eaa6802">"Em um iPhone ou iPad com conexão celular, você pode gerenciar a Assistência de Conectividade (Assistência Wi-Fi em sistemas anteriores) nas configurações do sistema. O uso de dados celulares quando o Wi-Fi está fraco depende do sistema, do modelo e das condições de rede."</string>
+    <string name="ui_generated_f0b7ff331ab192">"Não foi possível acessar o Keychain. A sincronização com o sistema acadêmico e a plataforma de ensino na nuvem foi pausada. Autorize o acesso novamente em Configurações."</string>
     <string name="ui_generated_8fdb3689e1a572">"Este aplicativo não ativa nem altera automaticamente a assistência de rede do sistema e não garante o uso simultâneo de Wi-Fi e rede celular. Dados celulares ou Acesso Pessoal podem gerar custos adicionais; confira seu plano."</string>
     <string name="ui_generated_d111eaf886ff2e">"Consultar a orientação oficial da Apple sobre assistência de rede"</string>
     <string name="ui_generated_3469cc9b84ec62">"Preenchendo a senha do login oficial do QMplus…"</string>
     <string name="ui_generated_0f472efd10e9f7">"Preenchendo a conta do login oficial do QMplus…"</string>
     <string name="ui_generated_1a61edb546454e">"Abrindo o login SSO oficial do QMplus…"</string>
     <string name="ui_generated_a16987f886401d">"Assistência de rede do sistema"</string>
+    <string name="ui_generated_6a84698a4758f2">"Autorizar novamente"</string>
     <string name="ui_generated_cf1c3b50baf4c5">"Somente páginas oficiais de login verificadas podem selecionar automaticamente uma conta que corresponda exatamente à conta salva e preencher usuário e senha, com no máximo uma tentativa por etapa. Contas sem correspondência, MFA, CAPTCHA, manter a sessão e confirmações de riscos ou termos exigem sua intervenção."</string>
     <string name="ui_generated_fd4480c6c08ea3">"Desativar “Ativar QMplus” apenas pausa a conexão e a sincronização; os dados de login salvos, a sessão e o cache de cursos são mantidos. Use os controles correspondentes para desativar o preenchimento automático, excluir dados de login ou desconectar e limpar dados."</string>
     <string name="ui_generated_b5e960a8c37808">"É necessário limpar a sessão web do QMplus. Reinicie o aplicativo."</string>

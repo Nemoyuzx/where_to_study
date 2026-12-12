@@ -1210,6 +1210,13 @@ final class CourseSyncSchedulerTests: XCTestCase {
             XCTFail("Expected AuthenticationSessionError.expired to classify as authExpired, got \(classifiedExpired)")
         }
 
+        let classifiedKeychain = CourseSyncPolicy.classifyTeachingCloudError(CredentialStoreError.authorizationRequired)
+        if case .authExpired = classifiedKeychain {
+            // Expected
+        } else {
+            XCTFail("Expected CredentialStoreError.authorizationRequired to classify as authExpired, got \(classifiedKeychain)")
+        }
+
         let classifiedMFA = CourseSyncPolicy.classifyTeachingCloudError(
             CalendarDeadlineError.service("需要完成验证码校验")
         )

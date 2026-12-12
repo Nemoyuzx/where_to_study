@@ -2,6 +2,7 @@ import XCTest
 #if os(macOS)
 import AppKit
 import SwiftUI
+import Vision
 @testable import WhereToStudyMac
 #else
 @testable import WhereToStudyiOS
@@ -150,6 +151,19 @@ final class AcademicQueryTests: XCTestCase {
         XCTAssertNil(snapshot.examSchedule)
     }
 
+    func testExamNoticeOnlyAppearsForIncompleteTimesOrUnavailableData() throws {
+        XCTAssertNil(schedule([]).examSchedule?.noticeTitleKey)
+        XCTAssertNil(schedule([exam()]).examSchedule?.noticeTitleKey)
+        for pending in [exam(date: ""), exam(start: ""), exam(end: "")] {
+            var exams = try XCTUnwrap(schedule([exam("scheduled"), pending]).examSchedule)
+            XCTAssertEqual(exams.noticeTitleKey, "部分考试时间待定")
+            exams.status = "stale"
+            XCTAssertEqual(exams.noticeTitleKey, "考试安排使用缓存")
+            exams.status = "failed"
+            XCTAssertEqual(exams.noticeTitleKey, "考试安排暂不可用")
+        }
+    }
+
     func testExamFailureReusesOnlyMatchingValidatedCacheAndSuccessfulEmptyClearsIt() {
         let previous = schedule([exam()]).examSchedule!
         var incoming = previous
@@ -188,6 +202,73 @@ final class AcademicQueryTests: XCTestCase {
     }
 
     #if os(macOS)
+    @MainActor
+    func testMacPendingNoticeRendersInsideExamListOnly() async throws {
+        let model = AppLaunchConfiguration.makeModel()
+        model.schedule = schedule([
+            ExamArrangement(id: "pending", name: "Signals", date: "2026-09-03", startTime: "", endTime: "",
+                            room: "", seat: "", timeText: "2026-09-03"),
+            ExamArrangement(id: "scheduled", name: "Calculus", date: "2026-09-07", startTime: "13:00",
+                            endTime: "15:00", room: "A101", seat: "", timeText: "2026-09-07 13:00–15:00")
+        ])
+        model.setAppLanguage(.english)
+        model.navigation.selectedSection = .settings
+        let settings = RootView().environmentObject(model.navigation)
+        let otherPage = try await renderExamFixture(settings, model: model, width: 1040, name: "settings")
+        XCTAssertTrue(otherPage.contains { $0.contains("Account") })
+        XCTAssertFalse(otherPage.contains { $0.contains("exam times are pending") })
+
+        let session = CoursesViewSession()
+        session.selectedMode = .exams
+        let services = CalendarModeDataServices()
+        let courses = CoursesView(session: session, teachingCloud: services.teachingCloudCourses,
+                                  assignmentStore: services.deadlines)
+        let lines = try await renderExamFixture(courses, model: model, width: 720, name: "exams-en")
+        let semester = try XCTUnwrap(lines.firstIndex { $0.contains("Semester") })
+        let notice = try XCTUnwrap(lines.firstIndex { $0.contains("exam times are pending") })
+        let firstExam = try XCTUnwrap(lines.firstIndex { $0.contains("Signals") })
+        XCTAssertLessThan(semester, notice)
+        XCTAssertLessThan(notice, firstExam)
+        XCTAssertEqual(lines.filter { $0.contains("exam times are pending") }.count, 1)
+        XCTAssertTrue(lines.contains { $0.contains("2026-09-03") && $0.contains("Time pending") })
+        session.selectedMode = .grades
+        let grades = try await renderExamFixture(courses, model: model, width: 720, name: "grades")
+        XCTAssertTrue(grades.contains { $0.contains("Sample grades") })
+        XCTAssertFalse(grades.contains { $0.contains("exam times are pending") })
+
+        session.selectedMode = .exams
+        model.setAppLanguage(.simplifiedChinese)
+        let chinese = try await renderExamFixture(courses, model: model, width: 1000, name: "exams-zh")
+            .map { $0.replacingOccurrences(of: " ", with: "") }
+        let chineseNotice = try XCTUnwrap(chinese.firstIndex { $0.contains("部分考试时间待定") })
+        XCTAssertLessThan(try XCTUnwrap(chinese.firstIndex { $0.contains("2026-2027-1") }), chineseNotice)
+        XCTAssertLessThan(chineseNotice, try XCTUnwrap(chinese.firstIndex { $0.contains("Signals") }))
+    }
+
+    @MainActor
+    private func renderExamFixture(_ view: some View, model: AppModel, width: CGFloat, name: String) async throws -> [String] {
+        let host = NSHostingView(rootView: view.environmentObject(model)
+            .environment(\.locale, model.appLanguage.locale)
+            .frame(width: width, height: 640).background(AppTheme.background))
+        host.frame = CGRect(x: 0, y: 0, width: width, height: 640)
+        host.appearance = NSAppearance(named: .aqua)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(120))
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = "mac-pending-\(name)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let request = VNRecognizeTextRequest()
+        request.recognitionLanguages = model.appLanguage == .english ? ["en-US"] : ["zh-Hans", "en-US"]
+        try VNImageRequestHandler(data: png).perform([request])
+        return (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }
+            .compactMap { $0.topCandidates(1).first?.string }
+    }
+
     @MainActor
     func testMacSyntheticGradeViewRendersForVisualReview() async throws {
         let model = AppLaunchConfiguration.makeModel()

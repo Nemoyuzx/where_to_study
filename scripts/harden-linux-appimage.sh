@@ -15,6 +15,11 @@ if [[ ! -f "$GTK_HOOK" ]]; then
   exit 1
 fi
 
+# --appimage-extract can leave the AppDir and its subdirectories at 0700.
+# The mounted image must be traversable by users other than the build owner.
+# Only normalize directories in the staging tree, never symlink targets.
+find -P "$APPDIR" -type d -exec chmod 0755 {} +
+
 # libwayland is part of the host graphics ABI. Bundling the build host's copy
 # makes newer Mesa/EGL load an older client library and can leave WebKitGTK in
 # an EGL_BAD_PARAMETER white screen (tauri-apps/tauri#15665).

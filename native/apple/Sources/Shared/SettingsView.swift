@@ -463,6 +463,21 @@ struct SettingsView: View {
                     .foregroundStyle(theme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings.account-unofficial-notice")
+                #if os(macOS)
+                if model.credentialAccessPaused {
+                    Text(model.localized(CredentialStoreError.pausedMessage))
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button {
+                        Task { await model.reauthorizeCredentials() }
+                    } label: {
+                        Label(model.localized("重新授权"), systemImage: "key")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(model.isReauthorizingCredentials)
+                    .accessibilityIdentifier("action.reauthorize-academic-credentials")
+                }
+                #endif
                 TextField("学号", text: $model.account)
                     .textFieldStyle(ThemeTextFieldStyle())
                     .disabled(model.isSampleMode)

@@ -86,7 +86,7 @@
     <string name="ui_generated_17833c4bd8f7c2">"數量僅統計已同步且有明確提交狀態的作業。時間以北京時間顯示，倫敦時間遵守夏令時間。"</string>
     <string name="ui_generated_17847bee97a4f7">"示例成績，未連接學校服務"</string>
     <string name="ui_generated_17cef164f92212">"民俗資訊僅供參考 · 第三方來源：UAPI"</string>
-    <string name="ui_generated_17dbd8355b5e29">"登入完成後會自動同步一次 EBU 課程與活動；失敗時可手動重試。"</string>
+    <string name="ui_generated_17dbd8355b5e29">"登入完成後會自動同步一次課程與活動，失敗時可手動重試。"</string>
     <string name="ui_generated_17e5be2984a3c6">"無法儲存移動網絡設定，請重試。"</string>
     <string name="ui_generated_17fff140548bbf">"學年學期"</string>
     <string name="ui_generated_186be2232e2c9b">"資料來源"</string>
@@ -531,7 +531,7 @@
     <string name="ui_generated_9586e7491b5dbd">"當天沒有課程作業截止"</string>
     <string name="ui_generated_958c4bbf1e4d5a">"中號"</string>
     <string name="ui_generated_960567769d479c">"退出並清除 QMplus 會話與已儲存登入資訊"</string>
-    <string name="ui_generated_9614c9084183e5">"其他／學期未確認的 EBU 課程"</string>
+    <string name="ui_generated_9614c9084183e5">"其他／學期未確認的課程"</string>
     <string name="ui_generated_972279090941cd">"不同意，暫不使用"</string>
     <string name="ui_generated_978971f7bbd114">"本機獲取時間："</string>
     <string name="ui_generated_97b5e548717da0">"QMplus 安全設定未能儲存，請重試。"</string>
@@ -834,7 +834,6 @@
     <string name="ui_generated_f0456de5fa75e8">"本學期沒有已刪除課程。"</string>
     <string name="ui_generated_f079d9d65e9133">"打開 QMplus 官方課程頁"</string>
     <string name="ui_generated_f0c58227c753f6">"課程恢復未儲存，請重試"</string>
-    <string name="ui_generated_f0d56a750c980b">"EBU 課程"</string>
     <string name="ui_generated_f0ed77791a4599">"其它學期"</string>
     <string name="ui_generated_f19c9933747cd7">"取色器"</string>
     <string name="ui_generated_f1a73f9bd31880">"自定義日程地址必須是無憑據的 HTTPS URL。"</string>
@@ -910,12 +909,14 @@
     <string name="ui_generated_8ff421866994b1">"QMplus 自動填寫元件無法使用，請手動登入。"</string>
     <string name="ui_generated_3cf67584b60ed9">"已提交 QMplus 官方登入步驟，正在等待頁面確認…"</string>
     <string name="ui_generated_d222d33eaa6802">"支援行動網路的 iPhone／iPad 可在系統設定中管理「連線輔助」（較舊系統為「Wi-Fi 輔助」）。Wi-Fi 訊號較弱時是否使用行動數據，由系統、機型及網路條件決定。"</string>
+    <string name="ui_generated_f0b7ff331ab192">"無法讀取鑰匙圈，教務和教學雲同步已暫停。請在設定中重新授權。"</string>
     <string name="ui_generated_8fdb3689e1a572">"本應用程式不會自動開啟或變更系統網路輔助，也無法保證 Wi-Fi 與行動網路同時使用。行動數據或個人熱點可能產生額外費用，請自行確認資費方案。"</string>
     <string name="ui_generated_d111eaf886ff2e">"查看 Apple 官方網路輔助說明"</string>
     <string name="ui_generated_3469cc9b84ec62">"正在填寫 QMplus 官方登入密碼…"</string>
     <string name="ui_generated_0f472efd10e9f7">"正在填寫 QMplus 官方登入帳號…"</string>
     <string name="ui_generated_1a61edb546454e">"正在開啟 QMplus 官方 SSO 登入…"</string>
     <string name="ui_generated_a16987f886401d">"系統網路輔助"</string>
+    <string name="ui_generated_6a84698a4758f2">"重新授權"</string>
     <string name="ui_generated_cf1c3b50baf4c5">"僅在已核驗的官方登入頁自動選擇與已儲存帳號精確相符的帳號，並填寫帳號與密碼，各步驟最多一次。未匹配的帳號選擇、MFA、驗證碼、保持登入、風險及協議確認仍須本人操作。"</string>
     <string name="ui_generated_fd4480c6c08ea3">"關閉「啟用 QMplus」只暫停連線與同步，保留登入資料、連線工作階段及課程快取。關閉自動填寫、刪除登入資料或登出並清除資料，請使用對應操作。"</string>
     <string name="ui_generated_b5e960a8c37808">"QMplus 網頁工作階段需要清理，請重新啟動應用程式。"</string>

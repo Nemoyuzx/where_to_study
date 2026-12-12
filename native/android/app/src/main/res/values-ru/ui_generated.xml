@@ -86,7 +86,7 @@
     <string name="ui_generated_17833c4bd8f7c2">"Учитываются только синхронизированные задания с явным статусом сдачи. Даты указаны по Пекину; летнее время Лондона учитывается."</string>
     <string name="ui_generated_17847bee97a4f7">"Примеры оценок; без подключения к университету"</string>
     <string name="ui_generated_17cef164f92212">"Традиционные сведения для справки · Источник: UAPI"</string>
-    <string name="ui_generated_17dbd8355b5e29">"После входа курсы и активности EBU автоматически синхронизируются один раз. При сбое можно повторить вручную."</string>
+    <string name="ui_generated_17dbd8355b5e29">"После входа курсы и активности автоматически синхронизируются один раз. При сбое можно повторить вручную."</string>
     <string name="ui_generated_17e5be2984a3c6">"Не удалось сохранить настройку мобильных данных. Повторите попытку."</string>
     <string name="ui_generated_17fff140548bbf">"Семестр"</string>
     <string name="ui_generated_186be2232e2c9b">"Источник"</string>
@@ -531,7 +531,7 @@
     <string name="ui_generated_9586e7491b5dbd">"Сегодня нет сроков заданий"</string>
     <string name="ui_generated_958c4bbf1e4d5a">"Средний"</string>
     <string name="ui_generated_960567769d479c">"Выйти и удалить сохранённый вход QMplus"</string>
-    <string name="ui_generated_9614c9084183e5">"Другие курсы EBU / семестр не подтверждён"</string>
+    <string name="ui_generated_9614c9084183e5">"Другие курсы / семестр не подтверждён"</string>
     <string name="ui_generated_972279090941cd">"Отклонить и не использовать"</string>
     <string name="ui_generated_978971f7bbd114">"Получено на устройстве: "</string>
     <string name="ui_generated_97b5e548717da0">"Не удалось сохранить настройки безопасности QMplus. Повторите попытку."</string>
@@ -834,7 +834,6 @@
     <string name="ui_generated_f0456de5fa75e8">"В этом семестре нет удалённых курсов."</string>
     <string name="ui_generated_f079d9d65e9133">"Открыть официальный курс QMplus"</string>
     <string name="ui_generated_f0c58227c753f6">"Восстановление курса не сохранено. Повторите попытку."</string>
-    <string name="ui_generated_f0d56a750c980b">"Курсы EBU"</string>
     <string name="ui_generated_f0ed77791a4599">"Другие семестры"</string>
     <string name="ui_generated_f19c9933747cd7">" палитра"</string>
     <string name="ui_generated_f1a73f9bd31880">"URL пользовательского календаря должен быть HTTPS без учётных данных."</string>
@@ -910,12 +909,14 @@
     <string name="ui_generated_8ff421866994b1">"Автозаполнение QMplus недоступно. Войдите вручную."</string>
     <string name="ui_generated_3cf67584b60ed9">"Официальный шаг входа QMplus отправлен. Ожидание подтверждения страницы…"</string>
     <string name="ui_generated_d222d33eaa6802">"На iPhone или iPad с мобильной связью управляйте помощью подключения (помощью Wi-Fi в старых системах) в настройках системы. Использование мобильных данных при слабом Wi-Fi зависит от системы, модели и сети."</string>
+    <string name="ui_generated_f0b7ff331ab192">"Не удалось прочитать данные из Связки ключей. Синхронизация с учебной системой и Teaching Cloud Platform приостановлена. Разрешите доступ снова в настройках."</string>
     <string name="ui_generated_8fdb3689e1a572">"Приложение не включает и не меняет системную помощь сети и не гарантирует одновременный Wi-Fi и мобильную связь. Мобильный трафик или режим модема может потребовать дополнительных расходов. Проверьте тариф."</string>
     <string name="ui_generated_d111eaf886ff2e">"Открыть официальное руководство Apple по помощи сети"</string>
     <string name="ui_generated_3469cc9b84ec62">"Заполнение пароля официального входа QMplus…"</string>
     <string name="ui_generated_0f472efd10e9f7">"Заполнение аккаунта официального входа QMplus…"</string>
     <string name="ui_generated_1a61edb546454e">"Открытие официального входа SSO QMplus…"</string>
     <string name="ui_generated_a16987f886401d">"Системная помощь сети"</string>
+    <string name="ui_generated_6a84698a4758f2">"Разрешить доступ снова"</string>
     <string name="ui_generated_cf1c3b50baf4c5">"Только на проверенных официальных страницах входа приложение автоматически выбирает аккаунт, точно совпадающий с сохранённым, и вводит имя пользователя и пароль, не более одной попытки на шаг. Несовпадающие аккаунты, MFA, CAPTCHA, сохранение входа и подтверждение рисков или условий требуют ваших действий."</string>
     <string name="ui_generated_fd4480c6c08ea3">"Выключение «Включить QMplus» лишь приостанавливает подключение и синхронизацию; сохранённые данные входа, сеанс и кеш курсов сохраняются. Для отключения автозаполнения, удаления данных входа или отключения с очисткой данных используйте соответствующие действия."</string>
     <string name="ui_generated_b5e960a8c37808">"Необходимо очистить веб-сеанс QMplus. Перезапустите приложение."</string>

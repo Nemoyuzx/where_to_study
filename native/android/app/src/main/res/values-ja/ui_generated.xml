@@ -86,7 +86,7 @@
     <string name="ui_generated_17833c4bd8f7c2">"件数には同期済みで提出状態が明確な課題のみを含みます。時刻は北京時間で表示され、ロンドン時間は夏時間を考慮します。"</string>
     <string name="ui_generated_17847bee97a4f7">"サンプル成績です。大学のサービスには接続していません。"</string>
     <string name="ui_generated_17cef164f92212">"暦注情報は参考用 · 第三者の提供元：UAPI"</string>
-    <string name="ui_generated_17dbd8355b5e29">"ログイン後、EBUの科目とアクティビティを1回自動同期します。失敗した場合は手動で再試行できます。"</string>
+    <string name="ui_generated_17dbd8355b5e29">"ログイン後、科目とアクティビティを1回自動同期します。失敗した場合は手動で再試行できます。"</string>
     <string name="ui_generated_17e5be2984a3c6">"モバイルデータの設定を保存できません。再試行してください。"</string>
     <string name="ui_generated_17fff140548bbf">"学年・学期"</string>
     <string name="ui_generated_186be2232e2c9b">"データ提供元"</string>
@@ -531,7 +531,7 @@
     <string name="ui_generated_9586e7491b5dbd">"この日が期限の授業課題はありません"</string>
     <string name="ui_generated_958c4bbf1e4d5a">"中"</string>
     <string name="ui_generated_960567769d479c">"ログアウトしてQMplusセッションと保存済みログイン情報を消去"</string>
-    <string name="ui_generated_9614c9084183e5">"その他／学期未確認のEBU授業"</string>
+    <string name="ui_generated_9614c9084183e5">"その他／学期未確認の授業"</string>
     <string name="ui_generated_972279090941cd">"同意せず利用をやめる"</string>
     <string name="ui_generated_978971f7bbd114">"端末での取得時刻："</string>
     <string name="ui_generated_97b5e548717da0">"QMplusのセキュリティ設定を保存できません。再試行してください。"</string>
@@ -834,7 +834,6 @@
     <string name="ui_generated_f0456de5fa75e8">"今学期の削除済み授業はありません。"</string>
     <string name="ui_generated_f079d9d65e9133">"QMplus の公式科目ページを開く"</string>
     <string name="ui_generated_f0c58227c753f6">"授業の復元を保存できませんでした。再試行してください。"</string>
-    <string name="ui_generated_f0d56a750c980b">"EBUの授業"</string>
     <string name="ui_generated_f0ed77791a4599">"その他の学期"</string>
     <string name="ui_generated_f19c9933747cd7">"カラーピッカー"</string>
     <string name="ui_generated_f1a73f9bd31880">"カスタム予定のURLは認証情報を含まないHTTPS URLである必要があります。"</string>
@@ -910,12 +909,14 @@
     <string name="ui_generated_8ff421866994b1">"QMplusの自動入力機能を利用できません。手動でログインしてください。"</string>
     <string name="ui_generated_3cf67584b60ed9">"QMplusの公式ログイン手順を送信しました。ページの確認を待機中…"</string>
     <string name="ui_generated_d222d33eaa6802">"モバイル通信に対応するiPhone／iPadでは、システム設定で「接続アシスト」（以前のシステムでは「Wi-Fiアシスト」）を管理できます。Wi-Fiの電波が弱いときにモバイルデータを使用するかどうかは、システム、機種、ネットワークの状態によって決まります。"</string>
+    <string name="ui_generated_f0b7ff331ab192">"キーチェーンにアクセスできないため、教務システムと教育クラウドの同期を一時停止しました。設定でアクセスを再許可してください。"</string>
     <string name="ui_generated_8fdb3689e1a572">"本アプリはシステムのネットワーク支援機能を自動で有効化・変更せず、Wi-Fiとモバイル通信の同時使用も保証しません。モバイルデータやインターネット共有には追加料金がかかる場合があります。契約プランを確認してください。"</string>
     <string name="ui_generated_d111eaf886ff2e">"Apple公式のネットワーク支援機能の説明を確認"</string>
     <string name="ui_generated_3469cc9b84ec62">"QMplus公式ログインのパスワードを入力中…"</string>
     <string name="ui_generated_0f472efd10e9f7">"QMplus公式ログインのアカウントを入力中…"</string>
     <string name="ui_generated_1a61edb546454e">"QMplus公式SSOログインを開いています…"</string>
     <string name="ui_generated_a16987f886401d">"システムのネットワーク支援"</string>
+    <string name="ui_generated_6a84698a4758f2">"アクセスを再許可"</string>
     <string name="ui_generated_cf1c3b50baf4c5">"確認済みの公式ログインページでのみ、保存済みアカウントと完全に一致するアカウントを選択し、ユーザー名とパスワードを自動入力します。各手順は1回までです。一致しないアカウントの選択、MFA、CAPTCHA、サインイン状態の維持、リスクや利用規約の確認は本人が行ってください。"</string>
     <string name="ui_generated_fd4480c6c08ea3">"「QMplus を有効にする」をオフにすると接続と同期だけが停止し、保存済みのログイン情報、セッション、授業キャッシュは保持されます。自動入力の停止、ログイン情報の削除、切断とデータ消去には、それぞれの操作を使用してください。"</string>
     <string name="ui_generated_b5e960a8c37808">"QMplus のウェブセッションを消去する必要があります。アプリを再起動してください。"</string>

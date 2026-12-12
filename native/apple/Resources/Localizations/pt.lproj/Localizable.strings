@@ -307,6 +307,7 @@
 "无法同步公开活动或校内通知，请稍后重试。" = "Não foi possível sincronizar atividades públicas ou avisos do campus. Tente novamente mais tarde.";
 "无法清除原账号的课表与空教室缓存，账号未更改。" = "Não foi possível limpar a grade e o cache de salas livres da conta anterior. A conta não foi alterada.";
 "无法确认 QMplus 登录信息的保存状态，请重新保存或删除。" = "Não foi possível confirmar se os dados de login do QMplus foram salvos. Salve ou exclua os dados novamente.";
+"无法读取钥匙串，教务和教学云同步已暂停。请在设置中重新授权。" = "Não foi possível acessar o Keychain. A sincronização com o sistema acadêmico e a plataforma de ensino na nuvem foi pausada. Autorize o acesso novamente em Configurações.";
 "无班次" = "Sem partidas";
 "无课" = "Sem aulas";
 "日" = "Dia";
@@ -467,7 +468,7 @@
 "留空使用教务密码" = "Deixe em branco para usar a senha acadêmica";
 "登录与同步在后台完成，只在需要验证码或 MFA 时自动显示官方窗口。无法识别的页面会暂停，您可手动继续。" = "O início de sessão e a sincronização decorrem em segundo plano. A janela oficial só abre automaticamente para CAPTCHA ou MFA. As páginas não reconhecidas ficam em pausa para continuar manualmente.";
 "登录后同步" = "Sincronizar após entrar";
-"登录完成后会自动同步一次 EBU 课程与活动；失败时可手动重试。" = "Após o login, as disciplinas e atividades EBU serão sincronizadas automaticamente uma vez. Em caso de falha, você pode tentar novamente manualmente.";
+"登录完成后会自动同步一次课程与活动，失败时可手动重试。" = "Após o login, as disciplinas e atividades serão sincronizadas automaticamente uma vez. Em caso de falha, você pode tentar novamente manualmente.";
 "登录状态已过期，请刷新重试。" = "A sessão expirou. Atualize e tente novamente.";
 "确认删除" = "Confirmar exclusão";
 "示例作业，未连接教学云" = "Tarefa de demonstração, sem conexão à nuvem de ensino";
@@ -627,6 +628,7 @@
 "通过电子邮件联系" = "Contato por e-mail";
 "部分考试时间待定" = "Alguns horários de provas estão a confirmar";
 "部分课前提醒暂未安排，重新打开应用时重试" = "Alguns lembretes não puderam ser agendados. Reabra o app para tentar novamente";
+"重新授权" = "Autorizar novamente";
 "重新查看并选择" = "Revisar e escolher novamente";
 "重要事件" = "Eventos importantes";
 "重要事件暂不可用" = "Eventos importantes temporariamente indisponíveis";

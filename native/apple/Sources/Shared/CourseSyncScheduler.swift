@@ -278,6 +278,9 @@ enum CourseSyncPolicy {
     }
 
     static func classifyTeachingCloudError(_ error: Error) -> CourseSyncSourceOutcome {
+        if let storeError = error as? CredentialStoreError {
+            return .authExpired(storeError.localizedDescription)
+        }
         if let authError = error as? AuthenticationSessionError {
             return .authExpired(authError.localizedDescription)
         }

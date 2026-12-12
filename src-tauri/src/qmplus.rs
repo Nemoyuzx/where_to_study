@@ -2241,6 +2241,12 @@ fn arm_quiet_deadline(
 mod tests {
     use super::*;
 
+    fn test_document_nonce() -> String {
+        let mut bytes = [0_u8; 16];
+        getrandom::fill(&mut bytes).expect("OS randomness for test document nonce");
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
     #[cfg(all(
         target_os = "linux",
         debug_assertions,
@@ -2343,20 +2349,23 @@ mod tests {
 
     #[test]
     fn initial_chooser_wait_is_readonly_and_document_changes_do_not_reset_its_budget() {
+        let first_document = test_document_nonce();
+        let second_document = test_document_nonce();
+        let account_document = test_document_nonce();
         let mut ledger = AuthLedger::default();
         ledger.begin(7);
         for index in 0..MAXIMUM_INITIAL_ACCOUNT_SETTLING_POLLS {
             let nonce = if index % 2 == 0 {
-                "nonceA123"
+                &first_document
             } else {
-                "nonceB456"
+                &second_document
             };
             assert!(ledger.claim_initial_account_settling("manual", "ACCOUNT_CHOOSER", nonce, 7));
         }
         assert!(!ledger.claim_initial_account_settling(
             "manual",
             "ACCOUNT_CHOOSER",
-            "nonceC789",
+            &account_document,
             7
         ));
         assert_eq!(
@@ -2370,10 +2379,10 @@ mod tests {
                 && !ledger.continue_attempted
         );
         assert!(!ledger.identity_acknowledged(7));
-        assert!(!ledger.claim("account", "nonceC789", false, 7));
-        assert!(ledger.claim("account", "nonceC789", true, 7));
-        assert!(!ledger.claim("account", "nonceC789", true, 7));
-        assert!(ledger.submitted("nonceC789", "ACCOUNT_SELECTED", 7));
+        assert!(!ledger.claim("account", &account_document, false, 7));
+        assert!(ledger.claim("account", &account_document, true, 7));
+        assert!(!ledger.claim("account", &account_document, true, 7));
+        assert!(ledger.submitted(&account_document, "ACCOUNT_SELECTED", 7));
         assert_eq!(
             ledger.initial_account_settling_polls,
             MAXIMUM_INITIAL_ACCOUNT_SETTLING_POLLS
@@ -2382,151 +2391,172 @@ mod tests {
 
     #[test]
     fn initial_chooser_wait_rejects_mismatch_other_stages_stale_revisions_and_prior_claims() {
+        let document = test_document_nonce();
+        let malformed_nonce = format!("{document}!");
         let mut ledger = AuthLedger::default();
         ledger.begin(7);
         for (stage, reason, nonce, revision) in [
-            ("account", "ACCOUNT_CHOOSER", "nonceA123", 7),
-            ("manual", "ACCOUNT_MISMATCH", "nonceA123", 7),
-            ("manual", "INTERFERENCE", "nonceA123", 7),
-            ("manual", "ACCOUNT_CHOOSER", "bad!nonce", 7),
-            ("manual", "ACCOUNT_CHOOSER", "nonceA123", 8),
+            ("account", "ACCOUNT_CHOOSER", &document, 7),
+            ("manual", "ACCOUNT_MISMATCH", &document, 7),
+            ("manual", "INTERFERENCE", &document, 7),
+            ("manual", "ACCOUNT_CHOOSER", &malformed_nonce, 7),
+            ("manual", "ACCOUNT_CHOOSER", &document, 8),
         ] {
             assert!(!ledger.claim_initial_account_settling(stage, reason, nonce, revision));
         }
         assert_eq!(ledger.initial_account_settling_polls, 0);
-        assert!(ledger.claim("username", "nonceA123", false, 7));
-        assert!(!ledger.claim_initial_account_settling(
-            "manual",
-            "ACCOUNT_CHOOSER",
-            "nonceA123",
-            7
-        ));
+        assert!(ledger.claim("username", &document, false, 7));
+        assert!(!ledger.claim_initial_account_settling("manual", "ACCOUNT_CHOOSER", &document, 7));
         ledger.stop();
-        assert!(!ledger.claim_initial_account_settling(
-            "manual",
-            "ACCOUNT_CHOOSER",
-            "nonceA123",
-            7
-        ));
+        assert!(!ledger.claim_initial_account_settling("manual", "ACCOUNT_CHOOSER", &document, 7));
     }
 
     #[test]
     fn account_chooser_settling_requires_ack_and_never_rearms_an_input_attempt() {
+        let document = test_document_nonce();
         let mut ledger = AuthLedger::default();
         ledger.begin(7);
-        assert!(!ledger.claim_account_settling("manual", "ACCOUNT_CHOOSER", "nonceA123", 7));
-        assert!(ledger.claim("account", "nonceA123", true, 7));
-        assert!(!ledger.claim_account_settling("manual", "ACCOUNT_CHOOSER", "nonceA123", 7));
+        assert!(!ledger.claim_account_settling("manual", "ACCOUNT_CHOOSER", &document, 7));
+        assert!(ledger.claim("account", &document, true, 7));
+        assert!(!ledger.claim_account_settling("manual", "ACCOUNT_CHOOSER", &document, 7));
         assert_eq!(ledger.account_settling_polls, 0);
-        assert!(ledger.submitted("nonceA123", "ACCOUNT_SELECTED", 7));
-        assert!(ledger.claim_account_settling("manual", "ACCOUNT_CHOOSER", "nonceA123", 7));
-        assert!(!ledger.claim("account", "nonceA123", true, 7));
+        assert!(ledger.submitted(&document, "ACCOUNT_SELECTED", 7));
+        assert!(ledger.claim_account_settling("manual", "ACCOUNT_CHOOSER", &document, 7));
+        assert!(!ledger.claim("account", &document, true, 7));
         assert!(!ledger.username_attempted);
         assert!(!ledger.password_attempted);
         assert!(ledger.username_submitted_document.is_none());
-        assert!(ledger.claim("password", "nonceA123", true, 7));
-        assert!(!ledger.claim_account_settling("manual", "ACCOUNT_CHOOSER", "nonceA123", 7));
+        assert!(ledger.claim("password", &document, true, 7));
+        assert!(!ledger.claim_account_settling("manual", "ACCOUNT_CHOOSER", &document, 7));
     }
 
     #[test]
     fn account_chooser_settling_rejects_other_documents_reasons_revisions_and_retired_owners() {
+        let document = test_document_nonce();
+        let other_document = test_document_nonce();
         let mut ledger = AuthLedger::default();
         ledger.begin(7);
-        assert!(ledger.claim("account", "nonceA123", true, 7));
-        assert!(ledger.submitted("nonceA123", "ACCOUNT_SELECTED", 7));
-        assert!(!ledger.claim_account_settling("account", "ACCOUNT_CHOOSER", "nonceA123", 7));
-        assert!(!ledger.claim_account_settling("manual", "ACCOUNT_MISMATCH", "nonceA123", 7));
-        assert!(!ledger.claim_account_settling("manual", "ACCOUNT_CHOOSER", "nonceB456", 7));
-        assert!(!ledger.claim_account_settling("manual", "ACCOUNT_CHOOSER", "nonceA123", 8));
+        assert!(ledger.claim("account", &document, true, 7));
+        assert!(ledger.submitted(&document, "ACCOUNT_SELECTED", 7));
+        assert!(!ledger.claim_account_settling("account", "ACCOUNT_CHOOSER", &document, 7));
+        assert!(!ledger.claim_account_settling("manual", "ACCOUNT_MISMATCH", &document, 7));
+        assert!(!ledger.claim_account_settling("manual", "ACCOUNT_CHOOSER", &other_document, 7));
+        assert!(!ledger.claim_account_settling("manual", "ACCOUNT_CHOOSER", &document, 8));
         assert_eq!(ledger.account_settling_polls, 0);
         ledger.stop();
-        assert!(!ledger.claim_account_settling("manual", "ACCOUNT_CHOOSER", "nonceA123", 7));
+        assert!(!ledger.claim_account_settling("manual", "ACCOUNT_CHOOSER", &document, 7));
     }
 
     #[test]
     fn account_chooser_settling_is_bounded_and_duplicate_ack_cannot_extend_its_budget() {
+        let document = test_document_nonce();
         let mut ledger = AuthLedger::default();
         ledger.begin(7);
-        assert!(ledger.claim("account", "nonceA123", true, 7));
-        assert!(ledger.submitted("nonceA123", "ACCOUNT_SELECTED", 7));
+        assert!(ledger.claim("account", &document, true, 7));
+        assert!(ledger.submitted(&document, "ACCOUNT_SELECTED", 7));
         for _ in 0..MAXIMUM_ACCOUNT_SETTLING_POLLS {
-            assert!(ledger.claim_account_settling("manual", "ACCOUNT_CHOOSER", "nonceA123", 7));
-            assert!(ledger.submitted("nonceA123", "ACCOUNT_SELECTED", 7));
+            assert!(ledger.claim_account_settling("manual", "ACCOUNT_CHOOSER", &document, 7));
+            assert!(ledger.submitted(&document, "ACCOUNT_SELECTED", 7));
         }
-        assert!(!ledger.claim_account_settling("manual", "ACCOUNT_CHOOSER", "nonceA123", 7));
+        assert!(!ledger.claim_account_settling("manual", "ACCOUNT_CHOOSER", &document, 7));
         assert_eq!(
             ledger.account_settling_polls,
             MAXIMUM_ACCOUNT_SETTLING_POLLS
         );
-        assert!(!ledger.claim("account", "nonceA123", true, 7));
+        assert!(!ledger.claim("account", &document, true, 7));
     }
 
     #[test]
     fn account_selection_ack_allows_one_same_document_password_without_username_ack() {
+        let document = test_document_nonce();
         let mut ledger = AuthLedger::default();
         ledger.begin(7);
-        assert!(!ledger.claim("account", "nonceA123", false, 7));
-        assert!(ledger.claim("account", "nonceA123", true, 7));
-        assert!(!ledger.claim("account", "nonceA123", true, 7));
-        assert!(!ledger.claim("password", "nonceA123", true, 7));
-        assert!(ledger.submitted("nonceA123", "ACCOUNT_SELECTED", 7));
+        assert!(!ledger.claim("account", &document, false, 7));
+        assert!(ledger.claim("account", &document, true, 7));
+        assert!(!ledger.claim("account", &document, true, 7));
+        assert!(!ledger.claim("password", &document, true, 7));
+        assert!(ledger.submitted(&document, "ACCOUNT_SELECTED", 7));
         assert!(
-            ledger.submitted("nonceA123", "ACCOUNT_SELECTED", 7),
+            ledger.submitted(&document, "ACCOUNT_SELECTED", 7),
             "ACK replay is idempotent"
         );
         assert!(ledger.username_submitted_document.is_none());
-        assert!(!ledger.claim("password", "nonceA123", false, 7));
-        assert!(ledger.claim("password", "nonceA123", true, 7));
-        assert!(!ledger.claim("username", "nonceA123", false, 7));
-        assert!(!ledger.submitted("nonceA123", "ACCOUNT_SELECTED", 7));
-        assert!(ledger.submitted("nonceA123", "PASSWORD_SUBMITTED", 7));
-        assert!(ledger.submitted("nonceA123", "PASSWORD_SUBMITTED", 7));
-        assert!(!ledger.claim("password", "nonceA123", true, 7));
+        assert!(!ledger.claim("password", &document, false, 7));
+        assert!(ledger.claim("password", &document, true, 7));
+        assert!(!ledger.claim("username", &document, false, 7));
+        assert!(!ledger.submitted(&document, "ACCOUNT_SELECTED", 7));
+        assert!(ledger.submitted(&document, "PASSWORD_SUBMITTED", 7));
+        assert!(ledger.submitted(&document, "PASSWORD_SUBMITTED", 7));
+        assert!(!ledger.claim("password", &document, true, 7));
     }
 
     #[test]
     fn account_then_username_then_password_is_allowed_but_reverse_order_is_not() {
+        let first_document = test_document_nonce();
+        let next_document = test_document_nonce();
         let mut ledger = AuthLedger::default();
         ledger.begin(7);
-        assert!(ledger.claim("account", "nonceA123", true, 7));
-        assert!(ledger.submitted("nonceA123", "ACCOUNT_SELECTED", 7));
-        assert!(ledger.claim("username", "nonceA123", false, 7));
-        assert!(!ledger.claim("account", "nonceA123", true, 7));
-        assert!(ledger.submitted("nonceA123", "USERNAME_SUBMITTED", 7));
-        assert!(ledger.submitted("nonceA123", "USERNAME_SUBMITTED", 7));
-        assert!(ledger.claim("password", "nonceA123", true, 7));
-        assert!(!ledger.claim("username", "nonceA123", false, 7));
-        assert!(!ledger.submitted("nonceA123", "USERNAME_SUBMITTED", 7));
+        assert!(ledger.claim("account", &first_document, true, 7));
+        assert!(ledger.submitted(&first_document, "ACCOUNT_SELECTED", 7));
+        assert!(ledger.claim("username", &first_document, false, 7));
+        assert!(!ledger.claim("account", &first_document, true, 7));
+        assert!(ledger.submitted(&first_document, "USERNAME_SUBMITTED", 7));
+        assert!(ledger.submitted(&first_document, "USERNAME_SUBMITTED", 7));
+        assert!(ledger.claim("password", &first_document, true, 7));
+        assert!(!ledger.claim("username", &first_document, false, 7));
+        assert!(!ledger.submitted(&first_document, "USERNAME_SUBMITTED", 7));
         ledger.begin(8);
-        assert!(ledger.claim("username", "nonceB456", false, 8));
-        assert!(!ledger.claim("account", "nonceB456", true, 8));
+        assert!(ledger.claim("username", &next_document, false, 8));
+        assert!(!ledger.claim("account", &next_document, true, 8));
     }
 
     #[test]
     fn account_ack_is_source_bound_and_allows_a_matched_password_in_the_next_document() {
+        let account_document = test_document_nonce();
+        let password_document = test_document_nonce();
+        let next_account_document = test_document_nonce();
+        let malformed_nonce = format!("{account_document}!");
         let url = tauri::Url::parse(&format!("{MS_ORIGIN}{}", MS_PATHS[0])).unwrap();
         let mut auth = AuthState::default();
         auth.ledger.begin(7);
-        assert!(!auth.ledger.submitted("nonceA123", "ACCOUNT_SELECTED", 7));
-        assert!(auth.ledger.claim("account", "nonceA123", true, 7));
-        assert!(!auth.ledger.submitted("nonceB456", "ACCOUNT_SELECTED", 7));
-        assert!(!auth.ledger.submitted("nonceA123", "ACCOUNT_SELECTED", 8));
-        assert!(auth.ledger.submitted("nonceA123", "ACCOUNT_SELECTED", 7));
+        assert!(!auth
+            .ledger
+            .submitted(&account_document, "ACCOUNT_SELECTED", 7));
+        assert!(auth.ledger.claim("account", &account_document, true, 7));
+        assert!(!auth
+            .ledger
+            .submitted(&password_document, "ACCOUNT_SELECTED", 7));
+        assert!(!auth
+            .ledger
+            .submitted(&account_document, "ACCOUNT_SELECTED", 8));
+        assert!(auth
+            .ledger
+            .submitted(&account_document, "ACCOUNT_SELECTED", 7));
         auth.document = Some(AuthDocument {
-            nonce: "nonceB456".into(),
+            nonce: password_document.clone(),
             url: url.clone(),
         });
-        assert!(auth.document_for_report("nonceA123", &url, 7).is_none());
-        assert!(auth.document_for_report("nonceB456", &url, 7).is_some());
-        assert!(!auth.ledger.claim("account", "nonceB456", true, 7));
-        assert!(auth.ledger.claim("password", "nonceB456", true, 7));
+        assert!(auth
+            .document_for_report(&account_document, &url, 7)
+            .is_none());
+        assert!(auth
+            .document_for_report(&password_document, &url, 7)
+            .is_some());
+        assert!(!auth.ledger.claim("account", &password_document, true, 7));
+        assert!(auth.ledger.claim("password", &password_document, true, 7));
         auth.ledger.stop();
-        assert!(!auth.ledger.claim("password", "nonceA123", true, 7));
-        assert!(!auth.ledger.submitted("nonceA123", "ACCOUNT_SELECTED", 7));
+        assert!(!auth.ledger.claim("password", &account_document, true, 7));
+        assert!(!auth
+            .ledger
+            .submitted(&account_document, "ACCOUNT_SELECTED", 7));
         auth.ledger.begin(8);
-        assert!(!auth.ledger.claim("account", "bad!nonce", true, 8));
-        assert!(!auth.ledger.submitted("nonceA123", "ACCOUNT_SELECTED", 7));
-        assert!(auth.ledger.claim("account", "nonceC789", true, 8));
+        assert!(!auth.ledger.claim("account", &malformed_nonce, true, 8));
+        assert!(!auth
+            .ledger
+            .submitted(&account_document, "ACCOUNT_SELECTED", 7));
+        assert!(auth
+            .ledger
+            .claim("account", &next_account_document, true, 8));
     }
 
     #[test]
@@ -2579,51 +2609,69 @@ mod tests {
 
     #[test]
     fn autofill_requires_a_claimed_username_ack_and_claims_password_once_across_documents() {
+        let username_document = test_document_nonce();
+        let password_document = test_document_nonce();
         let mut ledger = AuthLedger::default();
         ledger.begin(7);
-        assert!(!ledger.claim("password", "nonceA123", true, 7));
-        assert!(!ledger.submitted("nonceA123", "USERNAME_SUBMITTED", 7));
-        assert!(ledger.claim("username", "nonceA123", false, 7));
-        assert!(!ledger.claim("password", "nonceA123", true, 7));
-        assert!(!ledger.submitted("nonceB456", "USERNAME_SUBMITTED", 7));
-        assert!(!ledger.submitted("nonceA123", "USERNAME_SUBMITTED", 8));
-        assert!(!ledger.submitted("nonceA123", "PASSWORD_SUBMITTED", 7));
-        assert!(ledger.submitted("nonceA123", "USERNAME_SUBMITTED", 7));
-        assert!(!ledger.claim("password", "nonceA123", false, 7));
-        assert!(!ledger.claim("password", "nonceA123", true, 8));
-        assert!(ledger.claim("password", "nonceB456", true, 7));
-        assert!(!ledger.claim("password", "nonceA123", true, 7));
-        assert!(!ledger.submitted("nonceA123", "PASSWORD_SUBMITTED", 7));
-        assert!(ledger.submitted("nonceB456", "PASSWORD_SUBMITTED", 7));
+        assert!(!ledger.claim("password", &username_document, true, 7));
+        assert!(!ledger.submitted(&username_document, "USERNAME_SUBMITTED", 7));
+        assert!(ledger.claim("username", &username_document, false, 7));
+        assert!(!ledger.claim("password", &username_document, true, 7));
+        assert!(!ledger.submitted(&password_document, "USERNAME_SUBMITTED", 7));
+        assert!(!ledger.submitted(&username_document, "USERNAME_SUBMITTED", 8));
+        assert!(!ledger.submitted(&username_document, "PASSWORD_SUBMITTED", 7));
+        assert!(ledger.submitted(&username_document, "USERNAME_SUBMITTED", 7));
+        assert!(!ledger.claim("password", &username_document, false, 7));
+        assert!(!ledger.claim("password", &username_document, true, 8));
+        assert!(ledger.claim("password", &password_document, true, 7));
+        assert!(!ledger.claim("password", &username_document, true, 7));
+        assert!(!ledger.submitted(&username_document, "PASSWORD_SUBMITTED", 7));
+        assert!(ledger.submitted(&password_document, "PASSWORD_SUBMITTED", 7));
     }
 
     #[test]
     fn navigation_retires_the_document_but_never_rearms_a_presentation_claim() {
+        let previous_document = test_document_nonce();
+        let current_document = test_document_nonce();
+        let next_document = test_document_nonce();
+        let malformed_nonce = format!("{previous_document}!");
         let url = tauri::Url::parse(&format!("{MS_ORIGIN}{}", MS_PATHS[0])).unwrap();
         let mut auth = AuthState::default();
         auth.ledger.begin(7);
         auth.document = Some(AuthDocument {
-            nonce: "nonceA123".into(),
+            nonce: previous_document.clone(),
             url: url.clone(),
         });
-        assert!(auth.document_for_report("nonceA123", &url, 7).is_some());
-        assert!(auth.ledger.claim("username", "nonceA123", false, 7));
+        assert!(auth
+            .document_for_report(&previous_document, &url, 7)
+            .is_some());
+        assert!(auth.ledger.claim("username", &previous_document, false, 7));
         auth.document = None;
-        assert!(auth.document_for_report("nonceA123", &url, 7).is_none());
+        assert!(auth
+            .document_for_report(&previous_document, &url, 7)
+            .is_none());
         auth.document = Some(AuthDocument {
-            nonce: "nonceB456".into(),
+            nonce: current_document.clone(),
             url: url.clone(),
         });
-        assert!(auth.document_for_report("nonceA123", &url, 7).is_none());
-        assert!(auth.document_for_report("nonceB456", &url, 8).is_none());
-        assert!(!auth.ledger.claim("username", "nonceB456", false, 7));
-        assert!(!auth.ledger.claim("password", "nonceB456", true, 7));
+        assert!(auth
+            .document_for_report(&previous_document, &url, 7)
+            .is_none());
+        assert!(auth
+            .document_for_report(&current_document, &url, 8)
+            .is_none());
+        assert!(!auth.ledger.claim("username", &current_document, false, 7));
+        assert!(!auth.ledger.claim("password", &current_document, true, 7));
         auth.ledger.stop();
-        assert!(auth.document_for_report("nonceB456", &url, 7).is_none());
+        assert!(auth
+            .document_for_report(&current_document, &url, 7)
+            .is_none());
         auth.ledger.begin(8);
-        assert!(!auth.ledger.submitted("nonceA123", "USERNAME_SUBMITTED", 7));
-        assert!(!auth.ledger.claim("username", "bad!nonce", false, 8));
-        assert!(auth.ledger.claim("username", "nonceC789", false, 8));
+        assert!(!auth
+            .ledger
+            .submitted(&previous_document, "USERNAME_SUBMITTED", 7));
+        assert!(!auth.ledger.claim("username", &malformed_nonce, false, 8));
+        assert!(auth.ledger.claim("username", &next_document, false, 8));
     }
 
     #[test]
@@ -2639,152 +2687,192 @@ mod tests {
 
     #[test]
     fn continuation_needs_identity_ack_and_account_match_and_never_rearms_credentials() {
+        let username_document = test_document_nonce();
+        let continue_document = test_document_nonce();
+        let other_document = test_document_nonce();
         let mut ledger = AuthLedger::default();
         ledger.begin(7);
-        assert!(!ledger.claim("continue", "nonceA123", true, 7));
-        assert!(ledger.claim("username", "nonceA123", false, 7));
+        assert!(!ledger.claim("continue", &username_document, true, 7));
+        assert!(ledger.claim("username", &username_document, false, 7));
         assert!(!ledger.identity_acknowledged(7));
-        assert!(ledger.submitted("nonceA123", "USERNAME_SUBMITTED", 7));
+        assert!(ledger.submitted(&username_document, "USERNAME_SUBMITTED", 7));
         assert!(ledger.identity_acknowledged(7));
         assert!(!ledger.identity_acknowledged(8));
-        assert!(!ledger.claim("continue", "nonceB456", false, 7));
-        assert!(ledger.claim("continue", "nonceB456", true, 7));
-        assert!(!ledger.claim("continue", "nonceC789", true, 7));
-        assert!(!ledger.claim("password", "nonceC789", true, 7));
-        assert!(!ledger.submitted("nonceA123", "CONTINUE_SUBMITTED", 7));
-        assert!(ledger.submitted("nonceB456", "CONTINUE_SUBMITTED", 7));
+        assert!(!ledger.claim("continue", &continue_document, false, 7));
+        assert!(ledger.claim("continue", &continue_document, true, 7));
+        assert!(!ledger.claim("continue", &other_document, true, 7));
+        assert!(!ledger.claim("password", &other_document, true, 7));
+        assert!(!ledger.submitted(&username_document, "CONTINUE_SUBMITTED", 7));
+        assert!(ledger.submitted(&continue_document, "CONTINUE_SUBMITTED", 7));
         ledger.stop();
         assert!(!ledger.identity_acknowledged(7));
-        assert!(!ledger.submitted("nonceB456", "CONTINUE_SUBMITTED", 7));
+        assert!(!ledger.submitted(&continue_document, "CONTINUE_SUBMITTED", 7));
         ledger.begin(8);
         assert!(!ledger.identity_acknowledged(8));
-        assert!(!ledger.claim("continue", "nonceC789", true, 8));
+        assert!(!ledger.claim("continue", &other_document, true, 8));
     }
 
     #[test]
     fn a_claimed_identity_ack_can_arrive_after_its_document_is_retired() {
+        let account_document = test_document_nonce();
+        let password_document = test_document_nonce();
+        let other_document = test_document_nonce();
         let mut auth = AuthState::default();
         auth.ledger.begin(7);
-        assert!(auth.ledger.claim("account", "nonceA123", true, 7));
+        assert!(auth.ledger.claim("account", &account_document, true, 7));
         auth.document = None;
-        assert!(!auth.ledger.submitted("nonceB456", "ACCOUNT_SELECTED", 7));
-        assert!(!auth.ledger.submitted("nonceA123", "ACCOUNT_SELECTED", 8));
-        assert!(auth.ledger.submitted("nonceA123", "ACCOUNT_SELECTED", 7));
-        assert!(auth.ledger.claim("password", "nonceB456", true, 7));
-        assert!(!auth.ledger.claim("password", "nonceC789", true, 7));
+        assert!(!auth
+            .ledger
+            .submitted(&password_document, "ACCOUNT_SELECTED", 7));
+        assert!(!auth
+            .ledger
+            .submitted(&account_document, "ACCOUNT_SELECTED", 8));
+        assert!(auth
+            .ledger
+            .submitted(&account_document, "ACCOUNT_SELECTED", 7));
+        assert!(auth.ledger.claim("password", &password_document, true, 7));
+        assert!(!auth.ledger.claim("password", &other_document, true, 7));
         auth.ledger.stop();
-        assert!(!auth.ledger.submitted("nonceB456", "PASSWORD_SUBMITTED", 7));
+        assert!(!auth
+            .ledger
+            .submitted(&password_document, "PASSWORD_SUBMITTED", 7));
     }
 
     #[test]
     fn old_form_wait_requires_its_real_ack_and_is_bounded_without_rearming_password() {
+        let password_document = test_document_nonce();
+        let other_document = test_document_nonce();
+        let continue_document = test_document_nonce();
         let mut ledger = AuthLedger::default();
         ledger.begin(7);
-        assert!(ledger.verify_current_identity("password", "nonceA123", true, 7));
-        assert!(ledger.claim("password", "nonceA123", true, 7));
-        assert!(!ledger.claim_submission_settling("manual", "INTERFERENCE", "nonceA123", 7));
-        assert!(ledger.submitted("nonceA123", "PASSWORD_SUBMITTED", 7));
-        assert!(!ledger.claim_submission_settling("manual", "INTERFERENCE", "nonceB456", 7));
-        assert!(!ledger.claim_submission_settling("manual", "INTERFERENCE", "nonceA123", 8));
+        assert!(ledger.verify_current_identity("password", &password_document, true, 7));
+        assert!(ledger.claim("password", &password_document, true, 7));
+        assert!(!ledger.claim_submission_settling("manual", "INTERFERENCE", &password_document, 7));
+        assert!(ledger.submitted(&password_document, "PASSWORD_SUBMITTED", 7));
+        assert!(!ledger.claim_submission_settling("manual", "INTERFERENCE", &other_document, 7));
+        assert!(!ledger.claim_submission_settling("manual", "INTERFERENCE", &password_document, 8));
         for _ in 0..MAXIMUM_SUBMISSION_SETTLING_POLLS {
-            assert!(ledger.claim_submission_settling("manual", "INTERFERENCE", "nonceA123", 7));
-            assert!(ledger.submitted("nonceA123", "PASSWORD_SUBMITTED", 7));
+            assert!(ledger.claim_submission_settling(
+                "manual",
+                "INTERFERENCE",
+                &password_document,
+                7
+            ));
+            assert!(ledger.submitted(&password_document, "PASSWORD_SUBMITTED", 7));
         }
-        assert!(!ledger.claim_submission_settling("manual", "INTERFERENCE", "nonceA123", 7));
-        assert!(!ledger.claim("password", "nonceA123", true, 7));
+        assert!(!ledger.claim_submission_settling("manual", "INTERFERENCE", &password_document, 7));
+        assert!(!ledger.claim("password", &password_document, true, 7));
         ledger.stop();
-        assert!(!ledger.is_awaiting_navigation("nonceA123", 7));
+        assert!(!ledger.is_awaiting_navigation(&password_document, 7));
         ledger.begin(8);
-        assert!(ledger.verify_current_identity("continue", "nonceC789", true, 8));
-        assert!(ledger.claim("continue", "nonceC789", true, 8));
-        assert!(!ledger.claim_submission_settling("manual", "FORM_UNTRUSTED", "nonceC789", 8));
-        assert!(ledger.submitted("nonceC789", "CONTINUE_SUBMITTED", 8));
-        assert!(ledger.claim_submission_settling("manual", "FORM_UNTRUSTED", "nonceC789", 8));
+        assert!(ledger.verify_current_identity("continue", &continue_document, true, 8));
+        assert!(ledger.claim("continue", &continue_document, true, 8));
+        assert!(!ledger.claim_submission_settling(
+            "manual",
+            "FORM_UNTRUSTED",
+            &continue_document,
+            8
+        ));
+        assert!(ledger.submitted(&continue_document, "CONTINUE_SUBMITTED", 8));
+        assert!(ledger.claim_submission_settling(
+            "manual",
+            "FORM_UNTRUSTED",
+            &continue_document,
+            8
+        ));
         assert!(!ledger.can_begin_sso(8));
-        assert!(!ledger.claim("continue", "nonceC789", true, 8));
+        assert!(!ledger.claim("continue", &continue_document, true, 8));
     }
 
     #[test]
     fn username_ack_gets_finite_layout_settling_without_resetting_claims_or_accepting_interference()
     {
+        let document = test_document_nonce();
+        let other_document = test_document_nonce();
         let mut ledger = AuthLedger::default();
         ledger.begin(7);
-        assert!(ledger.claim("username", "nonceA123", false, 7));
-        assert!(!ledger.claim_submission_settling("manual", "FORM_UNTRUSTED", "nonceA123", 7));
-        assert!(!ledger.submitted("nonceB456", "USERNAME_SUBMITTED", 7));
-        assert!(!ledger.submitted("nonceA123", "USERNAME_SUBMITTED", 8));
-        assert!(ledger.submitted("nonceA123", "USERNAME_SUBMITTED", 7));
+        assert!(ledger.claim("username", &document, false, 7));
+        assert!(!ledger.claim_submission_settling("manual", "FORM_UNTRUSTED", &document, 7));
+        assert!(!ledger.submitted(&other_document, "USERNAME_SUBMITTED", 7));
+        assert!(!ledger.submitted(&document, "USERNAME_SUBMITTED", 8));
+        assert!(ledger.submitted(&document, "USERNAME_SUBMITTED", 7));
         for reason in [
             "INTERFERENCE",
             "ACCOUNT_MISMATCH",
             "UNSUPPORTED_PAGE",
             "AUTH_CONFLICT",
         ] {
-            assert!(!ledger.can_wait_for_submission("manual", reason, "nonceA123", 7));
+            assert!(!ledger.can_wait_for_submission("manual", reason, &document, 7));
         }
-        assert!(!ledger.can_wait_for_submission("challenge", "MFA_REQUIRED", "nonceA123", 7));
-        assert!(!ledger.can_wait_for_submission("manual", "FORM_UNTRUSTED", "nonceB456", 7));
-        assert!(!ledger.can_wait_for_submission("manual", "FORM_UNTRUSTED", "nonceA123", 8));
+        assert!(!ledger.can_wait_for_submission("challenge", "MFA_REQUIRED", &document, 7));
+        assert!(!ledger.can_wait_for_submission("manual", "FORM_UNTRUSTED", &other_document, 7));
+        assert!(!ledger.can_wait_for_submission("manual", "FORM_UNTRUSTED", &document, 8));
         for index in 0..MAXIMUM_SUBMISSION_SETTLING_POLLS {
             let reason = if index % 2 == 0 {
                 "FORM_UNTRUSTED"
             } else {
                 "KNOWN_FORM_ABSENT"
             };
-            assert!(ledger.claim_submission_settling("manual", reason, "nonceA123", 7));
+            assert!(ledger.claim_submission_settling("manual", reason, &document, 7));
             // A repeated ACK cannot grant another username attempt or wait budget.
-            assert!(ledger.submitted("nonceA123", "USERNAME_SUBMITTED", 7));
-            assert!(!ledger.claim("username", "nonceA123", false, 7));
+            assert!(ledger.submitted(&document, "USERNAME_SUBMITTED", 7));
+            assert!(!ledger.claim("username", &document, false, 7));
         }
-        assert!(!ledger.claim_submission_settling("manual", "FORM_UNTRUSTED", "nonceA123", 7));
+        assert!(!ledger.claim_submission_settling("manual", "FORM_UNTRUSTED", &document, 7));
         ledger.stop();
-        assert!(!ledger.can_wait_for_submission("manual", "KNOWN_FORM_ABSENT", "nonceA123", 7));
-        assert!(!ledger.claim("password", "nonceA123", true, 7));
+        assert!(!ledger.can_wait_for_submission("manual", "KNOWN_FORM_ABSENT", &document, 7));
+        assert!(!ledger.claim("password", &document, true, 7));
     }
 
     #[test]
     fn username_layout_settling_allows_only_one_later_matching_password_claim() {
+        let document = test_document_nonce();
         let mut ledger = AuthLedger::default();
         ledger.begin(7);
-        assert!(ledger.claim("username", "nonceA123", false, 7));
-        assert!(ledger.submitted("nonceA123", "USERNAME_SUBMITTED", 7));
-        assert!(ledger.claim_submission_settling("manual", "FORM_UNTRUSTED", "nonceA123", 7));
-        assert!(ledger.claim_submission_settling("manual", "KNOWN_FORM_ABSENT", "nonceA123", 7));
-        assert!(!ledger.claim("password", "nonceA123", false, 7));
-        assert!(ledger.claim("password", "nonceA123", true, 7));
-        assert!(!ledger.claim("password", "nonceA123", true, 7));
-        assert!(!ledger.can_wait_for_submission("manual", "FORM_UNTRUSTED", "nonceA123", 7));
-        assert!(ledger.submitted("nonceA123", "PASSWORD_SUBMITTED", 7));
-        assert!(ledger.claim_submission_settling("manual", "INTERFERENCE", "nonceA123", 7));
+        assert!(ledger.claim("username", &document, false, 7));
+        assert!(ledger.submitted(&document, "USERNAME_SUBMITTED", 7));
+        assert!(ledger.claim_submission_settling("manual", "FORM_UNTRUSTED", &document, 7));
+        assert!(ledger.claim_submission_settling("manual", "KNOWN_FORM_ABSENT", &document, 7));
+        assert!(!ledger.claim("password", &document, false, 7));
+        assert!(ledger.claim("password", &document, true, 7));
+        assert!(!ledger.claim("password", &document, true, 7));
+        assert!(!ledger.can_wait_for_submission("manual", "FORM_UNTRUSTED", &document, 7));
+        assert!(ledger.submitted(&document, "PASSWORD_SUBMITTED", 7));
+        assert!(ledger.claim_submission_settling("manual", "INTERFERENCE", &document, 7));
     }
 
     #[test]
     fn directly_verified_identity_is_stage_and_document_bound_until_a_real_password_ack() {
+        let password_document = test_document_nonce();
+        let continue_document = test_document_nonce();
+        let next_continue_document = test_document_nonce();
         let mut ledger = AuthLedger::default();
         ledger.begin(7);
-        assert!(!ledger.verify_current_identity("password", "nonceA123", false, 7));
-        assert!(!ledger.verify_current_identity("password", "nonceA123", true, 8));
-        assert!(!ledger.verify_current_identity("username", "nonceA123", true, 7));
-        assert!(ledger.verify_current_identity("password", "nonceA123", true, 7));
+        assert!(!ledger.verify_current_identity("password", &password_document, false, 7));
+        assert!(!ledger.verify_current_identity("password", &password_document, true, 8));
+        assert!(!ledger.verify_current_identity("username", &password_document, true, 7));
+        assert!(ledger.verify_current_identity("password", &password_document, true, 7));
         assert!(!ledger.identity_acknowledged(7));
-        assert!(!ledger.claim("password", "nonceB456", true, 7));
-        assert!(!ledger.claim("continue", "nonceA123", true, 7));
-        assert!(ledger.claim("password", "nonceA123", true, 7));
-        assert!(!ledger.verify_current_identity("password", "nonceB456", true, 7));
-        assert!(!ledger.submitted("nonceB456", "PASSWORD_SUBMITTED", 7));
-        assert!(ledger.submitted("nonceA123", "PASSWORD_SUBMITTED", 7));
+        assert!(!ledger.claim("password", &continue_document, true, 7));
+        assert!(!ledger.claim("continue", &password_document, true, 7));
+        assert!(ledger.claim("password", &password_document, true, 7));
+        assert!(!ledger.verify_current_identity("password", &continue_document, true, 7));
+        assert!(!ledger.submitted(&continue_document, "PASSWORD_SUBMITTED", 7));
+        assert!(ledger.submitted(&password_document, "PASSWORD_SUBMITTED", 7));
         assert!(ledger.identity_acknowledged(7));
-        assert!(ledger.claim("continue", "nonceB456", true, 7));
+        assert!(ledger.claim("continue", &continue_document, true, 7));
         ledger.begin(8);
-        assert!(ledger.verify_current_identity("continue", "nonceC789", true, 8));
-        assert!(!ledger.claim("password", "nonceC789", true, 8));
-        assert!(!ledger.claim("continue", "nonceB456", true, 8));
-        assert!(ledger.claim("continue", "nonceC789", true, 8));
-        assert!(!ledger.claim("continue", "nonceC789", true, 8));
+        assert!(ledger.verify_current_identity("continue", &next_continue_document, true, 8));
+        assert!(!ledger.claim("password", &next_continue_document, true, 8));
+        assert!(!ledger.claim("continue", &continue_document, true, 8));
+        assert!(ledger.claim("continue", &next_continue_document, true, 8));
+        assert!(!ledger.claim("continue", &next_continue_document, true, 8));
     }
 
     #[test]
     fn background_suspension_keeps_identity_and_attempt_budgets_but_disarms_quiet_timeout() {
+        let username_document = test_document_nonce();
+        let password_document = test_document_nonce();
         let state = QmState::default();
         state.owner_active.store(true, Ordering::SeqCst);
         state.quiet_owner.store(true, Ordering::SeqCst);
@@ -2794,13 +2882,12 @@ mod tests {
             .lock()
             .unwrap()
             .ledger
-            .claim("username", "nonceA123", false, 7));
-        assert!(state
-            .auth
-            .lock()
-            .unwrap()
-            .ledger
-            .submitted("nonceA123", "USERNAME_SUBMITTED", 7));
+            .claim("username", &username_document, false, 7));
+        assert!(state.auth.lock().unwrap().ledger.submitted(
+            &username_document,
+            "USERNAME_SUBMITTED",
+            7
+        ));
         state.auth_suspended.store(true, Ordering::SeqCst);
         assert!(!state.quiet_timeout_is_current(0));
         assert!(state.auth.lock().unwrap().ledger.identity_acknowledged(7));
@@ -2809,7 +2896,7 @@ mod tests {
             .lock()
             .unwrap()
             .ledger
-            .claim("username", "nonceB456", false, 7));
+            .claim("username", &password_document, false, 7));
         state.auth_suspended.store(false, Ordering::SeqCst);
         assert!(state.quiet_timeout_is_current(0));
         assert!(state
@@ -2817,7 +2904,7 @@ mod tests {
             .lock()
             .unwrap()
             .ledger
-            .claim("password", "nonceB456", true, 7));
+            .claim("password", &password_document, true, 7));
         state.challenge_presented.store(true, Ordering::SeqCst);
         assert!(!state.quiet_timeout_is_current(0));
     }
@@ -3232,10 +3319,11 @@ mod tests {
     }
     #[test]
     fn verification_metadata_rejects_identity_proofs_submissions_and_business_reports() {
+        let document = test_document_nonce();
         let report = |stage: &str, reason: &str, account_match: bool| AuthReport {
             v: 1,
             stage: stage.into(),
-            document: "nonceA123".into(),
+            document: document.clone(),
             account_match,
             reason: reason.into(),
         };
@@ -3325,23 +3413,26 @@ mod tests {
     }
     #[test]
     fn guest_fallback_never_restarts_sso_after_identity_or_password_submission() {
+        let account_document = test_document_nonce();
+        let username_document = test_document_nonce();
         let mut ledger = AuthLedger::default();
         ledger.begin(7);
         assert!(ledger.can_begin_sso(7));
         assert!(!ledger.can_begin_sso(8));
-        assert!(ledger.claim("account", "nonceA123", true, 7));
+        assert!(ledger.claim("account", &account_document, true, 7));
         assert!(!ledger.can_begin_sso(7));
         ledger.stop();
         assert!(!ledger.can_begin_sso(7));
         ledger.begin(8);
         assert!(ledger.can_begin_sso(8));
-        assert!(ledger.claim("username", "nonceB456", false, 8));
+        assert!(ledger.claim("username", &username_document, false, 8));
         assert!(!ledger.can_begin_sso(8));
     }
     #[test]
     fn username_submission_payload_has_no_password_and_reports_reject_unknown_fields() {
+        let document = test_document_nonce();
         let payload = serde_json::to_string(&AuthFill {
-            document: "syntheticnonce",
+            document: &document,
             stage: "username",
             account: "student@example.org",
             password: None,
@@ -3349,7 +3440,10 @@ mod tests {
         })
         .unwrap();
         assert!(!payload.contains("password"));
-        assert!(serde_json::from_str::<AuthReport>(r#"{"v":1,"stage":"username","document":"nonceA123","accountMatch":false,"reason":"READY","cookie":"forbidden"}"#).is_err());
+        let report = format!(
+            r#"{{"v":1,"stage":"username","document":"{document}","accountMatch":false,"reason":"READY","cookie":"forbidden"}}"#
+        );
+        assert!(serde_json::from_str::<AuthReport>(&report).is_err());
     }
     #[test]
     fn reject_unknown_private_fields() {

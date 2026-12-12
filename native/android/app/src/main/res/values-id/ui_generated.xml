@@ -86,7 +86,7 @@
     <string name="ui_generated_17833c4bd8f7c2">"Jumlah hanya menghitung tugas tersinkron dengan status pengumpulan yang jelas. Waktu ditampilkan menurut waktu Beijing; perhitungan waktu London mengikuti waktu musim panas."</string>
     <string name="ui_generated_17847bee97a4f7">"Nilai contoh; tidak terhubung ke layanan kampus"</string>
     <string name="ui_generated_17cef164f92212">"Informasi tradisi hanya sebagai referensi · Sumber: UAPI"</string>
-    <string name="ui_generated_17dbd8355b5e29">"Setelah masuk, mata kuliah dan kegiatan EBU disinkronkan sekali secara otomatis. Jika gagal, coba lagi secara manual."</string>
+    <string name="ui_generated_17dbd8355b5e29">"Setelah masuk, mata kuliah dan kegiatan disinkronkan sekali secara otomatis. Jika gagal, coba lagi secara manual."</string>
     <string name="ui_generated_17e5be2984a3c6">"Pengaturan data seluler tidak dapat disimpan. Coba lagi."</string>
     <string name="ui_generated_17fff140548bbf">"Tahun akademik dan semester"</string>
     <string name="ui_generated_186be2232e2c9b">"Sumber data"</string>
@@ -531,7 +531,7 @@
     <string name="ui_generated_9586e7491b5dbd">"Tidak ada tenggat tugas mata kuliah hari ini"</string>
     <string name="ui_generated_958c4bbf1e4d5a">"Sedang"</string>
     <string name="ui_generated_960567769d479c">"Keluar serta hapus sesi dan detail masuk QMplus tersimpan"</string>
-    <string name="ui_generated_9614c9084183e5">"Mata kuliah EBU lain / semester belum dipastikan"</string>
+    <string name="ui_generated_9614c9084183e5">"Mata kuliah lain / semester belum dipastikan"</string>
     <string name="ui_generated_972279090941cd">"Tidak setuju, berhenti menggunakan"</string>
     <string name="ui_generated_978971f7bbd114">"Diambil di perangkat ini pada: "</string>
     <string name="ui_generated_97b5e548717da0">"Pengaturan keamanan QMplus tidak dapat disimpan. Coba lagi."</string>
@@ -834,7 +834,6 @@
     <string name="ui_generated_f0456de5fa75e8">"Tidak ada mata kuliah yang dihapus semester ini."</string>
     <string name="ui_generated_f079d9d65e9133">"Buka halaman mata kuliah resmi QMplus"</string>
     <string name="ui_generated_f0c58227c753f6">"Pemulihan mata kuliah tidak tersimpan. Coba lagi"</string>
-    <string name="ui_generated_f0d56a750c980b">"Mata kuliah EBU"</string>
     <string name="ui_generated_f0ed77791a4599">"Semester lain"</string>
     <string name="ui_generated_f19c9933747cd7">" pemilih warna"</string>
     <string name="ui_generated_f1a73f9bd31880">"Alamat jadwal khusus harus berupa URL HTTPS tanpa kredensial."</string>
@@ -910,12 +909,14 @@
     <string name="ui_generated_8ff421866994b1">"Komponen pengisian otomatis QMplus tidak tersedia. Masuk secara manual."</string>
     <string name="ui_generated_3cf67584b60ed9">"Langkah masuk resmi QMplus telah dikirim. Menunggu konfirmasi halaman…"</string>
     <string name="ui_generated_d222d33eaa6802">"Pada iPhone atau iPad yang mendukung seluler, kelola Connectivity Assist (Wi-Fi Assist pada sistem lama) di Pengaturan Sistem. Penggunaan data seluler saat Wi-Fi lemah bergantung pada sistem, perangkat, dan kondisi jaringan."</string>
+    <string name="ui_generated_f0b7ff331ab192">"Data Keychain tidak dapat dibaca. Sinkronisasi dengan sistem akademik dan Teaching Cloud dijeda. Izinkan kembali akses di Pengaturan."</string>
     <string name="ui_generated_8fdb3689e1a572">"Aplikasi ini tidak akan mengaktifkan atau mengubah bantuan jaringan sistem secara otomatis dan tidak dapat menjamin Wi-Fi serta jaringan seluler digunakan bersamaan. Data seluler atau Hotspot Pribadi mungkin dikenai biaya tambahan. Periksa paket Anda."</string>
     <string name="ui_generated_d111eaf886ff2e">"Baca panduan resmi Apple tentang bantuan jaringan"</string>
     <string name="ui_generated_3469cc9b84ec62">"Sedang mengisi kata sandi masuk QMplus pada halaman resmi…"</string>
     <string name="ui_generated_0f472efd10e9f7">"Sedang mengisi akun masuk QMplus pada halaman resmi…"</string>
     <string name="ui_generated_1a61edb546454e">"Sedang membuka halaman masuk SSO resmi QMplus…"</string>
     <string name="ui_generated_a16987f886401d">"Bantuan jaringan sistem"</string>
+    <string name="ui_generated_6a84698a4758f2">"Izinkan kembali"</string>
     <string name="ui_generated_cf1c3b50baf4c5">"Hanya pada laman masuk resmi yang telah diverifikasi, aplikasi dapat memilih akun yang cocok persis dengan akun tersimpan dan mengisi nama pengguna serta kata sandi, dengan paling banyak satu upaya per langkah. Pemilihan akun yang tidak cocok, MFA, CAPTCHA, tetap masuk, serta konfirmasi risiko dan ketentuan tetap memerlukan tindakan Anda."</string>
     <string name="ui_generated_fd4480c6c08ea3">"Menonaktifkan “Aktifkan QMplus” hanya menjeda koneksi dan sinkronisasi; informasi masuk tersimpan, sesi, dan cache mata kuliah tetap disimpan. Gunakan kontrol terpisah untuk mematikan isi otomatis, menghapus informasi masuk, atau memutus koneksi dan menghapus data."</string>
     <string name="ui_generated_b5e960a8c37808">"Sesi web QMplus perlu dihapus. Silakan mulai ulang aplikasi."</string>

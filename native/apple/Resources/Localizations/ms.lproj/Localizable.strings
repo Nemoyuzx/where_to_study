@@ -307,6 +307,7 @@
 "无法同步公开活动或校内通知，请稍后重试。" = "Acara awam atau notis kampus tidak dapat disegerakkan. Cuba lagi kemudian.";
 "无法清除原账号的课表与空教室缓存，账号未更改。" = "Jadual dan cache bilik kosong akaun sebelumnya tidak dapat dipadam, jadi akaun tidak ditukar.";
 "无法确认 QMplus 登录信息的保存状态，请重新保存或删除。" = "Status penyimpanan maklumat log masuk QMplus tidak dapat dipastikan. Simpan semula atau padam.";
+"无法读取钥匙串，教务和教学云同步已暂停。请在设置中重新授权。" = "Data Keychain tidak dapat dibaca. Penyegerakan dengan sistem akademik dan Teaching Cloud dihentikan sementara. Benarkan akses semula dalam Tetapan.";
 "无班次" = "Tiada perjalanan";
 "无课" = "Tiada kelas";
 "日" = "Hari";
@@ -467,7 +468,7 @@
 "留空使用教务密码" = "Biarkan kosong untuk menggunakan kata laluan akademik";
 "登录与同步在后台完成，只在需要验证码或 MFA 时自动显示官方窗口。无法识别的页面会暂停，您可手动继续。" = "Log masuk dan penyegerakan berjalan di latar belakang. Tetingkap rasmi dibuka secara automatik hanya untuk CAPTCHA atau MFA. Halaman yang tidak dikenali dijeda supaya anda boleh meneruskan secara manual.";
 "登录后同步" = "Segerakkan selepas log masuk";
-"登录完成后会自动同步一次 EBU 课程与活动；失败时可手动重试。" = "Selepas log masuk, kursus dan aktiviti EBU disegerakkan sekali secara automatik. Jika gagal, cuba lagi secara manual.";
+"登录完成后会自动同步一次课程与活动，失败时可手动重试。" = "Selepas log masuk, kursus dan aktiviti disegerakkan sekali secara automatik. Jika gagal, cuba lagi secara manual.";
 "登录状态已过期，请刷新重试。" = "Sesi log masuk anda telah tamat. Muat semula untuk mencuba lagi.";
 "确认删除" = "Sahkan pemadaman";
 "示例作业，未连接教学云" = "Tugasan contoh; tidak disambungkan ke Teaching Cloud";
@@ -627,6 +628,7 @@
 "通过电子邮件联系" = "Hubungi melalui e-mel";
 "部分考试时间待定" = "Sebahagian masa peperiksaan belum ditetapkan";
 "部分课前提醒暂未安排，重新打开应用时重试" = "Sebahagian peringatan sebelum kelas belum dapat dijadualkan; buka semula aplikasi untuk mencuba lagi";
+"重新授权" = "Benarkan semula";
 "重新查看并选择" = "Semak dan pilih semula";
 "重要事件" = "Acara penting";
 "重要事件暂不可用" = "Acara penting tidak tersedia";

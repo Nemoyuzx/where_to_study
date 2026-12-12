@@ -3,8 +3,26 @@
   'use strict';
   const origin = 'https://qmplus.qmul.ac.uk';
   const maxBytes = 512 * 1024;
+  // A label is plain text. Discard tag bodies and never copy an angle bracket,
+  // even when the input contains nested or incomplete tags.
+  function plainLabel(value) {
+    let result = '', start = 0;
+    for (let i = 0; i < value.length; i++) {
+      if (value[i] !== '<' && value[i] !== '>') continue;
+      result += value.slice(start, i);
+      if (value[i] === '<') {
+        const end = value.indexOf('>', i + 1);
+        if (end < 0) return result + value.slice(i + 1).replaceAll('<', '');
+        i = end;
+      }
+      start = i + 1;
+    }
+    return result + value.slice(start);
+  }
   const text = (v, n = 512) => typeof v === 'string'
-    ? v.replace(/<[^>]*>/g, '').replace(/(?:sesskey|access_token|refresh_token|id_token|password|authorization)\s*[=:]\s*[^\s&<>"']+/ig, '[redacted]').trim().slice(0, n).replace(/[\uD800-\uDBFF]$/, '') : '';
+    ? plainLabel(v)
+      .replace(/(?:sesskey|access_token|refresh_token|id_token|password|authorization)\s*[=:]\s*[^\s&<>"']+/ig, '[redacted]')
+      .trim().slice(0, n).replace(/[\uD800-\uDBFF]$/, '') : '';
   const id = v => /^[1-9]\d{0,15}$/.test(String(v)) && Number.isSafeInteger(Number(v)) ? String(v) : null;
   const epoch = v => Number.isSafeInteger(Number(v)) && Number(v) > 0 && Number(v) < 7258118400
     ? new Date(Number(v) * 1000).toISOString() : null;
@@ -227,7 +245,7 @@
         offset = next;
         if (list.length >= 100 || p === 3) { warn('QM_COURSE_LIMIT'); break; }
       }
-      result.courses = list.slice(0,100).filter(c => /^EBU/i.test(text(c.fullname))).map(c => ({id:String(c.id),name:text(c.fullname),short_name:text(c.shortname),url:safeURL(c.viewurl||`/course/view.php?id=${c.id}`),start_at:epoch(c.startdate),end_at:epoch(c.enddate),current_term_status:currentTermStatus(c, options.now || Date.now())}));
+      result.courses = list.slice(0,100).filter(c => /^(?:EBU|BBC)/.test(text(c.fullname))).map(c => ({id:String(c.id),name:text(c.fullname),short_name:text(c.shortname),url:safeURL(c.viewurl||`/course/view.php?id=${c.id}`),start_at:epoch(c.startdate),end_at:epoch(c.enddate),current_term_status:currentTermStatus(c, options.now || Date.now())}));
       const selected = result.courses.filter(c => c.current_term_status === 'current');
       if (!selected.length) return result;
       // Discover the complete current-course catalogue before spending the

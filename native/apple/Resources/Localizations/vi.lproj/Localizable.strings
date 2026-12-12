@@ -307,6 +307,7 @@
 "无法同步公开活动或校内通知，请稍后重试。" = "Không đồng bộ được sự kiện công khai hoặc thông báo trong trường. Hãy thử lại sau.";
 "无法清除原账号的课表与空教室缓存，账号未更改。" = "Không xóa được thời khóa biểu và bộ nhớ đệm phòng học trống của tài khoản cũ, nên tài khoản chưa được thay đổi.";
 "无法确认 QMplus 登录信息的保存状态，请重新保存或删除。" = "Không xác minh được trạng thái lưu thông tin đăng nhập QMplus. Hãy lưu lại hoặc xóa.";
+"无法读取钥匙串，教务和教学云同步已暂停。请在设置中重新授权。" = "Không đọc được dữ liệu từ Keychain. Đồng bộ với hệ thống học vụ và nền tảng học tập đã tạm dừng. Hãy cấp lại quyền truy cập trong Cài đặt.";
 "无班次" = "Không có chuyến";
 "无课" = "Không có lớp";
 "日" = "Ngày";
@@ -467,7 +468,7 @@
 "留空使用教务密码" = "Để trống để dùng mật khẩu học vụ";
 "登录与同步在后台完成，只在需要验证码或 MFA 时自动显示官方窗口。无法识别的页面会暂停，您可手动继续。" = "Đăng nhập và đồng bộ chạy trong nền. Cửa sổ chính thức chỉ tự động mở khi có CAPTCHA hoặc MFA. Trang không nhận diện được sẽ tạm dừng để bạn tiếp tục thủ công.";
 "登录后同步" = "Đồng bộ sau khi đăng nhập";
-"登录完成后会自动同步一次 EBU 课程与活动；失败时可手动重试。" = "Sau khi đăng nhập, môn học và hoạt động EBU được đồng bộ tự động một lần; nếu lỗi, bạn có thể thử lại thủ công.";
+"登录完成后会自动同步一次课程与活动，失败时可手动重试。" = "Sau khi đăng nhập, môn học và hoạt động được đồng bộ tự động một lần; nếu lỗi, bạn có thể thử lại thủ công.";
 "登录状态已过期，请刷新重试。" = "Phiên đăng nhập đã hết hạn. Hãy làm mới rồi thử lại.";
 "确认删除" = "Xác nhận xóa";
 "示例作业，未连接教学云" = "Bài tập mẫu; chưa kết nối nền tảng học tập";
@@ -627,6 +628,7 @@
 "通过电子邮件联系" = "Liên hệ qua email";
 "部分考试时间待定" = "Một số giờ thi chưa xác định";
 "部分课前提醒暂未安排，重新打开应用时重试" = "Một số lời nhắc trước giờ học chưa được lên lịch; mở lại ứng dụng để thử lại";
+"重新授权" = "Cấp lại quyền";
 "重新查看并选择" = "Xem và chọn lại";
 "重要事件" = "Sự kiện quan trọng";
 "重要事件暂不可用" = "Sự kiện quan trọng tạm không khả dụng";

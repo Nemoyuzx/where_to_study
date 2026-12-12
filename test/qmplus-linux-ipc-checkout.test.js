@@ -10,8 +10,8 @@ const root=fileURLToPath(new URL('../',import.meta.url))
 const read=relative=>readFileSync(path.join(root,relative))
 const pinned=new Set([
   'src-tauri/src/qmplus_linux_ipc.rs',
-  'test/fixtures/tauri-2.12.1/ipc.js',
-  'test/fixtures/tauri-2.12.1/core.js',
+  'test/fixtures/tauri-2.12.7/ipc.js',
+  'test/fixtures/tauri-2.12.7/core.js',
 ])
 const capabilityFiles=[
   'src-tauri/capabilities/default.json',
@@ -55,7 +55,7 @@ test('IPC regression tests pass in an isolated CRLF checkout with exact LF upstr
       'Git pins IPC source and upstream fixture bytes to LF on every checkout',
       'portable capability matcher preserves exact origins, paths and terminal wildcard boundaries',
       'Linux startup installs the scoped transport before building the application',
-      'the stock IPC and serializer copies are exact Tauri 2.12.1 bytes',
+      'the stock IPC and serializer copies are exact Tauri 2.12.7 bytes',
       'verification capability permits auth only and denies sync, snapshot and main commands',
       'current QMplus boolean and unit responses preserve values through actual core callbacks',
     ]

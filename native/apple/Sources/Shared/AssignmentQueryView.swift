@@ -132,8 +132,16 @@ struct ExamQueryView: View {
             }
             if model.isRefreshingSchedule { ProgressView() }
             if let exams = model.schedule?.examSchedule {
+                #if os(macOS)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(model.localized("学期") + "：" + exams.termID)
+                    ExamScheduleNotice(exams: exams)
+                    if !exams.message.isEmpty { Text(model.localized(exams.message)).foregroundStyle(theme.secondaryText) }
+                }
+                #else
                 Text(model.localized("学期") + "：" + exams.termID)
                 if !exams.message.isEmpty { Text(model.localized(exams.message)).foregroundStyle(theme.secondaryText) }
+                #endif
                 if exams.items.isEmpty, exams.status != "failed" {
                     Text(model.localized("该学期暂无已公布考试安排")).foregroundStyle(theme.secondaryText)
                 }
@@ -141,7 +149,7 @@ struct ExamQueryView: View {
                     Surface {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(exam.name).font(.headline)
-                            Text(exam.timeText.isEmpty ? model.localized("考试时间待定") : exam.timeText)
+                            Text(examTimeText(exam))
                             if !exam.room.isEmpty { Label(exam.room, systemImage: "mappin.and.ellipse") }
                             if !exam.seat.isEmpty { Text(model.localized("座位") + "：" + exam.seat) }
                         }
@@ -162,5 +170,16 @@ struct ExamQueryView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("queries.exams")
+    }
+
+    private func examTimeText(_ exam: ExamArrangement) -> String {
+        guard !exam.timeText.isEmpty else { return model.localized("考试时间待定") }
+        #if os(macOS)
+        if exam.isTimePending, !exam.timeText.contains("时间待定"),
+           !exam.timeText.contains(model.localized("时间待定")) {
+            return exam.timeText + " · " + model.localized("时间待定")
+        }
+        #endif
+        return exam.timeText
     }
 }

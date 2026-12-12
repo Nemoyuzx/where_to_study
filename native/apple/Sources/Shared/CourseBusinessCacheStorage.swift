@@ -89,16 +89,31 @@ final class CourseBusinessCacheStorage: @unchecked Sendable {
 
     func ucloudCredentialBinding(store: any CredentialStoring) throws -> (Credentials, CourseBusinessCacheScope) {
         try lock.withLock {
-            guard let credentials = try store.load(),
+            let scope = CourseBusinessCacheScope(owner: "ucloud",
+                                                epoch: try epochLocked(domain: "ucloud"))
+            guard let credentials = try store.load(epoch: scope.epoch),
                   !credentials.account.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   !credentials.effectiveTeachingCloudPassword.isEmpty else {
                 throw CalendarDeadlineError.service("请先在设置中保存教务账号和密码。")
             }
-            let scope = CourseBusinessCacheScope(owner: "ucloud",
-                                                epoch: try epochLocked(domain: "ucloud"))
             return (credentials, scope)
         }
     }
+
+    #if os(macOS)
+    // The Keychain dialog ran without either lock. Commit in the same order as
+    // a credential mutation so a late reply cannot purge a newer owner's data.
+    func finishUCloudAuthorization(epoch: String?, keepCache: Bool,
+                                    commit: (() throws -> String?) throws -> Void) throws {
+        try lock.withLock {
+            guard (try? epochLocked(domain: "ucloud")) == epoch else { throw CancellationError() }
+            try commit {
+                guard !keepCache, epoch != nil else { return epoch }
+                return try self.rotateLocked(domain: "ucloud")
+            }
+        }
+    }
+    #endif
 
     private func rotate(domain: String) throws -> String {
         try lock.withLock { try rotateLocked(domain: domain) }

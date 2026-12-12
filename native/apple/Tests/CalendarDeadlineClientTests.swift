@@ -1,5 +1,6 @@
 import XCTest
 #if os(macOS)
+import Security
 @testable import WhereToStudyMac
 #elseif os(iOS)
 @testable import WhereToStudyiOS
@@ -487,6 +488,137 @@ final class CalendarDeadlineClientTests: XCTestCase {
         XCTAssertEqual(items.first?.courseName, "示例课程")
     }
 
+    #if os(macOS)
+    func testAcademicAndConcurrentAssignmentReadsShareOneKeychainLookup() async throws {
+        let item = AcademicItemProbe()
+        let cache = CourseBusinessCacheStorage(directory: nil, enabled: false)
+        let store = MacAcademicCredentialStore(item: item, cache: cache)
+        let provider = ControlledUCloudFetch()
+        let selection = FlightSelectionRecorder()
+        let client = UCloudAssignmentClient(credentialStore: store, fetchAll: { try await provider.fetch(credentials: $0) },
+            flightSelectionObserver: { leader in Task { await selection.record(isLeader: leader) } },
+            businessCache: cache)
+        let academic = try XCTUnwrap(store.load())
+        async let first = client.fetchAssignmentResult(force: true)
+        async let second = client.fetchAssignmentResult(force: true)
+        await selection.waitUntilCount(2)
+        await provider.waitUntilInvocationCount(1)
+        await provider.complete(invocation: 1, with: [])
+        let results = try await (first, second)
+        let restored = try await client.cachedAssignmentResult()
+        XCTAssertEqual(results.0.fetchedAt, results.1.fetchedAt)
+        XCTAssertEqual(restored?.fetchedAt, results.0.fetchedAt)
+        XCTAssertEqual(try store.load(), academic)
+        let count = await provider.invocationCount
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(item.readCounts, [1, 0])
+    }
+
+    func testAcademicAuthorizationDenialStopsAllAutomaticRetries() async throws {
+        let item = AcademicItemProbe(refused: true)
+        let cache = CourseBusinessCacheStorage(directory: nil, enabled: false)
+        let store = MacAcademicCredentialStore(item: item, cache: cache)
+        let client = UCloudAssignmentClient(credentialStore: store, fetchAll: { _ in
+            XCTFail("Paused sources must not log in")
+            return []
+        }, businessCache: cache)
+        XCTAssertThrowsError(try store.load())
+        XCTAssertThrowsError(try store.reauthorize())
+        await client.launchWarmOnce()
+        _ = try? await client.cachedCourseResult()
+        _ = try? await client.cachedAssignmentResult()
+        _ = try? await client.fetchAssignmentResult(force: true)
+        XCTAssertTrue(store.isPaused)
+        XCTAssertEqual(item.readCounts, [1, 1])
+        item.allowOnce()
+        let recovered = try XCTUnwrap(store.reauthorize())
+        XCTAssertFalse(store.isPaused)
+        XCTAssertEqual(try cache.ucloudCredentialBinding(store: store).0, recovered)
+        XCTAssertThrowsError(try store.reauthorize())
+        XCTAssertEqual(item.readCounts, [1, 2])
+    }
+
+    func testAuthorizationDoesNotHoldCacheOrSurviveAccountMutation() async throws {
+        let cache = CourseBusinessCacheStorage(directory: nil, enabled: false)
+        let item = AcademicItemProbe(refused: true)
+        let store = MacAcademicCredentialStore(item: item, cache: cache)
+        XCTAssertThrowsError(try store.load())
+        let pending = expectation(description: "manual read reached the isolated item")
+        let release = DispatchSemaphore(value: 0)
+        item.allowOnce {
+            pending.fulfill()
+            _ = release.wait(timeout: .now() + 5)
+        }
+        let task = Task.detached { try store.reauthorize() }
+        await fulfillment(of: [pending], timeout: 2)
+        XCTAssertThrowsError(try store.reauthorize())
+        XCTAssertThrowsError(try cache.ucloudCredentialBinding(store: store))
+        let independent = try cache.scope(kind: .qmplus, owner: "legacy")
+        try cache.mutateUCloudCredentials { try store.clear() }
+        release.signal()
+        do { _ = try await task.value; XCTFail("Late prompt restored a cleared account") }
+        catch is CancellationError {}
+        XCTAssertNil(try store.load())
+        XCTAssertTrue(cache.isCurrent(independent, kind: .qmplus))
+        XCTAssertEqual(item.readCounts, [2, 1])
+    }
+
+    func testReauthorizationRestoresOnlyVerifiedCourseCacheWithOriginalTime() async throws {
+        for sameOwner in [true, false] {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let cache = CourseBusinessCacheStorage(directory: directory, enabled: true)
+            let scope = try cache.scope(kind: .courses, owner: "ucloud")
+            let originalTime = "2025-01-01T08:00:00Z"
+            let courses = [TeachingCloudCourse(id: "fixture", name: "Fixture course")]
+            try cache.save(CourseBusinessCachedValue(schemaVersion: 1, scope: scope, fetchedAt: originalTime,
+                partial: false, payload: courses), kind: .courses, maximumBytes: 4096)
+            let item = AcademicItemProbe(refused: true)
+            let store = MacAcademicCredentialStore(item: item, cache: cache)
+            let client = UCloudAssignmentClient(credentialStore: store, fetchAll: { _ in [] }, businessCache: cache)
+            let denied = try? await client.cachedCourseResult()
+            XCTAssertNil(denied)
+            XCTAssertTrue(store.isPaused)
+            item.allowOnce()
+            let knownAccount = sameOwner ? item.fixtureAccount : UUID().uuidString
+            _ = try store.reauthorize(knownAccountKey: CourseDeletionLogic.accountKey(knownAccount))
+            let result = try await client.cachedCourseResult()
+            XCTAssertEqual(cache.isCurrent(scope, kind: .courses), sameOwner)
+            if sameOwner {
+                XCTAssertEqual(result?.courses, courses)
+                XCTAssertEqual(result?.fetchedAt, QMplusSnapshotPolicy.utcDate(originalTime))
+            } else {
+                XCTAssertNil(result)
+            }
+        }
+    }
+
+    func testCredentialSnapshotExpiresAndCannotCrossEpochOrPasswordChanges() throws {
+        let cache = CourseBusinessCacheStorage(directory: nil, enabled: false)
+        let item = AcademicItemProbe()
+        let store = MacAcademicCredentialStore(item: item, cache: cache, now: { item.instant })
+        let initial = try XCTUnwrap(store.load())
+        item.advanceTime()
+        XCTAssertEqual(try store.load(), initial)
+        XCTAssertEqual(item.readCounts, [2, 0])
+        let changed = Credentials(account: initial.account, password: UUID().uuidString)
+        try cache.mutateUCloudCredentials { try store.save(changed) }
+        XCTAssertEqual(try cache.ucloudCredentialBinding(store: store).0, changed)
+        let switched = Credentials(account: UUID().uuidString, password: UUID().uuidString)
+        try cache.mutateUCloudCredentials { item.save(switched) }
+        XCTAssertEqual(try store.load(), switched)
+        store.setSampleMode(true)
+        XCTAssertThrowsError(try store.load())
+        XCTAssertThrowsError(try store.reauthorize())
+        XCTAssertThrowsError(try store.save(initial))
+        XCTAssertThrowsError(try store.clear())
+        XCTAssertEqual(item.readCounts, [4, 0])
+        store.setSampleMode(false)
+        XCTAssertEqual(try store.load(), switched)
+        XCTAssertEqual(item.readCounts, [5, 0])
+    }
+    #endif
+
     func testUCloudConcurrentDatesShareOneAccountWideFetchAll() async throws {
         let provider = ControlledUCloudFetch()
         let selection = FlightSelectionRecorder()
@@ -945,6 +1077,48 @@ private struct BatchDeadlineClient: PublicDeadlineFetching {
         })
     }
 }
+
+#if os(macOS)
+private final class AcademicItemProbe: AcademicCredentialItem, @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Credentials? = Credentials(account: UUID().uuidString, password: UUID().uuidString)
+    private var refused: Bool
+    private var reads = [0, 0]
+    private var waitForDecision: (@Sendable () -> Void)?
+    private var time = ContinuousClock.now
+
+    init(refused: Bool = false) { self.refused = refused }
+    var fixtureAccount: String { lock.withLock { value?.account ?? "" } }
+    var readCounts: [Int] { lock.withLock { reads } }
+    var instant: ContinuousClock.Instant { lock.withLock { time } }
+    func advanceTime() { lock.withLock { time = time.advanced(by: .seconds(301)) } }
+    func allowOnce(_ wait: @escaping @Sendable () -> Void = {}) {
+        lock.withLock { waitForDecision = wait }
+    }
+
+    func load() throws -> Credentials? {
+        try lock.withLock {
+            reads[0] += 1
+            if refused { throw CredentialStoreError.keychain(errSecInteractionNotAllowed) }
+            return value
+        }
+    }
+
+    func loadInteractively() throws -> Credentials? {
+        let (result, wait) = try lock.withLock {
+            reads[1] += 1
+            guard let waitForDecision else { throw CredentialStoreError.keychain(errSecUserCanceled) }
+            self.waitForDecision = nil
+            return (value, waitForDecision)
+        }
+        wait()
+        return result
+    }
+
+    func save(_ credentials: Credentials) { lock.withLock { value = credentials; refused = false } }
+    func clear() { lock.withLock { value = nil; refused = false } }
+}
+#endif
 
 private struct StaticDeadlineCredentialStore: CredentialStoring {
     func load() throws -> Credentials? {

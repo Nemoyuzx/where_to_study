@@ -4,7 +4,13 @@ import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const helperPaths = new Set(['classrooms', 'lib', 'session_cache', 'settings_store'].map(name => `src-tauri/src/${name}.rs`));
+const sessionCacheReceivers = new Map([
+  ['src-tauri/src/classrooms.rs', 'sessions'],
+  ['src-tauri/src/lib.rs', 'sessions'],
+  ['src-tauri/src/session_cache.rs', 'cache'],
+]);
+const tuiCredentialsPath = 'wts-tui/src/file_credentials.rs';
+const helperPaths = new Set([...sessionCacheReceivers.keys(), 'src-tauri/src/settings_store.rs', tuiCredentialsPath]);
 export function isSafeTrackedRustPath(value) {
   return typeof value === 'string' && value.endsWith('.rs') && !/[\\:\x00-\x1f\x7f]/u.test(value) && !path.posix.isAbsolute(value) && value.split('/').every(part => part && part !== '.' && part !== '..');
 }
@@ -100,9 +106,20 @@ function testRanges(tokens) {
   }
   return ranges;
 }
-function validHelper(body) {
-  // Deliberately validate the shared, reviewed OnceLock/128-bit helper shape;
-  // alternative RNG implementations require a reviewed policy extension.
+function validFreshHelper(signature, body) {
+  if (signature.map(token => token.value).join(' ') !== '( ) - > String') return false;
+  const statements = split(body, 0, body.length, new Set([';']));
+  if (statements.length !== 3) return false;
+  const [buffer, fill, encode] = statements.map(statement => statement.map(token => {
+    if (token.kind !== 'string') return token.value;
+    return token.value === '{byte:02x}' ? '"{byte:02x}"' : '"DIAGNOSTIC"';
+  }).join(' '));
+  const bytes = /^let mut (\w+) = \[ 0 _u8 ; 1 6 \]$/u.exec(buffer)?.[1];
+  if (!bytes) return false;
+  return fill === `getrandom : : fill ( & mut ${bytes} ) . expect ( "DIAGNOSTIC" )` &&
+    encode === `${bytes} . iter ( ) . map ( | byte | format ! ( "{byte:02x}" ) ) . collect ( )`;
+}
+function validLegacyHelper(body) {
   const code = body.map(t => t.kind === 'string' ? '"STRING"' : t.value).join(' ');
   const buffer = /let mut (\w+) = \[ 0 _u8 ; 1 6 \]/u.exec(code)?.[1];
   const seed = /let (\w+) = (\w+) \. get_or_init/u.exec(code);
@@ -120,6 +137,8 @@ function validHelper(body) {
 }
 export function analyzeRustTestCredentials(source, file = 'fixture.rs') {
   const tokens = lex(source); const findings = []; const seen = new Set(); const helpers = new Set();
+  const sessionCacheReceiver = sessionCacheReceivers.get(file);
+  const requiresFreshHelper = helperPaths.has(file);
   const report = (token, rule) => {
     const line = source.slice(0, token?.start ?? 0).split('\n').length;
     const key = `${line}:${rule}`;
@@ -130,9 +149,17 @@ export function analyzeRustTestCredentials(source, file = 'fixture.rs') {
   for (const [start, end] of ranges) {
     for (let i = start; i < end; i++) {
       const token = tokens[i];
-      if (token.value === 'fn' && tokens[i + 1]?.value === 'temporary_password') {
-        helpers.add(token.start); let begin = i + 2; while (begin < end && tokens[begin].value !== '{') begin++;
-        if (!validHelper(tokens.slice(begin + 1, matching(tokens, begin)))) report(token, 'TEST_CREDENTIAL_RNG');
+      if (token.kind === 'id' && token.value === 'temporary_password') {
+        if (tokens[i - 1]?.value === 'fn') {
+          helpers.add(token.start);
+          let begin = i + 1;
+          while (begin < end && tokens[begin].value !== '{') begin++;
+          const body = tokens.slice(begin + 1, matching(tokens, begin));
+          const fresh = validFreshHelper(tokens.slice(i + 1, begin), body);
+          if (!fresh && (requiresFreshHelper || !validLegacyHelper(body))) report(token, 'TEST_CREDENTIAL_RNG');
+        } else if (requiresFreshHelper && tokens[i + 1]?.value === '(' && tokens[i + 2]?.value !== ')') {
+          report(token, 'TEST_CREDENTIAL_RNG');
+        }
       }
       const normalized = token.value.replace(/([a-z0-9])([A-Z])/gu, '$1_$2').toLowerCase();
       if (token.kind === 'id' && /(?:^|_)(?:password|cloudpassword|passwd|secret)(?:_|$)/u.test(normalized)) {
@@ -146,13 +173,22 @@ export function analyzeRustTestCredentials(source, file = 'fixture.rs') {
         } else if (tokens[value]?.value === '=') value++; else continue;
         if (fixedValue(split(tokens, value, end)[0])) report(token, 'TEST_CREDENTIAL_LITERAL');
       }
-      if (['fixture_credentials', 'fixture_request'].includes(token.value) && tokens[i - 1]?.value !== 'fn' && tokens[i + 1]?.value === '(') {
+      const fixtureCall = ['fixture_credentials', 'fixture_request'].includes(token.value) ||
+        (file === tuiCredentialsPath && token.value === 'fixture');
+      if (fixtureCall && tokens[i - 1]?.value !== 'fn' && tokens[i + 1]?.value === '(') {
         const args = split(tokens, i + 2, matching(tokens, i + 1));
-        if (fixedValue(args[token.value === 'fixture_credentials' ? 1 : 0] ?? [])) report(token, 'TEST_CREDENTIAL_FACTORY');
+        if (fixedValue(args[token.value === 'fixture_request' ? 0 : 1] ?? [])) report(token, 'TEST_CREDENTIAL_FACTORY');
+      }
+      if (sessionCacheReceiver && tokens[i - 2]?.value === sessionCacheReceiver &&
+          tokens[i - 1]?.value === '.' && token.kind === 'id' &&
+          ['run', 'run_at'].includes(token.value) && tokens[i + 1]?.value === '(') {
+        const args = split(tokens, i + 2, matching(tokens, i + 1));
+        const password = args[token.value === 'run_at' ? 2 : 1] ?? [];
+        if (fixedValue(password)) report(password[0], 'TEST_CREDENTIAL_ARGUMENT');
       }
     }
   }
-  if (helperPaths.has(file) && helpers.size !== 1) report(tokens[0], 'TEST_CREDENTIAL_RNG');
+  if (requiresFreshHelper && helpers.size !== 1) report(tokens[0], 'TEST_CREDENTIAL_RNG');
   return findings;
 }
 export function checkRepository(root) {

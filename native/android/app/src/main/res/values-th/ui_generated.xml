@@ -86,7 +86,7 @@
     <string name="ui_generated_17833c4bd8f7c2">"จำนวนนี้นับเฉพาะงานที่ซิงค์และมีสถานะการส่งชัดเจน เวลาแสดงตามเวลาปักกิ่ง ส่วนเวลาลอนดอนคำนึงถึงเวลาออมแสง"</string>
     <string name="ui_generated_17847bee97a4f7">"คะแนนตัวอย่าง ไม่ได้เชื่อมต่อบริการมหาวิทยาลัย"</string>
     <string name="ui_generated_17cef164f92212">"ข้อมูลคติความเชื่อใช้เพื่ออ้างอิงเท่านั้น · แหล่งข้อมูล: UAPI"</string>
-    <string name="ui_generated_17dbd8355b5e29">"หลังลงชื่อเข้าใช้จะซิงค์รายวิชาและกิจกรรม EBU อัตโนมัติหนึ่งครั้ง หากล้มเหลวสามารถลองเองได้"</string>
+    <string name="ui_generated_17dbd8355b5e29">"หลังลงชื่อเข้าใช้จะซิงค์รายวิชาและกิจกรรมโดยอัตโนมัติหนึ่งครั้ง หากล้มเหลวสามารถลองเองได้"</string>
     <string name="ui_generated_17e5be2984a3c6">"บันทึกการตั้งค่าข้อมูลมือถือไม่ได้ โปรดลองอีกครั้ง"</string>
     <string name="ui_generated_17fff140548bbf">"ปีการศึกษาและภาคเรียน"</string>
     <string name="ui_generated_186be2232e2c9b">"แหล่งข้อมูล"</string>
@@ -531,7 +531,7 @@
     <string name="ui_generated_9586e7491b5dbd">"วันนี้ไม่มีกำหนดส่งงานรายวิชา"</string>
     <string name="ui_generated_958c4bbf1e4d5a">"ขนาดกลาง"</string>
     <string name="ui_generated_960567769d479c">"ออกและล้างเซสชันพร้อมข้อมูลลงชื่อเข้าใช้ QMplus ที่บันทึกไว้"</string>
-    <string name="ui_generated_9614c9084183e5">"วิชา EBU อื่น / ยังไม่ยืนยันภาคเรียน"</string>
+    <string name="ui_generated_9614c9084183e5">"รายวิชาอื่น / ยังไม่ยืนยันภาคเรียน"</string>
     <string name="ui_generated_972279090941cd">"ไม่ยอมรับและหยุดใช้งาน"</string>
     <string name="ui_generated_978971f7bbd114">"ดึงข้อมูลบนเครื่องเมื่อ: "</string>
     <string name="ui_generated_97b5e548717da0">"บันทึกการตั้งค่าความปลอดภัย QMplus ไม่ได้ โปรดลองอีกครั้ง"</string>
@@ -834,7 +834,6 @@
     <string name="ui_generated_f0456de5fa75e8">"ภาคเรียนนี้ไม่มีรายวิชาที่ลบแล้ว"</string>
     <string name="ui_generated_f079d9d65e9133">"เปิดหน้ารายวิชา QMplus ทางการ"</string>
     <string name="ui_generated_f0c58227c753f6">"บันทึกการกู้คืนรายวิชาไม่ได้ โปรดลองอีกครั้ง"</string>
-    <string name="ui_generated_f0d56a750c980b">"รายวิชา EBU"</string>
     <string name="ui_generated_f0ed77791a4599">"ภาคเรียนอื่น"</string>
     <string name="ui_generated_f19c9933747cd7">" ตัวเลือกสี"</string>
     <string name="ui_generated_f1a73f9bd31880">"URL กำหนดการที่กำหนดเองต้องเป็น HTTPS URL ที่ไม่มีข้อมูลรับรอง"</string>
@@ -910,12 +909,14 @@
     <string name="ui_generated_8ff421866994b1">"ส่วนประกอบการกรอกอัตโนมัติ QMplus ไม่พร้อมใช้งาน โปรดลงชื่อเข้าใช้เอง"</string>
     <string name="ui_generated_3cf67584b60ed9">"ส่งขั้นตอนลงชื่อเข้าใช้ QMplus ทางการแล้ว กำลังรอการยืนยันจากหน้าเว็บ…"</string>
     <string name="ui_generated_d222d33eaa6802">"บน iPhone หรือ iPad ที่รองรับเครือข่ายมือถือ สามารถจัดการ Connectivity Assist (ชื่อ Wi-Fi Assist ในระบบรุ่นเก่า) ในการตั้งค่าระบบ การใช้ข้อมูลมือถือเมื่อ Wi-Fi อ่อนขึ้นอยู่กับระบบ อุปกรณ์ และสภาพเครือข่าย"</string>
+    <string name="ui_generated_f0b7ff331ab192">"ไม่สามารถอ่านข้อมูลจาก Keychain ได้ จึงหยุดซิงค์กับระบบการศึกษาและแพลตฟอร์มการเรียนชั่วคราว โปรดอนุญาตการเข้าถึงอีกครั้งในการตั้งค่า"</string>
     <string name="ui_generated_8fdb3689e1a572">"แอปนี้ไม่เปิดหรือเปลี่ยนระบบช่วยเหลือเครือข่ายโดยอัตโนมัติ และไม่รับประกันการใช้ Wi-Fi กับเครือข่ายมือถือพร้อมกัน ข้อมูลมือถือหรือฮอตสปอตส่วนบุคคลอาจมีค่าใช้จ่ายเพิ่มเติม โปรดตรวจสอบแพ็กเกจของคุณ"</string>
     <string name="ui_generated_d111eaf886ff2e">"ดูคำแนะนำระบบช่วยเหลือเครือข่ายอย่างเป็นทางการของ Apple"</string>
     <string name="ui_generated_3469cc9b84ec62">"กำลังกรอกรหัสผ่านลงชื่อเข้าใช้ QMplus บนหน้าเว็บทางการ…"</string>
     <string name="ui_generated_0f472efd10e9f7">"กำลังกรอกบัญชีลงชื่อเข้าใช้ QMplus บนหน้าเว็บทางการ…"</string>
     <string name="ui_generated_1a61edb546454e">"กำลังเปิดหน้า SSO ของ QMplus ทางการ…"</string>
     <string name="ui_generated_a16987f886401d">"ระบบช่วยเหลือเครือข่าย"</string>
+    <string name="ui_generated_6a84698a4758f2">"อนุญาตอีกครั้ง"</string>
     <string name="ui_generated_cf1c3b50baf4c5">"เลือกบัญชีที่ตรงกับบัญชีที่บันทึกไว้อย่างครบถ้วนและกรอกชื่อบัญชีกับรหัสผ่านอัตโนมัติเฉพาะหน้าเข้าสู่ระบบทางการที่ตรวจสอบแล้ว แต่ละขั้นตอนลองได้ไม่เกินหนึ่งครั้ง คุณยังต้องเลือกบัญชีที่ไม่ตรงกัน ทำ MFA และ CAPTCHA และยืนยันการคงสถานะเข้าสู่ระบบ ความเสี่ยง และข้อตกลงด้วยตนเอง"</string>
     <string name="ui_generated_fd4480c6c08ea3">"การปิด “เปิดใช้ QMplus” จะพักการเชื่อมต่อและการซิงค์เท่านั้น โดยเก็บข้อมูลเข้าสู่ระบบ เซสชัน และแคชรายวิชาไว้ หากต้องการปิดการกรอกอัตโนมัติ ลบข้อมูลเข้าสู่ระบบ หรือยกเลิกการเชื่อมต่อพร้อมล้างข้อมูล ให้ใช้ตัวควบคุมที่เกี่ยวข้อง"</string>
     <string name="ui_generated_b5e960a8c37808">"ต้องล้างเซสชันเว็บ QMplus โปรดเริ่มแอปใหม่"</string>

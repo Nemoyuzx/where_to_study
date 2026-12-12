@@ -103,10 +103,24 @@ protocol QMplusKeychainAccessing: Sendable {
 }
 
 private struct QMplusSystemKeychainAccess: QMplusKeychainAccessing {
-    func copyMatching(_ query: CFDictionary, result: inout CFTypeRef?) -> OSStatus { SecItemCopyMatching(query, &result) }
-    func update(_ query: CFDictionary, attributes: CFDictionary) -> OSStatus { SecItemUpdate(query, attributes) }
-    func add(_ attributes: CFDictionary) -> OSStatus { SecItemAdd(attributes, nil) }
-    func delete(_ query: CFDictionary) -> OSStatus { SecItemDelete(query) }
+    let backend: QMplusCredentialBackend
+
+    private func perform(_ operation: () -> OSStatus) -> OSStatus {
+        guard AppLaunchConfiguration.allowsSystemCredentials else { return errSecInteractionNotAllowed }
+        #if os(macOS)
+        if backend == .publicMacOS { return MacKeychainInteraction.normal(operation) }
+        #endif
+        return operation()
+    }
+
+    func copyMatching(_ query: CFDictionary, result: inout CFTypeRef?) -> OSStatus {
+        perform { SecItemCopyMatching(query, &result) }
+    }
+    func update(_ query: CFDictionary, attributes: CFDictionary) -> OSStatus {
+        perform { SecItemUpdate(query, attributes) }
+    }
+    func add(_ attributes: CFDictionary) -> OSStatus { perform { SecItemAdd(attributes, nil) } }
+    func delete(_ query: CFDictionary) -> OSStatus { perform { SecItemDelete(query) } }
 }
 
 struct QMplusKeychainCredentialStore: QMplusCredentialStoring {
@@ -121,7 +135,7 @@ struct QMplusKeychainCredentialStore: QMplusCredentialStoring {
         #else
         self.backend = .dataProtection
         #endif
-        self.access = access ?? QMplusSystemKeychainAccess()
+        self.access = access ?? QMplusSystemKeychainAccess(backend: self.backend)
     }
 
     var query: [String: Any] {

@@ -692,14 +692,10 @@ async fn fetch_all_classrooms_with_token(
 
 #[cfg(test)]
 mod tests {
-    fn temporary_password(label: &str) -> String {
-        static SEED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-        let seed = SEED.get_or_init(|| {
-            let mut bytes = [0_u8; 16];
-            getrandom::fill(&mut bytes).expect("generate isolated synthetic test seed");
-            bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-        });
-        format!("synthetic-{label}-{seed}")
+    fn temporary_password() -> String {
+        let mut bytes = [0_u8; 16];
+        getrandom::fill(&mut bytes).expect("generate random test password");
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
     }
     use super::*;
 
@@ -757,12 +753,13 @@ mod tests {
     async fn sjd_http_500_code_401_refreshes_once_but_generic_500_does_not() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let sessions = SessionCache::new();
+        let password = temporary_password();
         let logins = AtomicUsize::new(0);
         let requests = AtomicUsize::new(0);
         let result = sessions
             .run(
                 "synthetic",
-                &temporary_password("fixture-only"),
+                &password,
                 || async {
                     logins.fetch_add(1, Ordering::SeqCst);
                     Ok(("synthetic-token", Duration::from_secs(60)))
@@ -784,7 +781,7 @@ mod tests {
             let result = sessions
                 .run(
                     "synthetic",
-                    &temporary_password("fixture-only"),
+                    &password,
                     || async { panic!("ordinary failures must reuse the existing token") },
                     |_| async {
                         parse_sjd_response_bytes(
@@ -802,7 +799,7 @@ mod tests {
         let result = sessions
             .run(
                 "synthetic",
-                &temporary_password("fixture-only"),
+                &password,
                 || async {
                     logins.fetch_add(1, Ordering::SeqCst);
                     Ok(("replacement-token", Duration::from_secs(60)))

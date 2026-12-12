@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -19,11 +22,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const validationScript = path.join(root, "scripts", "package-validation.sh");
 
 function validateReleaseLabel(label, script = validationScript) {
-  execFileSync(
-    "bash",
-    ["-c", 'source "$1"; validate_release_label "$2"', "validate", script, label],
-    { stdio: "pipe" },
-  );
+  // Read the test script by path in Node. Bash only receives the label as data.
+  execFileSync("bash", ["-s", "--", label], {
+    input: readFileSync(script, "utf8").replace(/\r\n/g, "\n") + '\nvalidate_release_label "$1"\n',
+    stdio: "pipe",
+  });
 }
 
 test("release labels accept stable and unnumbered alpha versions", () => {
@@ -418,8 +421,8 @@ test(
     assert.doesNotMatch(fetchAndVerify, /releases\/download\/continuous/);
 
     const expectedPins = {
-      x86_64: ["602435573", "49d6a17160675a6bd1781699aae6bdf7692d98552e02a3671d2183d10547842e"],
-      aarch64: ["602435012", "518f4b49a561c157b23fd1ba4e857b8fa2271a038ac711bdedab6f018acbe7e5"],
+      x86_64: ["817812036", "31e9f25d8f6169cd27cf443facf36232f95a47dd890b007adcda375cacc1b098"],
+      aarch64: ["817810337", "158b3310cc30fbebd934accc0d14a4975125882ad45a52623b7d8bccb0be7d7d"],
     };
     const fixture = mkdtempSync(path.join(tmpdir(), "wts-appimage-tool-pin-"));
     const bin = path.join(fixture, "bin");
@@ -527,7 +530,7 @@ test("every graphical release package validates the fixed shuttle endpoint", () 
 });
 
 test(
-  "Linux AppImage hardening removes Wayland ABI libraries and is idempotent",
+  "Linux AppImage hardening normalizes extracted directories without following links and is idempotent",
   { skip: process.platform === "win32" },
   () => {
     const fixture = mkdtempSync(path.join(tmpdir(), "wts-appimage-hardening-"));
@@ -542,15 +545,26 @@ test(
         recursive: true,
       });
       mkdirSync(hookDir, { recursive: true });
+      const privateDir = path.join(fixture, "outside");
+      const moduleDir = path.join(libDir, "aarch64-linux-gnu", "gio", "modules");
+      mkdirSync(privateDir, { mode: 0o700 });
+      symlinkSync(privateDir, path.join(libDir, "external-link"));
+      for (const dir of [appDir, hookDir, libDir, moduleDir]) chmodSync(dir, 0o700);
       writeFileSync(path.join(libDir, "libwayland-client.so.0"), "fixture");
       writeFileSync(path.join(libDir, "libwayland-egl.so.1"), "fixture");
       writeFileSync(hookPath, "#!/usr/bin/env bash\nexport APPDIR\n");
+      chmodSync(hookPath, 0o644);
 
       execFileSync("bash", [hardener, appDir], { stdio: "pipe" });
       execFileSync("bash", [hardener, appDir], { stdio: "pipe" });
 
       assert.equal(existsSync(path.join(libDir, "libwayland-client.so.0")), false);
       assert.equal(existsSync(path.join(libDir, "libwayland-egl.so.1")), false);
+      for (const dir of [appDir, hookDir, libDir, moduleDir]) {
+        assert.equal(statSync(dir).mode & 0o777, 0o755, dir);
+      }
+      assert.equal(statSync(privateDir).mode & 0o777, 0o700);
+      assert.equal(statSync(hookPath).mode & 0o777, 0o644);
       const hook = readFileSync(hookPath, "utf8");
       assert.match(hook, /export GIO_MODULE_DIR=/);
       assert.match(hook, /export GIO_EXTRA_MODULES=/);

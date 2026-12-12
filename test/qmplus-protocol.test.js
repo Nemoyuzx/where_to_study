@@ -216,26 +216,59 @@ test('QM details directly provide completed assignments and Quiz windows without
     calls.push({url,options})
     if(options.method==='GET')return response(url.includes('/quiz/')?'synthetic-quiz':'synthetic-assignment',{},true)
     const method=JSON.parse(options.body)[0].methodname
-    if(method.includes('enrolled_courses'))return response({courses:[{id:12,fullname:'EBU1000 - Fixture - 2026/27'},{id:99,fullname:'General Training - 2026/27'}],nextoffset:0})
+    if(method.includes('enrolled_courses'))return response({courses:[{id:12,fullname:'EBU1000 - Fixture - 2026/27'},{id:99,fullname:'BBC6521 Project - 2026/27'},{id:7,fullname:'General Training - 2026/27'}],nextoffset:0})
     assert.equal(method,'core_courseformat_get_state')
-    assert.equal(JSON.parse(options.body)[0].args.courseid,12)
-    return response(JSON.stringify({cm:[{id:15,module:'quiz',name:'Quiz fixture'},{id:16,module:'assign',name:'Submitted assignment fixture'}]}))
+    assert.ok([12,99].includes(JSON.parse(options.body)[0].args.courseid))
+    const base=JSON.parse(options.body)[0].args.courseid===12?0:100
+    return response(JSON.stringify({cm:[{id:base+15,module:'quiz',name:'Quiz fixture'},{id:base+16,module:'assign',name:'Submitted assignment fixture'}]}))
   }})
   const snapshot=await ctx.WTSQmSync({now:Date.parse('2026-10-03T10:00:00Z')})
   assert.equal(snapshot.partial,false,JSON.stringify(snapshot.warnings))
-  assert.equal(snapshot.courses.length,1)
+  assert.equal(snapshot.courses.length,2)
   assert.equal(snapshot.courses[0].id,'12')
-  assert.ok(snapshot.activities.every(a=>a.course_id==='12'))
+  assert.deepEqual(Array.from(snapshot.courses,c=>c.id),['12','99'])
+  assert.ok(snapshot.activities.some(a=>a.course_id==='99'))
   const [quiz,assignment]=snapshot.activities
   assert.equal(quiz.opens_at,'2026-10-09T09:00:00.000Z')
   assert.equal(quiz.closes_at,'2026-10-09T10:00:00.000Z')
   assert.equal(quiz.time_limit_seconds,1500)
   assert.equal(assignment.status,'Submitted for grading')
   assert.equal(assignment.due_at,'2026-10-09T11:00:00.000Z')
-  assert.equal(calls.length,4)
-  assert.equal(calls.filter(c=>c.options.method==='GET').length,2)
+  assert.equal(calls.length,7)
+  assert.equal(calls.filter(c=>c.options.method==='GET').length,4)
   assert.ok(calls.every(c=>!new URL(c.url).pathname.includes('calendar')))
   assert.ok(calls.filter(c=>c.options.method==='POST').every(c=>['core_course_get_enrolled_courses_by_timeline_classification','core_courseformat_get_state'].includes(JSON.parse(c.options.body)[0].methodname)))
+})
+test('QM course labels discard markup and unmatched delimiters before redaction',async()=>{
+  const ctx=page({fetch:async()=>response({courses:[
+    {id:23,fullname:'<b>BBC6521</b> Project <unfinished',shortname:'A>B <i>test</i> ses<b></b>skey=fixture'}
+  ],nextoffset:0})})
+  const snapshot=await ctx.WTSQmSync()
+  assert.equal(snapshot.courses[0].name,'BBC6521 Project unfinished')
+  assert.equal(snapshot.courses[0].short_name,'AB test [redacted]')
+})
+test('BBC courses without a year use course dates and only confirmed current courses load activities',async()=>{
+  const now=Date.parse('2026-10-03T10:00:00Z')
+  const requests=[]
+  const ctx=page({fetch:async(_url,options)=>{
+    const [{methodname,args}]=JSON.parse(options.body)
+    if(methodname.includes('enrolled_courses'))return response({courses:[
+      {id:23,fullname:'  BBC6521 Project  ',startdate:now/1000-86400,enddate:now/1000+86400},
+      {id:24,fullname:'BBC6522 Project'},
+      {id:25,fullname:'BBC6523 Project',enddate:now/1000-86400},
+      {id:26,fullname:'Bbc6524 Project - 2026/27'},
+      {id:27,fullname:'ebu1234 Sample - 2026/27'}
+    ],nextoffset:0})
+    assert.equal(methodname,'core_courseformat_get_state')
+    requests.push(args.courseid)
+    return response(JSON.stringify({cm:[]}))
+  }})
+  const snapshot=await ctx.WTSQmSync({now})
+  assert.equal(snapshot.partial,false)
+  assert.deepEqual(Array.from(snapshot.courses,c=>[c.name,c.current_term_status]),[
+    ['BBC6521 Project','current'],['BBC6522 Project','unknown'],['BBC6523 Project','other']
+  ])
+  assert.deepEqual(requests,[23])
 })
 test('QM rejected response aborts transfer and cancels its body before releasing the flight',async()=>{
   let aborted=false,cancelled=false

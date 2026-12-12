@@ -288,7 +288,7 @@
     "file": "strings.xml"
   },
   "qmplus_no_courses": {
-    "key": "暂无当前学期 EBU 课程。",
+    "key": "暂无当前学期课程。",
     "file": "strings.xml"
   },
   "qmplus_not_connected": {
@@ -2616,7 +2616,7 @@
     "file": "ui_generated.xml"
   },
   "ui_generated_17dbd8355b5e29": {
-    "key": "登录完成后会自动同步一次 EBU 课程与活动；失败时可手动重试。",
+    "key": "登录完成后会自动同步一次课程与活动，失败时可手动重试。",
     "file": "ui_generated.xml"
   },
   "ui_generated_17e5be2984a3c6": {
@@ -4396,7 +4396,7 @@
     "file": "ui_generated.xml"
   },
   "ui_generated_9614c9084183e5": {
-    "key": "其他／学期未确认的 EBU 课程",
+    "key": "其他／学期未确认的课程",
     "file": "ui_generated.xml"
   },
   "ui_generated_972279090941cd": {
@@ -5605,10 +5605,6 @@
   },
   "ui_generated_f0c58227c753f6": {
     "key": "课程恢复未保存，请重试",
-    "file": "ui_generated.xml"
-  },
-  "ui_generated_f0d56a750c980b": {
-    "key": "EBU 课程",
     "file": "ui_generated.xml"
   },
   "ui_generated_f0ed77791a4599": {
