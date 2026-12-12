@@ -439,7 +439,9 @@ final class AppModel: ObservableObject {
 
     private func configureCourseSync() {
         qmplus.onSynchronizationSucceeded = { [weak self] in
-            self?.courseSync.recordExternalSyncSuccess(for: .qmplus)
+            guard let self else { return }
+            let fetchedAt = self.qmplus.snapshot.flatMap { QMplusSnapshotPolicy.utcDate($0.fetchedAt) }
+            self.courseSync.recordExternalSyncSuccess(for: .qmplus, fetchedAt: fetchedAt)
         }
         courseSync.configureHandlers(
             syncTeachingCloud: { [weak self] trigger in
@@ -454,6 +456,9 @@ final class AppModel: ObservableObject {
                         return .networkError("教学云同步不完整，将稍后重试。")
                     }
                     let fetchedAt = QMplusSnapshotPolicy.utcDate(result.fetchedAt) ?? self.now()
+                    if result.fromCache {
+                        return .cacheHit(fetchedAt: fetchedAt)
+                    }
                     return .synced(fetchedAt: fetchedAt)
                 } catch is CancellationError {
                     return .skipped

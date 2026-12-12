@@ -400,15 +400,25 @@ struct RootView: View {
             if phase == .active {
                 model.refreshClassroomsIfNeeded()
                 model.refreshDailyCourseNotificationAuthorization()
+                if !model.isSampleMode {
+                    Task { await model.courseSync.refreshNotificationAuthorization() }
+                }
             }
         }
-        .onReceive(model.courseSync.$lastSuccessfulSyncAt.dropFirst()) { _ in
-            guard !model.isSampleMode, scenePhase == .active else { return }
+        .onReceive(model.courseSync.$teachingCloudSyncRevision.dropFirst()) { _ in
+            guard !model.isSampleMode else { return }
             let owner = "\(model.account)|\(model.assignmentCredentialRevision)|false"
             let services = calendarServices.services(sampleMode: false)
+            let teachingCloudFailed = TeachingCloudSyncDisplayRefresh.hidesUnconfirmedSubmissionStatus(
+                model.courseSync.teachingCloudState
+            )
             Task {
-                await services.teachingCloudCourses.restoreCachedCourses(owner: owner, sampleMode: false)
-                await services.deadlines.restoreCachedAssignments(sampleMode: false)
+                await TeachingCloudSyncDisplayRefresh.restore(
+                    teachingCloudFailed: teachingCloudFailed,
+                    owner: owner,
+                    courses: services.teachingCloudCourses,
+                    deadlines: services.deadlines
+                )
             }
         }
         .onChange(of: model.account) { _ in

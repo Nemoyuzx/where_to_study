@@ -42,7 +42,9 @@ final class IOSBackgroundCourseSyncCoordinator {
         guard let scheduler else {
             // Fall back to a direct Teaching Cloud refresh if the UI root has not attached yet.
             let config = CourseAutoSyncSettings.loadConfiguration(defaults: .standard)
-            guard config.backgroundAutoRefreshEnabled else {
+            guard config.backgroundAutoRefreshEnabled,
+                  !CourseAutoSyncSettings.isTeachingCloudAuthPaused(defaults: .standard)
+            else {
                 task.setTaskCompleted(success: true)
                 return
             }
@@ -52,9 +54,23 @@ final class IOSBackgroundCourseSyncCoordinator {
                 do {
                     let result = try await UCloudAssignmentClient.shared.fetchAssignmentResult(force: true)
                     guard !result.partial && !result.retainingPrevious else { return false }
-                    CourseAutoSyncSettings.saveLastSuccessfulSyncAt(.now, defaults: .standard)
+                    if result.fromCache { return true }
+                    let fetchedAt = QMplusSnapshotPolicy.utcDate(result.fetchedAt) ?? .now
+                    CourseAutoSyncSettings.setTeachingCloudAuthPaused(false, defaults: .standard)
+                    CourseAutoSyncSettings.saveLastSuccessfulSyncAt(fetchedAt, for: .teachingCloud, defaults: .standard)
                     return true
+                } catch is CancellationError {
+                    return false
                 } catch {
+                    switch CourseSyncPolicy.classifyTeachingCloudError(error) {
+                    case .authExpired:
+                        CourseAutoSyncSettings.setTeachingCloudAuthPaused(true, defaults: .standard)
+                    case .requiresMFA:
+                        CourseAutoSyncSettings.setTeachingCloudAuthPaused(true, defaults: .standard)
+                        CourseSyncSystemNotifier.postMFARequired(source: .teachingCloud, defaults: .standard)
+                    case .synced, .cacheHit, .skipped, .networkError:
+                        break
+                    }
                     return false
                 }
             }

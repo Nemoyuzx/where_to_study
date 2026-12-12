@@ -12,6 +12,9 @@ enum CourseAutoSyncSettings {
     static let accelerateNearDeadlineKey = "courseAutoSync.accelerateNearDeadline"
     static let newAssignmentNotificationsKey = "courseAutoSync.newAssignmentNotificationsEnabled"
     static let lastSuccessfulSyncAtKey = "courseAutoSync.lastSuccessfulSyncAt"
+    static let teachingCloudLastSuccessfulSyncAtKey = "courseAutoSync.teachingCloudLastSuccessfulSyncAt"
+    static let qmplusLastSuccessfulSyncAtKey = "courseAutoSync.qmplusLastSuccessfulSyncAt"
+    static let teachingCloudAuthPausedKey = "courseAutoSync.teachingCloudAuthPaused"
 
     static let allowedBackgroundIntervals = [15, 30, 60]
     static let defaultBackgroundIntervalMinutes = 30
@@ -26,7 +29,7 @@ enum CourseAutoSyncSettings {
         let rawInterval = (defaults.object(forKey: backgroundRefreshIntervalMinutesKey) as? NSNumber)?.intValue
             ?? defaultBackgroundIntervalMinutes
         let accelerateNearDeadline = (defaults.object(forKey: accelerateNearDeadlineKey) as? Bool) ?? true
-        let newAssignmentNotifications = (defaults.object(forKey: newAssignmentNotificationsKey) as? Bool) ?? true
+        let newAssignmentNotifications = (defaults.object(forKey: newAssignmentNotificationsKey) as? Bool) ?? false
         return CourseAutoSyncConfiguration(
             refreshOnAppLaunch: refreshOnAppLaunch,
             backgroundAutoRefreshEnabled: backgroundAutoRefresh,
@@ -48,17 +51,57 @@ enum CourseAutoSyncSettings {
     }
 
     static func loadLastSuccessfulSyncAt(defaults: UserDefaults) -> Date? {
-        guard let timestamp = defaults.object(forKey: lastSuccessfulSyncAtKey) as? Double,
+        loadTimestamp(forKey: lastSuccessfulSyncAtKey, defaults: defaults)
+    }
+
+    static func saveLastSuccessfulSyncAt(_ date: Date?, defaults: UserDefaults) {
+        saveTimestamp(date, forKey: lastSuccessfulSyncAtKey, defaults: defaults)
+    }
+
+    static func loadLastSuccessfulSyncAt(for source: CourseSyncSource, defaults: UserDefaults) -> Date? {
+        loadTimestamp(forKey: sourceTimestampKey(for: source), defaults: defaults)
+    }
+
+    static func saveLastSuccessfulSyncAt(_ date: Date?, for source: CourseSyncSource, defaults: UserDefaults) {
+        saveTimestamp(date, forKey: sourceTimestampKey(for: source), defaults: defaults)
+        let latest = [
+            loadLastSuccessfulSyncAt(for: .teachingCloud, defaults: defaults),
+            loadLastSuccessfulSyncAt(for: .qmplus, defaults: defaults),
+        ].compactMap { $0 }.max()
+        saveLastSuccessfulSyncAt(latest, defaults: defaults)
+    }
+
+    static func isTeachingCloudAuthPaused(defaults: UserDefaults) -> Bool {
+        defaults.bool(forKey: teachingCloudAuthPausedKey)
+    }
+
+    static func setTeachingCloudAuthPaused(_ paused: Bool, defaults: UserDefaults) {
+        if paused {
+            defaults.set(true, forKey: teachingCloudAuthPausedKey)
+        } else {
+            defaults.removeObject(forKey: teachingCloudAuthPausedKey)
+        }
+    }
+
+    private static func sourceTimestampKey(for source: CourseSyncSource) -> String {
+        switch source {
+        case .teachingCloud: teachingCloudLastSuccessfulSyncAtKey
+        case .qmplus: qmplusLastSuccessfulSyncAtKey
+        }
+    }
+
+    private static func loadTimestamp(forKey key: String, defaults: UserDefaults) -> Date? {
+        guard let timestamp = defaults.object(forKey: key) as? Double,
               timestamp.isFinite, timestamp > 0
         else { return nil }
         return Date(timeIntervalSince1970: timestamp)
     }
 
-    static func saveLastSuccessfulSyncAt(_ date: Date?, defaults: UserDefaults) {
+    private static func saveTimestamp(_ date: Date?, forKey key: String, defaults: UserDefaults) {
         if let date {
-            defaults.set(date.timeIntervalSince1970, forKey: lastSuccessfulSyncAtKey)
+            defaults.set(date.timeIntervalSince1970, forKey: key)
         } else {
-            defaults.removeObject(forKey: lastSuccessfulSyncAtKey)
+            defaults.removeObject(forKey: key)
         }
     }
 
@@ -69,6 +112,9 @@ enum CourseAutoSyncSettings {
         defaults.removeObject(forKey: accelerateNearDeadlineKey)
         defaults.removeObject(forKey: newAssignmentNotificationsKey)
         defaults.removeObject(forKey: lastSuccessfulSyncAtKey)
+        defaults.removeObject(forKey: teachingCloudLastSuccessfulSyncAtKey)
+        defaults.removeObject(forKey: qmplusLastSuccessfulSyncAtKey)
+        defaults.removeObject(forKey: teachingCloudAuthPausedKey)
     }
 }
 
@@ -77,7 +123,7 @@ struct CourseAutoSyncConfiguration: Equatable, Sendable {
     var backgroundAutoRefreshEnabled: Bool = true
     var backgroundRefreshIntervalMinutes: Int = CourseAutoSyncSettings.defaultBackgroundIntervalMinutes
     var accelerateNearDeadline: Bool = true
-    var newAssignmentNotificationsEnabled: Bool = true
+    var newAssignmentNotificationsEnabled: Bool = false
 }
 
 enum CourseSyncTrigger: String, Equatable, Sendable {
@@ -125,6 +171,7 @@ enum CourseSyncSource: String, Equatable, Hashable, Sendable {
 
 enum CourseSyncSourceOutcome: Equatable, Sendable {
     case synced(fetchedAt: Date)
+    case cacheHit(fetchedAt: Date)
     case skipped
     case networkError(String)
     case authExpired(String)
@@ -231,6 +278,9 @@ enum CourseSyncPolicy {
     }
 
     static func classifyTeachingCloudError(_ error: Error) -> CourseSyncSourceOutcome {
+        if let authError = error as? AuthenticationSessionError {
+            return .authExpired(authError.localizedDescription)
+        }
         if error is CredentialSettingsError {
             return .authExpired(error.localizedDescription)
         }
@@ -319,15 +369,23 @@ final class CourseSyncScheduler: ObservableObject {
     @Published private(set) var configuration: CourseAutoSyncConfiguration
     @Published private(set) var isSyncing = false
     @Published private(set) var lastSuccessfulSyncAt: Date?
+    @Published private(set) var teachingCloudLastSuccessfulSyncAt: Date?
+    @Published private(set) var qmplusLastSuccessfulSyncAt: Date?
+    @Published private(set) var teachingCloudLastOutcome: CourseSyncSourceOutcome?
+    @Published private(set) var qmplusLastOutcome: CourseSyncSourceOutcome?
+    @Published private(set) var teachingCloudSyncRevision: UInt64 = 0
     @Published private(set) var nextScheduledSyncAt: Date?
     @Published private(set) var hasNearDeadlineAcceleration = false
     @Published private(set) var teachingCloudState: CourseSyncSourceState = .ready
     @Published private(set) var qmplusState: CourseSyncSourceState = .ready
+    @Published private(set) var notificationAuthorizationState: CourseSyncNotificationAuthorizationState = .notDetermined
+    @Published private(set) var notificationStatusMessage = ""
     @Published private(set) var isSystemSleeping = false
     @Published private(set) var isAppForeground = true
 
     private let defaults: UserDefaults
     private let nowProvider: @Sendable () -> Date
+    private let notificationAuthorizer: any CourseSyncNotificationAuthorizing
     private var syncTeachingCloudHandler: (@MainActor (CourseSyncTrigger) async -> CourseSyncSourceOutcome)?
     private var syncQMplusHandler: (@MainActor (CourseSyncTrigger) async -> CourseSyncSourceOutcome)?
     private var collectDeadlinesHandler: (@MainActor () async -> [Date])?
@@ -337,6 +395,7 @@ final class CourseSyncScheduler: ObservableObject {
     private var activeSyncTask: Task<Bool, Never>?
     private var activeSyncID: UUID?
     private var activeSyncWasBackground = false
+    private var activeSyncRanQMplusPassively = false
     private var pendingForegroundTrigger: CourseSyncTrigger?
     private var activeSyncWaiters: Set<UUID> = []
     private var generation: UInt64 = 0
@@ -356,12 +415,30 @@ final class CourseSyncScheduler: ObservableObject {
 
     init(
         defaults: UserDefaults = .standard,
-        nowProvider: @escaping @Sendable () -> Date = { Date() }
+        nowProvider: @escaping @Sendable () -> Date = { Date() },
+        notificationAuthorizer: any CourseSyncNotificationAuthorizing = SystemCourseSyncNotificationAuthorizer()
     ) {
         self.defaults = defaults
         self.nowProvider = nowProvider
+        self.notificationAuthorizer = notificationAuthorizer
         self.configuration = CourseAutoSyncSettings.loadConfiguration(defaults: defaults)
-        self.lastSuccessfulSyncAt = CourseAutoSyncSettings.loadLastSuccessfulSyncAt(defaults: defaults)
+        self.teachingCloudLastSuccessfulSyncAt = CourseAutoSyncSettings.loadLastSuccessfulSyncAt(
+            for: .teachingCloud,
+            defaults: defaults
+        )
+        self.qmplusLastSuccessfulSyncAt = CourseAutoSyncSettings.loadLastSuccessfulSyncAt(
+            for: .qmplus,
+            defaults: defaults
+        )
+        self.lastSuccessfulSyncAt = [teachingCloudLastSuccessfulSyncAt, qmplusLastSuccessfulSyncAt]
+            .compactMap { $0 }
+            .max() ?? CourseAutoSyncSettings.loadLastSuccessfulSyncAt(defaults: defaults)
+        if CourseAutoSyncSettings.isTeachingCloudAuthPaused(defaults: defaults) {
+            self.teachingCloudState = .pausedAuthExpired(
+                since: nowProvider(),
+                message: "教学云登录状态已失效，后台同步已暂停。"
+            )
+        }
     }
 
     func configureHandlers(
@@ -458,6 +535,7 @@ final class CourseSyncScheduler: ObservableObject {
         activeSyncTask = nil
         activeSyncID = nil
         activeSyncWasBackground = false
+        activeSyncRanQMplusPassively = false
         pendingForegroundTrigger = nil
         activeSyncWaiters.removeAll()
         isSyncing = false
@@ -466,19 +544,68 @@ final class CourseSyncScheduler: ObservableObject {
         CourseAutoSyncSettings.clear(defaults: defaults)
         configuration = CourseAutoSyncSettings.loadConfiguration(defaults: defaults)
         lastSuccessfulSyncAt = nil
+        teachingCloudLastSuccessfulSyncAt = nil
+        qmplusLastSuccessfulSyncAt = nil
+        teachingCloudLastOutcome = nil
+        qmplusLastOutcome = nil
         nextScheduledSyncAt = nil
         hasNearDeadlineAcceleration = false
         teachingCloudState = .ready
         qmplusState = .ready
+        notificationStatusMessage = ""
         didNotifyMFAForEpisode.removeAll()
         cachedDeadlines = []
         lastEntryTriggerFinishedAt = nil
+    }
+
+    func refreshNotificationAuthorization() async {
+        let state = await notificationAuthorizer.authorizationState()
+        notificationAuthorizationState = state
+        switch state {
+        case .authorized:
+            if configuration.newAssignmentNotificationsEnabled {
+                notificationStatusMessage = ""
+            }
+        case .denied:
+            if configuration.newAssignmentNotificationsEnabled {
+                updateConfiguration { $0.newAssignmentNotificationsEnabled = false }
+            }
+            notificationStatusMessage = "系统通知权限已拒绝，未开启新作业系统通知。请在系统设置中允许通知后重试。"
+        case .notDetermined:
+            if configuration.newAssignmentNotificationsEnabled {
+                notificationStatusMessage = "尚未授予系统通知权限，请点击申请或重新开启开关以授权。"
+            } else {
+                notificationStatusMessage = ""
+            }
+        }
+    }
+
+    func setNewAssignmentNotificationsEnabled(_ enabled: Bool) async {
+        if !enabled {
+            updateConfiguration { $0.newAssignmentNotificationsEnabled = false }
+            notificationStatusMessage = "新作业系统通知已关闭，应用内新作业提醒不受影响。"
+            return
+        }
+        let state = await notificationAuthorizer.requestAuthorization()
+        notificationAuthorizationState = state
+        switch state {
+        case .authorized:
+            updateConfiguration { $0.newAssignmentNotificationsEnabled = true }
+            notificationStatusMessage = "新作业系统通知已开启。"
+        case .denied:
+            updateConfiguration { $0.newAssignmentNotificationsEnabled = false }
+            notificationStatusMessage = "系统通知权限已拒绝，未开启新作业系统通知。请在系统设置中允许通知后重试。"
+        case .notDetermined:
+            updateConfiguration { $0.newAssignmentNotificationsEnabled = false }
+            notificationStatusMessage = "尚未授予系统通知权限，请重新开启开关以申请权限。"
+        }
     }
 
     func markAuthenticated(_ source: CourseSyncSource) {
         switch source {
         case .teachingCloud:
             teachingCloudState = .ready
+            CourseAutoSyncSettings.setTeachingCloudAuthPaused(false, defaults: defaults)
         case .qmplus:
             qmplusState = .ready
         }
@@ -486,18 +613,20 @@ final class CourseSyncScheduler: ObservableObject {
         rescheduleTimer()
     }
 
-    func recordExternalSyncSuccess(for source: CourseSyncSource) {
+    func recordExternalSyncSuccess(for source: CourseSyncSource, fetchedAt: Date? = nil) {
         let runGeneration = generation
-        let now = nowProvider()
+        let timestamp = fetchedAt ?? nowProvider()
         switch source {
         case .teachingCloud:
             teachingCloudState = .ready
+            teachingCloudLastOutcome = .synced(fetchedAt: timestamp)
+            CourseAutoSyncSettings.setTeachingCloudAuthPaused(false, defaults: defaults)
         case .qmplus:
             qmplusState = .ready
+            qmplusLastOutcome = .synced(fetchedAt: timestamp)
         }
         didNotifyMFAForEpisode.remove(source)
-        lastSuccessfulSyncAt = now
-        CourseAutoSyncSettings.saveLastSuccessfulSyncAt(now, defaults: defaults)
+        recordSuccessfulSyncTimestamp(timestamp, for: source)
         Task { @MainActor [weak self] in
             guard let self, self.generation == runGeneration else { return }
             if let collectDeadlinesHandler = self.collectDeadlinesHandler {
@@ -570,7 +699,9 @@ final class CourseSyncScheduler: ObservableObject {
         // Single-flight: only one sync task may run at a time.
         if let existing = activeSyncTask, let flightID = activeSyncID {
             let qualifiesForForegroundFollowUp = trigger == .manual
-                || (isAppForeground && !trigger.isBackgroundExecution && activeSyncWasBackground)
+                || (isAppForeground
+                    && !trigger.isBackgroundExecution
+                    && (activeSyncWasBackground || activeSyncRanQMplusPassively))
             if qualifiesForForegroundFollowUp {
                 if pendingForegroundTrigger != .manual {
                     pendingForegroundTrigger = trigger
@@ -600,6 +731,7 @@ final class CourseSyncScheduler: ObservableObject {
         activeSyncTask = task
         activeSyncID = flightID
         activeSyncWasBackground = trigger.isBackgroundExecution || !isAppForeground
+        activeSyncRanQMplusPassively = false
         activeSyncWaiters.removeAll()
         isSyncing = true
 
@@ -608,6 +740,7 @@ final class CourseSyncScheduler: ObservableObject {
             activeSyncTask = nil
             activeSyncID = nil
             activeSyncWasBackground = false
+            activeSyncRanQMplusPassively = false
             activeSyncWaiters.removeAll()
             isSyncing = false
         }
@@ -705,10 +838,23 @@ final class CourseSyncScheduler: ObservableObject {
                now: nowProvider()
            )
         {
+            let qmplusRanPassively = trigger.isBackgroundExecution || !isAppForeground
+            if qmplusRanPassively {
+                activeSyncRanQMplusPassively = true
+            }
             let outcome = await syncQMplusHandler(trigger)
             guard generation == runGeneration else { return false }
             if applyOutcome(outcome, for: .qmplus, now: nowProvider()) {
                 anySynced = true
+            }
+            // If QMplus ran passively while the app returned to foreground mid-flight
+            // and ended in authExpired (not MFA), schedule one foreground catch-up.
+            if qmplusRanPassively,
+               isAppForeground,
+               isAuthExpired(qmplusState),
+               pendingForegroundTrigger == nil
+            {
+                pendingForegroundTrigger = .foregroundReturn
             }
         }
 
@@ -726,10 +872,6 @@ final class CourseSyncScheduler: ObservableObject {
         hasNearDeadlineAcceleration = configuration.accelerateNearDeadline
             && CourseSyncPolicy.hasUpcomingDeadlineWithin24Hours(cachedDeadlines, now: finishedAt)
 
-        if anySynced {
-            lastSuccessfulSyncAt = finishedAt
-            CourseAutoSyncSettings.saveLastSuccessfulSyncAt(finishedAt, defaults: defaults)
-        }
         return anySynced
     }
 
@@ -739,22 +881,44 @@ final class CourseSyncScheduler: ObservableObject {
         for source: CourseSyncSource,
         now: Date
     ) -> Bool {
+        switch source {
+        case .teachingCloud:
+            if outcome != .skipped {
+                teachingCloudLastOutcome = outcome
+            }
+        case .qmplus:
+            if outcome != .skipped {
+                qmplusLastOutcome = outcome
+            }
+        }
+
+        let didSync: Bool
         switch outcome {
-        case .synced:
+        case let .synced(fetchedAt):
             setState(.ready, for: source)
             didNotifyMFAForEpisode.remove(source)
-            return true
-        case .skipped:
-            return false
+            if source == .teachingCloud {
+                CourseAutoSyncSettings.setTeachingCloudAuthPaused(false, defaults: defaults)
+            }
+            recordSuccessfulSyncTimestamp(fetchedAt, for: source)
+            didSync = true
+        case .cacheHit, .skipped:
+            didSync = false
         case let .authExpired(message):
             setState(.pausedAuthExpired(since: now, message: message), for: source)
-            return false
+            if source == .teachingCloud {
+                CourseAutoSyncSettings.setTeachingCloudAuthPaused(true, defaults: defaults)
+            }
+            didSync = false
         case let .requiresMFA(message):
             setState(.pausedMFARequired(since: now, message: message), for: source)
+            if source == .teachingCloud {
+                CourseAutoSyncSettings.setTeachingCloudAuthPaused(true, defaults: defaults)
+            }
             if didNotifyMFAForEpisode.insert(source).inserted {
                 onMFARequiredHandler?(source, message)
             }
-            return false
+            didSync = false
         case let .networkError(message):
             let previousFailures: Int
             if case let .backingOff(_, failures, _) = state(for: source) {
@@ -773,8 +937,29 @@ final class CourseSyncScheduler: ObservableObject {
                 .backingOff(retryAfter: now.addingTimeInterval(delay), failures: nextFailures, message: message),
                 for: source
             )
-            return false
+            didSync = false
         }
+
+        // RootView reads teachingCloudState synchronously when this revision changes.
+        // Publish only after the state (and auth-pause flag) already match this outcome,
+        // so a recovered sync is not still observed as the previous failure.
+        if source == .teachingCloud, outcome != .skipped {
+            teachingCloudSyncRevision &+= 1
+        }
+        return didSync
+    }
+
+    private func recordSuccessfulSyncTimestamp(_ date: Date, for source: CourseSyncSource) {
+        switch source {
+        case .teachingCloud:
+            teachingCloudLastSuccessfulSyncAt = date
+        case .qmplus:
+            qmplusLastSuccessfulSyncAt = date
+        }
+        lastSuccessfulSyncAt = [teachingCloudLastSuccessfulSyncAt, qmplusLastSuccessfulSyncAt]
+            .compactMap { $0 }
+            .max()
+        CourseAutoSyncSettings.saveLastSuccessfulSyncAt(date, for: source, defaults: defaults)
     }
 
     private func isAuthExpired(_ state: CourseSyncSourceState) -> Bool {
@@ -873,5 +1058,30 @@ final class CourseSyncScheduler: ObservableObject {
         }
         monitor.start(queue: DispatchQueue(label: "com.nemoyu.wheretostudy.course-sync.network"))
         pathMonitor = monitor
+    }
+}
+
+/// Restores Teaching Cloud courses and assignments after a sync revision.
+///
+/// Snapshot `hidesUnconfirmedSubmissionStatus` inside the revision subscriber,
+/// before any await. The scheduler publishes `teachingCloudSyncRevision` only
+/// after `teachingCloudState` already matches the outcome.
+@MainActor
+enum TeachingCloudSyncDisplayRefresh {
+    static func hidesUnconfirmedSubmissionStatus(_ state: CourseSyncSourceState) -> Bool {
+        state != .ready
+    }
+
+    static func restore(
+        teachingCloudFailed: Bool,
+        owner: String,
+        courses: TeachingCloudCourseStore,
+        deadlines: CalendarDeadlineStore
+    ) async {
+        await courses.restoreCachedCourses(owner: owner, sampleMode: false)
+        await deadlines.restoreCachedAssignments(sampleMode: false)
+        if teachingCloudFailed {
+            deadlines.markRetainingPreviousAssignments()
+        }
     }
 }

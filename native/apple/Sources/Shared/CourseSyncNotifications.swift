@@ -1,6 +1,53 @@
 import Foundation
 import UserNotifications
 
+enum CourseSyncNotificationAuthorizationState: Equatable, Sendable {
+    case notDetermined
+    case authorized
+    case denied
+}
+
+protocol CourseSyncNotificationAuthorizing: Sendable {
+    func authorizationState() async -> CourseSyncNotificationAuthorizationState
+    func requestAuthorization() async -> CourseSyncNotificationAuthorizationState
+}
+
+struct SystemCourseSyncNotificationAuthorizer: CourseSyncNotificationAuthorizing {
+    func authorizationState() async -> CourseSyncNotificationAuthorizationState {
+        guard !AppLaunchConfiguration.isXCTestRunning,
+              !AppLaunchConfiguration.isUITesting
+        else { return .authorized }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        return Self.map(settings.authorizationStatus)
+    }
+
+    func requestAuthorization() async -> CourseSyncNotificationAuthorizationState {
+        guard !AppLaunchConfiguration.isXCTestRunning,
+              !AppLaunchConfiguration.isUITesting
+        else { return .authorized }
+        let center = UNUserNotificationCenter.current()
+        let current = Self.map(await center.notificationSettings().authorizationStatus)
+        if current != .notDetermined { return current }
+        let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        if granted { return .authorized }
+        let refreshed = Self.map(await center.notificationSettings().authorizationStatus)
+        return refreshed == .notDetermined ? .denied : refreshed
+    }
+
+    private static func map(_ status: UNAuthorizationStatus) -> CourseSyncNotificationAuthorizationState {
+        switch status {
+        case .authorized, .provisional, .ephemeral:
+            return .authorized
+        case .denied:
+            return .denied
+        case .notDetermined:
+            return .notDetermined
+        @unknown default:
+            return .denied
+        }
+    }
+}
+
 enum CourseSyncNotificationIdentifiers {
     static let newAssignmentPrefix = "new-assignment-notice."
     static let mfaRequiredPrefix = "course-sync-mfa-required."
@@ -104,7 +151,7 @@ enum CourseSyncSystemNotifier {
             content.body = body
             content.sound = .default
             let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
-            center.add(request)
+            UNUserNotificationCenter.current().add(request)
         }
     }
 }

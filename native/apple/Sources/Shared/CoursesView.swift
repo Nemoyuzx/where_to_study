@@ -162,8 +162,12 @@ struct CoursesView: View {
                             await assignmentStore.loadAssignmentQuery(sampleMode: model.isSampleMode, force: true)
                             await teachingCloud.restoreCachedCourses(owner: loadKey.owner, sampleMode: model.isSampleMode)
                             let coursesSucceeded = await teachingCloud.load(owner: loadKey.owner, sampleMode: model.isSampleMode, force: true)
-                            if !model.isSampleMode, coursesSucceeded, assignmentStore.assignmentQueryError.isEmpty {
-                                model.courseSync.recordExternalSyncSuccess(for: .teachingCloud)
+                            if !model.isSampleMode, coursesSucceeded, assignmentStore.assignmentQueryError.isEmpty,
+                               !assignmentStore.hidesUnconfirmedSubmissionStatus {
+                                let fetchedAt = assignmentStore.assignmentQueryFetchedAt
+                                    .flatMap { QMplusSnapshotPolicy.utcDate($0) }
+                                    ?? teachingCloud.fetchedAt
+                                model.courseSync.recordExternalSyncSuccess(for: .teachingCloud, fetchedAt: fetchedAt)
                             }
                         }
                     }.disabled(teachingCloud.isRefreshing || assignmentStore.isRefreshingAssignmentQuery)
@@ -184,8 +188,8 @@ struct CoursesView: View {
                     }
                 }
                 if let courses = teachingCloud.courseGroups {
-                    let cached = CourseListEvidence.cachedAssignments(query: assignmentStore.assignmentQueryItems,
-                                                                     byDate: assignmentStore.assignmentsByDate)
+                    let cached = CourseListEvidence.cachedAssignments(query: assignmentStore.displayAssignmentQueryItems,
+                                                                     byDate: assignmentStore.displayAssignmentsByDate)
                     if courses.isEmpty { Text(model.localized("本学期暂无教学云课程")).foregroundStyle(theme.secondaryText) }
                     ForEach(courses) { course in
                         let assignments = CourseListEvidence.teachingCloudAssignments(group: course, cached: cached)

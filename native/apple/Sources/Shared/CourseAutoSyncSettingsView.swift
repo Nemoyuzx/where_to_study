@@ -82,10 +82,7 @@ struct CourseAutoSyncSettingsView: View {
                     get: { scheduler.configuration.newAssignmentNotificationsEnabled },
                     set: { enabled in
                         AppHaptics.selection()
-                        scheduler.updateConfiguration { $0.newAssignmentNotificationsEnabled = enabled }
-                        if enabled {
-                            Task { _ = await CourseSyncSystemNotifier.requestAuthorizationIfNeeded() }
-                        }
+                        Task { await scheduler.setNewAssignmentNotificationsEnabled(enabled) }
                     }
                 )
             )
@@ -93,6 +90,46 @@ struct CourseAutoSyncSettingsView: View {
             .tint(theme.primary)
             .accessibilityIdentifier("settings.course-sync.new-assignment-notify")
             .disabled(model.isSampleMode && !model.isReviewDemo)
+
+            Text(model.localized("仅控制系统通知，不影响应用内新作业弹窗提醒。"))
+                .font(.caption)
+                .foregroundStyle(theme.secondaryText)
+
+            HStack(spacing: 8) {
+                Text(model.localized("系统通知权限"))
+                    .foregroundStyle(theme.secondaryText)
+                Spacer()
+                Text(notificationAuthorizationText)
+                    .foregroundStyle(
+                        scheduler.notificationAuthorizationState == .denied
+                            ? .red
+                            : theme.secondaryText
+                    )
+            }
+            .font(.caption)
+            .accessibilityIdentifier("settings.course-sync.notification-auth-state")
+
+            if scheduler.configuration.newAssignmentNotificationsEnabled,
+               scheduler.notificationAuthorizationState == .notDetermined
+            {
+                Button(model.localized("申请通知权限")) {
+                    Task { await scheduler.setNewAssignmentNotificationsEnabled(true) }
+                }
+                .font(.caption)
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("settings.course-sync.request-notification-auth")
+            }
+
+            if !scheduler.notificationStatusMessage.isEmpty {
+                Text(model.localized(scheduler.notificationStatusMessage))
+                    .font(.caption)
+                    .foregroundStyle(
+                        scheduler.notificationAuthorizationState == .denied
+                            ? .red
+                            : theme.secondaryText
+                    )
+                    .accessibilityIdentifier("settings.course-sync.notification-status")
+            }
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
@@ -103,6 +140,32 @@ struct CourseAutoSyncSettingsView: View {
                         .monospacedDigit()
                 }
                 .font(.callout)
+
+                HStack {
+                    Text(model.localized("教学云上次同步"))
+                        .foregroundStyle(theme.secondaryText)
+                    Spacer()
+                    Text(sourceSyncText(
+                        date: scheduler.teachingCloudLastSuccessfulSyncAt,
+                        state: scheduler.teachingCloudState
+                    ))
+                    .monospacedDigit()
+                }
+                .font(.caption)
+
+                if model.qmplusEnabled || scheduler.qmplusLastSuccessfulSyncAt != nil {
+                    HStack {
+                        Text(model.localized("QMplus 上次同步"))
+                            .foregroundStyle(theme.secondaryText)
+                        Spacer()
+                        Text(sourceSyncText(
+                            date: scheduler.qmplusLastSuccessfulSyncAt,
+                            state: scheduler.qmplusState
+                        ))
+                        .monospacedDigit()
+                    }
+                    .font(.caption)
+                }
 
                 HStack {
                     Text(model.localized("下次预计同步"))
@@ -160,14 +223,43 @@ struct CourseAutoSyncSettingsView: View {
             .accessibilityIdentifier("settings.course-sync.refresh-now")
 
             #if os(macOS)
-            Text(model.localized("统一调度教学云与 QMplus。关闭主窗口后菜单栏常驻期间会继续静默同步，系统休眠时暂停、唤醒后补刷。"))
+            Text(model.localized("统一调度教学云与 QMplus。开启后台刷新后，教学云优先复用有效会话，过期时可静默重登；遇到密码错误、验证码或 MFA 会自动暂停。"))
                 .font(.caption)
                 .foregroundStyle(theme.secondaryText)
             #else
-            Text(model.localized("统一调度教学云与 QMplus。后台刷新由 iOS 系统按电量与使用习惯安排，返回前台时会立即同步。"))
+            Text(model.localized("统一调度教学云与 QMplus。后台刷新由 iOS 系统按电量与使用习惯安排，教学云会话过期时可静默重登；返回前台时会补刷 QMplus。"))
                 .font(.caption)
                 .foregroundStyle(theme.secondaryText)
             #endif
+        }
+        .task {
+            guard !model.isSampleMode else { return }
+            await scheduler.refreshNotificationAuthorization()
+        }
+    }
+
+    private var notificationAuthorizationText: String {
+        switch scheduler.notificationAuthorizationState {
+        case .authorized:
+            model.localized("已开启")
+        case .denied:
+            model.localized("已拒绝")
+        case .notDetermined:
+            model.localized("未授权")
+        }
+    }
+
+    private func sourceSyncText(date: Date?, state: CourseSyncSourceState) -> String {
+        let base = date.map {
+            CourseSyncPolicy.formattedTimestamp($0, language: model.appLanguage)
+        } ?? model.localized("暂无记录")
+        switch state {
+        case .ready:
+            return base
+        case .backingOff:
+            return "\(base) · \(model.localized("将重试"))"
+        case .pausedAuthExpired, .pausedMFARequired:
+            return "\(base) · \(model.localized("已暂停"))"
         }
     }
 

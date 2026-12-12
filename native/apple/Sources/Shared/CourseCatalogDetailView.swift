@@ -107,7 +107,7 @@ private struct CourseCatalogDetailView: View {
             }
             Text(model.localized("以下内容仅来自本机已同步缓存；未列出不代表已经提交或没有作业。"))
                 .font(.caption).foregroundStyle(theme.secondaryText)
-            let cached = CourseListEvidence.cachedAssignments(query: assignments.assignmentQueryItems, byDate: assignments.assignmentsByDate)
+            let cached = CourseListEvidence.cachedAssignments(query: assignments.displayAssignmentQueryItems, byDate: assignments.displayAssignmentsByDate)
             let items = CourseListEvidence.teachingCloudAssignments(group: course, cached: cached)
             if items.isEmpty {
                 Text(model.localized("当前缓存没有可关联的本课作业。"))

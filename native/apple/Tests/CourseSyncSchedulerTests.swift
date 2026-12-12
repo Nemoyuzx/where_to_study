@@ -1,4 +1,5 @@
 import XCTest
+import Combine
 #if os(macOS)
 @testable import WhereToStudyMac
 #else
@@ -202,13 +203,12 @@ final class CourseSyncSchedulerTests: XCTestCase {
         let baseNow = Date(timeIntervalSince1970: 1_770_000_000)
         let clock = ClockBox(baseNow)
         let scheduler = CourseSyncScheduler(defaults: defaults, nowProvider: { clock.now })
-        var shouldFail = true
         var cloudCalls = 0
 
         scheduler.configureHandlers(
             syncTeachingCloud: { _ in
                 cloudCalls += 1
-                return shouldFail ? .networkError("offline") : .synced(fetchedAt: clock.now)
+                return cloudCalls == 1 ? .networkError("offline") : .synced(fetchedAt: clock.now)
             },
             syncQMplus: { _ in .skipped },
             collectDeadlines: { [] },
@@ -230,7 +230,6 @@ final class CourseSyncSchedulerTests: XCTestCase {
 
         // Advance past retryAfter and succeed -> state resets to .ready.
         clock.now = baseNow.addingTimeInterval(CourseSyncPolicy.initialRetryDelay + 5)
-        shouldFail = false
         _ = await scheduler.triggerSync(.backgroundTimer)
         XCTAssertEqual(cloudCalls, 2)
         XCTAssertEqual(scheduler.teachingCloudState, .ready)
@@ -424,12 +423,11 @@ final class CourseSyncSchedulerTests: XCTestCase {
         let scheduler = CourseSyncScheduler(defaults: defaults)
         var cloudCalls = 0
         var qmplusCalls = 0
-        var cloudShouldExpire = true
 
         scheduler.configureHandlers(
             syncTeachingCloud: { _ in
                 cloudCalls += 1
-                return cloudShouldExpire ? .authExpired("expired") : .synced(fetchedAt: .now)
+                return cloudCalls == 1 ? .authExpired("expired") : .synced(fetchedAt: .now)
             },
             syncQMplus: { _ in
                 qmplusCalls += 1
@@ -465,7 +463,6 @@ final class CourseSyncSchedulerTests: XCTestCase {
 
         // Returning to foreground allows controlled recovery for authExpired (Teaching Cloud),
         // while keeping MFA-paused source (QMplus) undisturbed until manual / markAuthenticated.
-        cloudShouldExpire = false
         scheduler.handleForegroundStateChanged(isForeground: true)
         try? await Task.sleep(for: .milliseconds(80))
         XCTAssertEqual(cloudCalls, 2)
@@ -816,5 +813,578 @@ final class CourseSyncSchedulerTests: XCTestCase {
 
         XCTAssertEqual(cloudCalls, 1)
         XCTAssertEqual(qmplusCalls, 0)
+    }
+
+    // MARK: - PR #94 Regression Tests
+
+    func testTeachingCloudStaleCacheHidesUnconfirmedStatusAcrossListDetailAndCalendar() async throws {
+        final class FakeAssignmentClient: AssignmentDeadlineFetching, @unchecked Sendable {
+            private let lock = NSLock()
+            private var _cached: AssignmentDeadlineResult?
+            private var _fetchOutcome: Result<AssignmentDeadlineResult, Error>
+
+            init(cached: AssignmentDeadlineResult?, fetchOutcome: Result<AssignmentDeadlineResult, Error>) {
+                _cached = cached
+                _fetchOutcome = fetchOutcome
+            }
+
+            func setFetchOutcome(_ outcome: Result<AssignmentDeadlineResult, Error>) {
+                lock.withLock { _fetchOutcome = outcome }
+            }
+
+            func fetchAll(force: Bool) async throws -> [AssignmentDeadlineItem] {
+                try await fetchAssignmentResult(force: force).items
+            }
+            func fetch(date: String) async throws -> [AssignmentDeadlineItem] {
+                try await fetchAssignmentResult(force: false).items.filter { String($0.deadline.prefix(10)) == date }
+            }
+            func reset() async {}
+            func cachedAssignmentResult() async throws -> AssignmentDeadlineResult? {
+                lock.withLock { _cached }
+            }
+            func fetchAssignmentResult(force: Bool) async throws -> AssignmentDeadlineResult {
+                let outcome = lock.withLock { _fetchOutcome }
+                switch outcome {
+                case let .success(result):
+                    lock.withLock { _cached = result }
+                    return result
+                case let .failure(error):
+                    throw error
+                }
+            }
+            func fetchAssignmentResult(dates: [String], force: Bool) async throws -> AssignmentDeadlineResult {
+                try await fetchAssignmentResult(force: force)
+            }
+            func isAssignmentScopeCurrent(_: CourseBusinessCacheScope) -> Bool { true }
+        }
+
+        let dueDate = "2026-12-20"
+        let item = AssignmentDeadlineItem(
+            id: "hw-1",
+            title: "Lab 1",
+            courseName: "Operating Systems",
+            deadline: "\(dueDate) 23:59",
+            status: "未提交",
+            courseID: "c-1"
+        )
+        let originalFetchedAt = "2026-12-12T02:00:00.000Z"
+        let cachedDiskResult = AssignmentDeadlineResult(
+            items: [item],
+            fetchedAt: originalFetchedAt,
+            partial: false,
+            retainingPrevious: true
+        )
+        let client = FakeAssignmentClient(
+            cached: cachedDiskResult,
+            fetchOutcome: .failure(URLError(.notConnectedToInternet))
+        )
+        let store = CalendarDeadlineStore(assignmentClient: client)
+
+        // 1. Disk cache restore only: deadline and fetchedAt are preserved,
+        //    but pending submission count and calendar red dot are suppressed.
+        await store.restoreCachedAssignments(sampleMode: false)
+        XCTAssertTrue(store.hidesUnconfirmedSubmissionStatus)
+        XCTAssertEqual(store.assignmentQueryFetchedAt, originalFetchedAt)
+
+        let course = TeachingCloudCourse(id: "c-1", name: "Operating Systems", teacherNames: ["Teacher"])
+        let staleCached = CourseListEvidence.cachedAssignments(
+            query: store.displayAssignmentQueryItems,
+            byDate: store.displayAssignmentsByDate
+        )
+        let staleCourseItems = CourseListEvidence.teachingCloudAssignments(course: course, roster: [course], cached: staleCached)
+        XCTAssertEqual(staleCourseItems.count, 1)
+        XCTAssertEqual(staleCourseItems[0].deadline, "\(dueDate) 23:59")
+        XCTAssertNil(staleCourseItems[0].status)
+        XCTAssertEqual(CourseListEvidence.submissionCounts(statuses: staleCourseItems.map(\.status)).pending, 0)
+
+        let dayDate = try XCTUnwrap(StrictContractDateParser.date(from: dueDate))
+        let baseTimeline = [CalendarTimelineDay(date: dayDate, courses: [], holidays: [], allDayEvents: [])]
+        // Case A: QMplus also failed / nil snapshot -> no pending dot.
+        let timelineWithoutQMplus = CourseDeadlineCalendarProjection.applying(
+            to: baseTimeline, snapshot: nil, enabled: true, showsOtherTerms: false, assignments: staleCached
+        )
+        XCTAssertEqual(timelineWithoutQMplus[0].deadlineMoments.count, 1)
+        XCTAssertFalse(timelineWithoutQMplus[0].deadlineMoments.contains { $0.hasPendingSubmission })
+
+        // Case B: QMplus succeeded with a submitted activity -> Teaching Cloud stale item still has no pending dot.
+        let qmplusSucceeded = QMplusSnapshot(
+            schemaVersion: 1,
+            source: "qmplus",
+            fetchedAt: "2026-12-12T03:00:00.000Z",
+            courses: [QMplusCourse(
+                id: "qm-1", name: "EBU6304", shortName: "EBU6304",
+                url: URL(string: "https://qmplus.qmul.ac.uk/course/view.php?id=1")!,
+                startAt: nil, endAt: nil, currentTermStatus: .current
+            )],
+            activities: [QMplusActivity(
+                id: "qa-1", courseID: "qm-1", title: "CW1", kind: .assignment,
+                url: URL(string: "https://qmplus.qmul.ac.uk/mod/assign/view.php?id=1")!,
+                dueAt: "2026-12-20T12:00:00.000Z", opensAt: nil, closesAt: nil, cutoffAt: nil,
+                timeLimitSeconds: nil, status: "submitted", detailStatus: "ok", rawTimeText: nil
+            )],
+            warnings: []
+        )
+        let timelineWithQMplusSuccess = CourseDeadlineCalendarProjection.applying(
+            to: baseTimeline, snapshot: qmplusSucceeded, enabled: true, showsOtherTerms: false, assignments: staleCached
+        )
+        XCTAssertFalse(timelineWithQMplusSuccess[0].deadlineMoments.contains { $0.hasPendingSubmission })
+        XCTAssertFalse(timelineWithQMplusSuccess[0].allDayEvents.contains { $0.hasPendingSubmission })
+
+        // 2. Live offline failure keeps retained status hidden.
+        await store.loadAssignmentQuery(sampleMode: false, force: true)
+        XCTAssertTrue(store.hidesUnconfirmedSubmissionStatus)
+        XCTAssertNil(store.displayAssignmentQueryItems?.first?.status)
+
+        // 3. Partial sync also hides unconfirmed submission status.
+        client.setFetchOutcome(.success(AssignmentDeadlineResult(
+            items: [item], fetchedAt: "2026-12-12T03:05:00.000Z", partial: true, retainingPrevious: false
+        )))
+        await store.loadAssignmentQuery(sampleMode: false, force: true)
+        XCTAssertTrue(store.hidesUnconfirmedSubmissionStatus)
+        XCTAssertNil(store.displayAssignmentQueryItems?.first?.status)
+
+        // 4. Full successful sync restores pending count and calendar red dot.
+        client.setFetchOutcome(.success(AssignmentDeadlineResult(
+            items: [item], fetchedAt: "2026-12-12T03:10:00.000Z", partial: false, retainingPrevious: false
+        )))
+        await store.loadAssignmentQuery(sampleMode: false, force: true)
+        XCTAssertFalse(store.hidesUnconfirmedSubmissionStatus)
+        let freshCached = CourseListEvidence.cachedAssignments(
+            query: store.displayAssignmentQueryItems,
+            byDate: store.displayAssignmentsByDate
+        )
+        XCTAssertEqual(CourseListEvidence.submissionCounts(statuses: freshCached.map(\.status)).pending, 1)
+        let freshTimeline = CourseDeadlineCalendarProjection.applying(
+            to: baseTimeline,
+            snapshot: nil, enabled: false, showsOtherTerms: false, assignments: freshCached
+        )
+        XCTAssertTrue(freshTimeline[0].deadlineMoments.contains { $0.hasPendingSubmission })
+    }
+
+    func testCacheHitDoesNotUpdateSyncTimestampAndSourcesRecordIndependently() async {
+        final class ClockBox: @unchecked Sendable {
+            var now: Date
+            init(_ now: Date) { self.now = now }
+        }
+        let defaults = makeIsolatedDefaults()
+        let baseNow = Date(timeIntervalSince1970: 1_770_000_000)
+        let clock = ClockBox(baseNow)
+        let scheduler = CourseSyncScheduler(defaults: defaults, nowProvider: { clock.now })
+        let sixMinutesAgo = baseNow.addingTimeInterval(-360)
+        let twoMinutesAgo = baseNow.addingTimeInterval(-120)
+
+        var cloudCall = 0
+        var qmplusCall = 0
+        scheduler.configureHandlers(
+            syncTeachingCloud: { _ in
+                cloudCall += 1
+                if cloudCall == 1 {
+                    return .cacheHit(fetchedAt: sixMinutesAgo)
+                }
+                if cloudCall == 2 {
+                    return .synced(fetchedAt: sixMinutesAgo)
+                }
+                return .networkError("offline")
+            },
+            syncQMplus: { _ in
+                qmplusCall += 1
+                if qmplusCall == 1 {
+                    return .skipped
+                }
+                if qmplusCall == 2 {
+                    return .networkError("qmplus failed")
+                }
+                return .synced(fetchedAt: twoMinutesAgo)
+            },
+            collectDeadlines: { [] },
+            onMFARequired: { _, _ in }
+        )
+
+        // Round 1: cacheHit must NOT update lastSuccessfulSyncAt or per-source timestamps.
+        let r1 = await scheduler.triggerSync(.appLaunch)
+        XCTAssertFalse(r1)
+        XCTAssertNil(scheduler.lastSuccessfulSyncAt)
+        XCTAssertNil(scheduler.teachingCloudLastSuccessfulSyncAt)
+        XCTAssertNil(scheduler.qmplusLastSuccessfulSyncAt)
+
+        // Round 2: Teaching Cloud syncs with fetchedAt = 6 min ago; QMplus fails.
+        // Timestamp must equal sixMinutesAgo (not baseNow), and QMplus remains failed/nil.
+        let r2 = await scheduler.triggerSync(.manual)
+        XCTAssertTrue(r2)
+        XCTAssertEqual(scheduler.teachingCloudLastSuccessfulSyncAt, sixMinutesAgo)
+        XCTAssertEqual(scheduler.lastSuccessfulSyncAt, sixMinutesAgo)
+        XCTAssertNil(scheduler.qmplusLastSuccessfulSyncAt)
+        if case .backingOff = scheduler.qmplusState {
+            // Expected independent failure tracking.
+        } else {
+            XCTFail("Expected QMplus backingOff state")
+        }
+
+        // Round 3: Teaching Cloud fails while QMplus succeeds with fetchedAt = 2 min ago.
+        // QMplus timestamp updates independently; Teaching Cloud keeps its earlier timestamp and enters backingOff.
+        let r3 = await scheduler.triggerSync(.manual)
+        XCTAssertTrue(r3)
+        XCTAssertEqual(scheduler.teachingCloudLastSuccessfulSyncAt, sixMinutesAgo)
+        XCTAssertEqual(scheduler.qmplusLastSuccessfulSyncAt, twoMinutesAgo)
+        XCTAssertEqual(scheduler.lastSuccessfulSyncAt, twoMinutesAgo)
+        if case .backingOff = scheduler.teachingCloudState {
+            // Expected independent failure tracking.
+        } else {
+            XCTFail("Expected Teaching Cloud backingOff state")
+        }
+        XCTAssertEqual(scheduler.qmplusState, .ready)
+    }
+
+    func testTeachingCloudRecoveryPublishesReadyStateBeforeDisplayRefresh() async {
+        final class MutableAssignmentCache: AssignmentDeadlineFetching, @unchecked Sendable {
+            private let lock = NSLock()
+            private var cached: AssignmentDeadlineResult
+            private var outcome: Result<AssignmentDeadlineResult, Error>
+
+            init(cached: AssignmentDeadlineResult, outcome: Result<AssignmentDeadlineResult, Error>) {
+                self.cached = cached
+                self.outcome = outcome
+            }
+
+            func setOutcome(_ outcome: Result<AssignmentDeadlineResult, Error>) {
+                lock.withLock { self.outcome = outcome }
+            }
+
+            func fetchAll(force: Bool) async throws -> [AssignmentDeadlineItem] {
+                try await fetchAssignmentResult(force: force).items
+            }
+            func fetch(date: String) async throws -> [AssignmentDeadlineItem] {
+                try await fetchAssignmentResult(force: false).items.filter { String($0.deadline.prefix(10)) == date }
+            }
+            func fetch(dates: [String]) async throws -> [String: [AssignmentDeadlineItem]] { [:] }
+            func reset() async {}
+            func cachedAssignmentResult() async throws -> AssignmentDeadlineResult? {
+                lock.withLock { cached }
+            }
+            func fetchAssignmentResult(force: Bool) async throws -> AssignmentDeadlineResult {
+                let outcome = lock.withLock { self.outcome }
+                switch outcome {
+                case let .success(result):
+                    lock.withLock { cached = result }
+                    return result
+                case let .failure(error):
+                    throw error
+                }
+            }
+            func fetchAssignmentResult(dates: [String], force: Bool) async throws -> AssignmentDeadlineResult {
+                try await fetchAssignmentResult(force: force)
+            }
+            func isAssignmentScopeCurrent(_: CourseBusinessCacheScope) -> Bool { true }
+        }
+
+        final class EmptyCourseClient: TeachingCloudCourseFetching, @unchecked Sendable {
+            func fetchCurrentCourses(force: Bool) async throws -> [TeachingCloudCourse] { [] }
+            func reset() async {}
+        }
+
+        let dueDate = "2026-12-20"
+        let item = AssignmentDeadlineItem(
+            id: "hw-1",
+            title: "Lab 1",
+            courseName: "Operating Systems",
+            deadline: "\(dueDate) 23:59",
+            status: "未提交",
+            courseID: "c-1"
+        )
+        let staleButComplete = AssignmentDeadlineResult(
+            items: [item],
+            fetchedAt: "2026-12-12T02:00:00.000Z",
+            partial: false,
+            retainingPrevious: false
+        )
+        let fresh = AssignmentDeadlineResult(
+            items: [item],
+            fetchedAt: "2026-12-12T04:00:00.000Z",
+            partial: false,
+            retainingPrevious: false
+        )
+        let client = MutableAssignmentCache(
+            cached: staleButComplete,
+            outcome: .failure(URLError(.notConnectedToInternet))
+        )
+        let deadlines = CalendarDeadlineStore(assignmentClient: client)
+        let courses = TeachingCloudCourseStore(client: EmptyCourseClient())
+        let owner = "account|1|false"
+        let scheduler = CourseSyncScheduler(defaults: makeIsolatedDefaults())
+        let fetchedAt = Date(timeIntervalSince1970: 1_770_000_000)
+        var phase = 0
+        scheduler.configureHandlers(
+            syncTeachingCloud: { _ in
+                phase += 1
+                if phase == 1 {
+                    return .networkError("offline")
+                }
+                _ = try? await client.fetchAssignmentResult(force: true)
+                return .synced(fetchedAt: fetchedAt)
+            },
+            syncQMplus: { _ in .skipped },
+            collectDeadlines: { [] },
+            onMFARequired: { _, _ in }
+        )
+
+        final class ObservationBox {
+            var failedSnapshots: [Bool] = []
+            var tasks: [Task<Void, Never>] = []
+        }
+        let observations = ObservationBox()
+        let subscription = scheduler.$teachingCloudSyncRevision.dropFirst().sink { _ in
+            let teachingCloudFailed = TeachingCloudSyncDisplayRefresh.hidesUnconfirmedSubmissionStatus(
+                scheduler.teachingCloudState
+            )
+            observations.failedSnapshots.append(teachingCloudFailed)
+            observations.tasks.append(Task {
+                await TeachingCloudSyncDisplayRefresh.restore(
+                    teachingCloudFailed: teachingCloudFailed,
+                    owner: owner,
+                    courses: courses,
+                    deadlines: deadlines
+                )
+            })
+        }
+        defer { subscription.cancel() }
+
+        _ = await scheduler.triggerSync(.manual)
+        await observations.tasks.last?.value
+        if case .backingOff = scheduler.teachingCloudState {
+        } else {
+            XCTFail("Expected Teaching Cloud to back off after the offline sync")
+        }
+        XCTAssertEqual(observations.failedSnapshots, [true])
+        XCTAssertTrue(deadlines.hidesUnconfirmedSubmissionStatus)
+        XCTAssertNil(deadlines.displayAssignmentQueryItems?.first?.status)
+        XCTAssertEqual(deadlines.assignmentQueryFetchedAt, staleButComplete.fetchedAt)
+
+        client.setOutcome(.success(fresh))
+        _ = await scheduler.triggerSync(.manual)
+        await observations.tasks.last?.value
+        XCTAssertEqual(scheduler.teachingCloudState, .ready)
+        XCTAssertEqual(observations.failedSnapshots, [true, false])
+        XCTAssertFalse(deadlines.hidesUnconfirmedSubmissionStatus)
+        XCTAssertEqual(deadlines.displayAssignmentQueryItems?.first?.status, "未提交")
+        XCTAssertEqual(deadlines.assignmentQueryFetchedAt, fresh.fetchedAt)
+        XCTAssertEqual(
+            CourseListEvidence.submissionCounts(
+                statuses: (deadlines.displayAssignmentQueryItems ?? []).map(\.status)
+            ).pending,
+            1
+        )
+    }
+
+    func testTeachingCloudSilentReloginSuccessExpiryPauseMFAAndNetworkBackoff() async throws {
+        // 1. AuthenticationSessionCache performs one silent re-login on expiry and succeeds.
+        let sessionCache = AuthenticationSessionCache<String>()
+        final class CounterBox: @unchecked Sendable {
+            private let lock = NSLock()
+            var logins = 0
+            var operations = 0
+            func nextLogin() -> Int { lock.withLock { logins += 1; return logins } }
+            func nextOperation() -> Int { lock.withLock { operations += 1; return operations } }
+        }
+        let counters = CounterBox()
+        let okValue: String = try await sessionCache.perform(
+            key: "ucloud-account",
+            login: {
+                let n = counters.nextLogin()
+                return AuthenticationSession(value: "token-\(n)", expiresAt: Date().addingTimeInterval(3600))
+            },
+            operation: { token in
+                let op = counters.nextOperation()
+                if op == 1 { throw AuthenticationSessionError.expired }
+                return token
+            }
+        )
+        XCTAssertEqual(okValue, "token-2")
+        XCTAssertEqual(counters.logins, 2)
+
+        // 2. If still expired after silent re-login, AuthenticationSessionError.expired is classified as authExpired
+        //    and pauses Teaching Cloud (including persisting pause state for unattached iOS background coordinator).
+        let classifiedExpired = CourseSyncPolicy.classifyTeachingCloudError(AuthenticationSessionError.expired)
+        if case .authExpired = classifiedExpired {
+            // Expected
+        } else {
+            XCTFail("Expected AuthenticationSessionError.expired to classify as authExpired, got \(classifiedExpired)")
+        }
+
+        let classifiedMFA = CourseSyncPolicy.classifyTeachingCloudError(
+            CalendarDeadlineError.service("需要完成验证码校验")
+        )
+        if case .requiresMFA = classifiedMFA {
+            // Expected
+        } else {
+            XCTFail("Expected captcha/MFA error to classify as requiresMFA")
+        }
+
+        let classifiedNetwork = CourseSyncPolicy.classifyTeachingCloudError(URLError(.timedOut))
+        if case .networkError = classifiedNetwork {
+            // Expected
+        } else {
+            XCTFail("Expected URLError to classify as networkError")
+        }
+
+        let defaults = makeIsolatedDefaults()
+        let scheduler = CourseSyncScheduler(defaults: defaults)
+        var cloudCalls = 0
+        scheduler.configureHandlers(
+            syncTeachingCloud: { _ in
+                cloudCalls += 1
+                return CourseSyncPolicy.classifyTeachingCloudError(AuthenticationSessionError.expired)
+            },
+            syncQMplus: { _ in .skipped },
+            collectDeadlines: { [] },
+            onMFARequired: { _, _ in }
+        )
+
+        scheduler.handleForegroundStateChanged(isForeground: false)
+        _ = await scheduler.triggerSync(.backgroundTimer)
+        XCTAssertEqual(cloudCalls, 1)
+        XCTAssertTrue(scheduler.teachingCloudState.isPausedForAuthentication)
+        XCTAssertTrue(CourseAutoSyncSettings.isTeachingCloudAuthPaused(defaults: defaults))
+
+        // Subsequent background tick must NOT retry while paused.
+        _ = await scheduler.triggerSync(.backgroundTimer)
+        XCTAssertEqual(cloudCalls, 1)
+
+        // A newly initialized scheduler (or unattached iOS coordinator) honors persisted auth pause.
+        let restarted = CourseSyncScheduler(defaults: defaults)
+        XCTAssertTrue(restarted.teachingCloudState.isPausedForAuthentication)
+        restarted.markAuthenticated(.teachingCloud)
+        XCTAssertFalse(CourseAutoSyncSettings.isTeachingCloudAuthPaused(defaults: defaults))
+    }
+
+    #if os(macOS)
+    func testQMplusPassiveCheckMidFlightForegroundReturnSchedulesCatchUpWithoutDisturbingMFA() async {
+        // Scenario A: foregroundTimer starts -> background during Teaching Cloud ->
+        // QMplus runs passively -> returns to foreground before QMplus finishes ->
+        // QMplus returns authExpired -> scheduler triggers one foreground catch-up.
+        let defaults = makeIsolatedDefaults()
+        let scheduler = CourseSyncScheduler(defaults: defaults)
+        var qmplusTriggers: [CourseSyncTrigger] = []
+
+        scheduler.configureHandlers(
+            syncTeachingCloud: { _ in
+                try? await Task.sleep(for: .milliseconds(30))
+                return .synced(fetchedAt: .now)
+            },
+            syncQMplus: { trigger in
+                qmplusTriggers.append(trigger)
+                if qmplusTriggers.count == 1 {
+                    try? await Task.sleep(for: .milliseconds(60))
+                    return .authExpired("passive session expired")
+                }
+                return .synced(fetchedAt: .now)
+            },
+            collectDeadlines: { [] },
+            onMFARequired: { _, _ in }
+        )
+
+        let flight = Task { @MainActor in
+            await scheduler.triggerSync(.foregroundTimer)
+        }
+        // Move to background while Teaching Cloud is running.
+        try? await Task.sleep(for: .milliseconds(10))
+        scheduler.handleForegroundStateChanged(isForeground: false)
+        // Return to foreground while QMplus passive check is running.
+        try? await Task.sleep(for: .milliseconds(45))
+        scheduler.handleForegroundStateChanged(isForeground: true)
+        _ = await flight.value
+        try? await Task.sleep(for: .milliseconds(120))
+
+        XCTAssertEqual(qmplusTriggers, [.foregroundTimer, .foregroundReturn])
+        XCTAssertEqual(scheduler.qmplusState, .ready)
+
+        // Scenario B: if passive check ended with requiresMFA, returning to foreground must NOT disturb MFA.
+        let mfaDefaults = makeIsolatedDefaults()
+        let mfaScheduler = CourseSyncScheduler(defaults: mfaDefaults)
+        var mfaTriggers: [CourseSyncTrigger] = []
+        mfaScheduler.configureHandlers(
+            syncTeachingCloud: { _ in
+                try? await Task.sleep(for: .milliseconds(30))
+                return .synced(fetchedAt: .now)
+            },
+            syncQMplus: { trigger in
+                mfaTriggers.append(trigger)
+                try? await Task.sleep(for: .milliseconds(60))
+                return .requiresMFA("mfa required")
+            },
+            collectDeadlines: { [] },
+            onMFARequired: { _, _ in }
+        )
+
+        let mfaFlight = Task { @MainActor in
+            await mfaScheduler.triggerSync(.foregroundTimer)
+        }
+        try? await Task.sleep(for: .milliseconds(10))
+        mfaScheduler.handleForegroundStateChanged(isForeground: false)
+        try? await Task.sleep(for: .milliseconds(45))
+        mfaScheduler.handleForegroundStateChanged(isForeground: true)
+        _ = await mfaFlight.value
+        try? await Task.sleep(for: .milliseconds(120))
+
+        XCTAssertEqual(mfaTriggers, [.foregroundTimer])
+        XCTAssertTrue(mfaScheduler.qmplusState.requiresMFA)
+    }
+    #endif
+
+    func testNewAssignmentNotificationAuthorizationDeniedAndToggleOff() async {
+        final class MockAuthorizer: CourseSyncNotificationAuthorizing, @unchecked Sendable {
+            private let lock = NSLock()
+            var current: CourseSyncNotificationAuthorizationState
+            var requestResult: CourseSyncNotificationAuthorizationState
+            var requestCount = 0
+
+            init(current: CourseSyncNotificationAuthorizationState, requestResult: CourseSyncNotificationAuthorizationState) {
+                self.current = current
+                self.requestResult = requestResult
+            }
+
+            func authorizationState() async -> CourseSyncNotificationAuthorizationState {
+                lock.withLock { current }
+            }
+
+            func requestAuthorization() async -> CourseSyncNotificationAuthorizationState {
+                lock.withLock {
+                    requestCount += 1
+                    current = requestResult
+                    return requestResult
+                }
+            }
+        }
+
+        // Fresh install defaults to off; denying permission keeps toggle off and sets clear status.
+        let deniedDefaults = makeIsolatedDefaults()
+        let deniedAuth = MockAuthorizer(current: .notDetermined, requestResult: .denied)
+        let deniedScheduler = CourseSyncScheduler(defaults: deniedDefaults, notificationAuthorizer: deniedAuth)
+        XCTAssertFalse(deniedScheduler.configuration.newAssignmentNotificationsEnabled)
+
+        await deniedScheduler.setNewAssignmentNotificationsEnabled(true)
+        XCTAssertEqual(deniedAuth.requestCount, 1)
+        XCTAssertFalse(deniedScheduler.configuration.newAssignmentNotificationsEnabled)
+        XCTAssertEqual(deniedScheduler.notificationAuthorizationState, .denied)
+        XCTAssertFalse(deniedScheduler.notificationStatusMessage.isEmpty)
+
+        // Granting permission enables toggle; turning off updates status and disables system notifications.
+        let grantedDefaults = makeIsolatedDefaults()
+        let grantedAuth = MockAuthorizer(current: .notDetermined, requestResult: .authorized)
+        let grantedScheduler = CourseSyncScheduler(defaults: grantedDefaults, notificationAuthorizer: grantedAuth)
+        await grantedScheduler.setNewAssignmentNotificationsEnabled(true)
+        XCTAssertTrue(grantedScheduler.configuration.newAssignmentNotificationsEnabled)
+        XCTAssertEqual(grantedScheduler.notificationAuthorizationState, .authorized)
+
+        await grantedScheduler.setNewAssignmentNotificationsEnabled(false)
+        XCTAssertFalse(grantedScheduler.configuration.newAssignmentNotificationsEnabled)
+        XCTAssertTrue(grantedScheduler.notificationStatusMessage.contains("应用内"))
+
+        // If permission is later revoked in System Settings, refresh turns toggle off.
+        await grantedScheduler.setNewAssignmentNotificationsEnabled(true)
+        XCTAssertTrue(grantedScheduler.configuration.newAssignmentNotificationsEnabled)
+        grantedAuth.current = .denied
+        await grantedScheduler.refreshNotificationAuthorization()
+        XCTAssertFalse(grantedScheduler.configuration.newAssignmentNotificationsEnabled)
+        XCTAssertEqual(grantedScheduler.notificationAuthorizationState, .denied)
     }
 }
