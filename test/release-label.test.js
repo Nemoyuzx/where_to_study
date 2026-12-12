@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -527,7 +530,7 @@ test("every graphical release package validates the fixed shuttle endpoint", () 
 });
 
 test(
-  "Linux AppImage hardening removes Wayland ABI libraries and is idempotent",
+  "Linux AppImage hardening normalizes extracted directories without following links and is idempotent",
   { skip: process.platform === "win32" },
   () => {
     const fixture = mkdtempSync(path.join(tmpdir(), "wts-appimage-hardening-"));
@@ -542,15 +545,26 @@ test(
         recursive: true,
       });
       mkdirSync(hookDir, { recursive: true });
+      const privateDir = path.join(fixture, "outside");
+      const moduleDir = path.join(libDir, "aarch64-linux-gnu", "gio", "modules");
+      mkdirSync(privateDir, { mode: 0o700 });
+      symlinkSync(privateDir, path.join(libDir, "external-link"));
+      for (const dir of [appDir, hookDir, libDir, moduleDir]) chmodSync(dir, 0o700);
       writeFileSync(path.join(libDir, "libwayland-client.so.0"), "fixture");
       writeFileSync(path.join(libDir, "libwayland-egl.so.1"), "fixture");
       writeFileSync(hookPath, "#!/usr/bin/env bash\nexport APPDIR\n");
+      chmodSync(hookPath, 0o644);
 
       execFileSync("bash", [hardener, appDir], { stdio: "pipe" });
       execFileSync("bash", [hardener, appDir], { stdio: "pipe" });
 
       assert.equal(existsSync(path.join(libDir, "libwayland-client.so.0")), false);
       assert.equal(existsSync(path.join(libDir, "libwayland-egl.so.1")), false);
+      for (const dir of [appDir, hookDir, libDir, moduleDir]) {
+        assert.equal(statSync(dir).mode & 0o777, 0o755, dir);
+      }
+      assert.equal(statSync(privateDir).mode & 0o777, 0o700);
+      assert.equal(statSync(hookPath).mode & 0o777, 0o644);
       const hook = readFileSync(hookPath, "utf8");
       assert.match(hook, /export GIO_MODULE_DIR=/);
       assert.match(hook, /export GIO_EXTRA_MODULES=/);
