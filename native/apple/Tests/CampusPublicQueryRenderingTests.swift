@@ -88,7 +88,7 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         XCTAssertEqual(requestsAfterDemo, allRequests)
     }
 
-    func testServiceHoursRenderInANarrowWindowAndManualTimeChangesTheStatus() async throws {
+    func testServiceHoursUseBeijingCurrentTimeAndRenderWithoutManualTimeOrLocationControls() async throws {
         let fixture = try RenderingModel()
         defer { fixture.cleanUp() }
         let data = Data(#"""
@@ -103,9 +103,9 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
           {"campus":"沙河","rows":[],"services":[]}]}
         """#.utf8)
         let selection = CampusQueryDateSelection()
-        let now = fixture.now
+        let clock = RenderingClock(now: fixture.now)
         let host = NSHostingView(rootView: ScrollView {
-            CampusServiceHoursView(client: .init(load: { _ in data }), dateSelection: selection, clock: { now })
+            CampusServiceHoursView(client: .init(load: { _ in data }), dateSelection: selection, clock: { clock.now })
                 .padding(12)
         }
             .environmentObject(fixture.model)
@@ -116,27 +116,29 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         defer { window.close() }
 
         let live = try await renderedText(host, waitsFor: "Arbor Hall", attachment: "apple-service-hours-narrow-live")
-        for expected in ["Service Hours", "Arbor Hall", "Open", "Breakfast", "Lunch", "07:00", "11:30", "Cypress Coffee", "Mon", "Beijing time"] {
+        for expected in ["Service Hours", "Arbor Hall", "Closes", "09:00", "Breakfast", "Lunch", "07:00", "11:30",
+                         "Cypress Coffee", "Mon", "Beijing time", "Query date", "Search places", "Open only"] {
             XCTAssertTrue(live.localizedCaseInsensitiveContains(expected), "Missing \(expected): \(live)")
         }
         XCTAssertFalse(live.contains("周一至周五"))
+        for removed in ["Query time", "Current time", "Location"] {
+            XCTAssertFalse(live.localizedCaseInsensitiveContains(removed), "Unexpected \(removed): \(live)")
+        }
+        XCTAssertNil(find(NSDatePicker.self, in: host))
 
-        let picker = try XCTUnwrap(find(NSDatePicker.self, in: host))
-        let morning = try XCTUnwrap(StrictContractDateParser.date(from: "2026-12-14"))
-        picker.dateValue = morning.addingTimeInterval(10 * 3600)
-        XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
-        let manual = try await renderedText(host, waitsFor: "10:00", attachment: "apple-service-hours-narrow-manual")
-        XCTAssertTrue(manual.localizedCaseInsensitiveContains(AppLocalization.string("开门", language: .english)), manual)
-        XCTAssertTrue(manual.localizedCaseInsensitiveContains(AppLocalization.string("未开放", language: .english)), manual)
-
+        clock.set(fixture.now.addingTimeInterval(140 * 60))
         selection.date = "2026-12-16"
         let future = try await renderedText(host, waitsFor: "2026-12-16", attachment: "apple-service-hours-narrow-future")
-        XCTAssertTrue(future.contains("10:00"), future)
+        let futureLines = future.split(whereSeparator: \.isNewline)
+        XCTAssertTrue(futureLines.contains { $0.localizedCaseInsensitiveContains("Opens") && $0.contains("11:30") }, future)
+        XCTAssertTrue(futureLines.contains { $0.localizedCaseInsensitiveContains("Closes") && $0.contains("18:00") }, future)
 
         window.setContentSize(CGSize(width: 1000, height: 650))
         let wide = try await renderedText(host, waitsFor: "Arbor Hall", attachment: "apple-service-hours-wide-segments")
         XCTAssertTrue(wide.contains("Service Hours"), wide)
         XCTAssertTrue(wide.contains("Lunch"), wide)
+        XCTAssertFalse(wide.localizedCaseInsensitiveContains("Query time"), wide)
+        XCTAssertFalse(wide.localizedCaseInsensitiveContains("Current time"), wide)
         let campuses = try XCTUnwrap(find(NSSegmentedControl.self, in: host, matching: { $0.segmentCount == 2 }))
         let categories = try XCTUnwrap(find(NSSegmentedControl.self, in: host, matching: { $0.segmentCount == 3 }))
         let campusFrame = campuses.convert(campuses.bounds, to: host)

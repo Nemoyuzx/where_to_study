@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
-import {ChevronDown, Clock3, ExternalLink, Loader2, RefreshCw} from 'lucide-react'
+import {ChevronDown, ExternalLink, Loader2, RefreshCw} from 'lucide-react'
 import {assignmentTime} from './course-domain.js'
 import {campusDates, classroomDays, forecastRooms, safeCampusLink, selectServices} from './campus-domain.js'
 import {uiDateLocale} from './ui-languages.js'
@@ -79,9 +79,7 @@ function position(end, start = '00:00') {
 export function ServiceHours({command, now, today, language, t}) {
   const [campus,setCampus] = useState('西土城')
   const [chosenDate,setDate] = useState('')
-  const [time,setTime] = useState('')
   const [category,setCategory] = useState('')
-  const [place,setPlace] = useState('')
   const [search,setSearch] = useState('')
   const [onlyOpen,setOpen] = useState(false)
   const [attempt,retry] = useState(0)
@@ -89,7 +87,7 @@ export function ServiceHours({command, now, today, language, t}) {
   const [result,setResult] = useState(null)
   const date = campusDates(today,6).includes(chosenDate) ? chosenDate : today
   const minute = shanghaiClockMinutes(now)
-  const clock = time || [Math.floor(minute/60), minute%60].map(n=>String(n).padStart(2,'0')).join(':')
+  const clock = [Math.floor(minute/60), minute%60].map(n=>String(n).padStart(2,'0')).join(':')
   const key = JSON.stringify([today,campus,date,clock,attempt])
   const snapshotAge = Math.floor(now.getTime() / 300000)
   const current = result?.key === key ? result : null
@@ -106,15 +104,15 @@ export function ServiceHours({command, now, today, language, t}) {
     return () => { live = false }
   },[key,command,campus,date,clock,today,attempt,snapshotAge])
   const filterData = result?.report?.campus === campus ? result.report : null
-  const {categories,places,groups,canFilterOpen} = useMemo(() => selectServices(filterData,
-    {category,place,search,onlyOpen}), [filterData,category,place,search,onlyOpen])
-  const reset = () => { setPlace('');setCategory('');setSearch('');setOpen(false) }
+  const {categories,groups,canFilterOpen} = useMemo(() => selectServices(filterData,
+    {category,search,onlyOpen}), [filterData,category,search,onlyOpen])
+  const reset = () => { setCategory('');setSearch('');setOpen(false) }
   return <section className="query-events campus-services" id="campus-service-hours" role="tabpanel" aria-label={t('服务时间')}>
     <header className="query-section-header service-header">
       <div className="service-title"><span>{t('北京时间')} · {clock}</span><h2>{t('服务时间')}</h2></div>
       <div className="campus-options service-campus" role="group" aria-label={t('校区')}>
         {['西土城','沙河'].map(c=><button type="button" key={c} aria-pressed={c===campus} className={c===campus?'active':''}
-          onClick={()=>{if (c!==campus) {setCampus(c);setPlace('');setCategory('')}}}>{t(c)}</button>)}
+          onClick={()=>{if (c!==campus) {setCampus(c);setCategory('')}}}>{t(c)}</button>)}
       </div>
       <div className="campus-options service-categories" role="group" aria-label={t('分类')}>
         {['',...categories].map(c=>{
@@ -122,7 +120,7 @@ export function ServiceHours({command, now, today, language, t}) {
           const full=t(c || '全部')
           const compact=language==='en' && compactCategories[c]
           return <button type="button" key={c} aria-pressed={active} aria-label={full} className={active?'active':''}
-            onClick={()=>{if(!active){setCategory(c);setPlace('')}}}>
+            onClick={()=>setCategory(c)}>
             {compact ? <><span className="category-full">{full}</span><span className="category-short">{compact}</span></> : full}
           </button>
         })}
@@ -131,11 +129,6 @@ export function ServiceHours({command, now, today, language, t}) {
     </header>
     <div className="campus-filters">
       <DateChoice {...{today,date,language,t}} days={6} label={t('查询日期')} onChange={setDate}/>
-      <label className="campus-field">{t('查询时间')}<input type="time" value={clock} onChange={e=>setTime(e.target.value)}/></label>
-      <button className="campus-action" type="button" onClick={()=>{setTime('');setDate('')}}><Clock3 size={15}/>{t('当前时间')}</button>
-      <ServiceSelect label={t('地点')} value={places.includes(place)?place:''} onChange={setPlace}>
-        <option value="">{t('全部')}</option>{places.map(p=><option key={p} value={p}>{p}</option>)}
-      </ServiceSelect>
       <label className="campus-field">{t('搜索地点')}<input type="search" maxLength={100} value={search} onChange={e=>setSearch(e.target.value)}/></label>
       <label className="campus-toggle"><input type="checkbox" checked={onlyOpen && canFilterOpen} disabled={!canFilterOpen}
         onChange={e=>setOpen(e.target.checked)}/>{t('仅看开放')}</label>

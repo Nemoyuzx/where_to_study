@@ -17,7 +17,7 @@ export default function appLocalizationTest() {
       }
     });
     it('campus_service_and_classroom_forecast_labels_are_available_for_every_language', 0, () => {
-      const keys: string[] = ['服务时间', '查询日期', '查询时间', '当前时间', '搜索地点', '仅看开放',
+      const keys: string[] = ['服务时间', '查询日期', '搜索地点', '仅看开放',
         '按常规时段估算，以现场和学校通知为准。', '开放中', '未开放', '待确认', '常规时段', '仅供参考',
         '暂无匹配地点', '服务时间暂不可用', '食堂', '商铺', '体育场馆', '生活场馆', '其它日期空教室',
         '空教室预测', '推测', '真实数据', '暂无预测数据', '空教室预测暂不可用',

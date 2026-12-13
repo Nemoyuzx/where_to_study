@@ -1,7 +1,6 @@
 package com.nemoyu.wheretostudy.nativeapp
 
 import android.app.AlertDialog
-import android.app.TimePickerDialog
 import android.content.Intent
 import android.graphics.Typeface
 import android.net.Uri
@@ -22,7 +21,6 @@ internal class CampusServiceQueryState {
     var category = "全部"
     var search = ""
     var chosenDate: String? = null
-    var chosenMinute: Int? = null
     var onlyOpen = false
 
     fun date(dates: List<String>): String {
@@ -32,16 +30,9 @@ internal class CampusServiceQueryState {
         return dates.first()
     }
 
-    fun minute(now: Long): Int = chosenMinute ?: CampusPublicDay.clockMinutes(now)
-
     fun availableCategory(categories: List<String>): String {
         if (category !in categories) category = "全部"
         return category
-    }
-
-    fun useCurrentTime() {
-        chosenDate = null
-        chosenMinute = null
     }
 }
 
@@ -58,8 +49,6 @@ internal class CampusServiceHoursView(
     private lateinit var campusTabs: LinearLayout
     private lateinit var categoryTabs: LinearLayout
     private lateinit var dateButton: TextView
-    private lateinit var timeButton: TextView
-    private lateinit var nowButton: TextView
     private lateinit var refreshButton: TextView
     private var lastRequestElapsed: Long? = null
     private var picker: AlertDialog? = null
@@ -73,7 +62,7 @@ internal class CampusServiceHoursView(
                     reload(force = false)
                 } else render()
             }
-            content.postDelayed(this, 60_000 - currentTime() % 60_000 + 20)
+            scheduleNextMinute()
         }
     }
 
@@ -81,11 +70,18 @@ internal class CampusServiceHoursView(
         get() = state.campus ?: defaultCampus
 
     fun build(): LinearLayout {
-        content = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        content = object : LinearLayout(activity) {
+            override fun onWindowVisibilityChanged(visibility: Int) {
+                super.onWindowVisibilityChanged(visibility)
+                if (visibility == View.VISIBLE && isAttachedToWindow) {
+                    removeCallbacks(tick)
+                    post(tick)
+                }
+            }
+        }.apply { orientation = LinearLayout.VERTICAL }
         content.addView(header())
         content.addView(surface(activity, showsBorder = false, compact = compact).apply {
             setPadding(activity.dp(8), activity.dp(4), activity.dp(8), activity.dp(4))
-            addView(placeSearch())
             dateButton = action("") {
                 val dates = dates(repository.serviceTime())
                 choose("查询日期", dates, state.date(dates), { dateLabel(it, dates) }) {
@@ -93,28 +89,18 @@ internal class CampusServiceHoursView(
                     render()
                 }
             }
-            timeButton = action("") {
-                val minute = state.minute(repository.serviceTime())
-                picker = TimePickerDialog(activity, { _, hour, minutes ->
-                    state.chosenMinute = hour * 60 + minutes
-                    render()
-                }, minute / 60, minute % 60, true).also {
-                    it.show()
-                    UiText.localizeDialog(it)
-                }
-            }
-            nowButton = action("当前时间") {
-                state.useCurrentTime()
-                render()
-            }
             refreshButton = action("刷新") { reload(force = true) }
-            addView(scrollRow(LinearLayout(activity).apply {
+            if (compact) addView(placeSearch())
+            addView(LinearLayout(activity).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                listOf(dateButton, timeButton, nowButton, refreshButton).forEachIndexed { index, button ->
-                    addView(button, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (index > 0) marginStart = activity.dp(4) })
+                if (!compact) {
+                    addView(placeSearch(), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        .apply { marginEnd = activity.dp(8) })
                 }
-            }))
+                addView(dateButton)
+                addView(refreshButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = activity.dp(4) })
+            })
         })
         results = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         content.addView(results)
@@ -123,7 +109,7 @@ internal class CampusServiceHoursView(
                 repository.addObserver(view, ::render)
                 holidayRepository?.addObserver(view) { render() }
                 reload(force = false)
-                content.postDelayed(tick, 60_000 - currentTime() % 60_000 + 20)
+                scheduleNextMinute()
             }
 
             override fun onViewDetachedFromWindow(view: View) {
@@ -144,6 +130,7 @@ internal class CampusServiceHoursView(
         categoryTabs = segmentGroup()
         val filters = scrollRow(LinearLayout(activity).apply {
             gravity = if (compact) Gravity.START else Gravity.END
+            setPaddingRelative(0, 0, activity.dp(4), 0)
             addView(campusTabs)
             addView(categoryTabs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = activity.dp(6) })
@@ -233,7 +220,10 @@ internal class CampusServiceHoursView(
         render()
     }
 
-    private fun currentTime(): Long = repository.serviceTime()
+    private fun scheduleNextMinute() {
+        content.removeCallbacks(tick)
+        content.postDelayed(tick, 60_000 - repository.serviceTime() % 60_000 + 20)
+    }
 
     private fun dates(now: Long): List<String> {
         val today = CampusPublicDay.date(now)
@@ -256,7 +246,7 @@ internal class CampusServiceHoursView(
         val now = repository.serviceTime()
         val dates = dates(now)
         val date = state.date(dates)
-        val minute = state.minute(now)
+        val minute = CampusPublicDay.clockMinutes(now)
         val categories = categories()
         val activeCategory = if (current.data == null) "全部" else state.availableCategory(categories)
         updateSegments(campusTabs, AppMetadata.campuses.map(CampusMetadata::name), campus, "校区", activity::uiText) {
@@ -273,9 +263,6 @@ internal class CampusServiceHoursView(
             else -> date
         }
         dateButton.contentDescription = listOf(activity.uiText("查询日期"), dateLabel(date, dates)).joinToString(" · ")
-        timeButton.text = CampusPublicDay.clock(minute)
-        timeButton.contentDescription = listOf(activity.uiText("查询时间"), timeButton.text, activity.uiText("北京时间")).joinToString(" · ")
-        nowButton.isEnabled = state.chosenDate != null || state.chosenMinute != null
         refreshButton.isEnabled = !current.loading
         results.removeAllViews()
         if (current.loading) results.addView(status(activity.uiText("正在获取…")))

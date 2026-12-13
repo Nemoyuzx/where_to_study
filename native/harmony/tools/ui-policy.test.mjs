@@ -118,5 +118,8 @@ test('service hours keep separate campus and category strips together by the tit
   assert.match(header, /if \(this\.panelWidth < 600\) \{\s*this\.serviceFilters\(false\)/);
   const page = source.slice(source.indexOf('  build() {'));
   assert.match(page, /this\.serviceHeader\(\)[\s\S]*this\.chooseDate\(\)[\s\S]*TextInput\(/);
+  assert.match(page, /this\.openOnlyFilter\(\)/);
+  assert.match(source, /CampusServiceHours\.currentMinute\(now\)/);
+  assert.doesNotMatch(source, /customMinute|showTimePickerDialog|查询时间|当前时间|选择地点/);
   assert.match(page, /this\.serviceCard\(entry\)[\s\S]*this\.openOfficialPage\(\)/);
 });

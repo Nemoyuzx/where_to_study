@@ -71,13 +71,12 @@ class CampusPublicQueriesTest {
         assertEquals(ServiceState.UNKNOWN, forecast(CampusServiceSnapshot.parse(dining()), date = "2026-10-01").state)
     }
 
-    @Test fun serviceCampusChangesRetainSearchAndTimeAndResetUnavailableCategory() {
+    @Test fun serviceCampusChangesRetainSearchAndDateAndResetUnavailableCategory() {
         val state = CampusServiceQueryState().apply {
             campus = "西土城"
             category = "生活场馆"
             search = "自邮制造"
             chosenDate = "2026-12-15"
-            chosenMinute = 15 * 60
             onlyOpen = true
         }
         assertEquals("生活场馆", state.availableCategory(listOf("全部", "商铺", "生活场馆")))
@@ -85,8 +84,19 @@ class CampusPublicQueriesTest {
         assertEquals("全部", state.availableCategory(listOf("全部", "商铺")))
         assertEquals("自邮制造", state.search)
         assertEquals("2026-12-15", state.chosenDate)
-        assertEquals(900, state.chosenMinute)
         assertTrue(state.onlyOpen)
+    }
+
+    @Test fun serviceStatusUsesTheCurrentBeijingMinuteOnTheSelectedDate() {
+        val selectedDate = "2026-12-15"
+        val snapshot = CampusServiceSnapshot.parse(dining())
+        val state = CampusServiceQueryState().apply { chosenDate = selectedDate }
+        val justBeforeClose = QmplusSnapshotCodec.parseUTCDate("2026-12-14T00:59:59Z")!!.time
+        fun cafeteriaAt(now: Long) = CampusServiceHours.select(snapshot, "西土城", "食堂", "", false,
+            state.date(listOf(today, selectedDate)), CampusPublicDay.clockMinutes(now), now).single()
+        assertEquals(ServiceState.OPEN, cafeteriaAt(justBeforeClose).state)
+        assertEquals(ServiceState.CLOSED, cafeteriaAt(justBeforeClose + 1_000).state)
+        assertEquals(selectedDate, state.chosenDate)
     }
 
     @Test fun forecastRequestLimitsDatesAndMatchesReturnedCampusAndDay() {
@@ -254,7 +264,7 @@ class CampusPublicQueriesTest {
         }
     }
 
-    @Test fun slowOrFailedServiceRefreshPreservesMonotonicBeijingTimeAndExplicitTimeFilters() {
+    @Test fun slowOrFailedServiceRefreshPreservesMonotonicBeijingTimeAndDropsExpiredDate() {
         val serviceWork = TestExecutor()
         var elapsed = 1_000L
         var serverTime: String? = "2026-12-14T15:59:59Z"
@@ -268,7 +278,6 @@ class CampusPublicQueriesTest {
         )
         val filters = CampusServiceQueryState().apply {
             chosenDate = today
-            chosenMinute = 10 * 60
         }
         try {
             repo.loadServices()
@@ -281,7 +290,7 @@ class CampusPublicQueriesTest {
             val dates = listOf("2026-12-15", "2026-12-16")
             assertEquals("2026-12-15", filters.date(dates))
             assertNull(filters.chosenDate)
-            assertEquals(600, filters.minute(midnight))
+            assertEquals(0, CampusPublicDay.clockMinutes(midnight))
             serverTime = "2026-12-14T15:59:57Z"
             repo.loadServices(force = true)
             serviceWork.runPending()
@@ -293,8 +302,7 @@ class CampusPublicQueriesTest {
             assertTrue(repo.services.failed)
             assertNotNull(repo.services.data)
             assertEquals(midnight + 60_000, repo.serviceTime())
-            filters.useCurrentTime()
-            assertEquals(1, filters.minute(repo.serviceTime()))
+            assertEquals(1, CampusPublicDay.clockMinutes(repo.serviceTime()))
         } finally {
             repo.close()
         }

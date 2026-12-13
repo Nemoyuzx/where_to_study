@@ -100,10 +100,6 @@ export class CampusServiceHours {
     return StrictDates.formatFetchedAt(epoch).substring(0, 10);
   }
 
-  static clock(minute: number): string {
-    return Math.floor(minute / 60).toString().padStart(2, '0') + ':' + (minute % 60).toString().padStart(2, '0');
-  }
-
   private static searchKey(value: string): string {
     return value.normalize('NFKC').toLowerCase().replace(/浴室/g, '澡堂')
       .replace(/([一二三四五六七八九0-9])(?:层|楼|f)/g, (_: string, number: string): string =>

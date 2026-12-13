@@ -51,7 +51,6 @@ struct CampusServiceHoursView: View {
     @State private var search = ""
     @State private var onlyOpen = false
     @StateObject private var dateSelection: CampusQueryDateSelection
-    @State private var selectedMinute: Int?
 
     private let client: CampusPublicDataClient
     private let clock: @Sendable () -> Date
@@ -197,7 +196,7 @@ struct CampusServiceHoursView: View {
         let entries = campus.entries
         let selectedCategory = activeCategory(in: campus)
         let components = Calendar.shanghai.dateComponents([.hour, .minute], from: now)
-        let minute = selectedMinute ?? ((components.hour ?? 0) * 60 + (components.minute ?? 0))
+        let minute = (components.hour ?? 0) * 60 + (components.minute ?? 0)
         let holidays = Set(model.holidaysByYear.values.filter(HolidayDisplayLogic.isAuthoritativeRestDaySource)
             .flatMap(\.items).filter { $0.type == "holiday" }.map(\.date))
         let matches = entries.filter { CampusServiceHours.matches($0, campus: campus.campus, category: selectedCategory, query: search) }
@@ -215,19 +214,19 @@ struct CampusServiceHoursView: View {
                 let openFilter = Toggle(model.localized("仅看开放"),
                     isOn: Binding(get: { onlyOpen && canFilter }, set: { onlyOpen = $0 }))
                     .disabled(!canFilter)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { searchField.frame(minWidth: 120); openFilter.fixedSize() }
-                    VStack(alignment: .leading, spacing: 5) { searchField; openFilter }
-                }
                 let dates = datePicker(day: day, now: now)
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { dates; timePicker(date: date, minute: minute); nowButton(day: day) }.fixedSize()
+                    HStack(spacing: 8) {
+                        searchField.frame(minWidth: 120)
+                        dates.fixedSize()
+                        openFilter.fixedSize()
+                    }
                     VStack(alignment: .leading, spacing: 5) {
-                        dates
                         ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 8) { timePicker(date: date, minute: minute); nowButton(day: day) }.fixedSize()
-                            VStack(alignment: .leading, spacing: 5) { timePicker(date: date, minute: minute); nowButton(day: day) }
+                            HStack(spacing: 8) { searchField.frame(minWidth: 120); openFilter.fixedSize() }
+                            VStack(alignment: .leading, spacing: 5) { searchField; openFilter }
                         }
+                        dates
                     }
                 }
                 Text(model.localized("按常规时段估算，以现场和学校通知为准。"))
@@ -274,25 +273,6 @@ struct CampusServiceHoursView: View {
                 Text(option.label(language: model.appLanguage)).tag(option.id)
             }
         }.pickerStyle(.menu)
-    }
-
-    private func timePicker(date: Date, minute: Int) -> some View {
-        DatePicker("\(model.localized("查询时间")) · \(model.localized("北京时间"))", selection: Binding(
-            get: { Calendar.shanghai.startOfDay(for: date).addingTimeInterval(Double(minute) * 60) },
-            set: { date in
-                let components = Calendar.shanghai.dateComponents([.hour, .minute], from: date)
-                selectedMinute = (components.hour ?? 0) * 60 + (components.minute ?? 0)
-            }
-        ), displayedComponents: .hourAndMinute)
-        .environment(\.timeZone, Calendar.shanghai.timeZone)
-        .environment(\.calendar, .shanghai)
-        .accessibilityIdentifier("services.query-time")
-    }
-
-    private func nowButton(day: CampusQueryDay) -> some View {
-        Button(model.localized("当前时间")) { dateSelection.date = nil; selectedMinute = nil }
-            .buttonStyle(.bordered)
-            .disabled(day.offset == 0 && selectedMinute == nil)
     }
 
     private func serviceRow(_ entry: CampusServiceSnapshot.Entry, estimate: CampusServiceHours.Estimate, date: Date) -> some View {

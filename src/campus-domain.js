@@ -62,16 +62,15 @@ export function serviceSearchKey(text) {
       (/\d/.test(n) ? n : '〇一二三四五六七八九'.indexOf(n)) + '层').toLowerCase()
 }
 
-export function selectServices(report, {category, place, search, onlyOpen}) {
+export function selectServices(report, {category, search, onlyOpen}) {
   const entries = report?.entries || []
   const categories = [...new Set(entries.map(row => row.category))]
   const scoped = entries.filter(row => !categories.includes(category) || category === row.category)
-  const places = [...new Set(scoped.map(row => row.place))]
   const words = serviceSearchKey(search).trim().split(/\s+/).filter(Boolean)
   const matches = scoped.filter(entry => {
     const {category, room, place: location, aliases} = entry
     const key = serviceSearchKey([report.campus, category, location, room, entry.location, aliases].join(' '))
-    return (!places.includes(place) || place === location) && words.every(word => key.includes(word))
+    return words.every(word => key.includes(word))
   })
   const canFilterOpen = matches.some(row => row.status.state !== 'pending')
   const groups = new Map()
@@ -80,7 +79,7 @@ export function selectServices(report, {category, place, search, onlyOpen}) {
     if (!groups.has(entry.group)) groups.set(entry.group, [])
     groups.get(entry.group).push(entry)
   }
-  return {categories, places, canFilterOpen, groups}
+  return {categories, canFilterOpen, groups}
 }
 
 export function safeCampusLink(value) {

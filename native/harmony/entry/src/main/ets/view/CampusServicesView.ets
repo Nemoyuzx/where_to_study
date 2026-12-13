@@ -18,7 +18,6 @@ export struct CampusServicesView {
   @Local search: string = '';
   @Local onlyOpen: boolean = false;
   @Local customDate: string = '';
-  @Local customMinute: number = -1;
   @Local panelWidth: number = 0;
   private active: boolean = false;
 
@@ -42,10 +41,6 @@ export struct CampusServicesView {
     return this.customDate.length === 0 ? CampusServiceHours.currentDate(this.session.now) : this.customDate;
   }
 
-  private minute(): number {
-    return this.customMinute < 0 ? CampusServiceHours.currentMinute(this.session.now) : this.customMinute;
-  }
-
   private chooseDate(): void {
     const today: DateParts = StrictDates.todayParts();
     const selected: DateParts = StrictDates.parseDateString(this.date()) ?? today;
@@ -56,27 +51,18 @@ export struct CampusServicesView {
       showTime: false,
       onAccept: (value: DatePickerResult): void => {
         if (value.year !== undefined && value.month !== undefined && value.day !== undefined) {
-          this.customDate = StrictDates.formatDateParts(new DateParts(value.year, value.month + 1, value.day));
+          const date: string = StrictDates.formatDateParts(new DateParts(value.year, value.month + 1, value.day));
+          this.customDate = date === CampusServiceHours.currentDate(this.session.now) ? '' : date;
         }
       }
     });
   }
 
-  private chooseTime(): void {
-    const selected: Date = new Date();
-    const minute: number = this.minute();
-    selected.setHours(Math.floor(minute / 60), minute % 60, 0, 0);
-    this.getUIContext().showTimePickerDialog({
-      selected: selected,
-      useMilitaryTime: true,
-      onAccept: (value: TimePickerResult): void => { this.customMinute = value.hour * 60 + value.minute; }
-    });
-  }
-
   private state(entry: CampusService): string {
     const snapshot: CampusServicesSnapshot | null = this.session.snapshot;
+    const now: number = this.session.now;
     return snapshot === null || this.session.failed ? '待确认' :
-      CampusServiceHours.state(snapshot, entry, this.date(), this.minute(), this.session.now);
+      CampusServiceHours.state(snapshot, entry, this.date(), CampusServiceHours.currentMinute(now), now);
   }
 
   private displayPeriods(entry: CampusService): ServicePeriod[] {
@@ -217,33 +203,33 @@ export struct CampusServicesView {
     .backgroundColor(AppTheme.surface())
   }
 
+  @Builder
+  openOnlyFilter() {
+    Row({ space: 4 }) {
+      Toggle({ type: ToggleType.Switch, isOn: this.onlyOpen && this.canFilterOpen(this.scopedEntries()) })
+        .enabled(this.canFilterOpen(this.scopedEntries()))
+        .onChange((value: boolean) => { this.onlyOpen = value; })
+        .accessibilityText(this.model.text('仅看开放'))
+      Text(this.model.text('仅看开放')).fontSize(12).fontColor(AppTheme.text())
+    }
+  }
+
   build() {
     Column({ space: 5 }) {
       this.serviceHeader()
       Row({ space: 6 }) {
-        Button(this.date()).layoutWeight(1).height(ControlMetrics.height)
+        Button(this.date()).height(ControlMetrics.height)
           .accessibilityText(this.model.text('查询日期') + ' ' + this.date()).onClick(() => this.chooseDate())
-        Button(CampusServiceHours.clock(this.minute())).height(ControlMetrics.height)
-          .accessibilityText(this.model.text('查询时间') + ' ' + CampusServiceHours.clock(this.minute()))
-          .onClick(() => this.chooseTime())
-        Button(this.model.text('当前时间')).height(ControlMetrics.height).onClick(() => {
-          this.customDate = '';
-          this.customMinute = -1;
-          this.session.refresh();
-        })
-      }.width('100%')
-      Row({ space: 6 }) {
         TextInput({ text: this.search, placeholder: this.model.text('搜索地点') })
           .height(ControlMetrics.height).layoutWeight(1)
           .backgroundColor(AppTheme.inputSurface()).onChange((value: string) => { this.search = value; })
-        Toggle({ type: ToggleType.Switch, isOn: this.onlyOpen && this.canFilterOpen(this.scopedEntries()) })
-          .enabled(this.canFilterOpen(this.scopedEntries()))
-          .onChange((value: boolean) => { this.onlyOpen = value; })
-          .accessibilityText(this.model.text('仅看开放'))
-        Text(this.model.text('仅看开放')).fontSize(12).fontColor(AppTheme.text())
+        if (this.panelWidth >= 440) { this.openOnlyFilter() }
       }.width('100%')
-      Text(this.model.text('按常规时段估算，以现场和学校通知为准。'))
-        .fontSize(11).fontColor(AppTheme.secondaryText())
+      Row({ space: 6 }) {
+        Text(this.model.text('按常规时段估算，以现场和学校通知为准。'))
+          .fontSize(11).fontColor(AppTheme.secondaryText()).layoutWeight(1)
+        if (this.panelWidth < 440) { this.openOnlyFilter() }
+      }.width('100%')
       if (this.session.failed || this.model.isSampleMode()) {
         Text(this.model.text('服务时间暂不可用')).fontSize(14).fontColor(AppTheme.secondaryText())
         if (this.session.snapshot !== null) {

@@ -110,7 +110,9 @@ test('service campus and category groups sit beside the heading, before the comp
   assert.match(header,/服务时间<\/h2>.*aria-label="校区".*aria-label="分类"/)
   assert.equal((header.match(/role="group"/g)||[]).length,2)
   assert.match(html,/12:30/)
-  assert.match(html,/<\/header><div class="campus-filters">.*查询日期.*查询时间.*搜索地点.*仅看开放/)
+  assert.match(html,/<\/header><div class="campus-filters">.*查询日期.*搜索地点.*仅看开放/)
+  assert.doesNotMatch(html,/查询时间|当前时间|type="time"|>地点</)
+  assert.equal((html.match(/<select[ >]/g)||[]).length,1)
 })
 
 test('service lookup normalizes floor names, combines category and location, keeps pending hours visible',()=>{
@@ -119,9 +121,9 @@ test('service lookup normalizes floor names, combines category and location, kee
     {...entry,place:'C区',room:'便利店',status:{state:'pending'}}]}
   const select=options=>selectServices(data,{search:'',onlyOpen:true,...options})
   assert.deepEqual(select({search:'浴室 １F'}).groups.get(entry.group),[entry])
-  assert.equal(select({place:'B区'}).groups.size,0)
-  assert.equal(select({place:'C区'}).canFilterOpen,false)
-  assert.equal(select({place:'C区'}).groups.get(entry.group)[0].room,'便利店')
+  assert.equal(select({search:'B区'}).groups.size,0)
+  assert.equal(select({search:'C区'}).canFilterOpen,false)
+  assert.equal(select({search:'C区'}).groups.get(entry.group)[0].room,'便利店')
   assert.equal(select({category:entry.category,onlyOpen:false}).groups.get(entry.group).length,3)
   assert.equal(safeCampusLink('https://hq.bupt.edu.cn/a'),'https://hq.bupt.edu.cn/a')
   for(const link of ['http://hq.bupt.edu.cn','https://where-to-study.cn.example.net','https://u@hq.bupt.edu.cn/',
