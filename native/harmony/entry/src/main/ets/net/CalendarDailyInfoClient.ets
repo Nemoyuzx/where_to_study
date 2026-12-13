@@ -8,11 +8,20 @@
 // 响应；真实登录同步由 UCloudAssignmentClient 负责，不读取浏览器令牌。
 import { http } from '@kit.NetworkKit';
 import { CellularAssist } from './CellularAssist';
-import { util } from '@kit.ArkTS';
+import { taskpool, util } from '@kit.ArkTS';
 import { AppMeta } from '../common/AppMeta';
 import { JsonUtil } from '../common/JsonUtil';
 import { StrictDates, DateParts } from '../common/StrictDates';
 import { Utf8 } from '../common/Utf8';
+import {
+  CalendarDailyInfoError, CalendarResponseValues, ContestFeedMetadata, ContestFeedParser, ContestFeedResult,
+  PublicDeadlineItem, PublicDeadlineKind, PublicDeadlineKindInfo, PublicDeadlineMetadataValues,
+  PublicDeadlineSource, PublicDeadlineSourceInfo
+} from './ContestFeedParser';
+import { parseContestFeedWorker } from './ContestFeedWorker';
+
+export { CalendarDailyInfoError, ContestFeedMetadata, PublicDeadlineItem, PublicDeadlineKind,
+  PublicDeadlineKindInfo, PublicDeadlineSource, PublicDeadlineSourceInfo } from './ContestFeedParser';
 
 export class AlmanacInfo {
   readonly date: string;
@@ -50,166 +59,6 @@ export class AlmanacInfo {
     return new AlmanacInfo(this.date, this.weekday, this.lunarDate, this.ganzhiYear,
       this.ganzhiMonth, this.ganzhiDay, this.zodiac, this.solarTerm,
       this.lunarFestival, this.solarFestival, yi, ji);
-  }
-}
-
-export enum PublicDeadlineKind {
-  competition = 'competition',
-  conference = 'conference',
-  journalSpecialIssue = 'journal_special_issue',
-  summerCamp = 'summer_camp',
-  hackathon = 'hackathon',
-  preAdmission = 'pre_admission',
-  custom = 'custom'
-}
-
-export enum PublicDeadlineSource {
-  contestDDL = 'contest_ddl',
-  schoolNotice = 'school_notice',
-  custom = 'custom'
-}
-
-export class PublicDeadlineKindInfo {
-  static fromWireValue(value: string): PublicDeadlineKind | null {
-    if (value === PublicDeadlineKind.competition) {
-      return PublicDeadlineKind.competition;
-    }
-    if (value === PublicDeadlineKind.conference) {
-      return PublicDeadlineKind.conference;
-    }
-    if (value === PublicDeadlineKind.journalSpecialIssue) {
-      return PublicDeadlineKind.journalSpecialIssue;
-    }
-    if (value === PublicDeadlineKind.summerCamp) {
-      return PublicDeadlineKind.summerCamp;
-    }
-    if (value === PublicDeadlineKind.hackathon) {
-      return PublicDeadlineKind.hackathon;
-    }
-    if (value === PublicDeadlineKind.preAdmission) {
-      return PublicDeadlineKind.preAdmission;
-    }
-    if (value === PublicDeadlineKind.custom) {
-      return PublicDeadlineKind.custom;
-    }
-    return null;
-  }
-
-  static title(kind: PublicDeadlineKind): string {
-    if (kind === PublicDeadlineKind.competition) {
-      return '学科竞赛';
-    }
-    if (kind === PublicDeadlineKind.conference) {
-      return '学术会议';
-    }
-    if (kind === PublicDeadlineKind.journalSpecialIssue) {
-      return '期刊专题';
-    }
-    if (kind === PublicDeadlineKind.summerCamp) {
-      return '夏令营';
-    }
-    if (kind === PublicDeadlineKind.hackathon) {
-      return '黑客松';
-    }
-    if (kind === PublicDeadlineKind.preAdmission) {
-      return '预推免';
-    }
-    return '自定义日程';
-  }
-}
-
-export class PublicDeadlineSourceInfo {
-  static fromWireValue(value: string): PublicDeadlineSource | null {
-    if (value === PublicDeadlineSource.contestDDL) {
-      return PublicDeadlineSource.contestDDL;
-    }
-    if (value === PublicDeadlineSource.schoolNotice) {
-      return PublicDeadlineSource.schoolNotice;
-    }
-    if (value === PublicDeadlineSource.custom) {
-      return PublicDeadlineSource.custom;
-    }
-    return null;
-  }
-}
-
-export class PublicDeadlineItem {
-  readonly id: string;
-  readonly name: string;
-  readonly kind: PublicDeadlineKind;
-  readonly source: PublicDeadlineSource;
-  readonly deadline: string;
-  readonly organizer: string | null;
-  readonly officialURL: string | null;
-  readonly sourceName: string | null;
-  readonly sourceHomepage: string | null;
-  readonly categories: string[];
-  readonly tags: string[];
-  readonly level: string | null;
-  readonly location: string | null;
-  readonly description: string | null;
-  readonly eligibility: string | null;
-  readonly notes: string | null;
-  readonly archived: boolean;
-  readonly upstreamSourceType: string | null;
-  readonly sourceAuthority: number | null;
-
-  constructor(id: string, name: string, kind: PublicDeadlineKind,
-    source: PublicDeadlineSource, deadline: string,
-    organizer: string | null, officialURL: string | null,
-    sourceName: string | null = null, sourceHomepage: string | null = null,
-    categories: string[] = [], tags: string[] = [], level: string | null = null,
-    location: string | null = null, description: string | null = null,
-    eligibility: string | null = null, notes: string | null = null,
-    archived: boolean = false, upstreamSourceType: string | null = null,
-    sourceAuthority: number | null = null) {
-    this.id = id;
-    this.name = name;
-    this.kind = kind;
-    this.source = source;
-    this.deadline = deadline;
-    this.organizer = organizer;
-    this.officialURL = officialURL;
-    this.sourceName = sourceName;
-    this.sourceHomepage = sourceHomepage;
-    this.categories = categories;
-    this.tags = tags;
-    this.level = level;
-    this.location = location;
-    this.description = description;
-    this.eligibility = eligibility;
-    this.notes = notes;
-    this.archived = archived;
-    this.upstreamSourceType = upstreamSourceType;
-    this.sourceAuthority = sourceAuthority;
-  }
-}
-
-class PublicDeadlineMetadataValues {
-  static stringArray(value: Object | undefined | null, maximumItems: number = 40): string[] {
-    const result: string[] = [];
-    const seen: Set<string> = new Set<string>();
-    for (const raw of JsonUtil.array(value)) {
-      if (typeof raw !== 'string') {
-        continue;
-      }
-      const normalized: string = (raw as string).trim();
-      if (normalized.length === 0 || normalized.length > 120 || seen.has(normalized)) {
-        continue;
-      }
-      seen.add(normalized);
-      result.push(normalized);
-      if (result.length >= maximumItems) {
-        break;
-      }
-    }
-    return result;
-  }
-
-  static boundedString(source: Record<string, Object>, key: string,
-    maximumLength: number = 4000): string | null {
-    const value: string | null = CalendarResponseValues.optionalString(source, key);
-    return value !== null && value.length <= maximumLength ? value : null;
   }
 }
 
@@ -398,36 +247,6 @@ export class CalendarDailyInfoSources {
   static readonly maximumItemsPerDay: number = 100;
 }
 
-export class CalendarDailyInfoError extends Error {
-  constructor(message: string) {
-    super(message);
-  }
-}
-
-export class ContestFeedMetadata {
-  private static readonly timestamp: RegExp = new RegExp(
-    '^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d' +
-      '(?:\\.\\d+)?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$');
-
-  static generatedAtMillis(payload: string): number {
-    const root: Record<string, Object> | null = JsonUtil.parseObject(payload);
-    if (root === null || root['schema_version'] !== '1.4' ||
-      root['timezone'] !== 'Asia/Shanghai' || !Array.isArray(root['items']) ||
-      (root['items'] as Object[]).length > 5000) {
-      throw new CalendarDailyInfoError('Contest DDL 数据结构不正确。');
-    }
-    const generatedAt: Object | undefined = root['generated_at'];
-    if (typeof generatedAt !== 'string' || !ContestFeedMetadata.timestamp.test(generatedAt as string)) {
-      throw new CalendarDailyInfoError('Contest DDL 更新时间格式不正确。');
-    }
-    const timestamp: number = new Date(generatedAt as string).getTime();
-    if (!Number.isFinite(timestamp)) {
-      throw new CalendarDailyInfoError('Contest DDL 更新时间格式不正确。');
-    }
-    return timestamp;
-  }
-}
-
 export class AlmanacResponseParser {
   static parseBase(payload: string, requestedDate: string): AlmanacInfo {
     AlmanacResponseParser.requireDate(requestedDate, '黄历');
@@ -490,10 +309,6 @@ export class AlmanacResponseParser {
 }
 
 export class PublicDeadlineResponseParser {
-  private static readonly rfc3339: RegExp = new RegExp(
-    '^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d' +
-      '(?:\\.\\d+)?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$');
-
   static parse(payload: string, requestedDate: string): PublicDeadlineItem[] {
     if (StrictDates.parseDateString(requestedDate) === null) {
       throw new CalendarDailyInfoError('DDL 日期格式不正确。');
@@ -502,70 +317,7 @@ export class PublicDeadlineResponseParser {
   }
 
   static parseIndex(payload: string): Map<string, PublicDeadlineItem[]> {
-    let root: Object;
-    try {
-      root = JSON.parse(payload) as Object;
-    } catch (e) {
-      throw new CalendarDailyInfoError('DDL 数据格式不正确。');
-    }
-    const records: Object[] = PublicDeadlineResponseParser.extractRecords(root);
-    const indexed: Map<string, PublicDeadlineItem[]> = new Map<string, PublicDeadlineItem[]>();
-    for (const raw of records) {
-      const record: Record<string, Object> = JsonUtil.record(raw);
-      const kindValue: string | null = CalendarResponseValues.firstString(
-        record, ['event_type', 'eventType', 'type']);
-      const kind: PublicDeadlineKind | null = kindValue === null ? null :
-        PublicDeadlineKindInfo.fromWireValue(kindValue);
-      const id: string | null = CalendarResponseValues.firstString(record, ['id', 'event_id', 'eventId']);
-      const name: string | null = CalendarResponseValues.firstString(
-        record, ['name', 'title', 'event_name']);
-      const deadline: string | null = CalendarResponseValues.firstString(
-        record, ['primary_deadline', 'primaryDeadline', 'deadline', 'end_time']);
-      if (kind === null || id === null || name === null || deadline === null ||
-        !PublicDeadlineResponseParser.rfc3339.test(deadline)) {
-        continue;
-      }
-      const date: string = deadline.substring(0, 10);
-      if (StrictDates.parseDateString(date) === null) {
-        continue;
-      }
-      const items: PublicDeadlineItem[] = indexed.get(date) ?? [];
-      if (items.length >= CalendarDailyInfoSources.maximumItemsPerDay) {
-        continue;
-      }
-      const rawURL: string | null = CalendarResponseValues.firstString(
-        record, ['official_url', 'officialUrl', 'url']);
-      const officialURL: string | null = rawURL !== null &&
-        PublicDeadlineResponseParser.isTrustedOfficialURL(rawURL) ? rawURL : null;
-      const sourceRecord: Record<string, Object> = JsonUtil.record(record['source']);
-      const rawSourceHomepage: string | null = CalendarResponseValues.firstString(
-        sourceRecord, ['url', 'homepage']);
-      const sourceHomepage: string | null = rawSourceHomepage !== null &&
-        PublicDeadlineResponseParser.isTrustedOfficialURL(rawSourceHomepage) ?
-        rawSourceHomepage : null;
-      const sourceAuthorityValue: number = CalendarResponseValues.optionalNumber(
-        sourceRecord['authority'], -1);
-      items.push(new PublicDeadlineItem(
-        id, name, kind, PublicDeadlineSource.contestDDL, deadline,
-        CalendarResponseValues.firstString(record, ['organizer', 'host']), officialURL,
-        PublicDeadlineMetadataValues.boundedString(sourceRecord, 'name', 120), sourceHomepage,
-        PublicDeadlineMetadataValues.stringArray(record['categories']),
-        PublicDeadlineMetadataValues.stringArray(record['tags']),
-        PublicDeadlineMetadataValues.boundedString(record, 'level', 120),
-        PublicDeadlineMetadataValues.boundedString(record, 'location', 240),
-        PublicDeadlineMetadataValues.boundedString(record, 'description'),
-        PublicDeadlineMetadataValues.boundedString(record, 'eligibility', 500),
-        PublicDeadlineMetadataValues.boundedString(record, 'notes'),
-        JsonUtil.bool(record['archived'], false),
-        PublicDeadlineMetadataValues.boundedString(sourceRecord, 'source_type', 80),
-        sourceAuthorityValue >= 0 && sourceAuthorityValue <= 100 ? sourceAuthorityValue : null));
-      indexed.set(date, items);
-    }
-    indexed.forEach((items: PublicDeadlineItem[], date: string): void => {
-      PublicDeadlineResponseParser.sortItems(items);
-      indexed.set(date, items);
-    });
-    return indexed;
+    return ContestFeedParser.parseIndex(payload, CalendarDailyInfoSources.maximumItemsPerDay);
   }
 
   static parseCustomIndex(payload: string, feedURL: string | null = null):
@@ -603,7 +355,7 @@ export class PublicDeadlineResponseParser {
     }
     if (source['updated_at'] !== undefined) {
       const updatedAt: string | null = CalendarResponseValues.optionalString(source, 'updated_at');
-      if (updatedAt === null || !PublicDeadlineResponseParser.rfc3339.test(updatedAt)) {
+      if (updatedAt === null || !ContestFeedParser.rfc3339.test(updatedAt)) {
         throw new CalendarDailyInfoError('自定义日程更新时间格式不正确。');
       }
     }
@@ -628,7 +380,7 @@ export class PublicDeadlineResponseParser {
       const deadline: string | null = CalendarResponseValues.optionalString(record, 'primary_deadline');
       if (kind === null || id === null || id.length > FavoriteDeadlineCodec.maximumExternalIDLength ||
         name === null || name.length > 200 ||
-        deadline === null || !PublicDeadlineResponseParser.rfc3339.test(deadline)) {
+        deadline === null || !ContestFeedParser.rfc3339.test(deadline)) {
         continue;
       }
       const date: string = deadline.substring(0, 10);
@@ -641,7 +393,7 @@ export class PublicDeadlineResponseParser {
       }
       const rawURL: string | null = CalendarResponseValues.optionalString(record, 'official_url');
       const officialURL: string | null = rawURL !== null &&
-        PublicDeadlineResponseParser.isTrustedOfficialURL(rawURL) ? rawURL : null;
+        ContestFeedParser.isTrustedOfficialURL(rawURL) ? rawURL : null;
       if (rawURL !== null && officialURL === null) {
         continue;
       }
@@ -657,7 +409,7 @@ export class PublicDeadlineResponseParser {
       indexed.set(date, items);
     }
     indexed.forEach((items: PublicDeadlineItem[], date: string): void => {
-      PublicDeadlineResponseParser.sortItems(items);
+      ContestFeedParser.sortItems(items);
       indexed.set(date, items);
     });
     return indexed;
@@ -691,7 +443,7 @@ export class PublicDeadlineResponseParser {
         '北京邮电大学教学云平台';
       const rawURL: string | null = CalendarResponseValues.firstString(record, ['source_url']);
       const officialURL: string | null = rawURL !== null &&
-        PublicDeadlineResponseParser.isTrustedOfficialURL(rawURL) ? rawURL : null;
+        ContestFeedParser.isTrustedOfficialURL(rawURL) ? rawURL : null;
       let deadlines: Object[] = JsonUtil.array(record['deadlines']);
       if (deadlines.length === 0) {
         const primary: string | null = CalendarResponseValues.firstString(record, ['primary_deadline']);
@@ -707,7 +459,7 @@ export class PublicDeadlineResponseParser {
       for (let index: number = 0; index < deadlines.length; index += 1) {
         const deadlineRecord: Record<string, Object> = JsonUtil.record(deadlines[index]);
         const deadline: string | null = CalendarResponseValues.firstString(deadlineRecord, ['date']);
-        if (deadline === null || !PublicDeadlineResponseParser.rfc3339.test(deadline)) {
+        if (deadline === null || !ContestFeedParser.rfc3339.test(deadline)) {
           continue;
         }
         const date: string = deadline.substring(0, 10);
@@ -729,19 +481,10 @@ export class PublicDeadlineResponseParser {
       }
     }
     indexed.forEach((items: PublicDeadlineItem[], date: string): void => {
-      PublicDeadlineResponseParser.sortItems(items);
+      ContestFeedParser.sortItems(items);
       indexed.set(date, items);
     });
     return indexed;
-  }
-
-  private static sortItems(items: PublicDeadlineItem[]): void {
-    items.sort((lhs: PublicDeadlineItem, rhs: PublicDeadlineItem): number => {
-      if (lhs.deadline !== rhs.deadline) {
-        return lhs.deadline < rhs.deadline ? -1 : 1;
-      }
-      return lhs.name < rhs.name ? -1 : (lhs.name > rhs.name ? 1 : 0);
-    });
   }
 
   static merge(groups: PublicDeadlineItem[][]): PublicDeadlineItem[] {
@@ -773,36 +516,7 @@ export class PublicDeadlineResponseParser {
     return result;
   }
 
-  private static extractRecords(root: Object): Object[] {
-    if (Array.isArray(root)) {
-      return root as Object[];
-    }
-    const source: Record<string, Object> = JsonUtil.record(root);
-    for (const key of ['items', 'records', 'data']) {
-      const direct: Object[] = JsonUtil.array(source[key]);
-      if (direct.length > 0 || Array.isArray(source[key])) {
-        return direct;
-      }
-      const nested: Record<string, Object> = JsonUtil.record(source[key]);
-      for (const nestedKey of ['items', 'records']) {
-        const records: Object[] = JsonUtil.array(nested[nestedKey]);
-        if (records.length > 0 || Array.isArray(nested[nestedKey])) {
-          return records;
-        }
-      }
-    }
-    return [];
-  }
 
-  private static isTrustedOfficialURL(value: string): boolean {
-    if (!value.startsWith('https://')) {
-      return false;
-    }
-    const rest: string = value.substring('https://'.length);
-    const slash: number = rest.indexOf('/');
-    const authority: string = slash < 0 ? rest : rest.substring(0, slash);
-    return authority.length > 0 && authority.indexOf('@') < 0;
-  }
 }
 
 export class AssignmentDeadlineResponseParser {
@@ -964,6 +678,9 @@ class ContestIndexSelection {
 
 export class CalendarDailyInfoClient implements CalendarDailyInfoFetching {
   private static readonly deadlineCacheLifetimeMs: number = 5 * 60 * 1000;
+  // The host unit-test runtime has no native TaskPool. Only short fixtures injected
+  // with a custom transport may use the inline path. Production always uses a task.
+  private static readonly maximumInlineFixtureCharacters: number = 16 * 1024;
   private deadlineIndexCache: DeadlineIndexCache | null = null;
   private deadlineIndexInFlight: Promise<DeadlineIndexBundle> | null = null;
   private readonly customDeadlineCache: Map<string, DeadlineIndexCache> =
@@ -971,19 +688,20 @@ export class CalendarDailyInfoClient implements CalendarDailyInfoFetching {
   private readonly customDeadlineInFlight: Map<string, Promise<DeadlineIndexBundle>> =
     new Map<string, Promise<DeadlineIndexBundle>>();
   private readonly transport: FixedPublicJsonFetching;
-  private readonly parseContestIndex: (payload: string) => Map<string, PublicDeadlineItem[]>;
+  private readonly parseContestIndex: ((payload: string) => Map<string, PublicDeadlineItem[]>) | null;
   private readonly parseSchoolIndex: (payload: string) => Map<string, PublicDeadlineItem[]>;
+  private readonly executeContestTask: ((payload: string, maximumItemsPerDay: number) => Promise<ContestFeedResult>) | null;
 
   constructor(transport: FixedPublicJsonFetching = new DefaultPublicJsonTransport(),
-    parseContestIndex: (payload: string) => Map<string, PublicDeadlineItem[]> =
-      (payload: string): Map<string, PublicDeadlineItem[]> =>
-        PublicDeadlineResponseParser.parseIndex(payload),
+    parseContestIndex: ((payload: string) => Map<string, PublicDeadlineItem[]>) | null = null,
     parseSchoolIndex: (payload: string) => Map<string, PublicDeadlineItem[]> =
       (payload: string): Map<string, PublicDeadlineItem[]> =>
-        PublicDeadlineResponseParser.parseSchoolNoticesIndex(payload)) {
+        PublicDeadlineResponseParser.parseSchoolNoticesIndex(payload),
+    executeContestTask: ((payload: string, maximumItemsPerDay: number) => Promise<ContestFeedResult>) | null = null) {
     this.transport = transport;
     this.parseContestIndex = parseContestIndex;
     this.parseSchoolIndex = parseSchoolIndex;
+    this.executeContestTask = executeContestTask;
   }
 
   async fetchAlmanac(date: string): Promise<AlmanacInfo> {
@@ -1158,13 +876,8 @@ export class CalendarDailyInfoClient implements CalendarDailyInfoFetching {
     }
     if (selected === null) {
       try {
-        const payload: string = await this.transport.fetch(
-          CalendarDailyInfoSources.deadlineBackup, 'https', 'where-to-study.cn',
-          CalendarDailyInfoSources.contestPayloadLimit);
-        const generatedAtMillis: number = ContestFeedMetadata.generatedAtMillis(payload);
-        selected = new ContestIndexSelection(
-          this.parseContestIndex(payload), CalendarDailyInfoSources.deadlineBackup, true,
-          generatedAtMillis);
+        selected = await this.fetchVersionedContest(
+          CalendarDailyInfoSources.deadlineBackup, 'where-to-study.cn', true);
       } catch (backupError) {
         const backupMessage: string = backupError instanceof Error ? backupError.message : '未知错误';
         contestError = '主 DDL 数据源不可用（' + (primaryError ?? '未知错误') +
@@ -1200,9 +913,29 @@ export class CalendarDailyInfoClient implements CalendarDailyInfoFetching {
     usedBackup: boolean): Promise<ContestIndexSelection> {
     const payload: string = await this.transport.fetch(
       source, 'https', host, CalendarDailyInfoSources.contestPayloadLimit);
-    const generatedAtMillis: number = ContestFeedMetadata.generatedAtMillis(payload);
+    const parsed: ContestFeedResult = await this.parseVersionedContest(payload);
     return new ContestIndexSelection(
-      this.parseContestIndex(payload), source, usedBackup, generatedAtMillis);
+      parsed.itemsByDate, source, usedBackup, parsed.generatedAtMillis);
+  }
+
+  private async parseVersionedContest(payload: string): Promise<ContestFeedResult> {
+    const maximumItemsPerDay: number = CalendarDailyInfoSources.maximumItemsPerDay;
+    if (this.executeContestTask !== null) {
+      return await this.executeContestTask(payload, maximumItemsPerDay);
+    }
+    if (!(this.transport instanceof DefaultPublicJsonTransport) &&
+      payload.length <= CalendarDailyInfoClient.maximumInlineFixtureCharacters) {
+      if (this.parseContestIndex !== null) {
+        return {
+          generatedAtMillis: ContestFeedMetadata.generatedAtMillis(payload),
+          itemsByDate: this.parseContestIndex(payload)
+        };
+      }
+      return ContestFeedParser.parseVersioned(payload, maximumItemsPerDay);
+    }
+    const task: taskpool.Task = new taskpool.Task(parseContestFeedWorker, payload, maximumItemsPerDay);
+    const result: ContestFeedResult = await taskpool.execute(task) as ContestFeedResult;
+    return result;
   }
 }
 
@@ -1339,52 +1072,5 @@ export class FixedPublicJsonTransport {
       return result as string;
     }
     throw new CalendarDailyInfoError('公开数据响应为空。');
-  }
-}
-
-class CalendarResponseValues {
-  static normalized(value: string): string | null {
-    const normalized: string = value.trim();
-    return normalized.length > 0 ? normalized : null;
-  }
-
-  static optionalString(source: Record<string, Object>, key: string): string | null {
-    const raw: Object | undefined = source[key];
-    if (typeof raw === 'string') {
-      return CalendarResponseValues.normalized(raw as string);
-    }
-    if (typeof raw === 'number') {
-      return (raw as number).toString();
-    }
-    return null;
-  }
-
-  static requiredString(source: Record<string, Object>, key: string, message: string): string {
-    const value: string | null = CalendarResponseValues.optionalString(source, key);
-    if (value === null) {
-      throw new CalendarDailyInfoError(message);
-    }
-    return value;
-  }
-
-  static firstString(source: Record<string, Object>, keys: string[]): string | null {
-    for (const key of keys) {
-      const value: string | null = CalendarResponseValues.optionalString(source, key);
-      if (value !== null) {
-        return value;
-      }
-    }
-    return null;
-  }
-
-  static optionalNumber(value: Object | undefined, fallback: number): number {
-    if (typeof value === 'number') {
-      return value as number;
-    }
-    if (typeof value === 'string') {
-      const parsed: number = Number(value as string);
-      return Number.isFinite(parsed) ? parsed : fallback;
-    }
-    return fallback;
   }
 }

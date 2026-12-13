@@ -7,6 +7,7 @@ import {
   CustomDeadlineURLPolicy, FavoriteDeadlineCodec, FixedPublicJsonFetching,
   PublicDeadlineSnapshot, PublicDeadlineSource
 } from '../main/ets/net/CalendarDailyInfoClient';
+import { ContestFeedParser, ContestFeedResult } from '../main/ets/net/ContestFeedParser';
 import { UCloudAssignmentClient } from '../main/ets/net/UCloudAssignmentClient';
 import { Credentials } from '../main/ets/store/CredentialStore';
 import { customDeadlineFeedText } from './fixtures/custom-deadline-feed';
@@ -340,6 +341,33 @@ export default function calendarDailyInfoClientTest() {
         CalendarDailyInfoSources.deadlineBackup,
         CalendarDailyInfoSources.schoolContestNotices
       ].join(','));
+    });
+
+    it('large_contest_responses_stay_on_the_async_path_when_primary_and_mirror_parsing_fail', 0, async () => {
+      const padding: string = 'x'.repeat(128 * 1024);
+      const primary: string = contestPayload('primary', '2026-08-22T10:00:00+08:00')
+        .replace('{"schema_version"', '{"padding":"' + padding + '","schema_version"');
+      const mirror: string = primary.replace('"id":"primary"', '"id":"mirror"');
+      const backup: string = primary.replace('"id":"primary"', '"id":"backup"');
+      const queued: string[] = [];
+      let inlineAttempts: number = 0;
+      const transport: ContestSelectionTransport = new ContestSelectionTransport(primary, mirror, backup);
+      const client: CalendarDailyInfoClient = new CalendarDailyInfoClient(transport,
+        (): Map<string, PublicDeadlineItem[]> => {
+          inlineAttempts++;
+          throw new Error('The inline parser must not receive production-size input.');
+        }, undefined,
+        async (payload: string, maximumItemsPerDay: number): Promise<ContestFeedResult> => {
+          queued.push(payload);
+          if (payload !== backup) { throw new Error('Synthetic background task failure.'); }
+          return ContestFeedParser.parseVersioned(payload, maximumItemsPerDay);
+        });
+      const snapshot: PublicDeadlineSnapshot = await client.fetchDeadlines('2026-08-22');
+      expect(snapshot.source).assertEqual(CalendarDailyInfoSources.deadlineBackup);
+      expect(snapshot.items[0].id).assertEqual('backup');
+      expect(queued.length).assertEqual(3);
+      expect(queued[0] === primary && queued[1] === mirror && queued[2] === backup).assertTrue();
+      expect(inlineAttempts).assertEqual(0);
     });
 
     it('newer_valid_empty_mirror_clears_obsolete_contest_items', 0, async () => {
