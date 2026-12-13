@@ -667,16 +667,28 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
         foregroundReadinessTask?.cancel(); foregroundReadinessTask = nil
         // Preparation has no login owner yet, but still belongs to this scene.
         // Cancel it even when another window keeps the application active.
+        let hadConnectionPreparation = connectionPreparationTask != nil
         connectionPreparationTask?.cancel(); connectionPreparationTask = nil
         // Release any scheduler waiter immediately so background timers are not
         // blocked behind a paused foreground scene, while preserving the active
         // login owner for users switching to an Authenticator/MFA app.
-        if let continuation = activeSyncContinuation {
-            activeSyncContinuation = nil
-            continuation.resume(returning: .skipped)
+        if activeSyncContinuation != nil {
+            resolveActiveSync(.skipped)
         }
-        guard hasActiveConnection else { return }
+        guard hasActiveConnection else {
+            if hadConnectionPreparation, snapshot != nil {
+                isRetainingPreviousSnapshot = true
+            }
+            return
+        }
         let wasSyncing = isSyncing
+        // Pausing an active login/verification flow before synchronization
+        // completes leaves prior submission statuses unconfirmed; keep the
+        // cached deadlines, links, and active verification flow until a full
+        // synchronization succeeds.
+        if snapshot != nil {
+            isRetainingPreviousSnapshot = true
+        }
         automaticLoginSuspended = true
         authenticationRecognitionSuspended = true
         cancelAutofill()

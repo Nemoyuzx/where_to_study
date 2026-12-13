@@ -400,8 +400,13 @@ final class CourseSyncScheduler: ObservableObject {
     private var activeSyncWasBackground = false
     private var activeSyncRanQMplusPassively = false
     private var pendingForegroundTrigger: CourseSyncTrigger?
-    private var activeSyncWaiters: Set<UUID> = []
+    private var activeSyncWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
+    private var cancelledSyncWaiters: Set<UUID> = []
     private var generation: UInt64 = 0
+    private var sourceGenerations: [CourseSyncSource: UInt64] = [
+        .teachingCloud: 0,
+        .qmplus: 0,
+    ]
     private var scheduledTimer: Timer?
     private var lastEntryTriggerFinishedAt: Date?
     private var didNotifyMFAForEpisode: Set<CourseSyncSource> = []
@@ -534,6 +539,9 @@ final class CourseSyncScheduler: ObservableObject {
 
     func resetAllState() {
         generation &+= 1
+        bumpSourceGeneration(for: .teachingCloud)
+        bumpSourceGeneration(for: .qmplus)
+        let pendingWaiters = Array(activeSyncWaiters.values)
         activeSyncTask?.cancel()
         activeSyncTask = nil
         activeSyncID = nil
@@ -541,7 +549,11 @@ final class CourseSyncScheduler: ObservableObject {
         activeSyncRanQMplusPassively = false
         pendingForegroundTrigger = nil
         activeSyncWaiters.removeAll()
+        cancelledSyncWaiters.removeAll()
         isSyncing = false
+        for continuation in pendingWaiters {
+            continuation.resume(returning: false)
+        }
         scheduledTimer?.invalidate()
         scheduledTimer = nil
         CourseAutoSyncSettings.clear(defaults: defaults)
@@ -605,19 +617,29 @@ final class CourseSyncScheduler: ObservableObject {
     }
 
     func markAuthenticated(_ source: CourseSyncSource) {
+        bumpSourceGeneration(for: source)
         switch source {
         case .teachingCloud:
             teachingCloudState = .ready
+            teachingCloudLastOutcome = nil
+            teachingCloudLastSuccessfulSyncAt = nil
             CourseAutoSyncSettings.setTeachingCloudAuthPaused(false, defaults: defaults)
         case .qmplus:
             qmplusState = .ready
+            qmplusLastOutcome = nil
+            qmplusLastSuccessfulSyncAt = nil
         }
+        lastSuccessfulSyncAt = [teachingCloudLastSuccessfulSyncAt, qmplusLastSuccessfulSyncAt]
+            .compactMap { $0 }
+            .max()
+        CourseAutoSyncSettings.saveLastSuccessfulSyncAt(nil, for: source, defaults: defaults)
         didNotifyMFAForEpisode.remove(source)
         rescheduleTimer()
     }
 
     func recordExternalSyncSuccess(for source: CourseSyncSource, fetchedAt: Date? = nil) {
         let runGeneration = generation
+        let expectedSourceGeneration = sourceGeneration(for: source)
         let timestamp = fetchedAt ?? nowProvider()
         switch source {
         case .teachingCloud:
@@ -631,10 +653,12 @@ final class CourseSyncScheduler: ObservableObject {
         didNotifyMFAForEpisode.remove(source)
         recordSuccessfulSyncTimestamp(timestamp, for: source)
         Task { @MainActor [weak self] in
-            guard let self, self.generation == runGeneration else { return }
+            guard let self, self.generation == runGeneration,
+                  self.sourceGeneration(for: source) == expectedSourceGeneration else { return }
             if let collectDeadlinesHandler = self.collectDeadlinesHandler {
                 let deadlines = await collectDeadlinesHandler()
-                guard self.generation == runGeneration else { return }
+                guard self.generation == runGeneration,
+                      self.sourceGeneration(for: source) == expectedSourceGeneration else { return }
                 self.cachedDeadlines = deadlines
             }
             self.rescheduleTimer()
@@ -700,7 +724,7 @@ final class CourseSyncScheduler: ObservableObject {
             return false
         }
         // Single-flight: only one sync task may run at a time.
-        if let existing = activeSyncTask, let flightID = activeSyncID {
+        if activeSyncTask != nil, let flightID = activeSyncID {
             let qualifiesForForegroundFollowUp = trigger == .manual
                 || (isAppForeground
                     && !trigger.isBackgroundExecution
@@ -710,7 +734,7 @@ final class CourseSyncScheduler: ObservableObject {
                     pendingForegroundTrigger = trigger
                 }
             }
-            return await awaitFlight(existing, flightID: flightID)
+            return await awaitFlight(flightID: flightID)
         }
         let now = nowProvider()
         let needsForegroundAuthRecovery = trigger.isEntryTrigger
@@ -727,25 +751,36 @@ final class CourseSyncScheduler: ObservableObject {
 
         let runGeneration = generation
         let flightID = UUID()
-        let task = Task<Bool, Never> { @MainActor [weak self] in
-            guard let self else { return false }
-            return await self.executeSync(trigger: trigger, runGeneration: runGeneration)
-        }
-        activeSyncTask = task
         activeSyncID = flightID
         activeSyncWasBackground = trigger.isBackgroundExecution || !isAppForeground
         activeSyncRanQMplusPassively = false
         activeSyncWaiters.removeAll()
+        cancelledSyncWaiters.removeAll()
         isSyncing = true
+        let task = Task<Bool, Never> { @MainActor [weak self] in
+            guard let self else { return false }
+            let succeeded = await self.executeSync(trigger: trigger, runGeneration: runGeneration)
+            self.finishFlight(flightID: flightID, runGeneration: runGeneration, succeeded: succeeded)
+            return succeeded
+        }
+        activeSyncTask = task
 
-        let succeeded = await awaitFlight(task, flightID: flightID)
+        return await awaitFlight(flightID: flightID)
+    }
+
+    private func finishFlight(flightID: UUID, runGeneration: UInt64, succeeded: Bool) {
+        let waiters: [CheckedContinuation<Bool, Never>]
         if activeSyncID == flightID {
+            waiters = Array(activeSyncWaiters.values)
             activeSyncTask = nil
             activeSyncID = nil
             activeSyncWasBackground = false
             activeSyncRanQMplusPassively = false
             activeSyncWaiters.removeAll()
+            cancelledSyncWaiters.removeAll()
             isSyncing = false
+        } else {
+            waiters = []
         }
         if generation == runGeneration, let followUp = pendingForegroundTrigger {
             pendingForegroundTrigger = nil
@@ -761,35 +796,62 @@ final class CourseSyncScheduler: ObservableObject {
                     }
                     await self.triggerSync(followUp)
                 }
-                return succeeded
+                for continuation in waiters {
+                    continuation.resume(returning: succeeded)
+                }
+                return
             }
         }
         if generation == runGeneration {
             rescheduleTimer()
         }
-        return succeeded
+        for continuation in waiters {
+            continuation.resume(returning: succeeded)
+        }
     }
 
-    private func awaitFlight(_ task: Task<Bool, Never>, flightID: UUID) async -> Bool {
+    private func cancelAbandonedFlightIfIdle(flightID: UUID) {
+        guard activeSyncID == flightID, activeSyncWaiters.isEmpty else { return }
+        let task = activeSyncTask
+        activeSyncTask = nil
+        activeSyncID = nil
+        activeSyncWasBackground = false
+        activeSyncRanQMplusPassively = false
+        cancelledSyncWaiters.removeAll()
+        isSyncing = false
+        task?.cancel()
+    }
+
+    private func awaitFlight(flightID: UUID) async -> Bool {
+        if Task.isCancelled {
+            cancelAbandonedFlightIfIdle(flightID: flightID)
+            return false
+        }
         let waiterID = UUID()
-        if activeSyncID == flightID {
-            activeSyncWaiters.insert(waiterID)
-        }
-        defer {
-            if activeSyncID == flightID {
-                activeSyncWaiters.remove(waiterID)
-            }
-        }
         return await withTaskCancellationHandler {
-            await task.value
+            await withCheckedContinuation { continuation in
+                guard self.activeSyncID == flightID else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                if self.cancelledSyncWaiters.remove(waiterID) != nil || Task.isCancelled {
+                    self.cancelAbandonedFlightIfIdle(flightID: flightID)
+                    continuation.resume(returning: false)
+                    return
+                }
+                self.activeSyncWaiters[waiterID] = continuation
+            }
         } onCancel: {
             Task { @MainActor [weak self] in
                 guard let self, self.activeSyncID == flightID else { return }
-                self.activeSyncWaiters.remove(waiterID)
-                // Cancel the underlying flight only when no other caller (e.g. a
-                // shared foreground surface) is still awaiting it.
-                if self.activeSyncWaiters.isEmpty {
-                    self.activeSyncTask?.cancel()
+                if let continuation = self.activeSyncWaiters.removeValue(forKey: waiterID) {
+                    // Cancel the underlying flight only when no other caller (e.g. a
+                    // shared foreground surface) is still awaiting it.
+                    self.cancelAbandonedFlightIfIdle(flightID: flightID)
+                    continuation.resume(returning: false)
+                } else {
+                    self.cancelledSyncWaiters.insert(waiterID)
+                    self.cancelAbandonedFlightIfIdle(flightID: flightID)
                 }
             }
         }
@@ -815,9 +877,12 @@ final class CourseSyncScheduler: ObservableObject {
                now: now
            )
         {
+            let cloudGeneration = sourceGeneration(for: .teachingCloud)
             let outcome = await syncTeachingCloudHandler(trigger)
             guard generation == runGeneration else { return false }
-            if applyOutcome(outcome, for: .teachingCloud, now: nowProvider()) {
+            if sourceGeneration(for: .teachingCloud) == cloudGeneration,
+               applyOutcome(outcome, for: .teachingCloud, now: nowProvider())
+            {
                 anySynced = true
             }
         }
@@ -841,23 +906,26 @@ final class CourseSyncScheduler: ObservableObject {
                now: nowProvider()
            )
         {
+            let qmplusGeneration = sourceGeneration(for: .qmplus)
             let qmplusRanPassively = trigger.isBackgroundExecution || !isAppForeground
             if qmplusRanPassively {
                 activeSyncRanQMplusPassively = true
             }
             let outcome = await syncQMplusHandler(trigger)
             guard generation == runGeneration else { return false }
-            if applyOutcome(outcome, for: .qmplus, now: nowProvider()) {
-                anySynced = true
-            }
-            // If QMplus ran passively while the app returned to foreground mid-flight
-            // and ended in authExpired (not MFA), schedule one foreground catch-up.
-            if qmplusRanPassively,
-               isAppForeground,
-               isAuthExpired(qmplusState),
-               pendingForegroundTrigger == nil
-            {
-                pendingForegroundTrigger = .foregroundReturn
+            if sourceGeneration(for: .qmplus) == qmplusGeneration {
+                if applyOutcome(outcome, for: .qmplus, now: nowProvider()) {
+                    anySynced = true
+                }
+                // If QMplus ran passively while the app returned to foreground mid-flight
+                // and ended in authExpired (not MFA), schedule one foreground catch-up.
+                if qmplusRanPassively,
+                   isAppForeground,
+                   isAuthExpired(qmplusState),
+                   pendingForegroundTrigger == nil
+                {
+                    pendingForegroundTrigger = .foregroundReturn
+                }
             }
         }
 
@@ -963,6 +1031,14 @@ final class CourseSyncScheduler: ObservableObject {
             .compactMap { $0 }
             .max()
         CourseAutoSyncSettings.saveLastSuccessfulSyncAt(date, for: source, defaults: defaults)
+    }
+
+    private func sourceGeneration(for source: CourseSyncSource) -> UInt64 {
+        sourceGenerations[source, default: 0]
+    }
+
+    private func bumpSourceGeneration(for source: CourseSyncSource) {
+        sourceGenerations[source, default: 0] &+= 1
     }
 
     private func isAuthExpired(_ state: CourseSyncSourceState) -> Bool {

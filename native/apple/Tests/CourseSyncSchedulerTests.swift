@@ -486,7 +486,7 @@ final class CourseSyncSchedulerTests: XCTestCase {
         )
 
         // First perform a live successful sync so isRetainingPreviousSnapshot is false
-        // and displaySnapshot exposes the live assignment status ("not_submitted").
+        // and displaySnapshot exposes the live assignment status ("No submissions have been made yet").
         XCTAssertTrue(store.beginConnectionOwner(quiet: true))
         let liveRequest = try XCTUnwrap(store.beginSynchronization())
         let livePayload = try JSONSerialization.data(withJSONObject: [
@@ -516,7 +516,7 @@ final class CourseSyncSchedulerTests: XCTestCase {
                 "closes_at": NSNull(),
                 "cutoff_at": NSNull(),
                 "time_limit_seconds": NSNull(),
-                "status": "not_submitted",
+                "status": "No submissions have been made yet",
                 "detail_status": "available",
                 "raw_time_text": NSNull()
             ]]
@@ -525,7 +525,8 @@ final class CourseSyncSchedulerTests: XCTestCase {
 
         XCTAssertNotNil(store.snapshot)
         XCTAssertFalse(store.isRetainingPreviousSnapshot)
-        XCTAssertEqual(store.displaySnapshot?.activities.first?.status, "not_submitted")
+        XCTAssertEqual(store.displaySnapshot?.activities.first?.status, "No submissions have been made yet")
+        XCTAssertEqual(CourseListEvidence.qmplusCounts(activities: store.displaySnapshot?.activities ?? []).pending, 1)
 
         // Now simulate a real active passive background sync (with continuation + owner)
         // that ends with session expiration.
@@ -541,6 +542,7 @@ final class CourseSyncSchedulerTests: XCTestCase {
         XCTAssertFalse(store.hasActiveConnection)
         XCTAssertTrue(store.isRetainingPreviousSnapshot)
         XCTAssertNil(store.displaySnapshot?.activities.first?.status)
+        XCTAssertEqual(CourseListEvidence.qmplusCounts(activities: store.displaySnapshot?.activities ?? []).pending, 0)
     }
 
     func testForegroundReturnDuringIOSBackgroundRefreshRunsFollowUpForQMplus() async {
@@ -1393,5 +1395,317 @@ final class CourseSyncSchedulerTests: XCTestCase {
         await grantedScheduler.refreshNotificationAuthorization()
         XCTAssertFalse(grantedScheduler.configuration.newAssignmentNotificationsEnabled)
         XCTAssertEqual(grantedScheduler.notificationAuthorizationState, .denied)
+    }
+
+    func testQMplusPausedQuietLoginMarksPriorPendingStatusUnconfirmedUntilFullSync() throws {
+        let defaults = makeIsolatedDefaults()
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("qmplus-paused-login-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let cache = CourseBusinessCacheStorage(directory: tempDir, enabled: true)
+        let store = QMplusStore(
+            defaults: defaults,
+            allowsCredentialStorage: false,
+            businessCache: cache
+        )
+
+        func makePayload(fetchedAt: String, status: String) throws -> Data {
+            try JSONSerialization.data(withJSONObject: [
+                "schema_version": 1,
+                "source": "qmplus",
+                "fetched_at": fetchedAt,
+                "ok": true,
+                "partial": false,
+                "warnings": [],
+                "courses": [[
+                    "id": "101",
+                    "name": "EBU6304",
+                    "short_name": "EBU6304",
+                    "url": "https://qmplus.qmul.ac.uk/course/view.php?id=101",
+                    "start_at": NSNull(),
+                    "end_at": NSNull(),
+                    "current_term_status": "current"
+                ]],
+                "activities": [[
+                    "id": "1",
+                    "course_id": "101",
+                    "title": "Coursework 1",
+                    "kind": "assignment",
+                    "url": "https://qmplus.qmul.ac.uk/mod/assign/view.php?id=1",
+                    "due_at": "2026-12-15T12:00:00.000Z",
+                    "opens_at": NSNull(),
+                    "closes_at": NSNull(),
+                    "cutoff_at": NSNull(),
+                    "time_limit_seconds": NSNull(),
+                    "status": status,
+                    "detail_status": "available",
+                    "raw_time_text": NSNull()
+                ]]
+            ])
+        }
+
+        // 1. Complete an initial sync with a pending assignment.
+        XCTAssertTrue(store.beginConnectionOwner(quiet: true))
+        let firstReq = try XCTUnwrap(store.beginSynchronization())
+        store.receive(try makePayload(fetchedAt: "2026-12-12T02:00:00.000Z", status: "No submissions have been made yet"), request: firstReq)
+        let initial = try XCTUnwrap(store.displaySnapshot)
+        let due = try XCTUnwrap(QMplusSnapshotPolicy.utcDate("2026-12-15T12:00:00.000Z"))
+        XCTAssertFalse(store.isRetainingPreviousSnapshot)
+        XCTAssertEqual(CourseListEvidence.qmplusCounts(activities: initial.activities).pending, 1)
+        XCTAssertEqual(CourseDeadlineCalendarProjection.qmplusEvents(on: due, snapshot: initial, enabled: true).map(\.pendingSubmission), [true])
+
+        // 2. Start quiet login and leave the app BEFORE synchronization begins.
+        XCTAssertTrue(store.beginConnectionOwner(quiet: true))
+        XCTAssertFalse(store.isSyncing)
+        store.stopAutomaticLoginForInactiveScene()
+
+        // Login context, due date, and URL remain preserved, while pending status is marked unconfirmed.
+        XCTAssertTrue(store.hasActiveConnection)
+        XCTAssertTrue(store.isRetainingPreviousSnapshot)
+        let retained = try XCTUnwrap(store.displaySnapshot)
+        XCTAssertNil(retained.activities.first?.status)
+        XCTAssertEqual(retained.activities.first?.dueAt, "2026-12-15T12:00:00.000Z")
+        XCTAssertEqual(retained.activities.first?.url.absoluteString, "https://qmplus.qmul.ac.uk/mod/assign/view.php?id=1")
+        XCTAssertEqual(CourseListEvidence.qmplusCounts(activities: retained.activities).pending, 0)
+        XCTAssertFalse(CourseListEvidence.qmplusCounts(activities: retained.activities).hasEvidence)
+        XCTAssertEqual(CourseDeadlineCalendarProjection.qmplusEvents(on: due, snapshot: retained, enabled: true).map(\.pendingSubmission), [false])
+
+        // 3. Returning and completing a full sync restores pending count and calendar red dot.
+        store.resumeAuthenticationRecognitionForActiveScene()
+        XCTAssertTrue(store.hasActiveConnection)
+        let resumedReq = try XCTUnwrap(store.beginSynchronization())
+        store.receive(try makePayload(fetchedAt: "2026-12-12T03:00:00.000Z", status: "No submissions have been made yet"), request: resumedReq)
+        XCTAssertFalse(store.isRetainingPreviousSnapshot)
+        let refreshed = try XCTUnwrap(store.displaySnapshot)
+        XCTAssertEqual(CourseListEvidence.qmplusCounts(activities: refreshed.activities).pending, 1)
+        XCTAssertEqual(CourseDeadlineCalendarProjection.qmplusEvents(on: due, snapshot: refreshed, enabled: true).map(\.pendingSubmission), [true])
+    }
+
+    func testCancelledBackgroundRefreshStopsSharedClientWriteWhenSoleWaiterAndPreservesForForeground() async throws {
+        final class InMemoryCredentials: CredentialStoring, @unchecked Sendable {
+            private let lock = NSLock()
+            private var value: Credentials?
+            init(_ value: Credentials) { self.value = value }
+            func load() throws -> Credentials? { lock.withLock { value } }
+            func save(_ credentials: Credentials) throws { lock.withLock { value = credentials } }
+            func clear() throws { lock.withLock { value = nil } }
+        }
+
+        actor DelayedFetchGate {
+            private var startedContinuation: CheckedContinuation<Void, Never>?
+            private var releaseContinuation: CheckedContinuation<[AssignmentDeadlineItem], Never>?
+            private(set) var started = false
+            private(set) var observedCancellation = false
+
+            func waitForStart() async {
+                if started { return }
+                await withCheckedContinuation { startedContinuation = $0 }
+            }
+
+            func fetch() async -> [AssignmentDeadlineItem] {
+                started = true
+                startedContinuation?.resume()
+                startedContinuation = nil
+                return await withTaskCancellationHandler {
+                    await withCheckedContinuation { releaseContinuation = $0 }
+                } onCancel: {
+                    Task { await self.markCancelled() }
+                }
+            }
+
+            private func markCancelled() {
+                observedCancellation = true
+            }
+
+            func release(_ items: [AssignmentDeadlineItem]) {
+                releaseContinuation?.resume(returning: items)
+                releaseContinuation = nil
+            }
+        }
+
+        let creds = Credentials(account: "2023000001", password: "secret")
+        let newAssignment = AssignmentDeadlineItem(
+            id: "bg-hw-1",
+            title: "Delayed Homework",
+            courseName: "Algorithms",
+            deadline: "2026-12-20 23:59",
+            status: "未提交",
+            courseID: "course-1"
+        )
+
+        // Subcase A: Sole background waiter cancels before delayed fake source returns.
+        do {
+            let defaults = makeIsolatedDefaults()
+            let tempDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("bg-cancel-sole-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: tempDir) }
+
+            let businessCache = CourseBusinessCacheStorage(directory: tempDir, enabled: true)
+            let gate = DelayedFetchGate()
+            let client = UCloudAssignmentClient(
+                credentialStore: InMemoryCredentials(creds),
+                fetchAll: { _ in await gate.fetch() },
+                businessCache: businessCache
+            )
+            let scheduler = CourseSyncScheduler(defaults: defaults)
+            scheduler.configureHandlers(
+                syncTeachingCloud: { _ in
+                    do {
+                        let result = try await client.fetchAssignmentResult(force: true)
+                        let fetchedAt = QMplusSnapshotPolicy.utcDate(result.fetchedAt) ?? .now
+                        return .synced(fetchedAt: fetchedAt)
+                    } catch is CancellationError {
+                        return .skipped
+                    } catch {
+                        return CourseSyncPolicy.classifyTeachingCloudError(error)
+                    }
+                },
+                syncQMplus: { _ in .skipped },
+                collectDeadlines: { [] },
+                onMFARequired: { _, _ in }
+            )
+
+            scheduler.handleForegroundStateChanged(isForeground: false)
+            let bgTask = Task { @MainActor in
+                await scheduler.triggerSync(.iosBackgroundAppRefresh)
+            }
+            await gate.waitForStart()
+            bgTask.cancel()
+
+            // Expiring background call finishes promptly without waiting for the delayed response.
+            let bgResult = await bgTask.value
+            XCTAssertFalse(bgResult)
+            try? await Task.sleep(for: .milliseconds(30))
+            let wasCancelled = await gate.observedCancellation
+            XCTAssertTrue(wasCancelled)
+
+            // Even if the delayed fake data source still resolves afterwards, nothing is written.
+            await gate.release([newAssignment])
+            try? await Task.sleep(for: .milliseconds(40))
+            let cached = try await client.cachedAssignmentResult()
+            XCTAssertNil(cached)
+        }
+
+        // Subcase B: Background waiter cancels while a foreground caller shares the same request.
+        do {
+            let defaults = makeIsolatedDefaults()
+            let tempDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("bg-cancel-shared-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: tempDir) }
+
+            let businessCache = CourseBusinessCacheStorage(directory: tempDir, enabled: true)
+            let gate = DelayedFetchGate()
+            let client = UCloudAssignmentClient(
+                credentialStore: InMemoryCredentials(creds),
+                fetchAll: { _ in await gate.fetch() },
+                businessCache: businessCache
+            )
+            let scheduler = CourseSyncScheduler(defaults: defaults)
+            scheduler.configureHandlers(
+                syncTeachingCloud: { _ in
+                    do {
+                        let result = try await client.fetchAssignmentResult(force: true)
+                        let fetchedAt = QMplusSnapshotPolicy.utcDate(result.fetchedAt) ?? .now
+                        return .synced(fetchedAt: fetchedAt)
+                    } catch is CancellationError {
+                        return .skipped
+                    } catch {
+                        return CourseSyncPolicy.classifyTeachingCloudError(error)
+                    }
+                },
+                syncQMplus: { _ in .skipped },
+                collectDeadlines: { [] },
+                onMFARequired: { _, _ in }
+            )
+
+            scheduler.handleForegroundStateChanged(isForeground: false)
+            let bgTask = Task { @MainActor in
+                await scheduler.triggerSync(.iosBackgroundAppRefresh)
+            }
+            await gate.waitForStart()
+
+            // Foreground caller joins the shared client flight before background expires.
+            let fgClientTask = Task {
+                try await client.fetchAssignmentResult(force: true)
+            }
+            try? await Task.sleep(for: .milliseconds(25))
+
+            bgTask.cancel()
+            let bgResult = await bgTask.value
+            XCTAssertFalse(bgResult)
+            try? await Task.sleep(for: .milliseconds(25))
+            let wasCancelled = await gate.observedCancellation
+            XCTAssertFalse(wasCancelled)
+
+            await gate.release([newAssignment])
+            let fgResult = try await fgClientTask.value
+            XCTAssertEqual(fgResult.items.map(\.id), ["bg-hw-1"])
+            let cached = try await client.cachedAssignmentResult()
+            XCTAssertEqual(cached?.items.map(\.id), ["bg-hw-1"])
+        }
+    }
+
+    func testLateFailureFromPreviousAccountDoesNotPauseNewAccountAfterMarkAuthenticated() async {
+        let defaults = makeIsolatedDefaults()
+        let oldSyncTime = Date(timeIntervalSince1970: 1_765_000_000)
+        let scheduler = CourseSyncScheduler(defaults: defaults, nowProvider: { oldSyncTime })
+
+        var mfaNotifications: [(CourseSyncSource, String)] = []
+        var syncAttempt = 0
+        var resumeOldSync: CheckedContinuation<CourseSyncSourceOutcome, Never>?
+
+        scheduler.configureHandlers(
+            syncTeachingCloud: { _ in
+                syncAttempt += 1
+                if syncAttempt == 1 {
+                    return .synced(fetchedAt: oldSyncTime)
+                }
+                return await withCheckedContinuation { continuation in
+                    resumeOldSync = continuation
+                }
+            },
+            syncQMplus: { _ in .skipped },
+            collectDeadlines: { [] },
+            onMFARequired: { source, message in
+                mfaNotifications.append((source, message))
+            }
+        )
+
+        // Seed Account A's successful sync timestamp and outcome.
+        let seeded = await scheduler.triggerSync(.manual)
+        XCTAssertTrue(seeded)
+        XCTAssertEqual(scheduler.teachingCloudLastSuccessfulSyncAt, oldSyncTime)
+        XCTAssertEqual(scheduler.lastSuccessfulSyncAt, oldSyncTime)
+        XCTAssertEqual(scheduler.teachingCloudLastOutcome, .synced(fetchedAt: oldSyncTime))
+
+        // Start a second sync for Account A that remains in flight.
+        let oldAccountSync = Task { @MainActor in
+            await scheduler.triggerSync(.manual)
+        }
+        try? await Task.sleep(for: .milliseconds(25))
+        XCTAssertNotNil(resumeOldSync)
+
+        // Switch to Account B via markAuthenticated(.teachingCloud) while Account A's sync is in flight.
+        scheduler.markAuthenticated(.teachingCloud)
+        XCTAssertEqual(scheduler.teachingCloudState, .ready)
+        XCTAssertNil(scheduler.teachingCloudLastSuccessfulSyncAt)
+        XCTAssertNil(scheduler.lastSuccessfulSyncAt)
+        XCTAssertNil(scheduler.teachingCloudLastOutcome)
+        XCTAssertFalse(CourseAutoSyncSettings.isTeachingCloudAuthPaused(defaults: defaults))
+
+        // Account A's stale sync now returns requiresMFA; Account B must NOT be paused or notified.
+        resumeOldSync?.resume(returning: .requiresMFA("old account requires MFA"))
+        resumeOldSync = nil
+        let oldResult = await oldAccountSync.value
+        XCTAssertFalse(oldResult)
+        XCTAssertEqual(scheduler.teachingCloudState, .ready)
+        XCTAssertFalse(CourseAutoSyncSettings.isTeachingCloudAuthPaused(defaults: defaults))
+        XCTAssertTrue(mfaNotifications.isEmpty)
+        XCTAssertNil(scheduler.teachingCloudLastOutcome)
+        XCTAssertNil(scheduler.teachingCloudLastSuccessfulSyncAt)
     }
 }

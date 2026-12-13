@@ -936,6 +936,10 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
         let id: UInt64
         let revision: UInt64
         let task: Task<[AssignmentDeadlineItem], Error>
+        var waiters: [UUID: CheckedContinuation<[AssignmentDeadlineItem], Error>] = [:]
+        var activeWaiters: Set<UUID> = []
+        var cancelledWaiters: Set<UUID> = []
+        var completedResult: Result<[AssignmentDeadlineItem], Error>?
     }
 
     private struct CourseCache {
@@ -948,6 +952,10 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
         let id: UInt64
         let revision: UInt64
         let task: Task<[TeachingCloudCourse], Error>
+        var waiters: [UUID: CheckedContinuation<[TeachingCloudCourse], Error>] = [:]
+        var activeWaiters: Set<UUID> = []
+        var cancelledWaiters: Set<UUID> = []
+        var completedResult: Result<[TeachingCloudCourse], Error>?
     }
 
     private static let casLoginURL = URL(
@@ -1139,6 +1147,7 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
     }
 
     func fetchCurrentCourses(force: Bool = false) async throws -> [TeachingCloudCourse] {
+        try Task.checkCancellation()
         let credentials = try normalizedCurrentCredentials()
         restoreDiskCacheIfNeeded()
         guard let scope = activeScope else { throw CancellationError() }
@@ -1146,22 +1155,43 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
            Self.isRecent(courseHasLiveResult ? courseCache.fetchedAt : courseLastAttemptAt) {
             return courseCache.courses
         }
-        let selected: CourseFlight
-        if let courseFlight { selected = courseFlight } else {
+        let flightID: UInt64
+        let flightRevision: UInt64
+        if let existing = courseFlight, existing.revision == revision, existing.completedResult == nil {
+            flightID = existing.id
+            flightRevision = existing.revision
+        } else {
             courseAttempted = true
             courseLastAttemptAt = .now
             nextFlightID &+= 1
+            let candidateID = nextFlightID
+            let requestRevision = revision
             let provider = fetchCoursesProvider
-            selected = CourseFlight(id: nextFlightID, revision: revision,
-                                    task: Task { try await Self.withBudget { try await provider(credentials) } })
-            courseFlight = selected
+            let task = Task<[TeachingCloudCourse], Error> {
+                let result: Result<[TeachingCloudCourse], Error>
+                do {
+                    let courses = try await Self.withBudget { try await provider(credentials) }
+                    result = .success(courses)
+                } catch {
+                    result = .failure(error)
+                }
+                self.finishCourseFlight(flightID: candidateID, result: result)
+                return try result.get()
+            }
+            courseFlight = CourseFlight(id: candidateID, revision: requestRevision, task: task)
+            flightID = candidateID
+            flightRevision = requestRevision
         }
+        let waiterID = UUID()
+        courseFlight?.activeWaiters.insert(waiterID)
+        defer { releaseCourseWaiter(flightID: flightID, waiterID: waiterID) }
         do {
-            let courses = try await selected.task.value
-            guard selected.revision == revision,
+            let courses = try await awaitCourseFlight(flightID: flightID, waiterID: waiterID)
+            try Task.checkCancellation()
+            guard flightRevision == revision,
                   try normalizedCurrentCredentials() == credentials, activeScope == scope,
                   businessCache.isCurrent(scope, kind: .courses) else { throw CancellationError() }
-            if courseFlight?.id == selected.id {
+            if courseFlight?.id == flightID {
                 courseCache = CourseCache(account: credentials.account, fetchedAt: .now, courses: courses)
                 coursePersistenceFailed = false
                 courseHasLiveResult = true; courseRetainingPrevious = false
@@ -1179,9 +1209,92 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
             }
             return courses
         } catch {
-            if courseFlight?.id == selected.id { courseFlight = nil }
-            if selected.revision == revision { courseRetainingPrevious = courseCache != nil }
+            if !(error is CancellationError) {
+                if courseFlight?.id == flightID { courseFlight = nil }
+                if flightRevision == revision { courseRetainingPrevious = courseCache != nil }
+            }
             throw error
+        }
+    }
+
+    private func awaitCourseFlight(flightID: UInt64, waiterID: UUID) async throws -> [TeachingCloudCourse] {
+        try Task.checkCancellation()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                self.registerCourseWaiter(flightID: flightID, waiterID: waiterID, continuation: continuation)
+            }
+        } onCancel: {
+            Task {
+                await self.cancelCourseWaiter(flightID: flightID, waiterID: waiterID)
+            }
+        }
+    }
+
+    private func registerCourseWaiter(
+        flightID: UInt64,
+        waiterID: UUID,
+        continuation: CheckedContinuation<[TeachingCloudCourse], Error>
+    ) {
+        guard var flight = courseFlight, flight.id == flightID else {
+            continuation.resume(throwing: CancellationError())
+            return
+        }
+        if flight.cancelledWaiters.remove(waiterID) != nil || Task.isCancelled {
+            flight.activeWaiters.remove(waiterID)
+            if flight.activeWaiters.isEmpty {
+                courseFlight = nil
+                flight.task.cancel()
+            } else {
+                courseFlight = flight
+            }
+            continuation.resume(throwing: CancellationError())
+            return
+        }
+        if let completed = flight.completedResult {
+            continuation.resume(with: completed)
+            return
+        }
+        flight.waiters[waiterID] = continuation
+        courseFlight = flight
+    }
+
+    private func cancelCourseWaiter(flightID: UInt64, waiterID: UUID) {
+        guard var flight = courseFlight, flight.id == flightID else { return }
+        let continuation = flight.waiters.removeValue(forKey: waiterID)
+        flight.activeWaiters.remove(waiterID)
+        if continuation == nil {
+            flight.cancelledWaiters.insert(waiterID)
+        }
+        if flight.activeWaiters.isEmpty {
+            courseFlight = nil
+            flight.task.cancel()
+        } else {
+            courseFlight = flight
+        }
+        continuation?.resume(throwing: CancellationError())
+    }
+
+    private func releaseCourseWaiter(flightID: UInt64, waiterID: UUID) {
+        guard var flight = courseFlight, flight.id == flightID else { return }
+        flight.activeWaiters.remove(waiterID)
+        if flight.activeWaiters.isEmpty {
+            courseFlight = nil
+            if flight.completedResult == nil {
+                flight.task.cancel()
+            }
+        } else {
+            courseFlight = flight
+        }
+    }
+
+    private func finishCourseFlight(flightID: UInt64, result: Result<[TeachingCloudCourse], Error>) {
+        guard var flight = courseFlight, flight.id == flightID else { return }
+        flight.completedResult = result
+        let waiters = Array(flight.waiters.values)
+        flight.waiters.removeAll()
+        courseFlight = flight
+        for continuation in waiters {
+            continuation.resume(with: result)
         }
     }
 
@@ -1226,6 +1339,7 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
     }
 
     private func accountWideItemsWithOrigin(force: Bool = false) async throws -> (items: [AssignmentDeadlineItem], fromCache: Bool) {
+        try Task.checkCancellation()
         let normalizedCredentials = try normalizedCurrentCredentials()
         restoreDiskCacheIfNeeded()
         guard let scope = activeScope else { throw CancellationError() }
@@ -1235,18 +1349,20 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
            let cache, cache.account == account, Self.isRecent(assignmentLastAttemptAt) {
             return (cache.items, true)
         } else {
-            let flight: InFlightFetch
+            let flightID: UInt64
+            let flightRevision: UInt64
             let isFlightLeader: Bool
-            if let existing = inFlightFetches[account], existing.revision == revision {
-                flight = existing
+            if let existing = inFlightFetches[account], existing.revision == revision, existing.completedResult == nil {
+                flightID = existing.id
+                flightRevision = existing.revision
                 isFlightLeader = false
             } else {
                 assignmentAttempted = true
                 assignmentLastAttemptAt = .now
                 nextFlightID &+= 1
-                let flightID = nextFlightID
-                assignmentPreparations.insert(flightID)
-                defer { assignmentPreparations.remove(flightID) }
+                let candidateID = nextFlightID
+                assignmentPreparations.insert(candidateID)
+                defer { assignmentPreparations.remove(candidateID) }
                 let requestRevision = revision
                 let fetchAllProvider = fetchAllProvider
                 let currentCourses: [TeachingCloudCourse]?
@@ -1258,36 +1374,51 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
                     }
                     throw error
                 }
+                try Task.checkCancellation()
                 guard requestRevision == revision else { throw CancellationError() }
                 // Course loading suspends this actor; a second caller may have
                 // selected the assignment flight before we resume.
-                if let existing = inFlightFetches[account], existing.revision == revision {
-                    flight = existing
+                if let existing = inFlightFetches[account], existing.revision == revision, existing.completedResult == nil {
+                    flightID = existing.id
+                    flightRevision = existing.revision
                     isFlightLeader = false
                 } else {
-                    flight = InFlightFetch(
-                        id: flightID,
-                        revision: requestRevision,
-                        task: Task {
-                            try await Self.withBudget {
+                    let task = Task<[AssignmentDeadlineItem], Error> {
+                        let result: Result<[AssignmentDeadlineItem], Error>
+                        do {
+                            let items = try await Self.withBudget {
                                 if let fetchAllProvider { return try await fetchAllProvider(normalizedCredentials) }
                                 return try await Self.fetchAll(credentials: normalizedCredentials, courses: currentCourses ?? [])
                             }
+                            result = .success(items)
+                        } catch {
+                            result = .failure(error)
                         }
+                        self.finishAssignmentFlight(account: account, flightID: candidateID, result: result)
+                        return try result.get()
+                    }
+                    inFlightFetches[account] = InFlightFetch(
+                        id: candidateID,
+                        revision: requestRevision,
+                        task: task
                     )
-                    inFlightFetches[account] = flight
+                    flightID = candidateID
+                    flightRevision = requestRevision
                     isFlightLeader = true
                 }
             }
+            let waiterID = UUID()
+            inFlightFetches[account]?.activeWaiters.insert(waiterID)
+            defer { releaseAssignmentWaiter(account: account, flightID: flightID, waiterID: waiterID) }
             flightSelectionObserver?(isFlightLeader)
             do {
-                allItems = try await flight.task.value
+                allItems = try await awaitAssignmentFlight(account: account, flightID: flightID, waiterID: waiterID)
             } catch {
-                if inFlightFetches[account]?.id == flight.id {
+                if !(error is CancellationError), inFlightFetches[account]?.id == flightID {
                     inFlightFetches.removeValue(forKey: account)
                 }
                 if let partial = error as? UCloudPartialAssignmentError,
-                   revision == flight.revision, try normalizedCurrentCredentials() == normalizedCredentials,
+                   revision == flightRevision, try normalizedCurrentCredentials() == normalizedCredentials,
                    activeScope == scope, businessCache.isCurrent(scope, kind: .assignments) {
                     assignmentPartial = true
                     if let cache, cache.account == account {
@@ -1311,15 +1442,16 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
                 }
                 throw error
             }
+            try Task.checkCancellation()
             let (latest, latestScope) = try businessCache.ucloudCredentialBinding(store: credentialStore)
-            guard revision == flight.revision,
+            guard revision == flightRevision,
                   latest.account.trimmingCharacters(in: .whitespacesAndNewlines) == account,
                   latest.effectiveTeachingCloudPassword == normalizedCredentials.password,
                   latestScope == scope
             else {
                 throw CancellationError()
             }
-            if inFlightFetches[account]?.id == flight.id {
+            if inFlightFetches[account]?.id == flightID {
                 cache = Cache(account: account, fetchedAt: Date(), items: allItems)
                 assignmentPartial = false; assignmentRetainingPrevious = false; assignmentPersistenceFailed = false
                 if let cache {
@@ -1340,6 +1472,101 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
         return (allItems, false)
     }
 
+    private func awaitAssignmentFlight(
+        account: String,
+        flightID: UInt64,
+        waiterID: UUID
+    ) async throws -> [AssignmentDeadlineItem] {
+        try Task.checkCancellation()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                self.registerAssignmentWaiter(
+                    account: account,
+                    flightID: flightID,
+                    waiterID: waiterID,
+                    continuation: continuation
+                )
+            }
+        } onCancel: {
+            Task {
+                await self.cancelAssignmentWaiter(account: account, flightID: flightID, waiterID: waiterID)
+            }
+        }
+    }
+
+    private func registerAssignmentWaiter(
+        account: String,
+        flightID: UInt64,
+        waiterID: UUID,
+        continuation: CheckedContinuation<[AssignmentDeadlineItem], Error>
+    ) {
+        guard var flight = inFlightFetches[account], flight.id == flightID else {
+            continuation.resume(throwing: CancellationError())
+            return
+        }
+        if flight.cancelledWaiters.remove(waiterID) != nil || Task.isCancelled {
+            flight.activeWaiters.remove(waiterID)
+            if flight.activeWaiters.isEmpty {
+                inFlightFetches.removeValue(forKey: account)
+                flight.task.cancel()
+            } else {
+                inFlightFetches[account] = flight
+            }
+            continuation.resume(throwing: CancellationError())
+            return
+        }
+        if let completed = flight.completedResult {
+            continuation.resume(with: completed)
+            return
+        }
+        flight.waiters[waiterID] = continuation
+        inFlightFetches[account] = flight
+    }
+
+    private func cancelAssignmentWaiter(account: String, flightID: UInt64, waiterID: UUID) {
+        guard var flight = inFlightFetches[account], flight.id == flightID else { return }
+        let continuation = flight.waiters.removeValue(forKey: waiterID)
+        flight.activeWaiters.remove(waiterID)
+        if continuation == nil {
+            flight.cancelledWaiters.insert(waiterID)
+        }
+        if flight.activeWaiters.isEmpty {
+            inFlightFetches.removeValue(forKey: account)
+            flight.task.cancel()
+        } else {
+            inFlightFetches[account] = flight
+        }
+        continuation?.resume(throwing: CancellationError())
+    }
+
+    private func releaseAssignmentWaiter(account: String, flightID: UInt64, waiterID: UUID) {
+        guard var flight = inFlightFetches[account], flight.id == flightID else { return }
+        flight.activeWaiters.remove(waiterID)
+        if flight.activeWaiters.isEmpty {
+            inFlightFetches.removeValue(forKey: account)
+            if flight.completedResult == nil {
+                flight.task.cancel()
+            }
+        } else {
+            inFlightFetches[account] = flight
+        }
+    }
+
+    private func finishAssignmentFlight(
+        account: String,
+        flightID: UInt64,
+        result: Result<[AssignmentDeadlineItem], Error>
+    ) {
+        guard var flight = inFlightFetches[account], flight.id == flightID else { return }
+        flight.completedResult = result
+        let waiters = Array(flight.waiters.values)
+        flight.waiters.removeAll()
+        inFlightFetches[account] = flight
+        for continuation in waiters {
+            continuation.resume(with: result)
+        }
+    }
+
     func reset() async {
         invalidateAuthentication()
     }
@@ -1349,8 +1576,13 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
         revision &+= 1
         cache = nil
         courseCache = nil
-        courseFlight?.task.cancel()
-        courseFlight = nil
+        if let existingCourseFlight = courseFlight {
+            courseFlight = nil
+            existingCourseFlight.task.cancel()
+            for continuation in existingCourseFlight.waiters.values {
+                continuation.resume(throwing: CancellationError())
+            }
+        }
         activeCredentials = nil
         activeScope = nil; restoredScope = nil
         launchWarmAttempted = false; courseAttempted = false; assignmentAttempted = false
@@ -1359,9 +1591,14 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
         assignmentPreparations.removeAll()
         courseLastAttemptAt = nil; assignmentLastAttemptAt = nil
         courseHasLiveResult = false; courseRetainingPrevious = false
-        let invalidated = inFlightFetches.values.map(\.task)
+        let invalidated = Array(inFlightFetches.values)
         inFlightFetches.removeAll()
-        invalidated.forEach { $0.cancel() }
+        for flight in invalidated {
+            flight.task.cancel()
+            for continuation in flight.waiters.values {
+                continuation.resume(throwing: CancellationError())
+            }
+        }
     }
 
     private static func fetchAll(credentials: Credentials, courses: [TeachingCloudCourse]) async throws -> [AssignmentDeadlineItem] {
