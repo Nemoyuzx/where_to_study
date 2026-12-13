@@ -1,4 +1,4 @@
-// 全平台“查询”入口的 HarmonyOS 原生页面：班车查询 + 重要事件。
+// HarmonyOS 查询页：班车、重要事件与服务时间。
 import { deviceInfo, settings } from '@kit.BasicServicesKit';
 import { accessibility } from '@kit.AccessibilityKit';
 import { LengthMetrics } from '@kit.ArkUI';
@@ -9,6 +9,7 @@ import { DateParts, StrictDates } from '../common/StrictDates';
 import { DeadlineVisual } from '../common/DeadlineVisual';
 import { PhoneNavigationLayout } from '../common/DeviceState';
 import { AppContext } from '../store/AppContext';
+import { AppLanguage } from '../common/AppLocalization';
 import { QuerySession } from './QuerySession';
 import { CampusServicesView } from './CampusServicesView';
 import { DisclosureClip, PageTitle } from './SharedComponents';
@@ -25,25 +26,29 @@ import {
   ShuttleBusSnapshot, ShuttleBusSources, ShuttleBusStop
 } from '../net/ShuttleBusClient';
 
+enum QueryTabStyle { iconsOnly, textOnly, iconsAndText }
+
 @ComponentV2
 export struct QueryView {
   @Event onOpenSettings: () => void = () => {};
   @Consumer('appModel') model: AppModel = new AppModel();
   @Param session: QuerySession = new QuerySession();
-  @Local tabContentOpacity: number = 1;
+  @Param keyboardVisible: boolean = false;
+  @Param phoneContentBottomInset: number = -1;
   @Local contentWidth: number = 390;
+  @Local contentHeight: number = 844;
   @Local contentFontScale: number = 1;
   @Local tabPickerWidth: number = 358;
   @Local fullTimetableMotionDuration: number = 160;
   private readonly shuttleClient: ShuttleBusFetching = new ShuttleBusClient();
   private readonly eventScroller: Scroller = new Scroller();
-  private readonly regularScroller: Scroller = new Scroller();
+  private readonly shuttleScroller: Scroller = new Scroller();
+  private readonly servicesScroller: Scroller = new Scroller();
+  private mountedRegularTab: string = '';
   private tabMotionGeneration: number = 0;
-  private tabRestoreTimer: number = -1;
 
-  @Monitor('session.searchText', 'session.eventFilterRawValue', 'session.eventCategory', 'session.showEndedEvents',
-    'model.importantEventsCatalog', 'model.favoriteDeadlines')
-  onEventQueryOrDataChange(monitor: IMonitor): void {
+  @Monitor('session.searchText', 'session.eventFilterRawValue', 'session.eventCategory', 'session.showEndedEvents')
+  onEventQueryChange(): void {
     this.resetEventRendering();
   }
 
@@ -54,21 +59,13 @@ export struct QueryView {
     if (this.selectedTab() === QueryPageTab.shuttle) { this.loadShuttle(); }
     this.model.ensureHolidays(StrictDates.todayParts().year, false);
     this.model.loadImportantEvents(false);
-    this.tabRestoreTimer = setTimeout(() => {
-      this.tabRestoreTimer = -1;
-      this.restoreSelectedTabScroll();
-    }, 16);
   }
 
   aboutToDisappear(): void {
     this.saveCurrentTabScroll();
     this.session.detachView();
     this.tabMotionGeneration++;
-    if (this.tabRestoreTimer >= 0) {
-      clearTimeout(this.tabRestoreTimer);
-      this.tabRestoreTimer = -1;
-    }
-    this.tabContentOpacity = 1;
+    this.mountedRegularTab = '';
   }
 
   @Monitor('model.runtimeMode')
@@ -77,68 +74,30 @@ export struct QueryView {
     if (this.selectedTab() === QueryPageTab.shuttle) { this.loadShuttle(); }
   }
 
+  private regularScroller(tab: QueryPageTab): Scroller {
+    return tab === QueryPageTab.services ? this.servicesScroller : this.shuttleScroller;
+  }
+
   private saveCurrentTabScroll(): void {
-    if (this.selectedTab() !== QueryPageTab.shuttle) {
-      return;
-    }
+    const tab: QueryPageTab = this.selectedTab();
+    if (tab !== this.mountedRegularTab) { return; }
     try {
-      const offset: number = this.regularScroller.currentOffset().yOffset;
+      const offset: number = this.regularScroller(tab).currentOffset().yOffset;
       if (Number.isFinite(offset)) {
-        this.session.regularScrollOffsets.set(this.selectedTab(), Math.max(0, offset));
+        this.session.regularScrollOffsets.set(tab, Math.max(0, offset));
       }
     } catch (e) {
       // 首帧或空页面尚未绑定 Scroller；保留此前记录的偏移量。
     }
   }
 
-  private restoreSelectedTabScroll(): void {
-    if (this.selectedTab() === QueryPageTab.events) {
-      try {
-        this.eventScroller.scrollToIndex(this.session.eventFirstVisibleIndex, false, ScrollAlign.START);
-      } catch (e) {
-        // 事件列表为空或尚未挂载，不覆盖筛选条件与分页状态。
-      }
-      return;
-    }
-    try {
-      this.regularScroller.scrollTo({ xOffset: 0,
-        yOffset: this.session.regularScrollOffsets.get(this.selectedTab()) ?? 0, animation: false });
-    } catch (e) {
-      // 刚切换到尚未挂载的查询页时，从顶部开始，不改变已有偏移记录。
-    }
-  }
-
   private selectTab(tab: QueryPageTab): void {
-    if (tab === this.selectedTab() && this.tabContentOpacity === 1) {
-      return;
-    }
-    const generation: number = ++this.tabMotionGeneration;
-    if (this.tabRestoreTimer >= 0) {
-      clearTimeout(this.tabRestoreTimer);
-      this.tabRestoreTimer = -1;
-    }
+    if (tab === this.selectedTab()) { return; }
+    if (this.keyboardVisible) { this.getUIContext().getFocusController().clearFocus(); }
     this.saveCurrentTabScroll();
-    this.getUIContext().animateTo({ duration: 90, curve: Curve.EaseOut,
-      onFinish: (): void => {
-        if (generation !== this.tabMotionGeneration) {
-          return;
-        }
-        this.session.selectedTabRawValue = tab;
-        if (tab === QueryPageTab.shuttle) { this.loadShuttle(); }
-        this.tabRestoreTimer = setTimeout(() => {
-          this.tabRestoreTimer = -1;
-          if (generation !== this.tabMotionGeneration) {
-            return;
-          }
-          this.restoreSelectedTabScroll();
-          this.getUIContext().animateTo({ duration: 130, curve: Curve.EaseOut }, (): void => {
-            this.tabContentOpacity = 1;
-          });
-        }, 16);
-      }
-    }, (): void => {
-      this.tabContentOpacity = 0;
-    });
+    this.tabMotionGeneration++;
+    this.session.selectedTabRawValue = tab;
+    if (tab === QueryPageTab.shuttle) { this.loadShuttle(); }
   }
 
   private todayIsPublicHoliday(): boolean {
@@ -252,6 +211,11 @@ export struct QueryView {
     return this.contentWidth >= 760;
   }
 
+  private contentBottomInset(): number {
+    if (this.phoneContentBottomInset >= 0) { return Math.max(16, this.phoneContentBottomInset); }
+    return this.isWide() ? 28 : PhoneNavigationLayout.minimumContentBottomInsetVp;
+  }
+
   private updateFontScale(): void {
     try {
       this.contentFontScale = ShuttleQueryLayout.fontScale(AppContext.get().config.fontSizeScale ?? 1);
@@ -265,11 +229,14 @@ export struct QueryView {
   }
 
   private tabTitle(tab: QueryPageTab): string {
+    if (tab === QueryPageTab.services && this.compactTabs() && this.model.resolvedLanguage() === AppLanguage.english) {
+      return 'Hours';
+    }
     return this.model.text(this.compactTabs() ?
       QueryPageContract.compactTabTitle(tab) : QueryPageContract.tabTitle(tab));
   }
 
-  private iconOnlyTabs(): boolean {
+  private tabStyle(): QueryTabStyle {
     let maximumWidth: number = 0;
     for (const tab of QueryPageContract.tabs) {
       const width: number = this.getUIContext().getMeasureUtils().measureText({
@@ -279,7 +246,11 @@ export struct QueryView {
       });
       maximumWidth = Math.max(maximumWidth, this.getUIContext().px2vp(width));
     }
-    return QueryPageContract.iconOnlyTabs(this.tabPickerWidth, maximumWidth, this.compactTabs());
+    if (this.compactTabs() && !QueryPageContract.iconOnlyTabs(this.tabPickerWidth, maximumWidth, true)) {
+      return QueryTabStyle.iconsAndText;
+    }
+    return QueryPageContract.iconOnlyTabs(this.tabPickerWidth, maximumWidth, false) ?
+      QueryTabStyle.iconsOnly : QueryTabStyle.textOnly;
   }
 
   private loadShuttle(force: boolean = false): void {
@@ -287,7 +258,7 @@ export struct QueryView {
   }
 
   private filteredEvents(): PublicDeadlineItem[] {
-    return ImportantEventQueryLogic.filter(this.eventCatalog(), this.session.searchText, this.eventFilter(),
+    return ImportantEventQueryLogic.filter(this.mergedEvents, this.session.searchText, this.eventFilter(),
       this.effectiveEventCategory(), this.session.showEndedEvents);
   }
 
@@ -306,29 +277,31 @@ export struct QueryView {
     }
   }
 
-  private appendEventPage(endingIndex: number): void {
+  private appendEventPage(endingListIndex: number): void {
     const totalCount: number = this.filteredEvents().length;
     const visibleCount: number = ImportantEventQueryLogic.visibleCount(
       totalCount, this.session.requestedVisibleEventCount);
-    if (!ImportantEventQueryLogic.shouldAppend(endingIndex, visibleCount, totalCount)) {
+    // The filter form is the first ListItem, before the first event.
+    if (!ImportantEventQueryLogic.shouldAppend(endingListIndex - 1, visibleCount, totalCount)) {
       return;
     }
     this.session.requestedVisibleEventCount = ImportantEventQueryLogic.nextRequestedCount(
       this.session.requestedVisibleEventCount, totalCount);
   }
 
-  private eventCatalog(): PublicDeadlineItem[] {
+  @Computed
+  get mergedEvents(): PublicDeadlineItem[] {
     return ImportantEventQueryLogic.mergeCatalog(
       this.model.importantEventsCatalog, this.model.favoriteDeadlines);
   }
 
   private availableEventFilters(): ImportantEventFilter[] {
-    return ImportantEventQueryLogic.availableFilters(this.eventCatalog());
+    return ImportantEventQueryLogic.availableFilters(this.mergedEvents);
   }
 
   private availableEventCategories(): string[] {
     return ImportantEventQueryLogic.availableCategories(
-      this.eventCatalog(),
+      this.mergedEvents,
       this.eventFilter(), this.session.showEndedEvents);
   }
 
@@ -350,45 +323,25 @@ export struct QueryView {
 
   build() {
     Column({ space: 0 }) {
-      Column({ space: this.selectedTab() === QueryPageTab.services ? 6 : 16 }) {
-        this.pageHeader()
-        this.tabPicker()
+      Column({ space: this.contentHeight < 440 || this.selectedTab() === QueryPageTab.services ? 6 : 16 }) {
+        if (!this.keyboardVisible) {
+          this.pageHeader()
+        }
+        this.tabPickerRow(this.tabStyle())
       }
       .width('100%')
       .constraintSize({ maxWidth: ShuttleQueryLayout.maximumPageWidthVp })
-      .padding({ left: 16, right: 16, top: this.selectedTab() === QueryPageTab.services ? 10 : 16,
-        bottom: this.selectedTab() === QueryPageTab.services ? 6 : 16 })
+      .padding({ left: 16, right: 16,
+        top: this.keyboardVisible ? 20 : this.contentHeight < 440 || this.selectedTab() === QueryPageTab.services ? 6 : 16,
+        bottom: this.keyboardVisible ? 0 : this.contentHeight < 440 || this.selectedTab() === QueryPageTab.services ? 6 : 16 })
       .alignSelf(ItemAlign.Center)
       .alignItems(HorizontalAlign.Start)
-      if (this.selectedTab() !== QueryPageTab.events) {
-        Scroll(this.regularScroller) {
-          Column({ space: 16 }) {
-            if (this.selectedTab() === QueryPageTab.services) {
-              CampusServicesView({ session: this.session.campusServices })
-            } else {
-              this.shuttleContent()
-            }
-          }
-          .width('100%')
-          .constraintSize({ maxWidth: ShuttleQueryLayout.maximumPageWidthVp })
-          .padding({ left: 16, right: 16, top: 0,
-            bottom: this.isWide() ? 28 : PhoneNavigationLayout.minimumContentBottomInsetVp })
-          .alignSelf(ItemAlign.Center)
-          .alignItems(HorizontalAlign.Start)
-        }
-        .id('query.' + this.selectedTab() + '.scroll')
-        .width('100%')
-        .layoutWeight(1)
-        .scrollBar(BarState.Off)
-        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
-        .opacity(this.tabContentOpacity)
+      if (this.selectedTab() === QueryPageTab.events) {
+        this.eventsContent()
       } else {
-        Column() {
-          this.eventsContent()
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .opacity(this.tabContentOpacity)
+        ForEach([this.selectedTab()], (tab: QueryPageTab) => {
+          this.regularTabContent(tab)
+        }, (tab: QueryPageTab) => tab)
       }
     }
     .width('100%')
@@ -396,16 +349,53 @@ export struct QueryView {
     .backgroundColor(AppTheme.background())
     .onAreaChange((oldArea: Area, newArea: Area) => {
       this.contentWidth = Number(newArea.width);
+      this.contentHeight = Number(newArea.height);
       this.updateFontScale();
     })
     .transition(TransitionEffect.OPACITY.animation({ duration: 180, curve: Curve.EaseOut }))
   }
 
   @Builder
+  regularTabContent(tab: QueryPageTab) {
+    Scroll(this.regularScroller(tab)) {
+      Column({ space: 16 }) {
+        if (tab === QueryPageTab.services) {
+          CampusServicesView({ session: this.session.campusServices, filters: this.session.serviceFilters })
+        } else {
+          this.shuttleContent()
+        }
+      }
+      .width('100%')
+      .constraintSize({ maxWidth: ShuttleQueryLayout.maximumPageWidthVp })
+      .padding({ left: 16, right: 16, bottom: this.contentBottomInset() })
+      .alignSelf(ItemAlign.Center)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .id('query.' + tab + '.scroll')
+    .clip(true)
+    .width('100%')
+    .layoutWeight(1)
+    .align(Alignment.Top)
+    .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+    .initialOffset({ xOffset: 0, yOffset: this.session.regularScrollOffsets.get(tab) ?? 0 })
+    .onAreaChange((_previous: Area, next: Area) => {
+      if (tab === this.selectedTab() && Number(next.height) > 0) { this.mountedRegularTab = tab; }
+    })
+    .onScrollStop(() => {
+      if (tab === this.selectedTab()) { this.saveCurrentTabScroll(); }
+    })
+  }
+
+  @Builder
   pageHeader() {
     Row({ space: 10 }) {
-      PageTitle({ eyebrow: 'Where To Study', title: this.model.text('信息查询') })
-      .layoutWeight(1)
+      if (this.contentHeight < 440) {
+        Text(this.model.text('信息查询')).fontSize(20).fontWeight(FontWeight.Bold).fontColor(AppTheme.text())
+          .layoutWeight(1)
+      } else {
+        PageTitle({ eyebrow: 'Where To Study', title: this.model.text('信息查询') }).layoutWeight(1)
+      }
       if (this.selectedTab() === QueryPageTab.events) {
         Button() {
           SymbolGlyph($r('sys.symbol.arrow_clockwise'))
@@ -413,9 +403,8 @@ export struct QueryView {
             .fontColor([AppTheme.primary()])
         }
         .type(ButtonType.Normal)
-        .width(38)
-        .height(38)
-        .responseRegion({ x: -3, y: -3, width: 44, height: 44 })
+        .width(44)
+        .height(44)
         .borderRadius(8)
         .backgroundColor(AppTheme.surfaceVariant())
         .id('query.events.reload')
@@ -431,15 +420,10 @@ export struct QueryView {
   }
 
   @Builder
-  tabPicker() {
-    this.tabPickerRow(this.iconOnlyTabs())
-  }
-
-  @Builder
-  tabPickerRow(iconOnly: boolean) {
+  tabPickerRow(style: QueryTabStyle) {
     Row() {
       ForEach(QueryPageContract.tabs, (tab: QueryPageTab) => {
-        this.tabLabel(tab, iconOnly)
+        this.tabLabel(tab, style)
       }, (tab: QueryPageTab) => 'query-tab.' + tab)
     }
     .width('100%')
@@ -455,16 +439,16 @@ export struct QueryView {
   }
 
   @Builder
-  tabLabel(tab: QueryPageTab, iconOnly: boolean) {
+  tabLabel(tab: QueryPageTab, style: QueryTabStyle) {
     Button() {
       Row({ space: 4 }) {
-        if (this.compactTabs() || iconOnly) {
+        if (style !== QueryTabStyle.textOnly) {
           SymbolGlyph(QueryPageContract.tabSymbol(tab))
             .fontSize('20vp')
             .fontColor([this.selectedTab() === tab ? AppTheme.primary() : AppTheme.text()])
             .accessibilityLevel('no')
         }
-        if (!iconOnly) {
+        if (style !== QueryTabStyle.iconsOnly) {
           Text(this.tabTitle(tab))
             .fontSize((14 * this.contentFontScale).toString() + 'vp')
             .fontWeight(this.selectedTab() === tab ? FontWeight.Bold : FontWeight.Regular)
@@ -554,7 +538,7 @@ export struct QueryView {
           Text(this.model.text(this.todayIsPublicHoliday() ?
             '法定节假日，班车安排以学校通知为准' : ShuttleQueryLayout.statusTitle(daily)))
             .id('query.shuttle.status')
-            .fontSize(17)
+            .fontSize(this.contentWidth < 345 ? 15 : 17)
             .fontWeight(FontWeight.Bold)
             .fontColor(AppTheme.text())
             .width('100%')
@@ -573,9 +557,8 @@ export struct QueryView {
             .fontColor([AppTheme.primary()])
         }
         .type(ButtonType.Normal)
-        .width(36)
-        .height(ControlMetrics.height)
-        .responseRegion({ x: -4, y: -4, width: 44, height: 44 })
+        .width(44)
+        .height(44)
         .borderRadius(8)
         .backgroundColor(AppTheme.surfaceVariant())
         .id('query.reload')
@@ -611,7 +594,6 @@ export struct QueryView {
         Text(this.model.text('最新通知尚未完成结构化识别，以下为上一份可安全展示的时刻表，仅供对照。'))
           .fontSize(12)
           .fontColor(AppTheme.secondaryText())
-          .lineHeight(17)
           .width('100%')
       }
       if (daily.latestNotice !== null) {
@@ -662,7 +644,6 @@ export struct QueryView {
         Text(this.model.text('今日为法定节假日，班车不一定运行；请以学校放假安排为准，放假期间无班车。'))
           .fontSize(12)
           .fontColor(AppTheme.secondaryText())
-          .lineHeight(17)
           .width('100%')
           .id('query.shuttle.holiday.warning')
       }
@@ -686,7 +667,6 @@ export struct QueryView {
         Text(this.model.text('不会使用未来或历史时刻表代替今日安排，请以后勤部最新通知为准。'))
           .fontSize(12)
           .fontColor(AppTheme.secondaryText())
-          .lineHeight(17)
           .textAlign(TextAlign.Center)
       }
       .padding(18)
@@ -775,7 +755,7 @@ export struct QueryView {
                   .onClick(() => this.toggleTimetableSection(schedule))
                 DisclosureClip({ expanded: this.session.isShuttleSectionExpanded(this.timetableSectionKey(schedule)) }) {
                 Column({ space: 5 }) {
-                if (this.isWide()) {
+                if (this.contentWidth >= 760 * this.contentFontScale) {
                   Row({ space: 6 }) {
                     ForEach(this.shuttleWeekdays(), (weekday: string) => {
                       Column({ space: 5 }) {
@@ -803,7 +783,7 @@ export struct QueryView {
                       Text(this.model.text(this.shuttleWeekdayLabel(weekday)))
                         .fontSize(12)
                         .fontColor(AppTheme.secondaryText())
-                        .width(34)
+                        .width(Math.min(64, 42 * this.contentFontScale))
                       Text(this.shuttleWeekdayDepartures(schedule, weekday))
                         .fontSize(12)
                         .fontColor(AppTheme.text())
@@ -952,9 +932,28 @@ export struct QueryView {
   }
 
   @Builder
-  eventsContent() {
+  eventFilterButton(label: string, selected: boolean, onPick: () => void) {
+    Button() {
+      Text(label).fontSize(12)
+        .fontWeight(selected ? FontWeight.Bold : FontWeight.Regular)
+        .fontColor(selected ? AppTheme.onPrimary() : AppTheme.text())
+    }
+    .type(ButtonType.Normal)
+    .constraintSize({ minHeight: ControlMetrics.height, maxWidth: Math.max(110, this.contentWidth - 32) })
+    .padding({ left: 11, right: 11, top: 4, bottom: 4 })
+    .borderRadius(16)
+    .backgroundColor(selected ? AppTheme.primaryFill() : AppTheme.surfaceVariant())
+    .accessibilityText(label)
+    .accessibilitySelected(selected)
+    .onClick(onPick)
+  }
+
+  @Builder
+  eventFilters() {
     Column({ space: 10 }) {
-      TextInput({ placeholder: this.model.text('搜索名称、主办方、分类、地点或来源'), text: this.session.searchText })
+      TextInput({ placeholder: this.contentWidth < 470 && this.model.resolvedLanguage() === AppLanguage.english ?
+        'Search events' : this.model.text('搜索名称、主办方、分类、地点或来源'), text: this.session.searchText })
+        .accessibilityText(this.model.text('搜索名称、主办方、分类、地点或来源'))
         .id('query.events.search')
         .type(InputType.Normal)
         .fontSize(ControlMetrics.inputFontSize)
@@ -969,23 +968,17 @@ export struct QueryView {
         .align(Alignment.Center)
         .width('100%')
         .enableKeyboardOnFocus(true)
+        .enterKeyType(EnterKeyType.Search)
+        .onSubmit(() => this.getUIContext().getFocusController().clearFocus())
         .onChange((value: string) => {
           this.session.searchText = value;
         })
       Scroll() {
         Row({ space: 7 }) {
           ForEach(this.availableEventFilters(), (filter: ImportantEventFilter) => {
-            Text(this.model.text(QueryPageContract.filterTitle(filter)))
-              .fontSize(12)
-              .fontWeight(this.eventFilter() === filter ? FontWeight.Bold : FontWeight.Regular)
-              .fontColor(this.eventFilter() === filter ? AppTheme.onPrimary() : AppTheme.text())
-              .height(30)
-              .padding({ left: 11, right: 11 })
-              .textAlign(TextAlign.Center)
-              .borderRadius(15)
-              .backgroundColor(this.eventFilter() === filter ?
-                AppTheme.primaryFill() : AppTheme.surfaceVariant())
-              .onClick(() => {
+            this.eventFilterButton(this.model.text(QueryPageContract.filterTitle(filter)),
+              this.eventFilter() === filter, () => {
+                if (this.eventFilter() === filter) { return; }
                 this.session.eventFilterRawValue = filter;
                 this.session.eventCategory = '';
               })
@@ -999,37 +992,13 @@ export struct QueryView {
       if (this.availableEventCategories().length > 0) {
         Scroll() {
           Row({ space: 7 }) {
-            Text(this.model.text('全部分类'))
-              .fontSize(12)
-              .fontWeight(this.effectiveEventCategory().length === 0 ?
-                FontWeight.Bold : FontWeight.Regular)
-              .fontColor(this.effectiveEventCategory().length === 0 ?
-                AppTheme.onPrimary() : AppTheme.text())
-              .height(28)
-              .padding({ left: 10, right: 10 })
-              .textAlign(TextAlign.Center)
-              .borderRadius(14)
-              .backgroundColor(this.effectiveEventCategory().length === 0 ?
-                AppTheme.primaryFill() : AppTheme.surface())
-              .onClick(() => {
+            this.eventFilterButton(this.model.text('全部分类'), this.effectiveEventCategory().length === 0,
+              () => {
                 this.session.eventCategory = '';
               })
             ForEach(this.availableEventCategories(), (category: string) => {
-              Text(category)
-                .fontSize(12)
-                .fontWeight(this.effectiveEventCategory() === category ?
-                  FontWeight.Bold : FontWeight.Regular)
-                .fontColor(this.effectiveEventCategory() === category ?
-                  AppTheme.onPrimary() : AppTheme.text())
-                .height(28)
-                .padding({ left: 10, right: 10 })
-                .textAlign(TextAlign.Center)
-                .borderRadius(14)
-                .backgroundColor(this.effectiveEventCategory() === category ?
-                  AppTheme.primaryFill() : AppTheme.surface())
-                .onClick(() => {
-                  this.session.eventCategory = category;
-                })
+              this.eventFilterButton(category, this.effectiveEventCategory() === category,
+                () => { this.session.eventCategory = category; })
             }, (category: string) => 'query-category.' + category)
           }
         }
@@ -1045,81 +1014,84 @@ export struct QueryView {
           .layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.session.showEndedEvents })
           .id('query.events.show_ended')
+          .accessibilityText(this.model.text('显示已结束或归档事件'))
           .selectedColor(AppTheme.primaryFill())
           .width(46)
           .height(26)
+          .responseRegion({ x: 0, y: -8, width: 46, height: 42 })
           .onChange((value: boolean) => {
             this.session.showEndedEvents = value;
           })
       }
       .width('100%')
-      .height(32)
+      .constraintSize({ minHeight: 42 })
       .alignItems(VerticalAlign.Center)
-      List({ space: 9, scroller: this.eventScroller }) {
-        if (this.model.isLoadingImportantEvents && this.model.importantEventsCatalog.length === 0) {
-          ListItem() { this.loadingMessage('正在读取重要事件', true) }
-        } else if (this.model.importantEventsError.length > 0 &&
-          this.model.importantEventsCatalog.length === 0 &&
-          this.model.favoriteDeadlines.length === 0) {
-          ListItem() {
-            this.errorMessage(this.model.importantEventsError,
-              (): void => this.model.loadImportantEvents(true), true)
-          }
-        } else if (this.visibleEvents().length === 0) {
-          ListItem() {
-            Column({ space: 6 }) {
-              Text(this.model.text('没有符合条件的重要事件'))
-                .fontSize(15)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(AppTheme.text())
-              Text(this.model.text('请调整搜索关键词或分类筛选。'))
-                .fontSize(13)
-                .fontColor(AppTheme.secondaryText())
-            }
-            .width('100%')
-            .padding({ top: 16, bottom: 16 })
-            .alignItems(HorizontalAlign.Start)
-          }
-        } else {
-          ForEach(this.visibleEvents(), (item: PublicDeadlineItem) => {
-            ListItem() {
-              this.eventRow(item)
-            }
-          }, (item: PublicDeadlineItem) => this.model.favoriteDeadlineKey(item))
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  eventsContent() {
+    List({ space: 9, scroller: this.eventScroller,
+      initialIndex: Math.min(this.session.eventFirstVisibleIndex, this.visibleEvents().length) }) {
+      ListItem() { this.eventFilters() }
+      if (this.model.isLoadingImportantEvents && this.model.importantEventsCatalog.length === 0) {
+        ListItem() { this.loadingMessage('正在读取重要事件', true) }
+      } else if (this.model.importantEventsError.length > 0 &&
+        this.model.importantEventsCatalog.length === 0 &&
+        this.model.favoriteDeadlines.length === 0) {
+        ListItem() {
+          this.errorMessage(this.model.importantEventsError,
+            (): void => this.model.loadImportantEvents(true), true)
         }
-        ListItem() { this.publicEventSourceNotice() }
+      } else if (this.visibleEvents().length === 0) {
+        ListItem() {
+          Column({ space: 6 }) {
+            Text(this.model.text('没有符合条件的重要事件'))
+              .fontSize(15)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(AppTheme.text())
+            Text(this.model.text('请调整搜索关键词或分类筛选。'))
+              .fontSize(13)
+              .fontColor(AppTheme.secondaryText())
+          }
+          .width('100%')
+          .padding({ top: 16, bottom: 16 })
+          .alignItems(HorizontalAlign.Start)
+        }
+      } else {
+        ForEach(this.visibleEvents(), (item: PublicDeadlineItem) => {
+          ListItem() {
+            this.eventRow(item)
+          }
+        }, (item: PublicDeadlineItem) => this.model.favoriteDeadlineKey(item))
       }
-      .layoutWeight(1)
-      .width('100%')
-      .scrollBar(BarState.Off)
-      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
-      .onScrollIndex((start: number, end: number, center: number) => {
-        const eventCount: number = this.visibleEvents().length;
-        if (eventCount === 0) { return; }
-        if (this.tabContentOpacity >= 0.99) {
-          // 来源页脚不是事件，不把其索引写入事件的恢复位置。
-          this.session.eventFirstVisibleIndex = Math.min(start, eventCount - 1);
-        }
-        this.appendEventPage(end);
-      })
+      ListItem() { this.publicEventSourceNotice() }
     }
     .layoutWeight(1)
     .width('100%')
-    .constraintSize({ maxWidth: 1100 })
-    .padding({
-      left: 16,
-      right: 16,
-      bottom: this.isWide() ? 18 : PhoneNavigationLayout.minimumContentBottomInsetVp
-    })
+    .constraintSize({ maxWidth: ShuttleQueryLayout.maximumPageWidthVp })
+    .padding({ left: 16, right: 16 })
     .alignSelf(ItemAlign.Center)
-    .alignItems(HorizontalAlign.Start)
+    .contentEndOffset(this.contentBottomInset())
+    .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+    .onScrollIndex((start: number, end: number, center: number) => {
+      if (this.selectedTab() !== QueryPageTab.events || start < 0) { return; }
+      const eventCount: number = this.visibleEvents().length;
+      if (eventCount === 0) { return; }
+      // Index 0 is the form. The footer is outside the saved range.
+      this.session.eventFirstVisibleIndex = Math.min(start, eventCount);
+      this.appendEventPage(end);
+    })
   }
 
   @Builder
   eventRow(item: PublicDeadlineItem) {
     Row({ space: 10 }) {
       Column({ space: 5 }) {
-        Row({ space: 7 }) {
+        Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(7), cross: LengthMetrics.vp(3) } }) {
           Text(this.model.text(item.source === PublicDeadlineSource.schoolNotice ?
             '校内竞赛通知' : PublicDeadlineKindInfo.title(item.kind)))
             .fontSize(11)
@@ -1134,23 +1106,17 @@ export struct QueryView {
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
           .fontColor(AppTheme.text())
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
         if (item.organizer !== null) {
           Text(item.organizer ?? '')
             .fontSize(12)
             .fontColor(AppTheme.secondaryText())
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%')
         }
         if (this.eventMetadataLine(item).length > 0) {
           Text(this.eventMetadataLine(item))
             .fontSize(11)
             .fontColor(AppTheme.secondaryText())
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%')
         }
       }
@@ -1167,9 +1133,9 @@ export struct QueryView {
             AppTheme.assignment() : AppTheme.secondaryText()])
       }
       .type(ButtonType.Normal)
-      .width(38)
-      .height(38)
-      .borderRadius(19)
+      .width(44)
+      .height(44)
+      .borderRadius(22)
       .backgroundColor(Color.Transparent)
       .accessibilityText(this.model.text(this.model.isFavoriteDeadline(item) ? '取消收藏' : '收藏'))
       .onClick(() => {

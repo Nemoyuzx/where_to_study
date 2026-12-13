@@ -49,26 +49,31 @@ struct CampusServiceHoursView: View {
     @State private var campusName = "西土城"
     @State private var category = ""
     @State private var search = ""
+    @FocusState private var placeSearchFocused: Bool
     @State private var onlyOpen = false
     @StateObject private var dateSelection: CampusQueryDateSelection
 
     private let client: CampusPublicDataClient
     private let clock: @Sendable () -> Date
+    private let allowsSampleHours: Bool
+
+    private var showsServiceHours: Bool { !model.isSampleMode || allowsSampleHours }
 
     init(client: CampusPublicDataClient = .init(), dateSelection: CampusQueryDateSelection = .init(),
-         clock: @escaping @Sendable () -> Date = Date.init) {
+         clock: @escaping @Sendable () -> Date = Date.init, allowsSampleHours: Bool = false) {
         self.client = client
         self.clock = clock
+        self.allowsSampleHours = allowsSampleHours
         _dateSelection = StateObject(wrappedValue: dateSelection)
     }
 
     var body: some View {
         TimelineView(.everyMinute) { _ in
-            let current = model.isSampleMode ? nil : snapshot
+            let current = showsServiceHours ? snapshot : nil
             let campus = current?.campuses.first(where: { $0.campus == campusName })
             VStack(alignment: .leading, spacing: 8) {
                 header(campus: campus)
-                if error || model.isSampleMode {
+                if error || !showsServiceHours {
                     Text(model.localized("服务时间暂不可用"))
                         .foregroundStyle(theme.secondaryText)
                 }
@@ -81,8 +86,8 @@ struct CampusServiceHoursView: View {
                     .buttonStyle(.bordered)
             }
         }
-        .task(id: ServiceLoadKey(revision: revision, sampleMode: model.isSampleMode)) {
-            guard !model.isSampleMode else { return }
+        .task(id: ServiceLoadKey(revision: revision, enabled: showsServiceHours)) {
+            guard showsServiceHours else { return }
             repeat {
                 await loadServiceHours()
                 do { try await Task.sleep(for: .seconds(300)) } catch { return }
@@ -113,8 +118,20 @@ struct CampusServiceHoursView: View {
                         refreshButton
                     }
                     ScrollView(.horizontal, showsIndicators: true) {
+                        #if os(iOS)
+                        HStack(spacing: 6) {
+                            ScrollableQuerySegments(selection: $campusName,
+                                options: ["西土城", "沙河"].map { ($0, model.localized($0)) },
+                                label: model.localized("校区"), identifier: "services.campus")
+                            ScrollableQuerySegments(selection: categorySelection(in: campus),
+                                options: [("", model.localized("全部"))] + categories(in: campus).map { ($0, model.localized($0)) },
+                                label: model.localized("分类"), identifier: "services.category")
+                        }
+                        .padding(.trailing, 8)
+                        #else
                         headerFilters(campus: campus, controlSize: .mini)
                             .padding(.trailing, 8)
+                        #endif
                     }
                 }
             }
@@ -135,6 +152,10 @@ struct CampusServiceHoursView: View {
         categories(in: campus).contains(category) ? category : ""
     }
 
+    private func categorySelection(in campus: CampusServiceSnapshot.Campus) -> Binding<String> {
+        Binding(get: { activeCategory(in: campus) }, set: { category = $0 })
+    }
+
     private func headerFilters(campus: CampusServiceSnapshot.Campus, controlSize: ControlSize) -> some View {
         HStack(spacing: 6) {
             Picker(model.localized("校区"), selection: $campusName) {
@@ -145,7 +166,7 @@ struct CampusServiceHoursView: View {
             .pickerStyle(.segmented)
             .background(ThemeSegmentedSurface())
             .accessibilityIdentifier("services.campus")
-            Picker(model.localized("分类"), selection: Binding(get: { activeCategory(in: campus) }, set: { category = $0 })) {
+            Picker(model.localized("分类"), selection: categorySelection(in: campus)) {
                 Text(model.localized("全部")).tag("")
                 ForEach(categories(in: campus), id: \.self) { Text(model.localized($0)).tag($0) }
             }
@@ -165,14 +186,14 @@ struct CampusServiceHoursView: View {
         }
         .buttonStyle(.bordered)
         .controlSize(.small)
-        .disabled(loading || model.isSampleMode)
+        .disabled(loading || !showsServiceHours)
         .accessibilityLabel(model.localized("刷新"))
         .accessibilityIdentifier("services.refresh")
     }
 
     private struct ServiceLoadKey: Equatable {
         let revision: Int
-        let sampleMode: Bool
+        let enabled: Bool
     }
 
     private func loadServiceHours() async {
@@ -210,6 +231,9 @@ struct CampusServiceHoursView: View {
             VStack(alignment: .leading, spacing: 7) {
                 let searchField = TextField(model.localized("搜索地点"), text: $search)
                     .textFieldStyle(.roundedBorder)
+                    .focused($placeSearchFocused)
+                    .submitLabel(.search)
+                    .onSubmit { placeSearchFocused = false }
                     .accessibilityIdentifier("services.search")
                 let openFilter = Toggle(model.localized("仅看开放"),
                     isOn: Binding(get: { onlyOpen && canFilter }, set: { onlyOpen = $0 }))

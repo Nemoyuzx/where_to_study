@@ -79,7 +79,8 @@ test('favorites are capped local full snapshots and bypass disabled source filte
   assert.match(desktopDomain, /source_name:/)
   assert.match(desktopDomain, /source_url:/)
   assert.match(desktopApp, /FAVORITE_DEADLINES_STORAGE_KEY/)
-  assert.match(desktopApp, /favoriteDeadlinesForDate\(favoriteDeadlines, dateString\)/)
+  assert.match(desktopApp, /useMemo\(\(\) => indexFavoriteDeadlinesByDate\(favoriteDeadlines\), \[favoriteDeadlines\]\)/)
+  assert.match(desktopApp, /if \(settings\.customDeadlinesEnabled\)[\s\S]*?\n    \}\s+for \(const item of favoritesByDate\.get\(dateString\) \|\| \[\]\)/)
   assert.match(desktopApp, /const customSources = \[\.\.\.new Map/)
 
   assert.match(androidPreferences, /const val maximumFavoriteDeadlines = 500/)

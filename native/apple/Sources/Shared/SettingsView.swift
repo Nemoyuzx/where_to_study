@@ -227,7 +227,7 @@ struct SettingsView: View {
             #if os(macOS)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    PageTitle(eyebrow: "Where To Study", title: "设置")
+                    PageTitle(eyebrow: "Where To Study", title: model.localized("设置"))
                     referenceNotice
                     if columnCount == 2 {
                         let widths = DesktopColumnLayoutPolicy.widths(containerWidth: proxy.size.width)
@@ -256,7 +256,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: pageMetrics.sectionSpacing) {
                     PageTitle(
                         eyebrow: "Where To Study",
-                        title: "设置",
+                        title: model.localized("设置"),
                         compact: pageMetrics.usesCompactTitle
                     )
                     referenceNotice

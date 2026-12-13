@@ -18,18 +18,24 @@ import { AssignmentDeadlineItem, CalendarDailyInfoSources } from '../net/Calenda
 import { ShuttleQueryLayout } from './ShuttleQueryLayout';
 import { LengthMetrics } from '@kit.ArkUI';
 
+enum CourseTabStyle { iconsOnly, textOnly, iconsAndText }
+
 @ComponentV2
 export struct CourseView {
   @Consumer('appModel') model: AppModel = new AppModel();
   @Event onOpenSettings: () => void = () => {};
   @Param session: CourseSession = new CourseSession();
   @Param qmPlusSession: QMPlusSession = new QMPlusSession();
+  @Param phoneContentBottomInset: number = -1;
   @Local contentWidth: number = 390;
+  @Local contentHeight: number = 844;
+  @Local contentFontScale: number = 1;
   @Local tabPickerWidth: number = 358;
-  @Local tabContentOpacity: number = 1;
-  private readonly contentScroller: Scroller = new Scroller();
-  private tabMotionGeneration: number = 0;
-  private tabRestoreTimer: number = -1;
+  private readonly scrollControllers: Map<string, Scroller> = new Map<string, Scroller>([
+    [CoursePageTab.current, new Scroller()], [CoursePageTab.grades, new Scroller()],
+    [CoursePageTab.exams, new Scroller()], [CoursePageTab.assignments, new Scroller()], ['detail', new Scroller()]
+  ]);
+  private mountedScrollOwner: string = '';
 
   @Monitor('model.account', 'model.hasSavedPassword')
   onSavedAcademicAccountChanged(monitor: IMonitor): void {
@@ -50,25 +56,17 @@ export struct CourseView {
   }
 
   aboutToAppear(): void {
+    this.updateFontScale();
     if (!this.model.qmplusEnabled && this.session.selectedCourseSource === 'qmplus') { this.closeCourse(); }
     if (this.selectedTab() === CoursePageTab.current) {
       if (this.session.skipNextAutomaticCourseLoad) { this.session.skipNextAutomaticCourseLoad = false; }
       else { void this.model.loadCloudCourseDirectory(false); }
     }
-    this.tabRestoreTimer = setTimeout((): void => {
-      this.tabRestoreTimer = -1;
-      this.restoreScroll();
-    }, 16);
   }
 
   aboutToDisappear(): void {
     this.saveScroll();
-    this.tabMotionGeneration++;
-    if (this.tabRestoreTimer >= 0) {
-      clearTimeout(this.tabRestoreTimer);
-      this.tabRestoreTimer = -1;
-    }
-    this.tabContentOpacity = 1;
+    this.mountedScrollOwner = '';
   }
 
   private selectedTab(): CoursePageTab {
@@ -83,8 +81,13 @@ export struct CourseView {
     return this.model.resolvedLanguage() === AppLanguage.english && translated === chinese ? english : translated;
   }
 
-  private cloudCourseGroups(): UCloudCourseGroup[] {
+  @Computed
+  get groupedCloudCourses(): UCloudCourseGroup[] {
     return CourseCloudScope.groups(this.model.cloudCourses);
+  }
+
+  private cloudCourseGroups(): UCloudCourseGroup[] {
+    return this.groupedCloudCourses;
   }
 
   private selectedCloudCourse(): UCloudCourseGroup | undefined {
@@ -106,14 +109,23 @@ export struct CourseView {
     return CourseCloudScope.submissionCounts(this.cloudAssignments(course));
   }
 
-  private saveScroll(): void {
+  private scrollOwner(): string {
+    return this.session.selectedCourseSource.length > 0 ? 'detail' : this.selectedTab();
+  }
+
+  private scrollOffset(owner: string): number {
+    return owner === 'detail' ? this.session.detailScrollOffset : (this.session.scrollOffsets.get(owner) ?? 0);
+  }
+
+  private saveScroll(owner: string = this.scrollOwner()): void {
+    if (owner !== this.mountedScrollOwner || owner !== this.scrollOwner()) { return; }
     try {
-      const offset: number = this.contentScroller.currentOffset().yOffset;
+      const offset: number = this.scrollControllers.get(owner)?.currentOffset().yOffset ?? Number.NaN;
       if (Number.isFinite(offset)) {
-        if (this.session.selectedCourseSource.length > 0) {
+        if (owner === 'detail') {
           this.session.detailScrollOffset = Math.max(0, offset);
         } else {
-          this.session.scrollOffsets.set(this.selectedTab(), Math.max(0, offset));
+          this.session.scrollOffsets.set(owner, Math.max(0, offset));
         }
       }
     } catch (e) {
@@ -121,63 +133,33 @@ export struct CourseView {
     }
   }
 
-  private restoreScroll(): void {
-    try {
-      this.contentScroller.scrollTo({ xOffset: 0,
-        yOffset: this.session.selectedCourseSource.length > 0 ? this.session.detailScrollOffset :
-          (this.session.scrollOffsets.get(this.selectedTab()) ?? 0), animation: false });
-    } catch (e) {
-      // 内容尚未挂载时由 ArkUI 使用初始位置。
-    }
-  }
-
-  private restoreAfterOwnerChange(): void {
-    const generation: number = ++this.tabMotionGeneration;
-    if (this.tabRestoreTimer >= 0) {
-      clearTimeout(this.tabRestoreTimer);
-    }
-    this.tabRestoreTimer = setTimeout((): void => {
-      this.tabRestoreTimer = -1;
-      if (generation === this.tabMotionGeneration) { this.restoreScroll(); }
-    }, 16);
-  }
-
   private openCourse(source: string, id: string): void {
     this.saveScroll();
     this.session.openCourse(source, id);
-    this.restoreAfterOwnerChange();
   }
 
   private closeCourse(): void {
     this.session.closeCourse();
-    this.restoreAfterOwnerChange();
   }
 
   private selectTab(tab: CoursePageTab): void {
-    if (tab === this.selectedTab() && this.tabContentOpacity === 1) { return; }
-    const generation: number = ++this.tabMotionGeneration;
-    if (this.tabRestoreTimer >= 0) {
-      clearTimeout(this.tabRestoreTimer);
-      this.tabRestoreTimer = -1;
-    }
+    if (tab === this.selectedTab()) { return; }
     this.saveScroll();
-    this.getUIContext().animateTo({ duration: 90, curve: Curve.EaseOut,
-      onFinish: (): void => {
-        if (generation !== this.tabMotionGeneration) { return; }
-        this.session.selectedTabRawValue = tab;
-        if (tab === CoursePageTab.current) {
-          void this.model.loadCloudCourseDirectory(false);
-        }
-        this.tabRestoreTimer = setTimeout((): void => {
-          this.tabRestoreTimer = -1;
-          if (generation !== this.tabMotionGeneration) { return; }
-          this.restoreScroll();
-          this.getUIContext().animateTo({ duration: 130, curve: Curve.EaseOut }, (): void => {
-            this.tabContentOpacity = 1;
-          });
-        }, 16);
-      }
-    }, (): void => { this.tabContentOpacity = 0; });
+    this.session.selectedTabRawValue = tab;
+    if (tab === CoursePageTab.current) { void this.model.loadCloudCourseDirectory(false); }
+  }
+
+  private updateFontScale(): void {
+    try {
+      this.contentFontScale = ShuttleQueryLayout.fontScale(AppContext.get().config.fontSizeScale ?? 1);
+    } catch (e) {
+      this.contentFontScale = 1;
+    }
+  }
+
+  private contentBottomInset(): number {
+    if (this.phoneContentBottomInset >= 0) { return Math.max(16, this.phoneContentBottomInset); }
+    return this.contentWidth >= 760 ? 28 : PhoneNavigationLayout.minimumContentBottomInsetVp;
   }
 
   private compactTabs(): boolean {
@@ -189,15 +171,20 @@ export struct CourseView {
       CoursePageContract.title(tab));
   }
 
-  private iconOnlyTabs(): boolean {
+  private tabStyle(): CourseTabStyle {
     let maximumWidth: number = 0;
     for (const tab of CoursePageContract.tabs) {
       const width: number = this.getUIContext().getMeasureUtils().measureText({
-        textContent: this.tabTitle(tab), fontSize: '14vp', fontWeight: FontWeight.Bold
+        textContent: this.tabTitle(tab),
+        fontSize: (14 * this.contentFontScale).toString() + 'vp', fontWeight: FontWeight.Bold
       });
       maximumWidth = Math.max(maximumWidth, this.getUIContext().px2vp(width));
     }
-    return CoursePageContract.iconOnlyTabs(this.tabPickerWidth, maximumWidth, this.compactTabs());
+    if (this.compactTabs() && !CoursePageContract.iconOnlyTabs(this.tabPickerWidth, maximumWidth, true)) {
+      return CourseTabStyle.iconsAndText;
+    }
+    return CoursePageContract.iconOnlyTabs(this.tabPickerWidth, maximumWidth, false) ?
+      CourseTabStyle.iconsOnly : CourseTabStyle.textOnly;
   }
 
   private cloudCourseStatus(): string {
@@ -249,8 +236,7 @@ export struct CourseView {
       if (item.timeLimitSeconds !== null) { parts.push(this.model.text('限时：') + item.timeLimitSeconds.toString() + this.model.text(' 秒')); }
     }
     if (item.status.length > 0 && item.status !== 'unknown') { parts.push(this.model.text('状态：') + item.status); }
-    if (item.rawTimeText.length > 0) { parts.push(item.rawTimeText); }
-    return parts.join(' · ');
+    return parts.join(' · ') + (item.rawTimeText.length > 0 ? '\n' + item.rawTimeText : '');
   }
 
   @Builder
@@ -301,7 +287,7 @@ export struct CourseView {
 
   build() {
     Column({ space: 0 }) {
-      Column({ space: 8 }) {
+      Column({ space: this.contentHeight < 440 ? 4 : 8 }) {
         if (this.session.selectedCourseSource.length > 0) {
           Row({ space: 10 }) {
             Button(this.localized('返回', 'Back'))
@@ -320,63 +306,79 @@ export struct CourseView {
           }
           .width('100%')
         } else {
-          PageTitle({ eyebrow: 'Where To Study', title: this.model.text('课程') })
-          this.tabPicker()
+          if (this.contentHeight < 440) {
+            Text(this.model.text('课程')).fontSize(20).fontWeight(FontWeight.Bold).fontColor(AppTheme.text())
+          } else {
+            PageTitle({ eyebrow: 'Where To Study', title: this.model.text('课程') })
+          }
+          this.tabPicker(this.tabStyle())
         }
       }
       .width('100%')
       .constraintSize({ maxWidth: ShuttleQueryLayout.maximumPageWidthVp })
-      .padding({ left: 16, right: 16, top: 16, bottom: 16 })
+      .padding({ left: 16, right: 16, top: this.contentHeight < 440 ? 6 : 16,
+        bottom: this.contentHeight < 440 ? 8 : 16 })
       .alignSelf(ItemAlign.Center)
       .alignItems(HorizontalAlign.Start)
 
-      Scroll(this.contentScroller) {
-        Column({ space: 16 }) {
-          if (this.session.selectedCourseSource.length > 0) {
-            this.courseDetailContent()
-          } else if (this.selectedTab() === CoursePageTab.current) {
-            this.currentCoursesContent()
-          } else if (this.selectedTab() === CoursePageTab.grades) {
-            GradeQueryView({ onOpenSettings: this.onOpenSettings })
-              .direction(Direction.Ltr)
-          } else if (this.selectedTab() === CoursePageTab.exams) {
-            ExamQueryView({ onOpenSettings: this.onOpenSettings })
-              .direction(Direction.Ltr)
-          } else {
-            AssignmentQueryView({ onOpenSettings: this.onOpenSettings })
-          }
-        }
-        .width('100%')
-        .constraintSize({ maxWidth: ShuttleQueryLayout.maximumPageWidthVp })
-        .padding({ left: 16, right: 16, top: 0,
-          bottom: this.contentWidth >= 760 ? 28 : PhoneNavigationLayout.minimumContentBottomInsetVp })
-        .alignSelf(ItemAlign.Center)
-        .alignItems(HorizontalAlign.Start)
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .scrollBar(BarState.Off)
-      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
-      .opacity(this.tabContentOpacity)
+      ForEach([this.scrollOwner()], (owner: string) => {
+        this.courseScroll(owner)
+      }, (owner: string) => owner)
     }
     .width('100%')
     .height('100%')
     .backgroundColor(AppTheme.background())
     .onAreaChange((oldArea: Area, newArea: Area) => {
       this.contentWidth = Number(newArea.width);
+      this.contentHeight = Number(newArea.height);
+      this.updateFontScale();
     })
     .transition(TransitionEffect.OPACITY.animation({ duration: 180, curve: Curve.EaseOut }))
   }
 
   @Builder
-  tabPicker() {
+  courseScroll(owner: string) {
+    Scroll(this.scrollControllers.get(owner)) {
+      Column({ space: 16 }) {
+        if (owner === 'detail') {
+          this.courseDetailContent()
+        } else if (owner === CoursePageTab.current) {
+          this.currentCoursesContent()
+        } else if (owner === CoursePageTab.grades) {
+          GradeQueryView({ onOpenSettings: this.onOpenSettings }).direction(Direction.Ltr)
+        } else if (owner === CoursePageTab.exams) {
+          ExamQueryView({ onOpenSettings: this.onOpenSettings }).direction(Direction.Ltr)
+        } else {
+          AssignmentQueryView({ onOpenSettings: this.onOpenSettings, session: this.session })
+        }
+      }
+      .width('100%')
+      .constraintSize({ maxWidth: ShuttleQueryLayout.maximumPageWidthVp })
+      .padding({ left: 16, right: 16, bottom: this.contentBottomInset() })
+      .alignSelf(ItemAlign.Center)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .align(Alignment.Top)
+    .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+    .initialOffset({ xOffset: 0, yOffset: this.scrollOffset(owner) })
+    .onAreaChange((_previous: Area, next: Area) => {
+      if (owner === this.scrollOwner() && Number(next.height) > 0) { this.mountedScrollOwner = owner; }
+    })
+    .onScrollStop(() => this.saveScroll(owner))
+  }
+
+  @Builder
+  tabPicker(style: CourseTabStyle) {
     Row() {
       ForEach(CoursePageContract.tabs, (tab: CoursePageTab) => {
-        this.tabLabel(tab, this.iconOnlyTabs())
+        this.tabLabel(tab, style)
       }, (tab: CoursePageTab) => CoursePageContract.accessibilityID(tab))
     }
     .width('100%')
-    .constraintSize({ minHeight: ControlMetrics.height })
+    .constraintSize({ minHeight: 50 })
     .padding(3)
     .borderRadius(11)
     .backgroundColor(AppTheme.surfaceVariant())
@@ -387,20 +389,21 @@ export struct CourseView {
   }
 
   @Builder
-  tabLabel(tab: CoursePageTab, iconOnly: boolean) {
+  tabLabel(tab: CoursePageTab, style: CourseTabStyle) {
     Button() {
       Row({ space: 4 }) {
-        if (this.compactTabs() || iconOnly) {
-          SymbolGlyph(CoursePageContract.symbol(tab))
+        if (style !== CourseTabStyle.textOnly) {
+          SymbolGlyph(tab === CoursePageTab.current ? $r('sys.symbol.book_open_fill') : CoursePageContract.symbol(tab))
             .fontSize('20vp')
             .fontColor([this.selectedTab() === tab ? AppTheme.primary() : AppTheme.text()])
             .accessibilityLevel('no')
         }
-        if (!iconOnly) {
+        if (style !== CourseTabStyle.iconsOnly) {
           Text(this.tabTitle(tab))
-            .fontSize('14vp')
+            .fontSize((14 * this.contentFontScale).toString() + 'vp')
             .fontWeight(this.selectedTab() === tab ? FontWeight.Bold : FontWeight.Regular)
             .fontColor(AppTheme.text())
+            .maxLines(1)
             .accessibilityLevel('no')
         }
       }
@@ -409,6 +412,7 @@ export struct CourseView {
     .type(ButtonType.Normal)
     .layoutWeight(1)
     .constraintSize({ minHeight: ControlMetrics.height })
+    .responseRegion({ x: 0, y: -6, width: '100%', height: 44 })
     .padding({ left: 6, right: 6, top: 2, bottom: 2 })
     .borderRadius(8)
     .backgroundColor(this.selectedTab() === tab ? AppTheme.surface() : Color.Transparent)
@@ -452,10 +456,8 @@ export struct CourseView {
   }
 
   private openAssignmentsTab(): void {
-    this.saveScroll();
     this.session.closeCourse();
     this.session.selectedTabRawValue = CoursePageTab.assignments;
-    this.restoreAfterOwnerChange();
   }
 
   @Builder
@@ -470,7 +472,7 @@ export struct CourseView {
           .fontSize(13)
           .fontColor(AppTheme.secondaryText())
       }
-      Text(this.model.text('教学云当前课程'))
+        Text(this.model.text('教学云当前课程'))
         .fontSize(12)
         .fontColor(AppTheme.secondaryText())
       if (this.model.assignmentCatalogFetchedAt.length === 0) {
@@ -624,7 +626,7 @@ export struct CourseView {
         ForEach(this.cloudCourseGroups(), (course: UCloudCourseGroup, index: number) => {
           this.cloudCourseRow(course)
           if (index < this.cloudCourseGroups().length - 1) {
-            Divider().strokeWidth(0.5).color(AppTheme.border()).margin({ left: 52 })
+            Divider().strokeWidth(0.5).color(AppTheme.border()).margin({ left: this.contentWidth >= 360 ? 52 : 0 })
           }
         }, (course: UCloudCourseGroup) => course.id)
       }
@@ -685,61 +687,63 @@ export struct CourseView {
   @Builder
   cloudCourseRow(course: UCloudCourseGroup) {
     Column({ space: 8 }) {
-    Row({ space: 12 }) {
       Row({ space: 12 }) {
-      this.courseBookIcon()
-      Column({ space: 5 }) {
-        Text(course.name ?? course.id)
-          .fontSize(16)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(AppTheme.text())
-          .width('100%')
-        Flex({ wrap: FlexWrap.Wrap,
-          space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(5) } }) {
-          if (course.teacherNames.length > 0) {
-            ForEach(course.teacherNames, (teacher: string) => {
-              this.courseChip($r('sys.symbol.book_open_fill'), teacher)
-            }, (teacher: string) => teacher)
-          } else {
-            this.courseChip($r('sys.symbol.book_open_fill'), this.localized('教学云', 'Teaching Cloud'))
+        Row({ space: 12 }) {
+          if (this.contentWidth >= 360) { this.courseBookIcon() }
+          Column({ space: 5 }) {
+            Text(course.name ?? course.id)
+              .fontSize(16)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(AppTheme.text())
+              .width('100%')
+            Flex({ wrap: FlexWrap.Wrap,
+              space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(5) } }) {
+              if (course.teacherNames.length > 0) {
+                ForEach(course.teacherNames, (teacher: string) => {
+                  this.courseChip($r('sys.symbol.book_open_fill'), teacher)
+                }, (teacher: string) => teacher)
+              } else {
+                this.courseChip($r('sys.symbol.book_open_fill'), this.localized('教学云', 'Teaching Cloud'))
+              }
+              if (this.model.assignmentCatalogFetchedAt.length > 0 &&
+                this.cloudSubmissionCounts(course).pending > 0) {
+                this.courseChip($r('sys.symbol.clock'),
+                  this.localized('待交 ', 'Pending ') + this.cloudSubmissionCounts(course).pending.toString())
+              }
+              if (this.model.assignmentCatalogFetchedAt.length > 0 &&
+                this.cloudSubmissionCounts(course).submitted > 0) {
+                this.courseChip($r('sys.symbol.checkmark_circle'),
+                  this.localized('已交 ', 'Submitted ') + this.cloudSubmissionCounts(course).submitted.toString())
+              }
+            }
+            .width('100%')
           }
-          if (this.model.assignmentCatalogFetchedAt.length > 0 &&
-            this.cloudSubmissionCounts(course).pending > 0) {
-            this.courseChip($r('sys.symbol.clock'),
-              this.localized('待交 ', 'Pending ') + this.cloudSubmissionCounts(course).pending.toString())
-          }
-          if (this.model.assignmentCatalogFetchedAt.length > 0 &&
-            this.cloudSubmissionCounts(course).submitted > 0) {
-            this.courseChip($r('sys.symbol.checkmark_circle'),
-              this.localized('已交 ', 'Submitted ') + this.cloudSubmissionCounts(course).submitted.toString())
-          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
         }
-        .width('100%')
+        .layoutWeight(1)
+        .alignItems(VerticalAlign.Center)
+        .id('courses.cloud.disclosure.' + course.id)
+        .accessibilityText(course.name ?? course.id)
+        .accessibilityStateDescription(this.model.text(this.session.isExpanded('ucloud', course.id) ? '已展开' : '已折叠'))
+        .onClick(() => this.toggleCourseInline('ucloud', course.id))
+        this.courseDisclosureButton('ucloud', course.id)
+        Button() { SymbolGlyph($r('sys.symbol.info_circle')).fontSize(18).fontColor([AppTheme.secondaryText()]) }
+          .type(ButtonType.Normal).width(ControlMetrics.height).height(ControlMetrics.height).padding(4)
+          .responseRegion({ x: -6, y: -6, width: 44, height: 44 })
+          .backgroundColor(Color.Transparent).accessibilityText(this.model.text('课程详情'))
+          .id('courses.cloud.info.' + course.id)
+          .onClick(() => this.openCourse('ucloud', course.id))
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      }
-      .layoutWeight(1)
+      .width('100%')
+      .constraintSize({ minHeight: 64 })
+      .padding({ top: 8, bottom: 8 })
       .alignItems(VerticalAlign.Center)
-      .id('courses.cloud.disclosure.' + course.id)
-      .accessibilityText(course.name ?? course.id)
-      .accessibilityStateDescription(this.model.text(this.session.isExpanded('ucloud', course.id) ? '已展开' : '已折叠'))
-      .onClick(() => this.toggleCourseInline('ucloud', course.id))
-      this.courseDisclosureButton('ucloud', course.id)
-      Button() { SymbolGlyph($r('sys.symbol.info_circle')).fontSize(18).fontColor([AppTheme.secondaryText()]) }
-        .type(ButtonType.Normal).width(ControlMetrics.height).height(ControlMetrics.height).padding(4)
-        .backgroundColor(Color.Transparent).accessibilityText(this.model.text('课程详情'))
-        .id('courses.cloud.info.' + course.id)
-        .onClick(() => this.openCourse('ucloud', course.id))
-    }
-    .width('100%')
-    .constraintSize({ minHeight: 64 })
-    .padding({ top: 8, bottom: 8 })
-    .alignItems(VerticalAlign.Center)
-    .id('courses.cloud.row.' + course.id)
+      .id('courses.cloud.row.' + course.id)
       DisclosureClip({ expanded: this.session.isExpanded('ucloud', course.id) }) {
         Column({ space: 8 }) { this.inlineCloudAssignments(course) }
-          .width('100%').padding({ left: 52, bottom: 8 }).alignItems(HorizontalAlign.Start)
+          .width('100%').padding({ left: this.contentWidth >= 360 ? 52 : 0, bottom: 8 })
+          .alignItems(HorizontalAlign.Start)
       }
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
@@ -819,7 +823,7 @@ export struct CourseView {
         ForEach(this.visibleQMPlusCourses(), (course: QMPlusCourse, index: number) => {
           this.qmPlusCourseRow(course)
           if (index < this.visibleQMPlusCourses().length - 1) {
-            Divider().strokeWidth(0.5).color(AppTheme.border()).margin({ left: 52 })
+            Divider().strokeWidth(0.5).color(AppTheme.border()).margin({ left: this.contentWidth >= 360 ? 52 : 0 })
           }
         }, (course: QMPlusCourse) => course.id)
       }
@@ -840,53 +844,55 @@ export struct CourseView {
   @Builder
   qmPlusCourseRow(course: QMPlusCourse) {
     Column({ space: 8 }) {
-    Row({ space: 12 }) {
       Row({ space: 12 }) {
-      this.courseBookIcon()
-      Column({ space: 5 }) {
-        Text(course.name.length > 0 ? course.name : course.id)
-          .fontSize(16)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(AppTheme.text())
-          .width('100%')
-        Flex({ wrap: FlexWrap.Wrap,
-          space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(5) } }) {
-          this.courseChip($r('sys.symbol.book_open_fill'),
-            course.shortName.length > 0 ? course.shortName : 'QMplus')
-          this.courseChip($r('sys.symbol.clock'), course.currentTermStatus === 'current' ?
-            this.localized('当前学期', 'Current term') : course.currentTermStatus === 'other' ?
-              this.localized('其它学期', 'Other term') : this.localized('学期未确认', 'Term unconfirmed'))
-          if (this.courseActivityCount(course.id) > 0) {
-            this.courseChip($r('sys.symbol.checkmark_circle'),
-              this.localized('已获取 ', 'Fetched ') + this.courseActivityCount(course.id).toString())
+        Row({ space: 12 }) {
+          if (this.contentWidth >= 360) { this.courseBookIcon() }
+          Column({ space: 5 }) {
+            Text(course.name.length > 0 ? course.name : course.id)
+              .fontSize(16)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(AppTheme.text())
+              .width('100%')
+            Flex({ wrap: FlexWrap.Wrap,
+              space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(5) } }) {
+              this.courseChip($r('sys.symbol.book_open_fill'),
+                course.shortName.length > 0 ? course.shortName : 'QMplus')
+              this.courseChip($r('sys.symbol.clock'), course.currentTermStatus === 'current' ?
+                this.localized('当前学期', 'Current term') : course.currentTermStatus === 'other' ?
+                  this.localized('其它学期', 'Other term') : this.localized('学期未确认', 'Term unconfirmed'))
+              if (this.courseActivityCount(course.id) > 0) {
+                this.courseChip($r('sys.symbol.checkmark_circle'),
+                  this.localized('已获取 ', 'Fetched ') + this.courseActivityCount(course.id).toString())
+              }
+            }
+            .width('100%')
           }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
         }
-        .width('100%')
+        .layoutWeight(1)
+        .alignItems(VerticalAlign.Center)
+        .id('courses.qmplus.disclosure.' + course.id)
+        .accessibilityText(course.name.length > 0 ? course.name : course.id)
+        .accessibilityStateDescription(this.model.text(this.session.isExpanded('qmplus', course.id) ? '已展开' : '已折叠'))
+        .onClick(() => this.toggleCourseInline('qmplus', course.id))
+        this.courseDisclosureButton('qmplus', course.id)
+        Button() { SymbolGlyph($r('sys.symbol.info_circle')).fontSize(18).fontColor([AppTheme.secondaryText()]) }
+          .type(ButtonType.Normal).width(ControlMetrics.height).height(ControlMetrics.height).padding(4)
+          .responseRegion({ x: -6, y: -6, width: 44, height: 44 })
+          .backgroundColor(Color.Transparent).accessibilityText(this.model.text('课程详情'))
+          .id('courses.qmplus.info.' + course.id)
+          .onClick(() => this.openCourse('qmplus', course.id))
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      }
-      .layoutWeight(1)
+      .width('100%')
+      .constraintSize({ minHeight: 64 })
+      .padding({ top: 8, bottom: 8 })
       .alignItems(VerticalAlign.Center)
-      .id('courses.qmplus.disclosure.' + course.id)
-      .accessibilityText(course.name.length > 0 ? course.name : course.id)
-      .accessibilityStateDescription(this.model.text(this.session.isExpanded('qmplus', course.id) ? '已展开' : '已折叠'))
-      .onClick(() => this.toggleCourseInline('qmplus', course.id))
-      this.courseDisclosureButton('qmplus', course.id)
-      Button() { SymbolGlyph($r('sys.symbol.info_circle')).fontSize(18).fontColor([AppTheme.secondaryText()]) }
-        .type(ButtonType.Normal).width(ControlMetrics.height).height(ControlMetrics.height).padding(4)
-        .backgroundColor(Color.Transparent).accessibilityText(this.model.text('课程详情'))
-        .id('courses.qmplus.info.' + course.id)
-        .onClick(() => this.openCourse('qmplus', course.id))
-    }
-    .width('100%')
-    .constraintSize({ minHeight: 64 })
-    .padding({ top: 8, bottom: 8 })
-    .alignItems(VerticalAlign.Center)
-    .id('courses.qmplus.row.' + course.id)
+      .id('courses.qmplus.row.' + course.id)
       DisclosureClip({ expanded: this.session.isExpanded('qmplus', course.id) }) {
         Column({ space: 8 }) { this.inlineQMActivities(course) }
-          .width('100%').padding({ left: 52, bottom: 8 }).alignItems(HorizontalAlign.Start)
+          .width('100%').padding({ left: this.contentWidth >= 360 ? 52 : 0, bottom: 8 })
+          .alignItems(HorizontalAlign.Start)
       }
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
@@ -898,6 +904,7 @@ export struct CourseView {
         .rotate({ angle: this.session.isExpanded(source, id) ? 180 : 0 })
     }
       .type(ButtonType.Normal).width(ControlMetrics.height).height(ControlMetrics.height).padding(4)
+      .responseRegion({ x: -6, y: -6, width: 44, height: 44 })
       .backgroundColor(Color.Transparent)
       .accessibilityText(this.model.text(this.session.isExpanded(source, id) ? '已展开' : '已折叠'))
       .onClick(() => this.toggleCourseInline(source, id))

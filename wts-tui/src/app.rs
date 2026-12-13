@@ -281,11 +281,12 @@ impl App {
         let Ok(start) = NaiveDate::parse_from_str(&schedule.term_start_date, "%Y-%m-%d") else {
             return vec![];
         };
+        let includes_lessons = self.schedule_week_on(date).is_some();
         let mut courses: Vec<&Course> = schedule
             .courses
             .iter()
             .filter(|course| {
-                (academic::is_exam(course) || self.schedule_week_on(date).is_some())
+                (includes_lessons || academic::is_exam(course))
                     && academic::occurs_on(course, date, start)
             })
             .collect();

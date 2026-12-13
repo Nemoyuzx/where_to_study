@@ -5,7 +5,7 @@ import test from 'node:test'
 const read = path => readFileSync(new URL(`../native/harmony/entry/src/main/ets/view/${path}`, import.meta.url), 'utf8')
 const settings = read('SettingsView.ets').replace(/\r\n?/g, '\n')
 const qmplus = settings.slice(settings.indexOf('  qmPlusConnectionSurface() {'), settings.indexOf('  accountSurface() {'))
-const account = settings.slice(settings.indexOf('  accountSurface() {'), settings.indexOf('  field(placeholder:'))
+const account = settings.slice(settings.indexOf('  accountSurface() {'), settings.indexOf('  labeledField('))
 
 // Find actual enclosing layout owners, including across conditional branches.
 // An outer card's space does not reach through DisclosureClip's zero-space body.
@@ -98,14 +98,28 @@ test('Harmony account passwords own their descriptions and clear the next field 
   assert.deepEqual(gaps(account, "'保存设置'"), [12, 16])
   assert.deepEqual(gaps(account, "'获取/刷新个人课表'"), [12, 16])
   assert.deepEqual(gaps(account, '账号和密码仅保存于本机'), [8, 16])
-  assert.doesNotMatch(account, /Blank\(\)|\.padding\(\{[^}]*\btop:/)
+  assert.doesNotMatch(account, /Blank\(\)/)
+  const actions = buttonChains(account)
+  assert.equal(actions.length, 4)
+  let groupLayout = account
+  for (const action of actions) {
+    assert.deepEqual(action.match(/\.padding\(\{[^}]*\btop:[^}]*\}\)/g), [
+      '.padding({ left: 12, right: 12, top: 5, bottom: 5 })',
+    ], 'only compact padding inside each action may supplement the column gaps')
+    assert.doesNotMatch(action, /\.margin\(/)
+    groupLayout = groupLayout.replace(action, '')
+  }
+  assert.doesNotMatch(groupLayout, /\.(?:padding|margin)\(\{[^}]*\b(?:top|bottom):/)
 })
 
 test('Harmony spacing keeps shared control metrics and lets translated descriptions grow naturally', () => {
   const field = settings.slice(settings.indexOf('  field(placeholder:'), settings.indexOf('  semesterSurface() {'))
   assert.match(field, /\.height\(ControlMetrics\.height\)/)
   assert.match(qmplus, /\.height\(ControlMetrics\.height\)\.width\(ControlMetrics\.height\)/)
-  assert.doesNotMatch(qmplus + account, /\.maxLines\(|\.textOverflow\(|\.clip\(|\.height\(\d/)
+  const labeledField = settings.slice(settings.indexOf('  labeledField('), settings.indexOf('  field(placeholder:'))
+  assert.deepEqual(gaps(labeledField, 'Text(this.model.text(label))'), [5])
+  assert.deepEqual(gaps(labeledField, 'this.field(label'), [5])
+  assert.doesNotMatch(qmplus + account + labeledField, /\.maxLines\(|\.textOverflow\(|\.clip\(|\.height\(\d/)
   assert.deepEqual(gaps(qmplus.replaceAll('\n', '\r\n'), 'settings.qmplus.password'), [12, 16, 12])
 })
 
@@ -135,7 +149,10 @@ test('Harmony outlined buttons specify radius in the composite border after bord
     assert.match(button, /\.borderRadius\(6\)/)
     assert.match(button, /\.border\(\{[^}]*\bradius: 6\b/,
       'a prior borderRadius alone must not be overwritten by a radius-less composite border')
-    assert.match(button, /\.height\(ControlMetrics\.height\)/)
+    assert.ok(button.indexOf('.borderRadius(') < button.indexOf('.border('))
+    assert.match(button, /\.constraintSize\(\{ minHeight: ControlMetrics\.height \}\)/)
+    assert.match(button, /\.labelStyle\(\{ maxLines: 3 \}\)/)
+    assert.doesNotMatch(button, /\.height\(/, 'the shared compact height must allow wrapped labels to grow')
   }
   const demo = settings.slice(settings.indexOf('  reviewDemoSurface() {'), settings.indexOf('  sectionTitle(title:'))
   assert.match(demo, /this\.linkButton\('浏览内置示例数据'/)

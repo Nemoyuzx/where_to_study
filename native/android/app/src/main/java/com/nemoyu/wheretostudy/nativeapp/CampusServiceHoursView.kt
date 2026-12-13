@@ -44,7 +44,18 @@ internal class CampusServiceHoursView(
     private val defaultCampus: String,
     private val compact: Boolean,
 ) {
+    private data class ServiceCard(val estimate: ServiceEstimate, val stateLabel: String)
+    private data class Results(
+        val date: String,
+        val category: String,
+        val cards: List<ServiceCard>,
+        val notices: List<ServiceNotice>,
+        val source: String?,
+        val noticesUrl: String?,
+    )
+
     private lateinit var content: LinearLayout
+    private lateinit var requestStatus: LinearLayout
     private lateinit var results: LinearLayout
     private lateinit var campusTabs: LinearLayout
     private lateinit var categoryTabs: LinearLayout
@@ -52,6 +63,8 @@ internal class CampusServiceHoursView(
     private lateinit var refreshButton: TextView
     private var lastRequestElapsed: Long? = null
     private var picker: AlertDialog? = null
+    private var renderedStatus: String? = null
+    private var renderedResults: Results? = null
 
     private val tick = object : Runnable {
         override fun run() {
@@ -102,6 +115,8 @@ internal class CampusServiceHoursView(
                     ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = activity.dp(4) })
             })
         })
+        requestStatus = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(requestStatus)
         results = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         content.addView(results)
         content.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -151,6 +166,7 @@ internal class CampusServiceHoursView(
             hint = activity.uiText("搜索地点")
             contentDescription = hint
             setSingleLine()
+            imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
             setText(state.search)
             textSize = 14f
             minHeight = activity.dp(40)
@@ -264,25 +280,43 @@ internal class CampusServiceHoursView(
         }
         dateButton.contentDescription = listOf(activity.uiText("查询日期"), dateLabel(date, dates)).joinToString(" · ")
         refreshButton.isEnabled = !current.loading
-        results.removeAllViews()
-        if (current.loading) results.addView(status(activity.uiText("正在获取…")))
-        if (current.failed) results.addView(status(activity.uiText(
-            if (current.data == null) "服务时间暂不可用" else "当前展示最近一次成功同步的缓存")))
+        val message = when {
+            current.loading -> "正在获取…"
+            current.failed && current.data == null -> "服务时间暂不可用"
+            current.failed -> "当前展示最近一次成功同步的缓存"
+            else -> null
+        }
+        if (message != renderedStatus) {
+            renderedStatus = message
+            requestStatus.removeAllViews()
+            message?.let { requestStatus.addView(status(activity.uiText(it))) }
+        }
         val data = current.data ?: return
         val year = date.take(4).toInt()
         if (content.isAttachedToWindow && activity.allowsAutomaticPageLoads()) holidayRepository?.ensureAuthoritative(year)
         val holidays = holidayRepository?.authoritativeSnapshot(year)
         val estimates = CampusServiceHours.select(data, campus, activeCategory, state.search, state.onlyOpen,
             date, minute, now) { day -> ShuttleBusLogic.isPublicHoliday(holidays, day) }
-        data.notices.orEmpty().filter { it.applies(date, campus) }.forEach { notice ->
+        val cards = estimates.map { estimate ->
+            val stateLabel = if (estimate.service.selfService && estimate.state == ServiceState.OPEN) {
+                if (estimate.periods.any { minute in it.start until it.end }) "常规营业" else "自助售卖"
+            } else estimate.state.label
+            ServiceCard(estimate, stateLabel)
+        }
+        val nextResults = Results(date, activeCategory, cards, data.notices.orEmpty().filter { it.applies(date, campus) },
+            data.source, data.noticesUrl)
+        if (renderedResults == nextResults) return
+        renderedResults = nextResults
+        results.removeAllViews()
+        nextResults.notices.forEach { notice ->
             results.addView(link(notice.title, notice.url))
         }
-        if (estimates.isEmpty()) results.addView(status(activity.uiText("暂无匹配地点")))
-        estimates.groupBy { it.service.category }.forEach { (name, services) ->
+        if (cards.isEmpty()) results.addView(status(activity.uiText("暂无匹配地点")))
+        cards.groupBy { it.estimate.service.category }.forEach { (name, services) ->
             if (activeCategory == "全部") {
                 results.addView(label(categoryLabel(name), bold = true).apply { setPadding(0, activity.dp(4), 0, activity.dp(2)) })
             }
-            services.forEach { results.addView(serviceCard(it, date, minute)) }
+            services.forEach { results.addView(serviceCard(it, date)) }
         }
         results.addView(status(activity.uiText("按常规时段估算，以现场和学校通知为准。")))
         results.addView(surface(activity, showsBorder = false, compact = compact).apply {
@@ -293,20 +327,17 @@ internal class CampusServiceHoursView(
         })
     }
 
-    private fun serviceCard(estimate: ServiceEstimate, date: String, minute: Int): LinearLayout =
+    private fun serviceCard(card: ServiceCard, date: String): LinearLayout =
         surface(activity, showsBorder = false, compact = compact).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { bottomMargin = activity.dp(4) }
             setPadding(paddingLeft, activity.dp(6), paddingRight, activity.dp(6))
+            val estimate = card.estimate
             val service = estimate.service
             val title = if (service.category == "食堂") "${service.place} · ${service.name}" else service.name
             addView(label(title, bold = true))
-            val inside = estimate.periods.any { minute in it.start until it.end }
-            val state = if (service.selfService && estimate.state == ServiceState.OPEN) {
-                if (inside) "常规营业" else "自助售卖"
-            } else estimate.state.label
             val reference = if (service.reference) " · " + activity.uiText("仅供参考") else ""
-            addView(label(activity.uiText(state) + reference, bold = true).apply {
+            addView(label(activity.uiText(card.stateLabel) + reference, bold = true).apply {
                 setThemeTextColor { if (estimate.state == ServiceState.OPEN) Palette.primaryText else Palette.muted }
             })
             if (estimate.periods.isNotEmpty()) {

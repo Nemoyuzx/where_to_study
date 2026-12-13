@@ -227,21 +227,23 @@ export class TeachingCalendarLogic {
   static readonly monthSheetExpandedPosition: number = 0;
   static readonly monthSheetDetailsPosition: number = 1;
   static readonly monthSheetWeekPosition: number = 2;
-  static readonly monthExpandedCellHeight: number = 82;
-  static readonly monthCollapsedCellHeight: number = 46;
+  static readonly monthColumnGap: number = 2;
+  static readonly monthMinimumDetailsSpace: number = 112;
+  static readonly scrollableMonthMinimumCellHeight: number = 24;
   static readonly monthNavigationGap: number = 8;
   static readonly courseSummaryRowHeight: number = 34;
   static readonly courseSummaryRowSpacing: number = 6;
   static readonly courseSummaryVerticalPadding: number = 14;
 
-  static monthNavigationBottomInset(contentTop: number, contentHeight: number,
+  static navigationBottomInset(contentTop: number, contentHeight: number,
     navigationTop: number, navigationBottom: number, hasNavigation: boolean,
     fallbackInset: number): number {
-    const height: number = Math.max(contentHeight, 0);
+    const height: number = Number.isFinite(contentHeight) ? Math.max(contentHeight, 0) : 0;
     if (!hasNavigation || height === 0) {
       return 0;
     }
-    if (navigationTop < 0 || navigationBottom < 0) {
+    if (!Number.isFinite(contentTop) || !Number.isFinite(navigationTop) || !Number.isFinite(navigationBottom) ||
+      navigationTop < 0 || navigationBottom < 0) {
       return Math.min(Math.max(fallbackInset, 0), height);
     }
     const bottom: number = contentTop + height;
@@ -259,6 +261,35 @@ export class TeachingCalendarLogic {
 
   static monthDetailsTopGap(position: number, availableHeight: number): number {
     return Math.min(8 * Math.min(Math.max(position, 0), 1), Math.max(availableHeight, 0));
+  }
+
+  static timelinePreludeScrolls(usableHeight: number, expandedCourseCount: number,
+    statusCount: number, allDayHeight: number): boolean {
+    // Reserve two timeline hours even with two-line status notices and a long course list.
+    const statusHeight: number = statusCount > 0 ? statusCount * 36 + 4 : 0;
+    const preludeHeight: number = 36 + TeachingCalendarLogic.courseSummaryViewportHeight(expandedCourseCount) +
+      statusHeight + allDayHeight;
+    return usableHeight < preludeHeight + 144;
+  }
+
+  static usesSingleLineWeekTitle(width: number): boolean {
+    return width < 600;
+  }
+
+  static usesInlineCalendarHeader(width: number, height: number): boolean {
+    return width >= 480 && height < 350;
+  }
+
+  static defaultCourseSummaryExpanded(width: number, height: number): boolean {
+    return height >= 420 && (width > 360 || height >= 660);
+  }
+
+  static usesCompactWeekAllDay(width: number, height: number): boolean {
+    return width <= 360 || height < 420;
+  }
+
+  static panelLength(viewportLength: number, preferredLength: number): number {
+    return Math.min(Math.max(viewportLength - 32, 0), preferredLength);
   }
 
   static almanacAdviceLabelWidth(availableWidth: number, measuredLabelWidth: number): number {
@@ -490,9 +521,11 @@ export class TeachingCalendarLogic {
   static swipeDirection(
     horizontal: number, vertical: number, predictedHorizontal: number
   ): number | null {
-    const projected: number = Math.abs(predictedHorizontal) > Math.abs(horizontal) ?
+    const projected: number = Math.sign(predictedHorizontal) === Math.sign(horizontal) &&
+      Math.abs(predictedHorizontal) > Math.abs(horizontal) ?
       predictedHorizontal : horizontal;
-    if (Math.abs(horizontal) < TeachingCalendarLogic.swipeThreshold ||
+    if (!Number.isFinite(horizontal) || !Number.isFinite(vertical) ||
+      Math.abs(horizontal) < TeachingCalendarLogic.swipeThreshold ||
       Math.abs(projected) < TeachingCalendarLogic.swipeThreshold ||
       Math.abs(horizontal) <= Math.abs(vertical) * 1.4) {
       return null;
@@ -519,20 +552,42 @@ export class TeachingCalendarLogic {
     return vertical > 0 ? 1 : -1;
   }
 
-  static monthHandleTargetPosition(position: number): number {
+  static measuredCollapsedMonthCellHeight(gridWidth: number, gridHeight: number, expandedRowHeight: number): number {
+    const width: number = Number.isFinite(gridWidth) ? gridWidth : 0;
+    const columnWidth: number = Math.floor(Math.max(width - 6 * TeachingCalendarLogic.monthColumnGap, 0) / 7);
+    const square: number = Math.max(0, Math.min(columnWidth, expandedRowHeight));
+    const rowLimit: number = Math.floor((gridHeight - TeachingCalendarLogic.monthMinimumDetailsSpace) / 6);
+    if (rowLimit < TeachingCalendarLogic.scrollableMonthMinimumCellHeight) {
+      // The intermediate detent is unavailable. Keep the selected-week row readable.
+      return square;
+    }
+    return Math.min(square, rowLimit);
+  }
+
+  static monthHasRoomForDetailsDetent(gridHeight: number, collapsedRowHeight: number): boolean {
+    return collapsedRowHeight >= TeachingCalendarLogic.scrollableMonthMinimumCellHeight &&
+      gridHeight - 6 * collapsedRowHeight >= TeachingCalendarLogic.monthMinimumDetailsSpace;
+  }
+
+  static monthGridNeedsScroll(expandedRowHeight: number): boolean {
+    return expandedRowHeight < TeachingCalendarLogic.scrollableMonthMinimumCellHeight;
+  }
+
+  static monthHandleTargetPosition(position: number, hasDetailsDetent: boolean = true): number {
     const rounded: number = Math.round(
       TeachingCalendarLogic.clampMonthSheetPosition(position));
     if (rounded === TeachingCalendarLogic.monthSheetExpandedPosition) {
-      return TeachingCalendarLogic.monthSheetDetailsPosition;
+      return TeachingCalendarLogic.monthDaySelectionTargetPosition(hasDetailsDetent);
     }
+    if (!hasDetailsDetent) { return TeachingCalendarLogic.monthSheetExpandedPosition; }
     if (rounded === TeachingCalendarLogic.monthSheetDetailsPosition) {
       return TeachingCalendarLogic.monthSheetExpandedPosition;
     }
     return TeachingCalendarLogic.monthSheetDetailsPosition;
   }
 
-  static monthDaySelectionTargetPosition(): number {
-    return TeachingCalendarLogic.monthSheetDetailsPosition;
+  static monthDaySelectionTargetPosition(hasDetailsDetent: boolean = true): number {
+    return hasDetailsDetent ? TeachingCalendarLogic.monthSheetDetailsPosition : TeachingCalendarLogic.monthSheetWeekPosition;
   }
 
   static monthDetailsCanScrollAtGestureStart(position: number): boolean {
@@ -569,8 +624,7 @@ export class TeachingCalendarLogic {
   }
 
   static monthSheetDragPosition(vertical: number, startPosition: number,
-    travel: number = (TeachingCalendarLogic.monthExpandedCellHeight -
-      TeachingCalendarLogic.monthCollapsedCellHeight) * 6, weekTravel: number = travel): number {
+    travel: number, weekTravel: number): number {
     const start: number = Number.isFinite(startPosition) ?
       TeachingCalendarLogic.clampMonthSheetPosition(startPosition) : 0;
     const first: number = Number.isFinite(travel) ? Math.max(travel, 0) : 0;
@@ -600,6 +654,12 @@ export class TeachingCalendarLogic {
     return Math.min(Math.max(Math.round(resolved), 0), 2);
   }
 
+  static resolvedMonthDetent(target: number, startPosition: number, hasDetailsDetent: boolean): number {
+    if (hasDetailsDetent || target !== TeachingCalendarLogic.monthSheetDetailsPosition) { return target; }
+    return startPosition > TeachingCalendarLogic.monthSheetDetailsPosition ?
+      TeachingCalendarLogic.monthSheetExpandedPosition : TeachingCalendarLogic.monthSheetWeekPosition;
+  }
+
   static clampMonthSheetPosition(position: number): number {
     return Math.min(Math.max(position, TeachingCalendarLogic.monthSheetExpandedPosition),
       TeachingCalendarLogic.monthSheetWeekPosition);
@@ -620,13 +680,12 @@ export class TeachingCalendarLogic {
     return Math.round(collapsed + (expanded - collapsed) * resolved);
   }
 
-  static monthRowHeight(position: number, _rowIndex: number, _selectedWeekIndex: number,
-    expandedHeight: number = TeachingCalendarLogic.monthExpandedCellHeight): number {
+  static monthRowHeight(position: number, expandedHeight: number, collapsedHeight: number): number {
     const expandedProgress: number = TeachingCalendarLogic.monthCellExpansionProgress(position);
     // 第二段上划通过裁剪并平移完整月网格完成；每一周本身始终保持
     // 相同高度，避免日期小方框被逐行压扁。
     return TeachingCalendarLogic.interpolateMonthMetric(
-      Math.min(TeachingCalendarLogic.monthCollapsedCellHeight, Math.max(expandedHeight, 0)),
+      Math.max(0, Math.min(collapsedHeight, expandedHeight)),
       Math.max(expandedHeight, 0), expandedProgress);
   }
 
@@ -652,12 +711,44 @@ export class TeachingCalendarLogic {
       TeachingCalendarLogic.monthSelectedWeekProgress(position));
   }
 
+  static monthDateLabelHeight(cellHeight: number): number {
+    return Math.min(Math.max(cellHeight, 0), 24);
+  }
+
+  static monthCellInset(cellHeight: number, desiredInset: number): number {
+    const afterDate: number = Math.max(cellHeight - TeachingCalendarLogic.monthDateLabelHeight(cellHeight), 0);
+    return Math.min(Math.floor(afterDate / 2), desiredInset);
+  }
+
+  static monthCellSpaceBelowDate(cellHeight: number, expandedProgress: number): number {
+    const bottom: number = TeachingCalendarLogic.interpolateMonthMetric(5, 2, expandedProgress);
+    return Math.max(cellHeight - TeachingCalendarLogic.monthDateLabelHeight(cellHeight) -
+      TeachingCalendarLogic.monthCellInset(cellHeight, 5) - TeachingCalendarLogic.monthCellInset(cellHeight, bottom), 0);
+  }
+
+  static monthCompactMarkerHeight(cellHeight: number, expandedProgress: number): number {
+    const height: number = Math.min(TeachingCalendarLogic.interpolateMonthMetric(12, 0, expandedProgress),
+      TeachingCalendarLogic.monthCellSpaceBelowDate(cellHeight, expandedProgress));
+    return height >= 12 ? height : 0;
+  }
+
   static monthEntryAvailableHeight(cellHeight: number, expandedProgress: number): number {
-    const bottomPadding: number = TeachingCalendarLogic.interpolateMonthMetric(5, 2,
-      expandedProgress);
-    const markerHeight: number = TeachingCalendarLogic.interpolateMonthMetric(12, 0,
-      expandedProgress);
-    return Math.max(cellHeight - 5 - bottomPadding - 24 - markerHeight, 0);
+    return TeachingCalendarLogic.monthCellSpaceBelowDate(cellHeight, expandedProgress) -
+      TeachingCalendarLogic.monthCompactMarkerHeight(cellHeight, expandedProgress);
+  }
+
+  static monthShowsExpandedRows(cellHeight: number, expandedProgress: number): boolean {
+    return expandedProgress > 0.01 && TeachingCalendarLogic.monthEntrySlotCapacity(
+      TeachingCalendarLogic.monthEntryAvailableHeight(cellHeight, expandedProgress)) > 0;
+  }
+
+  static monthShowsCompactMarker(cellHeight: number, expandedProgress: number): boolean {
+    return TeachingCalendarLogic.monthCompactMarkerHeight(cellHeight, expandedProgress) > 0;
+  }
+
+  static monthUsesInlineMarker(cellHeight: number, expandedProgress: number, hasCompactLabel: boolean): boolean {
+    return !TeachingCalendarLogic.monthShowsExpandedRows(cellHeight, expandedProgress) &&
+      (!hasCompactLabel || !TeachingCalendarLogic.monthShowsCompactMarker(cellHeight, expandedProgress));
   }
 
   static monthEntrySlotCapacity(availableHeight: number, entryHeight: number = 14,

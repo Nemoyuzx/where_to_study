@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use crate::session_cache::{token_ttl, SessionCache, SessionEpoch};
@@ -98,14 +99,15 @@ pub fn sjd_headers(token: Option<&str>, referer: &str) -> HeaderMap {
 
 #[allow(dead_code)]
 pub fn parse_classroom(raw: &str) -> Option<(String, String, Option<usize>)> {
+    static ROOM_SIZE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"[\(（]\s*(\d+)\s*[\)）]").expect("valid regex"));
     let mut clean = raw.trim().to_string();
     if clean.is_empty() {
         return None;
     }
 
-    let size_regex = Regex::new(r"[\(（]\s*(\d+)\s*[\)）]").expect("valid regex");
     let mut size = None;
-    if let Some(captures) = size_regex.captures(&clean) {
+    if let Some(captures) = ROOM_SIZE.captures(&clean) {
         if let Some(value) = captures
             .get(1)
             .and_then(|item| item.as_str().parse::<usize>().ok())
@@ -466,6 +468,8 @@ fn infer_teaching_experiment_side(building: String, room_name: String) -> (Strin
 }
 
 fn extract_room_name(value: &str, building: &str) -> Option<String> {
+    static ROOM_NUMBER: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\d{3}(?:-\d{3})?").expect("valid regex"));
     let mut clean = value.trim().replace(['－', '—', '–'], "-");
     if clean.is_empty() {
         return None;
@@ -479,20 +483,20 @@ fn extract_room_name(value: &str, building: &str) -> Option<String> {
         }
     }
 
-    Regex::new(r"\d{3}(?:-\d{3})?")
-        .expect("valid regex")
+    ROOM_NUMBER
         .find(&clean)
         .map(|item| item.as_str().to_string())
 }
 
 fn node_name_to_slot(value: &str) -> Option<usize> {
-    let node = Regex::new(r"\d+")
-        .expect("valid regex")
+    static NODE_NUMBER: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\d+").expect("valid regex"));
+    let node = NODE_NUMBER
         .find(value.trim())?
         .as_str()
         .parse::<usize>()
         .ok()?;
-    (1..=14).contains(&node).then_some(node - 1)
+    (1..=14).contains(&node).then(|| node - 1)
 }
 
 fn parse_available_classrooms(items: &[Value], room_map: &mut HashMap<String, RoomAccumulator>) {
@@ -883,6 +887,14 @@ mod tests {
             parse_classroom("校本部-教三楼-3-335(90)"),
             Some(("校本部-教三楼".to_string(), "3-335".to_string(), Some(90)))
         );
+    }
+
+    #[test]
+    fn classroom_node_accepts_only_one_through_fourteen() {
+        assert_eq!(node_name_to_slot("第0节"), None);
+        assert_eq!(node_name_to_slot("第1节"), Some(0));
+        assert_eq!(node_name_to_slot("第14节"), Some(13));
+        assert_eq!(node_name_to_slot("第15节"), None);
     }
 
     #[test]

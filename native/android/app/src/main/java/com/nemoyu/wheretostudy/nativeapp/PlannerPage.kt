@@ -6,6 +6,7 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
+import android.text.TextPaint
 import android.text.TextUtils
 import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
@@ -25,6 +26,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.ceil
 
 class PlannerQueryState(defaultCampusID: String) {
     private data class SlotSelection(
@@ -811,13 +813,9 @@ internal class PlannerPage(
             ).apply { bottomMargin = activity.dp(4) }
         }
         addView(personalToggle)
-        val actions = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        addView(HorizontalScrollView(activity).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(actions)
-        })
+        val actions = ChipFlowLayout(activity, gapDp = 6)
+        addView(actions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { bottomMargin = activity.dp(6) })
         val cells = mutableMapOf<Int, TextView>()
         var excludeButton: TextView? = null
 
@@ -860,13 +858,6 @@ internal class PlannerPage(
                 refreshPeriodClock()
                 refreshCells()
                 renderResultsAndSummary()
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                if (isCompact) ViewGroup.LayoutParams.WRAP_CONTENT else activity.dp(controlHeightDp),
-            ).apply {
-                marginEnd = activity.dp(6)
-                bottomMargin = activity.dp(6)
             }
             setPadding(
                 activity.dp(if (isCompact) 10 else 12), 0,
@@ -921,9 +912,19 @@ internal class PlannerPage(
         cells: MutableMap<Int, TextView>,
         refreshCells: () -> Unit,
     ): LinearLayout {
-        val columns = AdaptiveContentLogic.plannerSlotColumns(availableWidthDp)
         val cellHeightDp = if (isCompact) 46 else 54
         val spacingDp = 4
+        val slotTextSize = if (isCompact) 13f else 15f
+        val basePaint = TextView(activity).apply { textSize = slotTextSize }.paint
+        val titlePaint = TextPaint(basePaint).apply { typeface = Typeface.DEFAULT_BOLD }
+        val timePaint = TextPaint(basePaint).apply { typeface = Typeface.MONOSPACE; textSize *= 0.8f }
+        val widest = AppMetadata.slots.maxOf { slot ->
+            val label = activity.getString(R.string.slot_format, slot.label, slot.start, slot.end)
+            maxOf(titlePaint.measureText(label.substringBefore('\n')), timePaint.measureText(label.substringAfter('\n', "")))
+        }
+        val sidePaddingDp = UiMetrics.pagePaddingDp + if (isCompact) 12 else UiMetrics.surfacePaddingDp
+        val columns = AdaptiveContentLogic.plannerSlotColumns(availableWidthDp,
+            activity.dp(availableWidthDp - 2 * sidePaddingDp), ceil(widest).toInt() + activity.dp(6), activity.dp(spacingDp))
         return LinearLayout(activity).apply {
             tag = "planner.slot.controls"
             orientation = LinearLayout.VERTICAL
@@ -963,7 +964,7 @@ internal class PlannerPage(
                             }
                             // The resource is already localized; keep its title/time styling.
                             UiText.preserveRawText(this)
-                            textSize = if (isCompact) 13f else 15f
+                            textSize = slotTextSize
                             gravity = Gravity.CENTER
                             includeFontPadding = false
                             setPadding(activity.dp(2), 0, activity.dp(2), 0)

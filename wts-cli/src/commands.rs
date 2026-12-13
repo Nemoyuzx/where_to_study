@@ -754,13 +754,12 @@ fn week_schedule_json(
             (date.weekday().num_days_from_monday()) as u64,
         ))
         .unwrap_or(date);
-    let days: Vec<serde_json::Value> = (0..7)
-        .map(|offset| {
-            let day = monday + chrono::Duration::days(offset);
-            let courses = courses_on_day(schedule, day, week);
+    let days: Vec<serde_json::Value> = output::week_courses(schedule, monday)
+        .iter()
+        .map(|(day, courses)| {
             serde_json::json!({
                 "date": day.format("%Y-%m-%d").to_string(),
-                "courses": courses,
+                "courses": courses_as_json(courses),
             })
         })
         .collect();
@@ -833,7 +832,10 @@ fn courses_on_day(
     date: NaiveDate,
     _week: i64,
 ) -> Vec<serde_json::Value> {
-    let courses = output::day_courses(schedule, date);
+    courses_as_json(&output::day_courses(schedule, date))
+}
+
+fn courses_as_json(courses: &[&where_to_study_lib::models::Course]) -> Vec<serde_json::Value> {
     courses
         .iter()
         .map(|course| {

@@ -20,11 +20,13 @@ struct PlannerView: View {
 
     private let client: CampusPublicDataClient
     private let clock: @Sendable () -> Date
+    private let allowsSampleForecast: Bool
 
     init(client: CampusPublicDataClient = .init(), dateSelection: CampusQueryDateSelection = .init(),
-         clock: @escaping @Sendable () -> Date = Date.init) {
+         clock: @escaping @Sendable () -> Date = Date.init, allowsSampleForecast: Bool = false) {
         self.client = client
         self.clock = clock
+        self.allowsSampleForecast = allowsSampleForecast
         _dateSelection = StateObject(wrappedValue: dateSelection)
         _referenceDate = State(initialValue: clock())
     }
@@ -49,10 +51,10 @@ struct PlannerView: View {
     }
     private var forecastLoadKey: ForecastLoadKey {
         let query = forecastQuery(on: queryDateKey)
-        return ForecastLoadKey(query: query, revision: forecastRevision, sampleMode: model.isSampleMode)
+        return ForecastLoadKey(query: query, revision: forecastRevision)
     }
     private func forecastQuery(on date: String) -> RoomForecastQuery? {
-        guard !model.isSampleMode else { return nil }
+        guard !model.isSampleMode || allowsSampleForecast else { return nil }
         return RoomForecastQuery(campusID: model.queryCampusID, date: date, now: referenceDate,
                                  additionalHolidays: additionalForecastHolidays)
     }
@@ -64,7 +66,7 @@ struct PlannerView: View {
         guard forecastResponse?.key == forecastLoadKey else { return nil }
         return forecastResponse?.snapshot
     }
-    private var forecastLoading: Bool { !model.isSampleMode && forecastResponse?.key != forecastLoadKey }
+    private var forecastLoading: Bool { isForecast && forecastResponse?.key != forecastLoadKey }
     private var usesPersonalSchedule: Bool {
         isForecast ? forecastUsesPersonalSchedule ?? model.usePersonalSchedule : model.usePersonalSchedule
     }
@@ -138,6 +140,7 @@ struct PlannerView: View {
     var body: some View {
         GeometryReader { proxy in
             let columnCount = AdaptiveLayoutPolicy.contentColumnCount(width: proxy.size.width)
+            let rooms = matchingRooms
             #if os(iOS)
             let pageMetrics = MobilePageLayoutPolicy.metrics(availableHeight: proxy.size.height)
             #else
@@ -173,8 +176,8 @@ struct PlannerView: View {
 
                         VStack(spacing: 16) {
                             todayCoursesSurface
-                            resultsSurface(columnCount: columnCount)
-                            summarySurface
+                            resultsSurface(rooms: rooms, columnCount: columnCount)
+                            summarySurface(matchCount: rooms.count)
                         }
                         .frame(width: widths.trailing, alignment: .top)
                     }
@@ -189,8 +192,8 @@ struct PlannerView: View {
 
                         VStack(spacing: 16) {
                             todayCoursesSurface
-                            resultsSurface(columnCount: columnCount)
-                            summarySurface
+                            resultsSurface(rooms: rooms, columnCount: columnCount)
+                            summarySurface(matchCount: rooms.count)
                         }
                         .frame(maxWidth: .infinity, alignment: .top)
                     }
@@ -201,8 +204,8 @@ struct PlannerView: View {
                         slotSurface
                         todayCoursesSurface
                         buildingsSurface
-                        resultsSurface(columnCount: columnCount)
-                        summarySurface
+                        resultsSurface(rooms: rooms, columnCount: columnCount)
+                        summarySurface(matchCount: rooms.count)
                     }
                 }
             }
@@ -283,21 +286,7 @@ struct PlannerView: View {
                         }
                     }
                 } label: {
-                    HStack(spacing: 10) {
-                        Label("校区天气", systemImage: "cloud.sun")
-                            .font(.headline)
-                        Spacer(minLength: 8)
-                        if let weather {
-                            Text("\(weather.campusName) · \(weather.district) · \(weather.currentWeather) \(weather.currentTemperature)°")
-                                .font(.caption)
-                                .foregroundStyle(theme.secondaryText)
-                                .lineLimit(1)
-                        }
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(theme.secondaryText)
-                            .rotationEffect(.degrees(isWeatherExpanded ? 90 : 0))
-                    }
+                    weatherHeader(weather)
                     .contentShape(Rectangle())
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -360,6 +349,33 @@ struct PlannerView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("weather.summary")
+    }
+
+    private func weatherHeader(_ weather: CampusWeather?) -> some View {
+        let title = Label(model.localized("校区天气"), systemImage: "cloud.sun").font(.headline)
+        let chevron = Image(systemName: "chevron.right")
+            .font(.caption.weight(.semibold)).foregroundStyle(theme.secondaryText)
+            .rotationEffect(.degrees(isWeatherExpanded ? 90 : 0))
+        let details = weather.map {
+            Text("\(model.localized($0.campusName)) · \($0.district) · \($0.currentWeather) \($0.currentTemperature)°")
+                .font(.caption).foregroundStyle(theme.secondaryText)
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                title.fixedSize()
+                Spacer(minLength: 8)
+                details?.fixedSize()
+                chevron
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    title.fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    chevron
+                }
+                details?.fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private func weatherDayCard(_ day: CampusWeatherDay, label: String) -> some View {
@@ -444,23 +460,50 @@ struct PlannerView: View {
     private var weekdaySelector: some View {
         let options = dateOptions
         if options.count > 1 {
-            ScrollView(.horizontal, showsIndicators: true) {
-                Picker(model.localized("查询日期"), selection: Binding(get: { queryDateKey }, set: { dateSelection.date = $0 })) {
-                    ForEach(options) { option in
-                        let weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
-                        let weekday = Calendar.shanghai.component(.weekday, from: option.date)
-                        Text(model.localized(option.offset == 0 ? "今天" : weekdays[weekday - 1])).tag(option.id)
+            #if os(iOS)
+            ViewThatFits(in: .horizontal) {
+                nativeWeekdayPicker(options)
+                ScrollViewReader { scroll in
+                    ScrollView(.horizontal, showsIndicators: true) {
+                        ScrollableQuerySegments(selection: weekdaySelection,
+                            options: options.map { ($0.id, weekdayLabel($0)) },
+                            label: model.localized("查询日期"), identifier: "planner.query-date")
+                            .padding(.trailing, 8)
                     }
+                    .accessibilityIdentifier("planner.query-days-scroll")
+                    .onAppear { scroll.scrollTo(queryDateKey, anchor: .center) }
+                    .onChange(of: queryDateKey) { scroll.scrollTo($0, anchor: .center) }
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .controlSize(.mini)
-                .fixedSize(horizontal: true, vertical: false)
-                .background(ThemeSegmentedSurface())
-                .accessibilityIdentifier("planner.query-date")
-                .padding(.trailing, 8)
             }
+            #else
+            ScrollView(.horizontal, showsIndicators: true) {
+                nativeWeekdayPicker(options).padding(.trailing, 8)
+            }
+            .accessibilityIdentifier("planner.query-days-scroll")
+            #endif
         }
+    }
+
+    private var weekdaySelection: Binding<String> {
+        Binding(get: { queryDateKey }, set: { dateSelection.date = $0 })
+    }
+
+    private func weekdayLabel(_ day: CampusQueryDay) -> String {
+        let weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+        let weekday = Calendar.shanghai.component(.weekday, from: day.date)
+        return model.localized(day.offset == 0 ? "今天" : weekdays[weekday - 1])
+    }
+
+    private func nativeWeekdayPicker(_ options: [CampusQueryDay]) -> some View {
+        Picker(model.localized("查询日期"), selection: weekdaySelection) {
+            ForEach(options) { option in Text(weekdayLabel(option)).tag(option.id) }
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .controlSize(.mini)
+        .fixedSize(horizontal: true, vertical: false)
+        .background(ThemeSegmentedSurface())
+        .accessibilityIdentifier("planner.query-date")
     }
 
     private var classroomRefreshControls: some View {
@@ -497,13 +540,12 @@ struct PlannerView: View {
     private struct ForecastLoadKey: Equatable {
         let query: RoomForecastQuery?
         let revision: Int
-        let sampleMode: Bool
     }
 
     private func loadForecast(for key: ForecastLoadKey) async {
         guard key == forecastLoadKey, !Task.isCancelled else { return }
         forecastResponse = nil
-        guard let query = key.query, !key.sampleMode else { return }
+        guard let query = key.query else { return }
         let snapshot = try? await client.roomForecast(for: query)
         guard !Task.isCancelled, key == forecastLoadKey else { return }
         if snapshot?.isHoliday == true {
@@ -700,7 +742,7 @@ struct PlannerView: View {
         }
     }
 
-    private func resultsSurface(columnCount: Int) -> some View {
+    private func resultsSurface(rooms: [PlannerRoom], columnCount: Int) -> some View {
         Surface {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline) {
@@ -725,7 +767,6 @@ struct PlannerView: View {
                 } else if selectedSlots.isEmpty {
                     emptyMessage("请选择节次")
                 } else {
-                    let rooms = matchingRooms
                     if rooms.isEmpty {
                         emptyMessage("暂无匹配空教室")
                     } else if columnCount == 2 {
@@ -788,23 +829,23 @@ struct PlannerView: View {
         .padding(.vertical, 2)
     }
 
-    private var summarySurface: some View {
+    private func summarySurface(matchCount: Int) -> some View {
         Surface {
             VStack(alignment: .leading, spacing: 12) {
                 Label("查询概览", systemImage: "chart.bar")
                     .font(.headline)
-                summaryItems
+                summaryItems(matchCount: matchCount)
             }
         }
     }
 
     @ViewBuilder
-    private var summaryItems: some View {
+    private func summaryItems(matchCount: Int) -> some View {
         let freeSlots = usesPersonalSchedule ? model.slots.count - busySlots.count : model.slots.count
         let values = [
             (isForecast ? "课程" : "当天课程", queryCourses.count),
             ("个人空闲节次", freeSlots),
-            ("匹配教室", matchingRooms.count)
+            ("匹配教室", matchCount)
         ]
 
         if dynamicTypeSize.isAccessibilitySize {

@@ -4,6 +4,15 @@ import { ImportantEventFilter, ImportantEventQueryLogic, QueryPageTab } from '..
 import { ShuttleBusFetching, ShuttleBusSnapshot } from '../net/ShuttleBusClient';
 import { CampusServicesSession } from './CampusServicesSession';
 
+@ObservedV2
+export class CampusServiceFilters {
+  @Trace campus: string = '';
+  @Trace category: string = '全部';
+  @Trace search: string = '';
+  @Trace onlyOpen: boolean = false;
+  @Trace customDate: string = '';
+}
+
 class QueryShuttleFlight {
   readonly deadlineMillis: number = Date.now() + 55 * 1000;
   private timer: number = -1;
@@ -42,6 +51,7 @@ class QueryShuttleFlight {
 export class QuerySession {
   static readonly shuttleCacheLifetimeMs: number = 5 * 60 * 1000;
   readonly campusServices: CampusServicesSession = new CampusServicesSession();
+  readonly serviceFilters: CampusServiceFilters = new CampusServiceFilters();
 
   @Trace selectedTabRawValue: string = QueryPageTab.shuttle;
   @Trace eventFilterRawValue: string = ImportantEventFilter.all;

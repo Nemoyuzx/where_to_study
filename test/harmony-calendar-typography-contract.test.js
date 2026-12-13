@@ -12,6 +12,15 @@ const { code } = transformSync(policySource, { loader: 'ts', format: 'esm' })
 const { CalendarTypography } = await import(
   `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`
 )
+const layoutSource = read(`${calendarPath}CalendarLogic.ets`)
+const layoutClass = layoutSource.slice(
+  layoutSource.indexOf('export class TeachingCalendarLogic {'),
+  layoutSource.indexOf('export class CalendarPageTransitionOffsets {'),
+)
+const { code: layoutCode } = transformSync(layoutClass, { loader: 'ts', format: 'esm' })
+const { TeachingCalendarLogic } = await import(
+  `data:text/javascript;base64,${Buffer.from(layoutCode).toString('base64')}`
+)
 const calendarSources = Object.fromEntries([
   'ExpandedTeachingCalendarView',
   'MobileTeachingCalendarView',
@@ -40,7 +49,8 @@ function fontSizeCalls(source) {
 
 function fontSizesFor(source, context) {
   return fontSizeCalls(source).map(({ argument }) => (
-    Function('CalendarTypography', `return (${argument})`).call(context, CalendarTypography)
+    Function('CalendarTypography', 'TeachingCalendarLogic', 'interactive', `return (${argument})`)
+      .call(context, CalendarTypography, TeachingCalendarLogic, context.interactive ?? true)
   ))
 }
 
@@ -84,14 +94,26 @@ test('all calendar layouts apply the PC font minimum independently of window lay
     // reintroduce small labels. Cover every current expanded/week-column branch.
     for (const expanded of [false, true]) {
       for (const showsWeekColumns of [false, true]) {
-        const sizes = fontSizesFor(source, { isPc: true, expanded, showsWeekColumns })
-        sizes.forEach((size, index) => {
-          assert.ok(
-            Number.isFinite(size) && size >= 10,
-            `${name}:${calls[index].line}: PC font ${size}fp is below 10fp ` +
-              `(expanded=${expanded}, showsWeekColumns=${showsWeekColumns})`,
-          )
-        })
+        for (const interactive of [false, true]) {
+          for (const cellHeight of [0, 13, 24, 38, 82]) {
+            const sizes = fontSizesFor(source, {
+              isPc: true,
+              expanded,
+              showsWeekColumns,
+              interactive,
+              // Only the measured viewport input is synthetic. The date-label
+              // height and font-size policy above run from their ArkTS sources.
+              currentMonthCellHeight: () => cellHeight,
+            })
+            sizes.forEach((size, index) => {
+              assert.ok(
+                Number.isFinite(size) && size >= 10,
+                `${name}:${calls[index].line}: PC font ${size}fp is below 10fp ` +
+                  `(expanded=${expanded}, week=${showsWeekColumns}, active=${interactive}, month cell=${cellHeight}vp)`,
+              )
+            })
+          }
+        }
       }
     }
   }
@@ -113,7 +135,8 @@ test('reported all-day, year, slot and course labels retain their non-PC font re
     ['MobileTeachingCalendarView', 'dateStripButton', {}, [11, 11, 8]],
     // The additional overflow +N label preserves the 9.5fp mobile size and
     // must pass through the same PC minimum as the existing all-day labels.
-    ['MobileTeachingCalendarView', 'weekAllDayItems', {}, [11, 9.5, 9.5]],
+    ['MobileTeachingCalendarView', 'fullWeekAllDayItems', {}, [11, 9.5, 9.5]],
+    ['MobileTeachingCalendarView', 'compactWeekAllDayItems', {}, [11, 9.5]],
     ['MobileTeachingCalendarView', 'miniMonth', {}, [17, 8]],
     ['MobileTeachingCalendarView', 'yearDayButton', {}, [8]],
   ]

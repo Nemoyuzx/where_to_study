@@ -1155,20 +1155,45 @@ pub fn filter_important_events(
     filter: &ImportantEventFilter,
     now: DateTime<Utc>,
 ) -> Vec<ImportantEventItem> {
-    let favorite_ids: HashSet<String> = favorites.iter().map(favorite_key).collect();
+    let favorite_ids: Option<HashSet<String>> = filter
+        .favorites_only
+        .then(|| favorites.iter().map(favorite_key).collect());
     let query = filter.query.trim().to_lowercase();
     let mut filtered: Vec<ImportantEventItem> = items
         .iter()
         .filter(|item| {
+            let source_matches = match filter.source {
+                ImportantEventSourceFilter::All => true,
+                ImportantEventSourceFilter::Public => item.source_type == "contest_ddl",
+                ImportantEventSourceFilter::School => item.source_type == "school_notice",
+            };
             if item.archived
                 || !IMPORTANT_EVENT_TYPES.contains(&item.event_type.as_str())
                 || !matches!(item.source_type.as_str(), "contest_ddl" | "school_notice")
+                || !source_matches
+                || filter
+                    .event_type
+                    .as_deref()
+                    .is_some_and(|event_type| item.event_type != event_type)
+                || filter
+                    .category
+                    .as_deref()
+                    .is_some_and(|category| !item.categories.iter().any(|value| value == category))
+                || favorite_ids
+                    .as_ref()
+                    .is_some_and(|ids| !ids.contains(&favorite_key(item)))
             {
                 return false;
             }
             let Ok(deadline) = DateTime::parse_from_rfc3339(&item.primary_deadline) else {
                 return false;
             };
+            if !filter.include_ended && deadline.with_timezone(&Utc) < now {
+                return false;
+            }
+            if query.is_empty() {
+                return true;
+            }
             let haystack = [
                 Some(item.name.as_str()),
                 item.organizer.as_deref(),
@@ -1190,22 +1215,7 @@ pub fn filter_important_events(
             .collect::<Vec<_>>()
             .join(" ")
             .to_lowercase();
-            (query.is_empty() || haystack.contains(&query))
-                && filter
-                    .event_type
-                    .as_deref()
-                    .is_none_or(|event_type| item.event_type == event_type)
-                && filter
-                    .category
-                    .as_deref()
-                    .is_none_or(|category| item.categories.iter().any(|value| value == category))
-                && match filter.source {
-                    ImportantEventSourceFilter::All => true,
-                    ImportantEventSourceFilter::Public => item.source_type == "contest_ddl",
-                    ImportantEventSourceFilter::School => item.source_type == "school_notice",
-                }
-                && (filter.include_ended || deadline.with_timezone(&Utc) >= now)
-                && (!filter.favorites_only || favorite_ids.contains(&favorite_key(item)))
+            haystack.contains(&query)
         })
         .cloned()
         .collect();
@@ -1628,6 +1638,44 @@ mod tests {
             favorites_only: false,
         };
         assert_eq!(filter_important_events(&items, &[], &filter, now).len(), 1);
+    }
+
+    #[test]
+    fn event_filter_preserves_phrase_matching_and_source_scoped_favorites() {
+        let (mut items, _) = parse_contest_events(&contest_fixture()).unwrap();
+        let now = "2026-08-31T12:00:00+08:00"
+            .parse::<DateTime<Utc>>()
+            .unwrap();
+        let mut item = items.remove(0);
+        item.name = "Énergie".to_string();
+        item.organizer = Some("Robotics Lab".into());
+        item.primary_deadline = "2026-08-31T04:00:00Z".into();
+        let mut invalid = item.clone();
+        invalid.id = "invalid-date".into();
+        invalid.primary_deadline = "deadline pending".into();
+        let mut other_source = item.clone();
+        other_source.source_type = "school_notice".into();
+        let mut archived = item.clone();
+        archived.id = "archived".into();
+        archived.archived = true;
+        let favorites = vec![other_source.clone(), invalid.clone(), archived.clone()];
+        let items = vec![item, other_source.clone(), invalid, archived];
+        let mut filter = ImportantEventFilter {
+            query: "  ÉNERGIE ROBOTICS  ".into(),
+            favorites_only: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            filter_important_events(&items, &favorites, &filter, now),
+            [other_source.clone()]
+        );
+        filter.include_ended = true;
+        assert_eq!(
+            filter_important_events(&items, &favorites, &filter, now),
+            [other_source]
+        );
+        filter.source = ImportantEventSourceFilter::Public;
+        assert!(filter_important_events(&items, &favorites, &filter, now).is_empty());
     }
 
     #[test]

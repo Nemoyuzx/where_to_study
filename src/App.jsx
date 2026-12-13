@@ -81,6 +81,7 @@ import {
   courseTimeBounds,
   courseTimeLabel,
   academicTimelineHours,
+  createScheduleLookup,
   dateFromString,
   deadlinePreheatPlan,
   DEFAULT_SETTINGS,
@@ -93,7 +94,7 @@ import {
   formatShortDate,
   formatTeachingWeek,
   favoriteDeadlineKey,
-  favoriteDeadlinesForDate,
+  indexFavoriteDeadlinesByDate,
   expandedMonthGridMetrics,
   getCampusClassrooms,
   getWeekState,
@@ -1259,15 +1260,20 @@ function formatUiCalendarTitle(dateString, view, language) {
   }).format(date)
 }
 
+const courseDateFormatters = new Map()
+
 function formatUiCourseDate(dateString, language) {
   if (language === 'zh-Hans') return formatCourseDate(dateString)
-  return new Intl.DateTimeFormat(uiDateLocale(language), {
-    calendar: 'gregory',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    weekday: 'long',
-  }).format(dateFromString(dateString))
+  const locale = uiDateLocale(language)
+  let formatter = courseDateFormatters.get(locale)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      calendar: 'gregory', timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric', weekday: 'long',
+    })
+    courseDateFormatters.set(locale, formatter)
+  }
+  const date = dateFromString(dateString)
+  return formatter.format(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
 }
 
 function formatUiTeachingWeek(weekNumber, language) {
@@ -2449,6 +2455,7 @@ function App() {
   const slotMeta = metadata.slots?.length ? metadata.slots : FALLBACK_SLOTS
   const courses = useMemo(() => (schedule ? schedule.courses : []), [schedule])
   const activeTermStartDate = schedule?.term_start_date || settings.termStartDate
+  const scheduleLookup = useMemo(() => createScheduleLookup(courses, activeTermStartDate), [courses, activeTermStartDate])
   const calendarDayMap = useMemo(
     () => buildCalendarDayMap(calendarHolidayItems),
     [calendarHolidayItems],
@@ -2468,6 +2475,7 @@ function App() {
     () => new Set(favoriteDeadlines.map((item) => favoriteDeadlineKey(item))),
     [favoriteDeadlines],
   )
+  const favoritesByDate = useMemo(() => indexFavoriteDeadlinesByDate(favoriteDeadlines), [favoriteDeadlines])
   const isFavoriteDeadline = (item) => favoriteDeadlineKeys.has(favoriteDeadlineKey(item))
   const toggleFavoriteDeadline = (item) => {
     setFavoriteDeadlines((current) => {
@@ -2487,73 +2495,71 @@ function App() {
       ;(customDeadlinesByDate[dateString]?.items || [])
         .forEach((item) => merged.set(favoriteDeadlineKey(item), item))
     }
-    favoriteDeadlinesForDate(favoriteDeadlines, dateString)
-      .forEach((item) => merged.set(favoriteDeadlineKey(item), item))
+    for (const item of favoritesByDate.get(dateString) || []) merged.set(favoriteDeadlineKey(item), item)
     return [...merged.values()].sort((left, right) => (
       left.primary_deadline.localeCompare(right.primary_deadline)
         || left.name.localeCompare(right.name)
     ))
   }
-  const supplementalEntriesFor = (dateString) => [
-    ...(assignmentsByDate[dateString]?.items || []).map((item) => ({
+  const supplementalEntriesFor = (dateString) => {
+    const assignments = (assignmentsByDate[dateString]?.items || []).map((item) => ({
       key: `assignment-${courseActivityKey(item)}`,
       type: 'assignment',
       label: item.title,
       subtitle: item.course_name || '',
       time: deadlineClock(item.deadline, t('时间待定')),
       assignmentItem: item,
-    })),
-    ...enabledDeadlineItemsFor(dateString)
-      .filter((item) => item.source_type === 'school_notice')
-      .map((item) => ({
-        key: `school-notice-${item.id}-${item.primary_deadline}`,
-        type: 'school-notice',
-        label: item.name,
-        subtitle: item.organizer || '',
-        time: publicDeadlineClock(item.primary_deadline, t('时间待定')),
-        url: item.official_url || '',
-        deadlineItem: item,
-        favorite: isFavoriteDeadline(item),
-      })),
-    ...enabledDeadlineItemsFor(dateString)
-      .filter((item) => item.source_type !== 'school_notice')
-      .map((item) => ({
-        key: `${calendarDeadlineVisualKind(item)}-${item.id}-${item.primary_deadline}`,
+    }))
+    const schoolNotices = []
+    const otherDeadlines = []
+    for (const item of enabledDeadlineItemsFor(dateString)) {
+      const schoolNotice = item.source_type === 'school_notice'
+      const entry = {
         type: calendarDeadlineVisualKind(item),
-        deadlineType: item.event_type,
+        ...(schoolNotice ? {} : { deadlineType: item.event_type }),
         label: item.name,
         subtitle: item.organizer || '',
         time: publicDeadlineClock(item.primary_deadline, t('时间待定')),
         url: item.official_url || '',
         deadlineItem: item,
         favorite: isFavoriteDeadline(item),
-      })),
-  ]
-  const allDayEntriesFor = (dateString) => [
-    ...calendarItemsFor(dateString).map((item) => ({
-      key: `calendar-${item.type}-${item.name}`,
-      type: item.type,
-      label: `${t(item.type === 'holiday' ? '休' : '班')} ${item.name}`,
-      subtitle: '',
-      time: '',
-    })),
-    ...supplementalEntriesFor(dateString),
-    ...getWeekState(courses, activeTermStartDate, dateString).dayCourses
-      .filter(course => course.event_kind === 'exam' && !courseTimeBounds(course, slotMeta).timed)
-      .map(course => ({ key: `exam-${course.id}`, type: 'exam', label: course.name,
-        subtitle: [course.room, course.time_range].filter(Boolean).join(' · '), time: t('时间待定') })),
-  ]
+      }
+      const destination = schoolNotice ? schoolNotices : otherDeadlines
+      destination.push({ key: `${entry.type}-${item.id}-${item.primary_deadline}`, ...entry })
+    }
+    return [...assignments, ...schoolNotices, ...otherDeadlines]
+  }
+  const allDayEntriesByDate = new Map()
+  const allDayEntriesFor = (dateString) => {
+    if (!allDayEntriesByDate.has(dateString)) {
+      allDayEntriesByDate.set(dateString, [
+        ...calendarItemsFor(dateString).map((item) => ({
+          key: `calendar-${item.type}-${item.name}`,
+          type: item.type,
+          label: `${t(item.type === 'holiday' ? '休' : '班')} ${item.name}`,
+          subtitle: '',
+          time: '',
+        })),
+        ...supplementalEntriesFor(dateString),
+        ...calendarStateFor(dateString).dayCourses
+          .filter(course => course.event_kind === 'exam' && !courseTimeBounds(course, slotMeta).timed)
+          .map(course => ({ key: `exam-${course.id}`, type: 'exam', label: course.name,
+            subtitle: [course.room, course.time_range].filter(Boolean).join(' · '), time: t('时间待定') })),
+      ])
+    }
+    return allDayEntriesByDate.get(dateString)
+  }
   const plannerWeekState = useMemo(
-    () => getWeekState(courses, activeTermStartDate, roomDate),
-    [courses, activeTermStartDate, roomDate],
+    () => scheduleLookup.stateFor(roomDate),
+    [scheduleLookup, roomDate],
   )
   const classrooms = useMemo(
     () => classroomsCache?.target_date === todayDate ? getCampusClassrooms(classroomsCache, queryCampusId) : null,
     [classroomsCache, queryCampusId, todayDate],
   )
   const calendarWeekState = useMemo(
-    () => getWeekState(courses, activeTermStartDate, calendarDate),
-    [courses, activeTermStartDate, calendarDate],
+    () => scheduleLookup.stateFor(calendarDate),
+    [scheduleLookup, calendarDate],
   )
   const busySlots = useMemo(
     () => (usePersonalSchedule ? plannerWeekState.busySlots : []),
@@ -2602,6 +2608,10 @@ function App() {
     if (calendarView === 'month') return buildMonthDays(calendarDate)
     return []
   }, [calendarDate, calendarView])
+  const calendarDayStates = useMemo(() => new Map(visibleCalendarDays.map(date => [
+    date, date === calendarDate ? calendarWeekState : scheduleLookup.stateFor(date),
+  ])), [calendarDate, calendarWeekState, scheduleLookup, visibleCalendarDays])
+  const calendarStateFor = (date) => calendarDayStates.get(date) || scheduleLookup.stateFor(date)
   const deadlineMomentGroups=useMemo(()=>courseDeadlineMomentGroups(sharedCourseData),[sharedCourseData.assignments,sharedCourseData.qm])
   const visibleDeadlineMoments=useMemo(()=>deadlineMomentGroups.filter(group=>visibleCalendarDays.includes(group.date)),[deadlineMomentGroups,visibleCalendarDays])
   const selectedDeadlineGroup=useMemo(()=>{
@@ -2614,15 +2624,16 @@ function App() {
   const timelineHours=useMemo(()=>timelineForDeadlineMoments(courseTimelineHours,visibleDeadlineMoments),[courseTimelineHours,visibleDeadlineMoments])
   const calendarHours = useMemo(() => Array.from({ length: timelineHours.end - timelineHours.start + 1 }, (_, i) => timelineHours.start + i), [timelineHours])
   const calendarSlotBoundaryMinutes = useMemo(() => nonHourlyCourseBoundaryMinutes(slotMeta, timelineHours.start * 60, timelineHours.end * 60), [slotMeta, timelineHours])
+  const calendarYear = dateFromString(calendarDate).getFullYear()
   const calendarYearMonths = useMemo(() => {
-    const year = dateFromString(calendarDate).getFullYear()
+    if (calendarView !== 'year') return []
+    const formatter = new Intl.DateTimeFormat(uiDateLocale(uiLanguage), { month: 'long', calendar: 'gregory' })
     return Array.from({ length: 12 }, (_, monthIndex) => ({
       monthIndex,
-      label: new Intl.DateTimeFormat(uiDateLocale(uiLanguage), {month:'long',calendar:'gregory'})
-        .format(new Date(year, monthIndex, 1)),
-      days: buildMiniMonthDays(year, monthIndex),
+      label: formatter.format(new Date(calendarYear, monthIndex, 1)),
+      days: buildMiniMonthDays(calendarYear, monthIndex),
     }))
-  }, [calendarDate, uiLanguage])
+  }, [calendarView, calendarYear, uiLanguage])
   const calendarDetailCourse = calendarWeekState.dayCourses[0] || null
   const calendarHeaderTitle = formatUiCalendarTitle(calendarDate, calendarView, uiLanguage)
   const calendarWeekContext = [
@@ -2632,15 +2643,14 @@ function App() {
   // Use the same merged entry path as the rendered all-day cells so a custom
   // item or a locally persisted favorite can create the row even when every
   // corresponding remote-source switch is off.
-  const visibleAllDayItems = visibleCalendarDays.reduce(
-    (count, dateString) => count + allDayEntriesFor(dateString).length,
-    0,
-  )
+  const visibleAllDayItems = visibleCalendarDays.reduce((count, dateString) => (
+    calendarView === 'day' || calendarView === 'week' ? count + allDayEntriesFor(dateString).length : count
+  ), 0)
   const calendarPopoverState = useMemo(() => (
     calendarPopover
-      ? getWeekState(courses, activeTermStartDate, calendarPopover.date)
+      ? scheduleLookup.stateFor(calendarPopover.date)
       : null
-  ), [activeTermStartDate, calendarPopover, courses])
+  ), [calendarPopover, scheduleLookup])
   const currentTimeLine = useMemo(() => {
     // Show the time line when today is visible: day view always, week view
     // when the current week includes today (matches the native clients).
@@ -4521,7 +4531,7 @@ function App() {
                     <div className="time-corner" style={{ gridColumn: '1 / span 2', gridRow: 1 }} />
                     {visibleCalendarDays.map((dateString, dayIndex) => {
                       const date = dateFromString(dateString)
-                      const dayState = getWeekState(courses, activeTermStartDate, dateString)
+                      const dayState = calendarStateFor(dateString)
                       return (
                         <button
                           key={`head-${dateString}`}
@@ -4647,7 +4657,7 @@ function App() {
                       })}
                     </div>
                     {visibleCalendarDays.map((dateString, dayIndex) => {
-                      const dayState = getWeekState(courses, activeTermStartDate, dateString)
+                      const dayState = calendarStateFor(dateString)
                       const visibleStart = timelineHours.start * 60
                       const visibleEnd = timelineHours.end * 60
                       const visibleRange = visibleEnd - visibleStart
@@ -4767,7 +4777,7 @@ function App() {
                       {visibleCalendarDays.map((dateString) => {
                         const date = dateFromString(dateString)
                         const currentMonth = date.getMonth() === dateFromString(calendarDate).getMonth()
-                        const dayState = getWeekState(courses, activeTermStartDate, dateString)
+                        const dayState = calendarStateFor(dateString)
                         const calendarItems = calendarItemsFor(dateString)
                         const supplementalEntries = supplementalEntriesFor(dateString)
                         const [, deadlineBorderSecondary] = calendarDeadlineBorderKinds(supplementalEntries)
@@ -4974,9 +4984,8 @@ function App() {
                         <div className="mini-month-grid">
                           {month.days.map((dateString) => {
                             const date = dateFromString(dateString)
-                            const state = getWeekState(courses, activeTermStartDate, dateString)
                             const currentMonth = date.getMonth() === month.monthIndex
-                            const courseCount = currentMonth ? state.dayCourses.length : 0
+                            const courseCount = currentMonth ? scheduleLookup.courseCountFor(dateString) : 0
                             const courseOpacity = yearCourseOpacity(courseCount)
                             const heatmap = calendarThemePalette && courseCount
                               ? colorThemeHeatmap(calendarThemePalette, courseOpacity) : null

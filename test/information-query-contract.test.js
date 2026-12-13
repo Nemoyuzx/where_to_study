@@ -108,8 +108,8 @@ test('every graphical platform separates courses from the public query destinati
 
   assertOrdered(harmonySections, ['AppSection.planner', 'AppSection.calendar', 'AppSection.courses', 'AppSection.query', 'AppSection.settings'])
   assert.match(harmonyRoot, /currentSection === AppSection\.courses[\s\S]{0,160}?CourseView\(/)
-  assert.match(harmonyRoot, /currentSection === AppSection\.query[\s\S]{0,160}?QueryView\(\{\s*session: this\.querySession,\s*onOpenSettings:\s*\(\) => this\.selectSection\(AppSection\.settings\)\s*\}\)/)
-  assert.ok((harmonyRoot.match(/QueryView\(\{\s*session: this\.querySession,\s*onOpenSettings:\s*\(\) => this\.selectSection\(AppSection\.settings\)\s*\}\)/g) || []).length >= 2)
+  assert.match(harmonyRoot, /currentSection === AppSection\.query[\s\S]{0,160}?QueryView\(\{\s*phoneContentBottomInset: 0, keyboardVisible: this\.keyboardVisible, session: this\.querySession,\s*onOpenSettings:\s*\(\) => this\.selectSection\(AppSection\.settings\)\s*\}\)/)
+  assert.ok((harmonyRoot.match(/QueryView\(\{\s*phoneContentBottomInset: 0, keyboardVisible: this\.keyboardVisible, session: this\.querySession,\s*onOpenSettings:\s*\(\) => this\.selectSection\(AppSection\.settings\)\s*\}\)/g) || []).length >= 2)
   assert.doesNotMatch(harmonyRoot, /queryVisible|setQueryVisible/)
   assert.doesNotMatch(harmonySettings, /onQueryVisibilityChanged|打开查询/)
   assert.doesNotMatch(harmonyCalendar, /onQueryVisibilityChanged|onQueryRequested/)
@@ -117,7 +117,7 @@ test('every graphical platform separates courses from the public query destinati
   assert.match(harmonyQuery, /QueryPageContract\.tabTitle\(tab\)/)
   assert.match(harmonyQuery, /SymbolGlyph\(QueryPageContract\.tabSymbol\(tab\)\)/)
   assert.match(harmonyQuery, /\.layoutWeight\(1\)/)
-  assert.match(harmonyQuery, /tabPicker\(\)\s*\{\s*this\.tabPickerRow\(this\.iconOnlyTabs\(\)\)/)
+  assert.match(harmonyQuery, /if \(!this\.keyboardVisible\) \{\s*this\.pageHeader\(\)\s*\}\s*this\.tabPickerRow\(this\.tabStyle\(\)\)/)
   assert.match(harmonyLogic, /'班车查询'/)
   assert.match(harmonyLogic, /'重要事件'/)
   assert.match(harmonyLogic, /tabs:\s*QueryPageTab\[\]\s*=\s*\[QueryPageTab\.shuttle,\s*QueryPageTab\.events,\s*QueryPageTab\.services\]/)
@@ -188,7 +188,7 @@ test('all graphical clients incrementally render important events without paging
   assert.doesNotMatch(androidQuery, /text = "加载更多"/)
 
   assert.match(harmonyLogic, /static readonly pageSize: number = 20/)
-  assert.match(harmonyQuery, /List\(\{ space: 9, scroller: this\.eventScroller \}\)/)
+  assert.match(harmonyQuery, /List\(\{ space: 9, scroller: this\.eventScroller,\s*initialIndex: Math\.min\(this\.session\.eventFirstVisibleIndex, this\.visibleEvents\(\)\.length\) \}\)/)
   assert.match(harmonyQuery, /\.onScrollIndex[\s\S]*this\.appendEventPage\(end\)/)
 
   for (const source of [queryHub, appleQuery, androidQuery, harmonyQuery]) {

@@ -105,6 +105,7 @@ export struct MobileTeachingCalendarView {
   @Local monthDragging: boolean = false;
   @Local monthDetailsScrollEnabled: boolean = false;
   @Local courseSectionExpanded: boolean = true;
+  private courseSectionChangedByUser: boolean = false;
   @Local calendarDataRevision: number = 0;
   private courseMotionGeneration: number = 0;
   private courseMotionInFlight: boolean = false;
@@ -269,6 +270,7 @@ export struct MobileTeachingCalendarView {
   }
 
   private toggleCourseSection(): void {
+    this.courseSectionChangedByUser = true;
     const expanded: boolean = !this.courseSectionExpanded;
     const generation: number = ++this.courseMotionGeneration;
     this.courseMotionInFlight = true;
@@ -484,6 +486,7 @@ export struct MobileTeachingCalendarView {
           if (next !== null) {
             this.runPageTransition(next);
           } else if (request.mode === CalendarMode.month) {
+            this.reconcileMonthDetailsDetent();
             this.resetMonthDetailsScroll();
           }
         }, 16);
@@ -571,8 +574,8 @@ export struct MobileTeachingCalendarView {
     this.monthGestureAxis = null;
     this.monthGestureRoutedToDetails = false;
     this.monthDragStartPosition = this.monthSheetPosition;
-    const expanded: number = this.contentAreaMeasured ? this.expandedMonthCellHeight() : 0;
-    const compact: number = Math.min(TeachingCalendarLogic.monthCollapsedCellHeight, expanded);
+    const expanded: number = this.contentAreaMeasured ? this.laidOutExpandedMonthCellHeight(true) : 0;
+    const compact: number = this.contentAreaMeasured ? this.collapsedMonthCellHeight(true) : 0;
     this.monthExpandedTravel = 6 * (expanded - compact);
     this.monthWeekTravel = 5 * compact;
     this.monthScrollEnableRevision++;
@@ -582,8 +585,11 @@ export struct MobileTeachingCalendarView {
       this.monthDetailsAtTopAtGestureStart = true;
       return;
     }
-    const offset: OffsetResult = this.monthDetailsScroller.currentOffset();
-    this.monthDetailsAtTopAtGestureStart = offset.yOffset <= 1;
+    try {
+      this.monthDetailsAtTopAtGestureStart = this.monthDetailsScroller.currentOffset().yOffset <= 1;
+    } catch (e) {
+      this.monthDetailsAtTopAtGestureStart = true;
+    }
   }
 
   private updateMonthGesture(offsetX: number, offsetY: number): void {
@@ -593,6 +599,11 @@ export struct MobileTeachingCalendarView {
     if (this.monthGestureAxis === null) {
       const axis: CalendarGestureAxis | null = TeachingCalendarLogic.gestureAxis(offsetX, offsetY);
       if (axis === null) {
+        return;
+      }
+      if (axis === CalendarGestureAxis.vertical && this.monthDragStartPosition <= 0.01 &&
+        this.monthGridNeedsScroll(true)) {
+        this.monthGestureRoutedToDetails = true;
         return;
       }
       if (axis === CalendarGestureAxis.vertical && !TeachingCalendarLogic.monthSheetOwnsGesture(
@@ -624,8 +635,9 @@ export struct MobileTeachingCalendarView {
       return;
     }
     if (this.monthDragging) {
-      const target: number = TeachingCalendarLogic.settledMonthSheetPosition(
-        this.monthSheetPosition, velocityY);
+      const target: number = TeachingCalendarLogic.resolvedMonthDetent(
+        TeachingCalendarLogic.settledMonthSheetPosition(this.monthSheetPosition, velocityY),
+        this.monthDragStartPosition, this.hasMonthDetailsDetent());
       this.resetMonthGestureRouting();
       this.settleMonthSheet(target);
       return;
@@ -646,6 +658,14 @@ export struct MobileTeachingCalendarView {
     this.monthDragging = false;
     this.monthGestureAxis = null;
     this.monthGestureRoutedToDetails = false;
+  }
+
+  private reconcileMonthDetailsDetent(): void {
+    if (this.contentAreaMeasured && this.mode() === CalendarMode.month && !this.monthDragging &&
+      !this.pageAnimating && this.monthSheetPosition === TeachingCalendarLogic.monthSheetDetailsPosition &&
+      !this.hasMonthDetailsDetent()) {
+      this.settleMonthSheet(TeachingCalendarLogic.monthSheetWeekPosition, false);
+    }
   }
 
   private settleMonthSheet(position: number, haptic: boolean = true): void {
@@ -728,10 +748,21 @@ export struct MobileTeachingCalendarView {
         .width('100%')
         .clip(true)
         .onAreaChange((oldArea: Area, newArea: Area) => {
+          const gridResized: boolean = this.contentAreaMeasured &&
+            (this.contentWidth !== Number(newArea.width) || this.contentHeight !== Number(newArea.height));
           this.contentWidth = Number(newArea.width);
           this.contentHeight = Number(newArea.height);
           this.contentGlobalTop = Number(newArea.globalPosition.y);
           this.contentAreaMeasured = this.contentHeight > 0;
+          if (gridResized && this.monthDragging) {
+            const restored: number = Math.round(this.monthDragStartPosition);
+            const target: number = restored === TeachingCalendarLogic.monthSheetDetailsPosition &&
+              !this.hasMonthDetailsDetent() ? TeachingCalendarLogic.monthSheetWeekPosition : restored;
+            this.resetMonthGestureRouting();
+            this.monthGestureRoutedToDetails = true;
+            this.settleMonthSheet(target, false);
+          }
+          this.reconcileMonthDetailsDetent();
         })
       }
       .width('100%')
@@ -755,6 +786,9 @@ export struct MobileTeachingCalendarView {
       this.rootHeight = Number(newArea.height);
       this.rootGlobalX = Number(newArea.globalPosition.x);
       this.rootGlobalY = Number(newArea.globalPosition.y);
+      if (!this.courseSectionChangedByUser) {
+        this.courseSectionExpanded = TeachingCalendarLogic.defaultCourseSummaryExpanded(this.rootWidth, this.rootHeight);
+      }
     })
   }
 
@@ -784,12 +818,53 @@ export struct MobileTeachingCalendarView {
   @Builder
   compactHeader() {
     Column({ space: 0 }) {
-      Row({ space: 0 }) {
-        Text(this.periodTitle())
+      if (this.inlineCalendarHeader()) {
+        Row({ space: 4 }) {
+          Column() { this.periodControls() }.layoutWeight(1)
+          Column() { this.calendarModeStrip() }.width(152)
+        }
+        .width('100%')
+        .padding({ right: 8 })
+        .alignItems(VerticalAlign.Center)
+      } else {
+        this.periodControls()
+        this.calendarModeStrip()
+      }
+
+      // 日期条跟随动画目标模式，而不是等 session.modeRawValue 在页面动画
+      // 结束后才提交，避免周 -> 月时月页已经出现但周日期条仍滞留。
+      if (TeachingCalendarLogic.showsCompactDateStrip(this.indicatorMode())) {
+        Column() {
+          this.weekDateStrip()
+        }
+        .padding({ top: this.inlineCalendarHeader() ? 2 : 6 })
+      }
+    }
+    .width('100%')
+    .backgroundColor(AppTheme.surface())
+  }
+
+  private inlineCalendarHeader(): boolean {
+    return TeachingCalendarLogic.usesInlineCalendarHeader(this.rootWidth, this.rootHeight);
+  }
+
+  private dateStripHeight(): number {
+    return this.inlineCalendarHeader() ? 40 : 56;
+  }
+
+  @Builder
+  periodControls() {
+    Row({ space: 0 }) {
+        Text(this.visiblePeriodTitle())
           .fontSize(19)
+          .minFontSize(14)
+          .maxFontSize(19)
+          .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST)
           .fontWeight(FontWeight.Bold)
           .fontColor(AppTheme.text())
           .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .accessibilityText(this.periodTitle())
           .layoutWeight(1)
           .height(36)
           .onClick(() => {
@@ -837,20 +912,28 @@ export struct MobileTeachingCalendarView {
           .onClick(() => {
             this.showingActions = true;
           })
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center)
-      .padding({ left: 16, right: 12, top: 5, bottom: 5 })
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+    .padding(this.inlineCalendarHeader() ? { left: 8, right: 0, top: 0, bottom: 0 } :
+      { left: 16, right: 12, top: 5, bottom: 5 })
+  }
 
-      Row() {
+  @Builder
+  calendarModeStrip() {
+    Row() {
         ForEach(CalendarModeInfo.all, (item: CalendarMode) => {
           Text(this.model.text(item))
             .fontSize(14)
+            .minFontSize(10)
+            .maxFontSize(14)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
             .fontWeight(this.indicatorMode() === item ? FontWeight.Medium : FontWeight.Regular)
             .fontColor(AppTheme.text())
             .textAlign(TextAlign.Center)
             .layoutWeight(1)
-            .height(32)
+            .height(this.inlineCalendarHeader() ? 26 : 32)
             .backgroundColor(this.indicatorMode() === item ?
               AppTheme.segmentedSelection() : Color.Transparent)
             .borderRadius(6)
@@ -860,25 +943,13 @@ export struct MobileTeachingCalendarView {
               this.animateMode(item);
             })
         }, (item: CalendarMode) => 'mode.' + item)
-      }
-      .width('100%')
-      .height(38)
-      .padding(3)
-      .margin({ left: 12, right: 12, top: 4 })
-      .borderRadius(10)
-      .backgroundColor(AppTheme.surfaceVariant())
-
-      // 日期条跟随动画目标模式，而不是等 session.modeRawValue 在页面动画
-      // 结束后才提交，避免周 -> 月时月页已经出现但周日期条仍滞留。
-      if (TeachingCalendarLogic.showsCompactDateStrip(this.indicatorMode())) {
-        Column() {
-          this.weekDateStrip()
-        }
-        .padding({ top: 6 })
-      }
     }
     .width('100%')
-    .backgroundColor(AppTheme.surface())
+    .height(this.inlineCalendarHeader() ? 32 : 38)
+    .padding(3)
+    .margin(this.inlineCalendarHeader() ? { left: 0, right: 0, top: 0 } : { left: 12, right: 12, top: 4 })
+    .borderRadius(10)
+    .backgroundColor(AppTheme.surfaceVariant())
   }
 
   @Builder
@@ -892,16 +963,21 @@ export struct MobileTeachingCalendarView {
             .fontSize(CalendarTypography.fontSize(9.5, this.isPc))
             .fontWeight(FontWeight.Medium)
             .fontColor(AppTheme.secondaryText())
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
           Text((this.isEnglish() ? 'Teach ' : this.model.resolvedLanguage() === AppLanguage.simplifiedChinese ?
             '教学 ' : this.model.text('教学') + ' ') +
             (this.model.weekNumberOn(this.selectedDate()) === null ? '—' :
               (this.model.weekNumberOn(this.selectedDate()) as number).toString()))
             .fontSize(CalendarTypography.fontSize(9.5, this.isPc))
             .fontColor(AppTheme.secondaryText())
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
         .width(MobileCalendarTimelineLayout.axisWidth)
-        .height(56)
+        .height(this.dateStripHeight())
         .justifyContent(FlexAlign.Center)
+        .id('calendar.mobile.week-metadata')
       }
       ForEach(this.weekDates(), (day: DateParts) => {
         this.dateStripButton(day)
@@ -919,9 +995,11 @@ export struct MobileTeachingCalendarView {
 
   @Builder
   dateStripButton(day: DateParts) {
-    Column({ space: 3 }) {
+    Column({ space: this.inlineCalendarHeader() ? 1 : 3 }) {
       Text(CalendarFormatters.weekdayLabel(day, this.model.resolvedLanguage()))
         .fontSize(11)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
         .fontWeight(day.equals(this.selectedDate()) || day.equals(StrictDates.todayParts()) ?
           FontWeight.Bold : FontWeight.Regular)
         .fontColor(day.equals(this.selectedDate()) ? AppTheme.onPrimary() :
@@ -952,8 +1030,10 @@ export struct MobileTeachingCalendarView {
       .height(this.isPc ? 14 : 8)
     }
     .layoutWeight(1)
-    .height(56)
+    .height(this.dateStripHeight())
     .justifyContent(FlexAlign.Center)
+    .id('calendar.mobile.date-strip.' + StrictDates.formatDateParts(day))
+    .accessibilityText(CalendarFormatters.fullDate(day, this.model.resolvedLanguage()))
     .backgroundColor(day.equals(this.selectedDate()) ? AppTheme.selectedDate() : Color.Transparent)
     .borderRadius(10)
     .border({
@@ -1035,7 +1115,7 @@ export struct MobileTeachingCalendarView {
   // ---------- 时间线（日/周） ----------
 
   @Builder
-  timelineContent(renderMode: CalendarMode, renderDate: DateParts, interactive: boolean) {
+  timelinePrelude(renderMode: CalendarMode, renderDate: DateParts, interactive: boolean) {
     Column({ space: 0 }) {
       this.selectedDateSummary(
         TeachingCalendarLogic.timelineCourseSummaryDate(renderMode, renderDate), interactive)
@@ -1061,33 +1141,71 @@ export struct MobileTeachingCalendarView {
       }
       this.statusArea(true, renderMode, renderDate)
       this.allDayItems(renderMode, renderDate, interactive)
+    }.width('100%')
+  }
+
+  private timelinePreludeScrolls(renderMode: CalendarMode, renderDate: DateParts): boolean {
+    const courseCount: number = this.courseSectionExpanded ?
+      this.coursesOn(TeachingCalendarLogic.timelineCourseSummaryDate(renderMode, renderDate)).length : 0;
+    const allDayHeight: number = this.allDayEntries(renderMode, renderDate).length === 0 ? 0 :
+      (renderMode === CalendarMode.week ?
+        (TeachingCalendarLogic.usesCompactWeekAllDay(this.rootWidth, this.rootHeight) ? 26 : 82) : 46);
+    return TeachingCalendarLogic.timelinePreludeScrolls(
+      this.contentHeight - this.calendarBottomInset(), courseCount,
+      this.statusMessages(renderMode, renderDate).length, allDayHeight);
+  }
+
+  @Builder
+  timelineContent(renderMode: CalendarMode, renderDate: DateParts, interactive: boolean) {
+    Column({ space: 0 }) {
+      if (!this.timelinePreludeScrolls(renderMode, renderDate)) {
+        this.timelinePrelude(renderMode, renderDate, interactive)
+      }
       Scroll(interactive ? this.timelineScroller : this.incomingTimelineScroller) {
         Column() {
-          MobileCalendarTimelineView({
-            days: this.timelineDays(renderMode, renderDate),
-            placements: MobileCalendarTimelineView.placementsFor(
-              this.timelineDays(renderMode, renderDate)),
-            coursework: this.timelineCoursework(renderMode, renderDate),
-            selectedDate: renderDate,
-            showsWeekColumns: renderMode === CalendarMode.week,
-            onSelectDay: (day: DateParts): void => {
-              if (interactive) {
-                this.navigateTo(day);
+          if (this.timelinePreludeScrolls(renderMode, renderDate)) {
+            this.timelinePrelude(renderMode, renderDate, interactive)
+          }
+          Column() {
+            MobileCalendarTimelineView({
+              days: this.timelineDays(renderMode, renderDate),
+              placements: MobileCalendarTimelineView.placementsFor(
+                this.timelineDays(renderMode, renderDate)),
+              coursework: this.timelineCoursework(renderMode, renderDate),
+              selectedDate: renderDate,
+              showsWeekColumns: renderMode === CalendarMode.week,
+              onSelectDay: (day: DateParts): void => {
+                if (interactive) {
+                  this.navigateTo(day);
+                }
+              },
+              onOpenCoursework: (item: CalendarCourseworkItem, day: DateParts): void => {
+                if (!interactive) { return; }
+                if (item.courseID === null || !this.onOpenCourse(item.source, item.courseID)) {
+                  this.presentAllDayDialog(day, renderMode, false);
+                  this.momentDialogItems = [item];
+                }
+              },
+              onMoreCoursework: (items: CalendarCourseworkItem[], day: DateParts): void => {
+                if (interactive) {
+                  this.presentAllDayDialog(day, renderMode, false);
+                  this.momentDialogItems = items;
+                }
               }
-            },
-            onOpenCoursework: (item: CalendarCourseworkItem, day: DateParts): void => {
-              if (!interactive) { return; }
-              if (item.courseID === null || !this.onOpenCourse(item.source, item.courseID)) {
-                this.presentAllDayDialog(day, renderMode, false);
-                this.momentDialogItems = [item];
-              }
-            },
-            onMoreCoursework: (items: CalendarCourseworkItem[], day: DateParts): void => {
-              if (interactive) { this.presentAllDayDialog(day, renderMode, false); this.momentDialogItems = items; }
-            }
-          })
+            })
+          }
+          .width('100%')
+          .id('calendar.mobile.timeline-grid')
+          .gesture(
+            PanGesture({ fingers: 1, direction: PanDirection.Horizontal, distance: 18 })
+              .onActionEnd((event: GestureEvent) => {
+                if (interactive) {
+                  this.handlePeriodSwipe(event.offsetX, event.offsetY, event.velocityX);
+                }
+              })
+          )
           Column()
-            .height(MobileCalendarTimelineLayout.bottomContentInset)
+            .height(this.calendarBottomInset())
         }
         .width('100%')
       }
@@ -1105,14 +1223,6 @@ export struct MobileTeachingCalendarView {
     }
     .width('100%')
     .height('100%')
-    .gesture(
-      PanGesture({ fingers: 1, direction: PanDirection.Horizontal, distance: 18 })
-        .onActionEnd((event: GestureEvent) => {
-          if (interactive) {
-            this.handlePeriodSwipe(event.offsetX, event.offsetY, event.velocityX);
-          }
-        })
-    )
   }
 
   private timelineCoursework(renderMode: CalendarMode, renderDate: DateParts): Map<string, CalendarCourseworkItem[]> {
@@ -1284,33 +1394,81 @@ export struct MobileTeachingCalendarView {
 
   @Builder
   weekAllDayItems(renderDate: DateParts, interactive: boolean) {
-    Scroll() {
-      Row({ space: 0 }) {
-        Text(this.model.text('全天')).fontSize(11).fontWeight(FontWeight.Bold)
-          .fontColor(AppTheme.secondaryText()).width(MobileCalendarTimelineLayout.axisWidth)
-          .height(40).textAlign(TextAlign.Center)
-        ForEach(this.weekDates(renderDate), (day: DateParts) => {
-          Column({ space: 0 }) {
-            ForEach(this.allDayItemsOn(day).slice(0, MobileCalendarTimelineLayout.expandedVisibleAllDayEventCount(
-              this.allDayItemsOn(day).length)), (item: CalendarAllDayItem) => {
-              Text(item.title).fontSize(CalendarTypography.fontSize(9.5, this.isPc))
-                .fontWeight(FontWeight.Bold).fontColor(item.tint).width('100%')
-                .height(26).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                .padding(4).borderRadius(6).backgroundColor(item.fill)
-                .onClick(() => { if (interactive) { this.activateCoursework(day, item, CalendarMode.week); } })
-            }, (item: CalendarAllDayItem) => item.id + AppTheme.colorKey())
-            if (MobileCalendarTimelineLayout.expandedHiddenAllDayEventCount(this.allDayItemsOn(day).length) > 0) {
-              Text('+' + MobileCalendarTimelineLayout.expandedHiddenAllDayEventCount(this.allDayItemsOn(day).length).toString())
-                .fontSize(CalendarTypography.fontSize(9.5, this.isPc)).fontColor(AppTheme.secondaryText()).width('100%').height(26)
-                .textAlign(TextAlign.Center).borderRadius(6).backgroundColor(AppTheme.surfaceVariant())
-                .onClick(() => { if (interactive) { this.presentAllDayDialog(day, CalendarMode.week); } })
-            }
-          }.layoutWeight(1).constraintSize({ minHeight: 40 }).padding(2)
-        }, (day: DateParts) => 'week-all-day.' + StrictDates.formatDateParts(day))
-      }.width('100%').alignItems(VerticalAlign.Top)
-    }.width('100%').constraintSize({ maxHeight: 82, minHeight: 40 })
-      .scrollable(ScrollDirection.Vertical).scrollBar(BarState.Off).backgroundColor(AppTheme.surface())
-      .edgeEffect(EdgeEffect.Fade, { alwaysEnabled: true })
+    if (TeachingCalendarLogic.usesCompactWeekAllDay(this.rootWidth, this.rootHeight)) {
+      this.compactWeekAllDayItems(renderDate, interactive)
+    } else {
+      this.fullWeekAllDayItems(renderDate, interactive)
+    }
+  }
+
+  @Builder
+  compactWeekAllDayItems(renderDate: DateParts, interactive: boolean) {
+    Row({ space: 0 }) {
+      Text(this.model.text('全天')).fontSize(11).fontWeight(FontWeight.Bold)
+        .fontColor(AppTheme.secondaryText()).width(MobileCalendarTimelineLayout.axisWidth)
+        .textAlign(TextAlign.Center)
+      ForEach(this.weekDates(renderDate), (day: DateParts) => {
+        Column() {
+          if (this.allDayItemsOn(day).length > 0) {
+            Text(this.allDayItemsOn(day).length === 1 ? this.allDayItemsOn(day)[0].title :
+              '+' + this.allDayItemsOn(day).length.toString())
+              .fontSize(CalendarTypography.fontSize(9.5, this.isPc))
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.allDayItemsOn(day)[0].tint)
+              .width('100%').height(22)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .textAlign(TextAlign.Center)
+              .padding({ left: 2, right: 2 })
+              .borderRadius(5).backgroundColor(this.allDayItemsOn(day)[0].fill)
+              .accessibilityText(this.weekAllDayLabel(day))
+              .onClick(() => {
+                if (!interactive) { return; }
+                if (this.allDayItemsOn(day).length === 1) {
+                  this.activateCoursework(day, this.allDayItemsOn(day)[0], CalendarMode.week);
+                } else {
+                  this.presentAllDayDialog(day, CalendarMode.week);
+                }
+              })
+          }
+        }.layoutWeight(1).padding(2)
+      }, (day: DateParts) => 'week-all-day-compact.' + StrictDates.formatDateParts(day))
+    }
+    .width('100%')
+    .height(26)
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(AppTheme.surface())
+    .id('calendar.mobile.week-all-day-compact')
+  }
+
+  @Builder
+  fullWeekAllDayItems(renderDate: DateParts, interactive: boolean) {
+    Row({ space: 0 }) {
+      Text(this.model.text('全天')).fontSize(11).fontWeight(FontWeight.Bold)
+        .fontColor(AppTheme.secondaryText()).width(MobileCalendarTimelineLayout.axisWidth)
+        .height(40).textAlign(TextAlign.Center)
+      ForEach(this.weekDates(renderDate), (day: DateParts) => {
+        Column({ space: 0 }) {
+          ForEach(this.allDayItemsOn(day).slice(0, MobileCalendarTimelineLayout.expandedVisibleAllDayEventCount(
+            this.allDayItemsOn(day).length)), (item: CalendarAllDayItem) => {
+            Text(item.title).fontSize(CalendarTypography.fontSize(9.5, this.isPc))
+              .fontWeight(FontWeight.Bold).fontColor(item.tint).width('100%')
+              .height(26).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .padding(4).borderRadius(6).backgroundColor(item.fill)
+              .onClick(() => { if (interactive) { this.activateCoursework(day, item, CalendarMode.week); } })
+          }, (item: CalendarAllDayItem) => item.id + AppTheme.colorKey())
+          if (MobileCalendarTimelineLayout.expandedHiddenAllDayEventCount(this.allDayItemsOn(day).length) > 0) {
+            Text('+' + MobileCalendarTimelineLayout.expandedHiddenAllDayEventCount(this.allDayItemsOn(day).length).toString())
+              .fontSize(CalendarTypography.fontSize(9.5, this.isPc)).fontColor(AppTheme.secondaryText()).width('100%').height(26)
+              .textAlign(TextAlign.Center).borderRadius(6).backgroundColor(AppTheme.surfaceVariant())
+              .onClick(() => { if (interactive) { this.presentAllDayDialog(day, CalendarMode.week); } })
+          }
+        }.layoutWeight(1).constraintSize({ minHeight: 40 }).padding(2)
+      }, (day: DateParts) => 'week-all-day.' + StrictDates.formatDateParts(day))
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Top)
+    .constraintSize({ minHeight: 40 })
+    .backgroundColor(AppTheme.surface())
   }
 
   private weekAllDayLabel(day: DateParts): string {
@@ -1400,41 +1558,37 @@ export struct MobileTeachingCalendarView {
   monthView(renderDate: DateParts, interactive: boolean) {
     Column({ space: 0 }) {
       Column({ space: 0 }) {
-        this.statusArea(false, CalendarMode.month, renderDate)
+        if (!this.usesCompactMonthChrome()) {
+          this.statusArea(false, CalendarMode.month, renderDate)
+        }
         this.monthWeekdayHeader()
       }
       .width('100%')
       .onAreaChange((oldArea: Area, newArea: Area) => {
         if (interactive && this.monthPageIdentity(renderDate) === this.monthPageIdentity(this.selectedDate())) {
           this.monthHeaderHeight = Number(newArea.height);
+          this.reconcileMonthDetailsDetent();
         } else if (!interactive && this.monthPageIdentity(renderDate) === this.monthPageIdentity(this.incomingDate)) {
           this.incomingMonthHeaderHeight = Number(newArea.height);
         }
       })
       Stack({ alignContent: Alignment.TopStart }) {
-        Column({ space: 0 }) {
-          ForEach(this.monthWeeks(renderDate), (week: DateParts[], rowIndex: number) => {
-            Row({ space: 2 }) {
-              ForEach(week, (day: DateParts) => {
-                this.monthDayButton(day, rowIndex, renderDate, interactive)
-              }, (day: DateParts) => 'month-day.' + StrictDates.formatDateParts(day))
-            }
-            .width('100%')
-            .height(this.monthGridRowHeight(renderDate,
-              this.renderedMonthSheetPosition(interactive), interactive))
-          }, (week: DateParts[], rowIndex: number) => 'month-week.' + rowIndex.toString() + '.' +
-            StrictDates.formatDateParts(week[0]))
+        if (this.monthGridNeedsScroll(interactive) && this.renderedMonthSheetPosition(interactive) <= 0.01) {
+          Scroll() {
+            this.monthGrid(renderDate, interactive)
+          }
+          .width('100%')
+          .height('100%')
+          .scrollable(ScrollDirection.Vertical)
+          .scrollBar(BarState.Off)
+          .edgeEffect(EdgeEffect.Fade, { alwaysEnabled: true })
+          .id('calendar.mobile.month-grid-scroll')
+        } else {
+          this.monthGrid(renderDate, interactive)
         }
-        .width('100%')
-        .height(this.monthGridContentHeight(renderDate,
-          this.renderedMonthSheetPosition(interactive), interactive))
-        .translate({ y: this.monthGridTranslationY(this.renderedMonthDate(renderDate, interactive),
-          this.renderedMonthSheetPosition(interactive), interactive) })
-        .id('calendar.mobile.month-grid.' + this.monthPageIdentity(renderDate))
       }
       .width('100%')
-      .height(this.monthGridViewportHeight(renderDate,
-        this.renderedMonthSheetPosition(interactive), interactive))
+      .height(this.monthGridViewportHeight(this.renderedMonthSheetPosition(interactive), interactive))
       .clip(true)
       .id('calendar.mobile.month-grid-viewport.' + this.monthPageIdentity(renderDate))
 
@@ -1443,6 +1597,9 @@ export struct MobileTeachingCalendarView {
         this.monthDetailsScroller : this.incomingMonthDetailsScroller }) {
           ListItem() {
             Column({ space: 10 }) {
+              if (this.usesCompactMonthChrome()) {
+                this.statusArea(false, CalendarMode.month, this.renderedMonthDate(renderDate, interactive))
+              }
               // 仅按日期重建使用 Builder 值参数的课程摘要；原生组件的 @Param
               // 可以原位更新，避免点选日期时销毁并重建整组每日信息卡片。
               ForEach([this.renderedMonthDate(renderDate, interactive)], (day: DateParts) => {
@@ -1461,7 +1618,7 @@ export struct MobileTeachingCalendarView {
         .layoutWeight(1)
         .width('100%')
         .padding({ top: TeachingCalendarLogic.monthDetailsTopGap(
-          this.renderedMonthSheetPosition(interactive), this.monthDetailsAvailableHeight(renderDate, interactive)) })
+          this.renderedMonthSheetPosition(interactive), this.monthDetailsAvailableHeight(interactive)) })
         .visibility(this.renderedMonthSheetPosition(interactive) > 0 ? Visibility.Visible : Visibility.None)
         .opacity(Math.min(this.renderedMonthSheetPosition(interactive), 1))
         .enableScrollInteraction(interactive && this.monthDetailsScrollEnabled)
@@ -1472,7 +1629,7 @@ export struct MobileTeachingCalendarView {
         .clip(true)
         .transition(TransitionEffect.OPACITY.animation({ duration: 140, curve: Curve.EaseOut }))
     }
-    .padding({ left: 0, right: 0, top: 8, bottom: 0 })
+    .padding({ left: 0, right: 0, top: this.monthTopPadding(), bottom: 0 })
     .width('100%')
     .height(this.monthUsableHeight())
     .clip(true)
@@ -1506,6 +1663,27 @@ export struct MobileTeachingCalendarView {
     )
   }
 
+  @Builder
+  monthGrid(renderDate: DateParts, interactive: boolean) {
+    Column({ space: 0 }) {
+      ForEach(this.monthWeeks(renderDate), (week: DateParts[]) => {
+        Row({ space: TeachingCalendarLogic.monthColumnGap }) {
+          ForEach(week, (day: DateParts) => {
+            this.monthDayButton(day, renderDate, interactive)
+          }, (day: DateParts) => 'month-day.' + StrictDates.formatDateParts(day))
+        }
+        .width('100%')
+        .height(this.currentMonthCellHeight(interactive))
+      }, (week: DateParts[], rowIndex: number) => 'month-week.' + rowIndex.toString() + '.' +
+        StrictDates.formatDateParts(week[0]))
+    }
+    .width('100%')
+    .height(TeachingCalendarLogic.monthGridContentHeight(6, this.currentMonthCellHeight(interactive)))
+    .translate({ y: this.monthGridTranslationY(this.renderedMonthDate(renderDate, interactive),
+      this.renderedMonthSheetPosition(interactive), interactive) })
+    .id('calendar.mobile.month-grid.' + this.monthPageIdentity(renderDate))
+  }
+
   private monthWeeks(renderDate: DateParts): DateParts[][] {
     const dates: DateParts[] = this.monthGridDates(new DateParts(
       renderDate.year, renderDate.month, 1));
@@ -1522,7 +1700,7 @@ export struct MobileTeachingCalendarView {
 
   @Builder
   monthWeekdayHeader() {
-    Row({ space: 4 }) {
+    Row({ space: TeachingCalendarLogic.monthColumnGap }) {
       ForEach(CalendarFormatters.weekdayLabels, (label: string) => {
         Text(this.model.text(label))
           .fontSize(12)
@@ -1530,78 +1708,112 @@ export struct MobileTeachingCalendarView {
           .fontColor(AppTheme.secondaryText())
           .textAlign(TextAlign.Center)
           .layoutWeight(1)
-          .height(18)
+          .height(this.usesCompactMonthChrome() ? 16 : 18)
       }, (label: string) => 'month-weekday.' + label)
     }
     .width('100%')
-    .padding({ bottom: 8 })
+    .padding({ bottom: this.usesCompactMonthChrome() ? 2 : 8 })
   }
 
-  private monthNavigationInset(): number {
-    return TeachingCalendarLogic.monthNavigationBottomInset(this.contentGlobalTop,
-      this.contentHeight, this.phoneNavigationGlobalTop, this.phoneNavigationGlobalBottom,
+  private navigationBottomInset(top: number, height: number): number {
+    return TeachingCalendarLogic.navigationBottomInset(top,
+      height, this.phoneNavigationGlobalTop, this.phoneNavigationGlobalBottom,
       this.hasPhoneNavigation, PhoneNavigationLayout.navigationHeightVp +
       PhoneNavigationLayout.minimumBottomClearanceVp + TeachingCalendarLogic.monthNavigationGap);
   }
 
+  private calendarBottomInset(): number {
+    return this.navigationBottomInset(this.contentGlobalTop, this.contentHeight);
+  }
+
+  private safeRootHeight(): number {
+    return Math.max(this.rootHeight - this.navigationBottomInset(this.rootGlobalY, this.rootHeight), 0);
+  }
+
   private monthUsableHeight(): number {
-    return Math.max(this.contentHeight - this.monthNavigationInset(), 0);
+    return Math.max(this.contentHeight - this.calendarBottomInset(), 0);
+  }
+
+  private usesCompactMonthChrome(): boolean {
+    return this.contentAreaMeasured && this.monthUsableHeight() < 240;
+  }
+
+  private monthTopPadding(): number {
+    return this.usesCompactMonthChrome() ? 2 : 8;
+  }
+
+  private monthHandleHeight(): number {
+    return this.usesCompactMonthChrome() ? 20 : 28;
+  }
+
+  private monthGridNeedsScroll(interactive: boolean): boolean {
+    return this.contentAreaMeasured &&
+      TeachingCalendarLogic.monthGridNeedsScroll(this.expandedMonthCellHeight(interactive));
   }
 
   private expandedMonthCellHeight(interactive: boolean = true): number {
     return TeachingCalendarLogic.measuredExpandedMonthCellHeight(this.contentHeight,
-      this.monthNavigationInset(), interactive ? this.monthHeaderHeight : this.incomingMonthHeaderHeight);
+      this.calendarBottomInset(), interactive ? this.monthHeaderHeight : this.incomingMonthHeaderHeight,
+      this.monthTopPadding(), this.monthHandleHeight());
   }
 
-  private monthDetailsAvailableHeight(renderDate: DateParts, interactive: boolean): number {
-    return Math.max(this.monthUsableHeight() - 8 -
-      (interactive ? this.monthHeaderHeight : this.incomingMonthHeaderHeight) - 28 -
-      this.monthGridViewportHeight(renderDate, this.renderedMonthSheetPosition(interactive), interactive), 0);
+  private hasMonthDetailsDetent(): boolean {
+    return !this.contentAreaMeasured ||
+      TeachingCalendarLogic.monthHasRoomForDetailsDetent(this.monthGridAvailableHeight(true),
+        this.collapsedMonthCellHeight(true));
   }
 
-  private monthRowHeight(rowIndex: number, renderDate: DateParts = this.selectedDate(),
-    sheetPosition: number = this.monthSheetPosition, interactive: boolean = true): number {
-    // 当前六行始终同高；monthRowHeight 不使用选中周，平移时才需要计算周索引。
-    return TeachingCalendarLogic.monthRowHeight(sheetPosition, rowIndex,
-      0, this.expandedMonthCellHeight(interactive));
+  private monthDetailsAvailableHeight(interactive: boolean): number {
+    return Math.max(this.monthGridAvailableHeight(interactive) -
+      this.monthGridViewportHeight(this.renderedMonthSheetPosition(interactive), interactive), 0);
   }
 
-  private monthGridRowHeight(renderDate: DateParts,
-    sheetPosition: number = this.monthSheetPosition, interactive: boolean = true): number {
-    return this.monthRowHeight(0, renderDate, sheetPosition, interactive);
+  private monthGridAvailableHeight(interactive: boolean): number {
+    return Math.max(this.monthUsableHeight() - this.monthTopPadding() - this.monthHandleHeight() -
+      (interactive ? this.monthHeaderHeight : this.incomingMonthHeaderHeight), 0);
   }
 
-  private monthGridViewportHeight(renderDate: DateParts,
-    sheetPosition: number = this.monthSheetPosition, interactive: boolean = true): number {
-    return TeachingCalendarLogic.monthGridViewportHeight(sheetPosition, 6,
-      this.monthGridRowHeight(renderDate, sheetPosition, interactive));
+  private laidOutExpandedMonthCellHeight(interactive: boolean): number {
+    return this.monthGridNeedsScroll(interactive) ? TeachingCalendarLogic.scrollableMonthMinimumCellHeight :
+      this.expandedMonthCellHeight(interactive);
   }
 
-  private monthGridContentHeight(renderDate: DateParts,
-    sheetPosition: number = this.monthSheetPosition, interactive: boolean = true): number {
-    return TeachingCalendarLogic.monthGridContentHeight(6,
-      this.monthGridRowHeight(renderDate, sheetPosition, interactive));
+  private collapsedMonthCellHeight(interactive: boolean): number {
+    return TeachingCalendarLogic.measuredCollapsedMonthCellHeight(this.contentWidth,
+      this.monthGridAvailableHeight(interactive), this.laidOutExpandedMonthCellHeight(interactive));
+  }
+
+  private monthGridViewportHeight(sheetPosition: number, interactive: boolean): number {
+    return Math.min(this.monthGridAvailableHeight(interactive), TeachingCalendarLogic.monthGridViewportHeight(
+      sheetPosition, 6, this.currentMonthCellHeight(interactive)));
   }
 
   private monthGridTranslationY(renderDate: DateParts,
     sheetPosition: number = this.monthSheetPosition, interactive: boolean = true): number {
     return TeachingCalendarLogic.monthGridTranslationY(sheetPosition,
       this.selectedMonthWeekIndex(renderDate),
-      this.monthGridRowHeight(renderDate, sheetPosition, interactive));
+      this.currentMonthCellHeight(interactive));
   }
 
   private monthExpansionProgress(sheetPosition: number = this.monthSheetPosition): number {
     return TeachingCalendarLogic.monthCellExpansionProgress(sheetPosition);
   }
 
+  private currentMonthCellHeight(interactive: boolean): number {
+    return TeachingCalendarLogic.monthRowHeight(this.renderedMonthSheetPosition(interactive),
+      this.laidOutExpandedMonthCellHeight(interactive), this.collapsedMonthCellHeight(interactive));
+  }
+
   @Builder
-  monthDayButton(day: DateParts, rowIndex: number, renderDate: DateParts,
+  monthDayButton(day: DateParts, renderDate: DateParts,
     interactive: boolean) {
     Stack({ alignContent: Alignment.Center }) {
       Column({ space: 0 }) {
-        Row({ space: 3 }) {
+        Row({ space: 2 }) {
           Text(day.day.toString())
-            .fontSize(15)
+            .fontSize(CalendarTypography.fontSize(Math.min(15, Math.max(8,
+              TeachingCalendarLogic.monthDateLabelHeight(this.currentMonthCellHeight(interactive)) - 3)), this.isPc))
+            .maxLines(1)
             .fontWeight(day.equals(this.renderedMonthDate(renderDate, interactive)) ?
               FontWeight.Bold : FontWeight.Medium)
             .fontColor(this.monthForeground(day, this.renderedMonthDate(renderDate, interactive)))
@@ -1612,15 +1824,30 @@ export struct MobileTeachingCalendarView {
               .borderRadius(2.5)
               .backgroundColor(AppTheme.nowIndicator())
           }
+          if (this.monthEvents(day).length > 0 && TeachingCalendarLogic.monthUsesInlineMarker(
+            this.currentMonthCellHeight(interactive),
+            this.monthExpansionProgress(this.renderedMonthSheetPosition(interactive)),
+            this.compactMonthMarker(day).length > 0)) {
+            Column()
+              .width(4)
+              .height(4)
+              .borderRadius(2)
+              .backgroundColor(this.monthForeground(day, this.renderedMonthDate(renderDate, interactive)))
+              .id('calendar.mobile.month-inline-marker.' + StrictDates.formatDateParts(day))
+              .accessibilityLevel('no')
+          }
         }
         .width('100%')
-        .height(24)
+        .height(TeachingCalendarLogic.monthDateLabelHeight(this.currentMonthCellHeight(interactive)))
         .justifyContent(FlexAlign.Center)
         .alignItems(VerticalAlign.Center)
-        if (this.monthExpansionProgress(this.renderedMonthSheetPosition(interactive)) > 0.01) {
+        if (TeachingCalendarLogic.monthShowsExpandedRows(this.currentMonthCellHeight(interactive),
+          this.monthExpansionProgress(this.renderedMonthSheetPosition(interactive)))) {
           this.expandedMonthEvents(day, renderDate, interactive)
         }
-        if (this.monthExpansionProgress(this.renderedMonthSheetPosition(interactive)) < 0.99) {
+        if (this.compactMonthMarker(day).length > 0 &&
+          TeachingCalendarLogic.monthShowsCompactMarker(this.currentMonthCellHeight(interactive),
+            this.monthExpansionProgress(this.renderedMonthSheetPosition(interactive)))) {
           Text(this.compactMonthMarker(day))
             .fontSize(CalendarTypography.fontSize(9.5, this.isPc))
             .fontColor(this.monthForeground(day, this.renderedMonthDate(renderDate, interactive)))
@@ -1628,7 +1855,7 @@ export struct MobileTeachingCalendarView {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .textAlign(TextAlign.Center)
             .width('100%')
-            .height(TeachingCalendarLogic.interpolateMonthMetric(12, 0,
+            .height(TeachingCalendarLogic.monthCompactMarkerHeight(this.currentMonthCellHeight(interactive),
               this.monthExpansionProgress(this.renderedMonthSheetPosition(interactive))))
             .opacity(1 - this.monthExpansionProgress(
               this.renderedMonthSheetPosition(interactive)))
@@ -1639,9 +1866,10 @@ export struct MobileTeachingCalendarView {
           this.monthExpansionProgress(this.renderedMonthSheetPosition(interactive))),
         right: TeachingCalendarLogic.interpolateMonthMetric(4, 3,
           this.monthExpansionProgress(this.renderedMonthSheetPosition(interactive))),
-        top: 5,
-        bottom: TeachingCalendarLogic.interpolateMonthMetric(5, 2,
-          this.monthExpansionProgress(this.renderedMonthSheetPosition(interactive)))
+        top: TeachingCalendarLogic.monthCellInset(this.currentMonthCellHeight(interactive), 5),
+        bottom: TeachingCalendarLogic.monthCellInset(this.currentMonthCellHeight(interactive),
+          TeachingCalendarLogic.interpolateMonthMetric(5, 2,
+            this.monthExpansionProgress(this.renderedMonthSheetPosition(interactive))))
       })
       .width('100%')
       .height('100%')
@@ -1652,16 +1880,17 @@ export struct MobileTeachingCalendarView {
         day.equals(this.renderedMonthDate(renderDate, interactive)))
     }
     .layoutWeight(1)
-    .height(this.monthRowHeight(rowIndex, renderDate,
-      this.renderedMonthSheetPosition(interactive), interactive))
+    .height(this.currentMonthCellHeight(interactive))
     .backgroundColor(this.monthBackground(day, this.renderedMonthDate(renderDate, interactive)))
     .borderRadius(10)
     .clip(true)
+    .accessibilityText(CalendarFormatters.fullDate(day, this.model.resolvedLanguage()) +
+      (this.monthEvents(day).length > 0 ? ' · ' + this.monthEvents(day).length.toString() + ' ' + this.model.text('事件') : ''))
     .onClick(() => {
       if (!interactive) {
         return;
       }
-      const target: number = TeachingCalendarLogic.monthDaySelectionTargetPosition();
+      const target: number = TeachingCalendarLogic.monthDaySelectionTargetPosition(this.hasMonthDetailsDetent());
       if (!day.equals(this.renderedMonthDate(renderDate, interactive)) ||
         Math.round(this.monthSheetPosition) !== target) {
         this.performCalendarHaptic();
@@ -1697,38 +1926,37 @@ export struct MobileTeachingCalendarView {
     return result;
   }
 
-  private monthEventCapacity(day: DateParts, renderDate: DateParts,
-    interactive: boolean): number {
+  private monthEventCapacity(interactive: boolean): number {
     const sheetPosition: number = this.renderedMonthSheetPosition(interactive);
-    const height: number = this.monthRowHeight(0, renderDate, sheetPosition, interactive);
+    const height: number = this.currentMonthCellHeight(interactive);
     const available: number = TeachingCalendarLogic.monthEntryAvailableHeight(
       height, this.monthExpansionProgress(sheetPosition));
     return TeachingCalendarLogic.monthEntrySlotCapacity(available);
   }
 
-  private visibleMonthEventCount(day: DateParts, renderDate: DateParts,
-    interactive: boolean): number {
+  private visibleMonthEventCount(day: DateParts, interactive: boolean): number {
     return TeachingCalendarLogic.visibleMonthEntryCount(
-      this.monthEvents(day).length, this.monthEventCapacity(day, renderDate, interactive));
+      this.monthEvents(day).length, this.monthEventCapacity(interactive));
   }
 
-  private hiddenMonthEventCount(day: DateParts, renderDate: DateParts,
-    interactive: boolean): number {
+  private hiddenMonthEventCount(day: DateParts, interactive: boolean): number {
     return TeachingCalendarLogic.hiddenMonthEntryCount(
-      this.monthEvents(day).length, this.monthEventCapacity(day, renderDate, interactive));
+      this.monthEvents(day).length, this.monthEventCapacity(interactive));
   }
 
   @Builder
   expandedMonthEvents(day: DateParts, renderDate: DateParts, interactive: boolean) {
     Column({ space: 1 }) {
       ForEach(this.monthEvents(day).slice(0,
-        this.visibleMonthEventCount(day, renderDate, interactive)),
+        this.visibleMonthEventCount(day, interactive)),
         (event: MonthEvent) => {
           this.monthEventItem(event, day, renderDate, interactive)
         }, (event: MonthEvent) => 'month-event.' + event.id + '.' + event.title + AppTheme.colorKey())
-      if (this.hiddenMonthEventCount(day, renderDate, interactive) > 0) {
-        Text('+' + this.hiddenMonthEventCount(day, renderDate, interactive).toString())
+      if (this.hiddenMonthEventCount(day, interactive) > 0) {
+        Text('+' + this.hiddenMonthEventCount(day, interactive).toString())
           .fontSize(CalendarTypography.fontSize(9.5, this.isPc))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .fontWeight(FontWeight.Medium)
           .fontColor(day.equals(this.renderedMonthDate(renderDate, interactive)) ?
             AppTheme.onPrimary() : AppTheme.text())
@@ -1743,11 +1971,11 @@ export struct MobileTeachingCalendarView {
       }
     .width('100%')
     .height(TeachingCalendarLogic.monthEntryAvailableHeight(
-      this.monthRowHeight(0, renderDate,
-        this.renderedMonthSheetPosition(interactive), interactive),
+      this.currentMonthCellHeight(interactive),
       this.monthExpansionProgress(this.renderedMonthSheetPosition(interactive))))
     .alignItems(HorizontalAlign.Start)
     .opacity(this.monthExpansionProgress(this.renderedMonthSheetPosition(interactive)))
+    .clip(true)
   }
 
   @Builder
@@ -1826,7 +2054,7 @@ export struct MobileTeachingCalendarView {
       }
     }
     .width('100%')
-    .height(28)
+    .height(this.monthHandleHeight())
     .justifyContent(FlexAlign.Center)
     .id('calendar.mobile.month-handle.' + Math.round(
       this.renderedMonthSheetPosition(interactive)).toString())
@@ -1835,7 +2063,7 @@ export struct MobileTeachingCalendarView {
         return;
       }
       const rounded: number = Math.round(this.renderedMonthSheetPosition(interactive));
-      const target: number = TeachingCalendarLogic.monthHandleTargetPosition(rounded);
+      const target: number = TeachingCalendarLogic.monthHandleTargetPosition(rounded, this.hasMonthDetailsDetent());
       this.settleMonthSheet(target);
     })
   }
@@ -1897,7 +2125,7 @@ export struct MobileTeachingCalendarView {
         left: 16,
         right: 16,
         top: 16,
-        bottom: PhoneNavigationLayout.minimumContentBottomInsetVp
+        bottom: Math.max(16, this.calendarBottomInset())
       })
       .width('100%')
       .alignItems(HorizontalAlign.Start)
@@ -2233,17 +2461,17 @@ export struct MobileTeachingCalendarView {
         }
         .scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Fade, { alwaysEnabled: true })
-        .constraintSize({ maxHeight: Math.max(this.rootHeight - 180, 160) })
+        .constraintSize({ maxHeight: Math.max(this.safeRootHeight() - 104, 0) })
         .width('100%')
       }
       .padding(16)
-      .width(Math.min(360, Math.max(this.rootWidth - 32, 240)))
-      .constraintSize({ maxHeight: Math.max(this.rootHeight - 48, 220) })
+      .width(TeachingCalendarLogic.panelLength(this.rootWidth, 360))
+      .constraintSize({ maxHeight: TeachingCalendarLogic.panelLength(this.safeRootHeight(), 540) })
       .borderRadius(12)
       .border({ radius: 12, width: 1, color: AppTheme.border() })
       .backgroundColor(AppTheme.elevated())
       .shadow({ radius: 18, color: '#33000000', offsetX: 0, offsetY: 8 })
-      .position({ x: '50%', y: '50%' })
+      .position({ x: '50%', y: this.safeRootHeight() / 2 })
       .translate({ x: '-50%', y: '-50%' })
       .alignItems(HorizontalAlign.Start)
     }
@@ -2316,13 +2544,13 @@ export struct MobileTeachingCalendarView {
   }
 
   private dayDetailWidth(): number {
-    return Math.min(300, Math.max(this.rootWidth - 32, 220));
+    return TeachingCalendarLogic.panelLength(this.rootWidth, 300);
   }
 
   private dayDetailHeight(day: DateParts): number {
     const contentHeight: number = 310 + this.holidayItemsOn(day).length * 28 +
       Math.max(this.coursesOn(day).length, 1) * 48;
-    return Math.min(Math.max(contentHeight, 190), Math.max(this.rootHeight - 32, 190));
+    return TeachingCalendarLogic.panelLength(this.safeRootHeight(), contentHeight);
   }
 
   private dayDetailX(): number {
@@ -2334,7 +2562,7 @@ export struct MobileTeachingCalendarView {
   private dayDetailY(day: DateParts): number {
     const height: number = this.dayDetailHeight(day);
     const below: number = this.presentedDayAnchorY + 10;
-    if (below + height <= this.rootHeight - 16) {
+    if (below + height <= this.safeRootHeight() - 16) {
       return below;
     }
     return Math.max(this.presentedDayAnchorY - height - 10, 16);
@@ -2536,6 +2764,14 @@ export struct MobileTeachingCalendarView {
     }
     return base + ' · 公历第' + calendarWeek.toString() + '周 · 第' +
       (teachingWeek === null ? '—' : teachingWeek.toString()) + '教学周';
+  }
+
+  private visiblePeriodTitle(): string {
+    if (this.mode() === CalendarMode.week &&
+      (this.inlineCalendarHeader() || TeachingCalendarLogic.usesSingleLineWeekTitle(this.rootWidth))) {
+      return TeachingCalendarLogic.periodTitle(this.selectedDate(), CalendarMode.week, this.model.resolvedLanguage());
+    }
+    return this.periodTitle();
   }
 
   private shanghaiHour(): number {

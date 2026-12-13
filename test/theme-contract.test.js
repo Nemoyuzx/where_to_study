@@ -639,29 +639,42 @@ test('Android and Harmony mobile day-week chrome follows the iOS presentation co
     /if \(usesBottomNavigation\) bottomNavigationContentInsetDp else 0/,
   )
 
-  const harmonyTimelineSection = harmonyMobileCalendarSource.match(
-    /timelineContent\(renderMode:[\s\S]*?private timelineDays/,
+  const harmonyTimelinePrelude = harmonyMobileCalendarSource.match(
+    /timelinePrelude\(renderMode:[\s\S]*?private timelinePreludeScrolls/,
   )?.[0] ?? ''
-  assert.match(harmonyTimelineSection, /timelineCourseSummaryDate\(renderMode, renderDate\)/)
+  assert.match(harmonyTimelinePrelude, /timelineCourseSummaryDate\(renderMode, renderDate\)/)
   assert.match(
-    harmonyTimelineSection,
+    harmonyTimelinePrelude,
     /if \(this\.coursesOn\([\s\S]*this\.selectedDateCourses/,
   )
-  assert.match(harmonyTimelineSection, /\.height\(this\.courseSectionExpanded \?/)
-  assert.match(harmonyTimelineSection, /\.opacity\(this\.courseSectionExpanded \? 1 : 0\)/)
-  assert.match(harmonyTimelineSection, /\.clip\(true\)/)
-  assert.match(harmonyMobileCalendarSource, /courseSummaryViewportHeight/)
-  assert.ok(
-    harmonyTimelineSection.indexOf('this.allDayItems(renderMode, renderDate, interactive)') >
-      harmonyTimelineSection.indexOf('.enabled(this.courseSectionExpanded)'),
+  assert.match(harmonyTimelinePrelude, /\.height\(this\.courseSectionExpanded \?/)
+  assert.match(harmonyTimelinePrelude, /\.opacity\(this\.courseSectionExpanded \? 1 : 0\)/)
+  assert.match(harmonyTimelinePrelude, /\.clip\(true\)/)
+  assert.match(harmonyTimelinePrelude, /courseSummaryViewportHeight/)
+  assert.match(
+    harmonyTimelinePrelude,
+    /\.enabled\(this\.courseSectionExpanded\)\s*\}\s*this\.statusArea\(true, renderMode, renderDate\)\s*this\.allDayItems\(renderMode, renderDate, interactive\)/,
     'Harmony all-day events must remain visible when only the course list is collapsed',
   )
   assert.match(harmonyMobileCalendarSource, /dayAllDayItems\(renderDate:/)
   assert.match(harmonyMobileCalendarSource, /allDayItemsOn\(renderDate\)\.slice\(0, 3\)/)
-  assert.match(
-    harmonyMobileCalendarSource,
-    /weekAllDayItems\(renderDate:[\s\S]*ForEach\(this\.weekDates\(renderDate\)[\s\S]*\.fontSize\(CalendarTypography\.fontSize\(9\.5, this\.isPc\)\)[\s\S]*\.height\(40\)/,
+  const harmonyWeekAllDay = harmonyMobileCalendarSource.match(
+    /weekAllDayItems\(renderDate:[\s\S]*?private weekAllDayLabel/,
+  )?.[0] ?? ''
+  assert.match(harmonyWeekAllDay, /usesCompactWeekAllDay\(this\.rootWidth, this\.rootHeight\)/)
+  assert.match(harmonyWeekAllDay, /this\.compactWeekAllDayItems\(renderDate, interactive\)/)
+  assert.match(harmonyWeekAllDay, /this\.fullWeekAllDayItems\(renderDate, interactive\)/)
+  const compactHarmonyWeekAllDay = harmonyWeekAllDay.slice(
+    harmonyWeekAllDay.indexOf('  compactWeekAllDayItems('), harmonyWeekAllDay.indexOf('  fullWeekAllDayItems('),
   )
+  assert.match(compactHarmonyWeekAllDay, /ForEach\(this\.weekDates\(renderDate\)/)
+  assert.match(compactHarmonyWeekAllDay, /\.fontSize\(CalendarTypography\.fontSize\(9\.5, this\.isPc\)\)/)
+  assert.match(compactHarmonyWeekAllDay, /\.height\(26\)/)
+  assert.match(compactHarmonyWeekAllDay, /this\.presentAllDayDialog\(day, CalendarMode\.week\)/)
+  const fullHarmonyWeekAllDay = harmonyWeekAllDay.slice(harmonyWeekAllDay.indexOf('  fullWeekAllDayItems('))
+  assert.match(fullHarmonyWeekAllDay, /ForEach\(this\.weekDates\(renderDate\)/)
+  assert.match(fullHarmonyWeekAllDay, /\.fontSize\(CalendarTypography\.fontSize\(9\.5, this\.isPc\)\)/)
+  assert.match(fullHarmonyWeekAllDay, /\.constraintSize\(\{ minHeight: 40 \}\)/)
   assert.match(harmonyMobileCalendarSource, /this\.presentAllDayDialog\(day, CalendarMode\.week\)/)
   assert.match(
     harmonyCalendarLogicSource,

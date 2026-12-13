@@ -8,7 +8,7 @@ import { AppTheme } from '../../common/AppTheme';
 import { CalendarTypography } from '../../common/CalendarTypography';
 import { AppLanguage } from '../../common/AppLocalization';
 import { AppModel } from '../../model/AppModel';
-import { DeviceState, PhoneNavigationLayout } from '../../common/DeviceState';
+import { DeviceState } from '../../common/DeviceState';
 import { CalendarFormatters, CalendarTimelineDay, CalendarTimelineLogic } from './CalendarLogic';
 import { CalendarCourseworkItem, CalendarDeadlineMoment, CalendarDeadlineBadge, CalendarDeadlineMoments } from './CalendarCourseworkProjection';
 
@@ -17,7 +17,6 @@ export class MobileCalendarTimelineLayout {
   static readonly endMinute: number = 22 * 60;
   static readonly hourHeight: number = 72;
   static readonly axisWidth: number = 48;
-  static readonly bottomContentInset: number = PhoneNavigationLayout.minimumContentBottomInsetVp;
   static readonly columnSelectionLayerZ: number = 1;
   static readonly courseBlockLayerZ: number = 3;
   static readonly expandedHourAxisWidth: number = 52;

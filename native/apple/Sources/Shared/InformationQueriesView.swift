@@ -257,6 +257,9 @@ enum InformationQueryErrorLocalization {
 struct InformationQueriesView: View {
     @Environment(\.appTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var calendarDeadlines: CalendarDeadlineStore
     @ObservedObject private var shuttleStore: ShuttleBusStore
@@ -283,15 +286,27 @@ struct InformationQueriesView: View {
         )
     }
 
+    private var showsPageTitle: Bool {
+        #if os(iOS)
+        // Service hours already has a heading. In a short phone landscape
+        // viewport, keep the search controls above the floating tab bar.
+        return selectedMode != .services || verticalSizeClass != .compact
+        #else
+        return true
+        #endif
+    }
+
     var body: some View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    PageTitle(
-                        eyebrow: "Where To Study",
-                        title: model.localized("信息查询"),
-                        compact: proxy.size.height < 560
-                    )
+                    if showsPageTitle {
+                        PageTitle(
+                            eyebrow: "Where To Study",
+                            title: model.localized("信息查询"),
+                            compact: proxy.size.height < 560
+                        )
+                    }
                     InformationQueryModePicker(
                         selection: animatedModeSelection,
                         language: model.appLanguage,
@@ -351,7 +366,11 @@ struct InformationQueriesView: View {
         case .importantEvents:
             importantEventsContent
         case .services:
-            CampusServiceHoursView()
+            if let fixture = AppLaunchConfiguration.campusQueryFixture {
+                CampusServiceHoursView(client: fixture.client, clock: { fixture.now }, allowsSampleHours: true)
+            } else {
+                CampusServiceHoursView()
+            }
         }
     }
 

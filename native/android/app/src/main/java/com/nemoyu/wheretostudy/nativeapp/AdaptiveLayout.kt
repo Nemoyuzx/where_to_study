@@ -114,6 +114,10 @@ object AdaptiveContentLogic {
         else -> 3
     }
 
+    fun plannerSlotColumns(contentWidthDp: Int, usableWidthPx: Int, minimumSlotWidthPx: Int, spacingPx: Int): Int =
+        minOf(plannerSlotColumns(contentWidthDp),
+            ((usableWidthPx + spacingPx) / (minimumSlotWidthPx + spacingPx).coerceAtLeast(1)).coerceAtLeast(1))
+
     fun plannerBuildingColumns(contentWidthDp: Int): Int = when {
         contentWidthDp >= 840 -> 5
         contentWidthDp >= 600 -> 4

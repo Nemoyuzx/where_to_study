@@ -507,15 +507,19 @@ struct RootView: View {
     }
 
     private var sampleModeBanner: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "eye")
-            Text("示例数据 · 不连接北邮教务服务")
-                .font(.caption.weight(.semibold))
+        let message = model.localized("示例数据 · 不连接北邮教务服务")
+        return ViewThatFits(in: .horizontal) {
+            Label(message, systemImage: "eye").fixedSize()
+            Label(model.localized("示例数据"), systemImage: "eye")
         }
+        .font(.caption.weight(.semibold))
         .foregroundStyle(theme.onAccent)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
+        .padding(.horizontal, 12)
         .background(theme.accent)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(message)
         .accessibilityIdentifier("banner.sample-mode")
     }
 
@@ -727,7 +731,12 @@ struct RootView: View {
     @ViewBuilder
     private func sectionView(_ section: AppSection) -> some View {
         switch section {
-        case .planner: PlannerView()
+        case .planner:
+            if let fixture = AppLaunchConfiguration.campusQueryFixture {
+                PlannerView(client: fixture.client, clock: { fixture.now }, allowsSampleForecast: true)
+            } else {
+                PlannerView()
+            }
         case .calendar:
             #if os(iOS)
             AdaptiveTeachingCalendarView(

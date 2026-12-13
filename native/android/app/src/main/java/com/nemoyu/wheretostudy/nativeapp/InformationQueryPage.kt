@@ -2088,7 +2088,7 @@ internal class InformationQueryPage(
 
     private fun searchField(): EditText = EditText(activity).apply {
         id = R.id.information_query_search
-        hint = activity.uiText("搜索名称、主办方或分类")
+        hint = activity.uiText(if (isCompact) "搜索" else "搜索名称、主办方或分类")
         setText(sessionState.query)
         // User input is already locale-independent. Prevent the tree-localizer
         // from writing it back and accidentally resetting incremental paging.
@@ -2098,6 +2098,7 @@ internal class InformationQueryPage(
         bindTheme("hint") { setHintTextColor(Palette.muted) }
         isSingleLine = true
         inputType = InputType.TYPE_CLASS_TEXT
+        imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
         background = themedRoundedBackground(activity, {
             if (isCompact) Palette.background else if (Palette.selection.preset == "default") Palette.surface else Palette.surfaceVariant
         }, { if (isCompact) Color.TRANSPARENT else Palette.border }, radius = controlRadiusDp)

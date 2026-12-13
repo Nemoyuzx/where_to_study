@@ -1,4 +1,5 @@
 // 与 iOS 端 PrivacyPolicyView.swift 对应的应用内隐私声明页。
+import { LengthMetrics } from '@kit.ArkUI';
 import { AppTheme } from '../common/AppTheme';
 import { AppContext } from '../store/AppContext';
 import { AppModel } from '../model/AppModel';
@@ -96,13 +97,16 @@ export struct PrivacyPolicyView {
             '请按 SECURITY.md 报告安全问题；隐私问题可在 GitHub 提交不含敏感信息的 Issue。请勿公开账号、密码、令牌或个人课表。\n\nFollow SECURITY.md for security reports. Open only non-sensitive privacy issues on GitHub, and never publish credentials, tokens, or personal schedules.')
 
           Button() {
-            Row({ space: 8 }) {
+            Flex({ alignItems: ItemAlign.Center, justifyContent: FlexAlign.Center,
+              space: { main: LengthMetrics.vp(8) } }) {
               SymbolGlyph($r('sys.symbol.arrow_up_right'))
                 .fontSize(16)
                 .fontColor([AppTheme.text()])
+                .flexShrink(0)
               Text(this.policyText('在 GitHub 查看完整声明 / Full policy on GitHub'))
                 .fontSize(14)
                 .fontColor(AppTheme.text())
+                .flexShrink(1)
             }
           }
           .type(ButtonType.Normal)
@@ -110,7 +114,8 @@ export struct PrivacyPolicyView {
           .border({ radius: 6, width: 1, color: AppTheme.border() })
           .backgroundColor(AppTheme.background())
           .width('100%')
-          .height(36)
+          .constraintSize({ minHeight: 36 })
+          .padding({ left: 12, right: 12, top: 5, bottom: 5 })
           .onClick(() => {
             try {
               AppContext.get().openLink(PrivacyPolicyView.githubURL);

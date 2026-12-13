@@ -85,7 +85,9 @@ test('classroom results share room cards without detailed schedules or historica
   const planner = read('PlannerView.ets');
   const results = planner.slice(planner.indexOf('  resultsSurface() {'), planner.indexOf('  summarySurface() {'));
   assert.match(results, /this\.model\.text\(this\.model\.classroomResultSource\(\)\)/);
-  assert.match(results, /this\.model\.matchingRooms\(\)/);
+  assert.match(planner, /@Computed\s+get visibleRooms\(\): Classroom\[\]\s*\{\s*return this\.model\.matchingRooms\(\)/);
+  assert.equal((planner.match(/this\.model\.matchingRooms\(\)/g) || []).length, 1);
+  assert.match(results, /ForEach\(this\.visibleRooms,/);
   assert.match(results, /this\.classroomRow\(room\)/);
   assert.doesNotMatch(results, /教室全天安排|forecastRoom\(|expandedForecastRoom|slot\.start.*slot\.end/);
   assert.doesNotMatch(planner, /sampleDates|sample_count|参考日期|历史预测，非实时数据。/);

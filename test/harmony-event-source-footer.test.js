@@ -5,6 +5,7 @@ import {transformSync} from 'esbuild'
 
 const read=path=>readFileSync(new URL(`../native/harmony/entry/src/main/ets/${path}.ets`,import.meta.url),'utf8').replace(/\r\n?/g,'\n')
 const query=read('view/QueryView')
+const eventFilters=query.slice(query.indexOf('  eventFilters() {'),query.indexOf('  eventsContent() {'))
 const events=query.slice(query.indexOf('  eventsContent() {'),query.indexOf('  eventRow(item:'))
 function closing(source,opening){
   const pairs={'(':')','{':'}','[':']'},stack=[pairs[source[opening]]]
@@ -19,13 +20,16 @@ function closing(source,opening){
   }
   assert.fail('event list and item structure must close')
 }
-const listHeader='List({ space: 9, scroller: this.eventScroller }) {'
-const listStart=events.indexOf(listHeader),listOpen=listStart+listHeader.length-1,listEnd=closing(events,listOpen)
+const listStart=events.indexOf('List(')
+assert.ok(listStart>0)
+const listArgs=closing(events,listStart+'List'.length)
+const listOpen=events.indexOf('{',listArgs+1),listEnd=closing(events,listOpen)
+assert.equal(events.slice(listArgs+1,listOpen).trim(),'')
 const list=events.slice(listStart,listEnd+1)
 const footer=query.slice(query.indexOf('  publicEventSourceNotice() {'),query.indexOf('  private routePeriodLabel('))
 
 test('one event-source footer is the last item inside the same virtualized event list for every body state',()=>{
-  assert.ok(listStart>0)
+  assert.match(list,/List\(\{[^}]*scroller: this\.eventScroller,[^}]*initialIndex:[^}]*\}\)\s*\{\s*ListItem\(\) \{ this\.eventFilters\(\) \}/)
   assert.match(list,/ListItem\(\) \{ this\.loadingMessage\('正在读取重要事件', true\) \}/)
   assert.match(list,/ListItem\(\) \{\s*this\.errorMessage\(this\.model\.importantEventsError,[\s\S]*?this\.model\.loadImportantEvents\(true\), true\)/)
   assert.match(list,/ListItem\(\) \{\s*Column\(\{ space: 6 \}\) \{\s*Text\(this\.model\.text\('没有符合条件的重要事件'/)
@@ -34,7 +38,7 @@ test('one event-source footer is the last item inside the same virtualized event
   assert.equal((events.match(/this\.publicEventSourceNotice\(\)/g)||[]).length,1)
   assert.doesNotMatch(events.slice(listEnd+1),/sourceCard|publicEventSourceNotice|deadlinePrimaryPage|deadlineMirror|deadlineBackup/)
   assert.doesNotMatch(events,/this\.sourceCard\(/)
-  for(const id of ['query.events.search','query.events.show_ended'])assert.ok(events.slice(0,listStart).includes(id))
+  for(const id of ['query.events.search','query.events.show_ended'])assert.ok(eventFilters.includes(id))
 })
 
 test('the compact source card wraps reviewed copy and links to the same three URLs using the existing opener',()=>{
@@ -51,23 +55,25 @@ test('the compact source card wraps reviewed copy and links to the same three UR
   assert.doesNotMatch(footer,/\.height\(|maxLines|textOverflow|\.clip\(|loadImportantEvents|fetch\(|connect|setTimeout/)
 })
 
-const scrollBody=events.match(/\.onScrollIndex\(\(start: number, end: number, center: number\) => \{([\s\S]*?)\n      \}\)/)?.[1]
-assert.ok(scrollBody,'drive the production event-list index callback')
-const onScroll=new Function(transformSync(`return function(start: number, end: number, center: number) {${scrollBody}\n}`,
-  {loader:'ts',target:'es2022'}).code)()
+const scrollCallback=events.match(/\.onScrollIndex\(\(start: number, end: number, center: number\) => \{/)
+assert.ok(scrollCallback,'drive the production event-list index callback')
+const callbackOpen=scrollCallback.index+scrollCallback[0].length-1
+const scrollBody=events.slice(callbackOpen+1,closing(events,callbackOpen))
+const onScroll=new Function('QueryPageTab',transformSync(`return function(start: number, end: number, center: number) {${scrollBody}\n}`,
+  {loader:'ts',target:'es2022'}).code)({events:'events'})
 test('footer indices cannot replace the last event anchor and paging still uses the current cached list',()=>{
-  const appended=[],owner={visibleEvents:()=>Array.from({length:20},(_,id)=>({id})),tabContentOpacity:1,
+  const appended=[],owner={visibleEvents:()=>Array.from({length:20},(_,id)=>({id})),selectedTab:()=> 'events',
     session:{eventFirstVisibleIndex:7},appendEventPage:index=>appended.push(index)}
-  onScroll.call(owner,20,20,20)
-  assert.equal(owner.session.eventFirstVisibleIndex,19)
-  assert.deepEqual(appended,[20])
-  owner.tabContentOpacity=.5
+  onScroll.call(owner,21,21,21)
+  assert.equal(owner.session.eventFirstVisibleIndex,20,'index 0 belongs to the form')
+  assert.deepEqual(appended,[21])
+  owner.selectedTab=()=> 'services'
   onScroll.call(owner,4,12,8)
-  assert.equal(owner.session.eventFirstVisibleIndex,19)
-  assert.deepEqual(appended,[20,12])
+  assert.equal(owner.session.eventFirstVisibleIndex,20)
+  assert.deepEqual(appended,[21])
 })
 test('loading, error and empty footer-only lists preserve a saved event anchor without starting paging or requests',()=>{
-  const owner={visibleEvents:()=>[],tabContentOpacity:1,session:{eventFirstVisibleIndex:17},
+  const owner={visibleEvents:()=>[],selectedTab:()=> 'events',session:{eventFirstVisibleIndex:17},
     appendEventPage(){assert.fail('footer-only lists must not page')},model:{loadImportantEvents(){assert.fail('no automatic retry')}}}
   onScroll.call(owner,0,1,0)
   assert.equal(owner.session.eventFirstVisibleIndex,17)

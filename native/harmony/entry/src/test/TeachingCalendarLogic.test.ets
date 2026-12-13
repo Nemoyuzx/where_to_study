@@ -204,6 +204,9 @@ export default function teachingCalendarLogicTest() {
       expect(TeachingCalendarLogic.swipeDirection(72, 12, 118)).assertEqual(-1);
       expect(TeachingCalendarLogic.swipeDirection(30, 2, 120)).assertNull();
       expect(TeachingCalendarLogic.swipeDirection(80, 70, 120)).assertNull();
+      expect(TeachingCalendarLogic.swipeDirection(80, 5, -160)).assertEqual(-1);
+      expect(TeachingCalendarLogic.swipeDirection(-80, 5, 160)).assertEqual(1);
+      expect(TeachingCalendarLogic.swipeDirection(Number.NaN, 0, 160)).assertNull();
     });
 
     it('month_gesture_locks_to_the_first_deliberate_axis', 0, () => {
@@ -252,34 +255,102 @@ export default function teachingCalendarLogicTest() {
 
     it('month_week_detent_clips_and_translates_an_intact_grid', 0, () => {
       const rowCount: number = 6;
-      const rowHeight: number = TeachingCalendarLogic.monthCollapsedCellHeight;
-      for (let rowIndex = 0; rowIndex < rowCount; rowIndex++) {
-        expect(TeachingCalendarLogic.monthRowHeight(2, rowIndex, 3)).assertEqual(rowHeight);
-      }
+      const rowHeight: number = TeachingCalendarLogic.measuredCollapsedMonthCellHeight(412, 492, 82);
+      expect(rowHeight).assertEqual(57);
+      expect(TeachingCalendarLogic.monthRowHeight(2, 82, rowHeight)).assertEqual(rowHeight);
       expect(TeachingCalendarLogic.monthGridContentHeight(rowCount, rowHeight))
         .assertEqual(rowCount * rowHeight);
       expect(TeachingCalendarLogic.monthGridViewportHeight(1, rowCount, rowHeight))
         .assertEqual(rowCount * rowHeight);
       expect(TeachingCalendarLogic.monthGridViewportHeight(1.5, rowCount, rowHeight))
-        .assertEqual(161);
+        .assertEqual(200);
       expect(TeachingCalendarLogic.monthGridViewportHeight(2, rowCount, rowHeight))
         .assertEqual(rowHeight);
       expect(TeachingCalendarLogic.monthGridTranslationY(1, 3, rowHeight)).assertEqual(0);
-      expect(TeachingCalendarLogic.monthGridTranslationY(1.5, 3, rowHeight)).assertEqual(-69);
-      expect(TeachingCalendarLogic.monthGridTranslationY(2, 3, rowHeight)).assertEqual(-138);
+      expect(TeachingCalendarLogic.monthGridTranslationY(1.5, 3, rowHeight)).assertEqual(-86);
+      expect(TeachingCalendarLogic.monthGridTranslationY(2, 3, rowHeight)).assertEqual(-171);
     });
 
-    it('month_navigation_reserve_tracks_actual_global_bounds_and_startup_fallback', 0, () => {
-      expect(TeachingCalendarLogic.monthNavigationBottomInset(100, 720, -1, -1, true, 96)).assertEqual(96);
-      expect(TeachingCalendarLogic.monthNavigationBottomInset(100, 720, 732, 792, true, 96)).assertEqual(96);
-      expect(TeachingCalendarLogic.monthNavigationBottomInset(100, 720, 700, 760, true, 96)).assertEqual(128);
-      expect(TeachingCalendarLogic.monthNavigationBottomInset(100, 720, 732, 792, false, 96)).assertEqual(0);
-      expect(TeachingCalendarLogic.monthNavigationBottomInset(100, 720, 732, 732, true, 96)).assertEqual(0);
-      expect(TeachingCalendarLogic.monthNavigationBottomInset(100, 720, 0, 60, true, 96)).assertEqual(0);
-      expect(TeachingCalendarLogic.monthNavigationBottomInset(100, 720, 900, 960, true, 96)).assertEqual(0);
-      expect(TeachingCalendarLogic.monthNavigationBottomInset(40, 320, 284, 344, true, 96)).assertEqual(84);
-      expect(TeachingCalendarLogic.monthNavigationBottomInset(100, 36, 0, 150, true, 96)).assertEqual(36);
-      expect(TeachingCalendarLogic.monthNavigationBottomInset(100, 36, -1, -1, true, 96)).assertEqual(36);
+    it('calendar_navigation_reserve_tracks_actual_global_bounds_and_startup_fallback', 0, () => {
+      expect(TeachingCalendarLogic.navigationBottomInset(100, 720, -1, -1, true, 96)).assertEqual(96);
+      expect(TeachingCalendarLogic.navigationBottomInset(100, 720, 732, 792, true, 96)).assertEqual(96);
+      expect(TeachingCalendarLogic.navigationBottomInset(100, 720, 700, 760, true, 96)).assertEqual(128);
+      expect(TeachingCalendarLogic.navigationBottomInset(100, 720, 732, 792, false, 96)).assertEqual(0);
+      expect(TeachingCalendarLogic.navigationBottomInset(100, 720, 732, 732, true, 96)).assertEqual(0);
+      expect(TeachingCalendarLogic.navigationBottomInset(100, 720, 0, 60, true, 96)).assertEqual(0);
+      expect(TeachingCalendarLogic.navigationBottomInset(100, 720, 900, 960, true, 96)).assertEqual(0);
+      expect(TeachingCalendarLogic.navigationBottomInset(40, 320, 284, 344, true, 96)).assertEqual(84);
+      expect(TeachingCalendarLogic.navigationBottomInset(100, 36, 0, 150, true, 96)).assertEqual(36);
+      expect(TeachingCalendarLogic.navigationBottomInset(100, 36, -1, -1, true, 96)).assertEqual(36);
+      expect(TeachingCalendarLogic.navigationBottomInset(100, 360, Number.NaN, 320, true, 96)).assertEqual(96);
+      expect(TeachingCalendarLogic.navigationBottomInset(100, Number.NaN, 260, 320, true, 96)).assertEqual(0);
+    });
+
+    it('compact_calendar_scrolls_the_prelude_when_course_and_status_content_would_hide_the_timeline', 0, () => {
+      expect(TeachingCalendarLogic.timelinePreludeScrolls(540, 3, 1, 82)).assertFalse();
+      expect(TeachingCalendarLogic.timelinePreludeScrolls(540, 9, 2, 82)).assertTrue();
+      expect(TeachingCalendarLogic.timelinePreludeScrolls(218, 1, 1, 46)).assertTrue();
+      expect(TeachingCalendarLogic.timelinePreludeScrolls(320, 0, 0, 82)).assertFalse();
+      expect(TeachingCalendarLogic.timelinePreludeScrolls(160, 0, 0, 0)).assertTrue();
+      expect(TeachingCalendarLogic.usesSingleLineWeekTitle(320)).assertTrue();
+      expect(TeachingCalendarLogic.usesSingleLineWeekTitle(560)).assertTrue();
+      expect(TeachingCalendarLogic.usesSingleLineWeekTitle(600)).assertFalse();
+      expect(TeachingCalendarLogic.usesInlineCalendarHeader(569, 264)).assertTrue();
+      expect(TeachingCalendarLogic.usesInlineCalendarHeader(320, 420)).assertFalse();
+      expect(TeachingCalendarLogic.usesInlineCalendarHeader(720, 700)).assertFalse();
+      expect(TeachingCalendarLogic.defaultCourseSummaryExpanded(320, 510)).assertFalse();
+      expect(TeachingCalendarLogic.defaultCourseSummaryExpanded(320, 720)).assertTrue();
+      expect(TeachingCalendarLogic.defaultCourseSummaryExpanded(780, 320)).assertFalse();
+      expect(TeachingCalendarLogic.usesCompactWeekAllDay(320, 700)).assertTrue();
+      expect(TeachingCalendarLogic.usesCompactWeekAllDay(410, 700)).assertFalse();
+    });
+
+    it('compact_calendar_popovers_respect_short_height_and_narrow_width', 0, () => {
+      const usable: number = 320 - TeachingCalendarLogic.navigationBottomInset(0, 320, 220, 292, true, 96);
+      expect(TeachingCalendarLogic.panelLength(212, 360)).assertEqual(180);
+      expect(TeachingCalendarLogic.panelLength(360, 300)).assertEqual(300);
+      const height: number = TeachingCalendarLogic.panelLength(usable, 540);
+      expect(height + 32).assertEqual(usable);
+      expect(TeachingCalendarLogic.panelLength(32, 200)).assertEqual(0);
+    });
+
+    it('short_month_rows_prioritize_the_date_and_skip_a_detent_without_room_for_details', 0, () => {
+      for (const row of [0, 13, 18, 30, 46, 82]) {
+        expect(TeachingCalendarLogic.monthDateLabelHeight(row) <= row).assertTrue();
+        for (const progress of [0, 0.5, 1]) {
+          const top: number = TeachingCalendarLogic.monthCellInset(row, 5);
+          const bottom: number = TeachingCalendarLogic.monthCellInset(row,
+            TeachingCalendarLogic.interpolateMonthMetric(5, 2, progress));
+          const available: number = TeachingCalendarLogic.monthCompactMarkerHeight(row, progress) +
+            TeachingCalendarLogic.monthEntryAvailableHeight(row, progress);
+          expect(top + bottom + TeachingCalendarLogic.monthDateLabelHeight(row) + available <= row).assertTrue();
+        }
+      }
+      expect(TeachingCalendarLogic.monthDateLabelHeight(13)).assertEqual(13);
+      expect(TeachingCalendarLogic.monthCellInset(13, 5)).assertEqual(0);
+      expect(TeachingCalendarLogic.monthHasRoomForDetailsDetent(140, 24)).assertFalse();
+      expect(TeachingCalendarLogic.monthHasRoomForDetailsDetent(492, 57)).assertTrue();
+      expect(TeachingCalendarLogic.monthGridNeedsScroll(13)).assertTrue();
+      expect(TeachingCalendarLogic.monthGridNeedsScroll(24)).assertFalse();
+      expect(TeachingCalendarLogic.monthDaySelectionTargetPosition(false)).assertEqual(2);
+      expect(TeachingCalendarLogic.monthHandleTargetPosition(2, false)).assertEqual(0);
+      expect(TeachingCalendarLogic.resolvedMonthDetent(1, 0, false)).assertEqual(2);
+      expect(TeachingCalendarLogic.resolvedMonthDetent(1, 2, false)).assertEqual(0);
+      expect(TeachingCalendarLogic.resolvedMonthDetent(1, 0, true)).assertEqual(1);
+    });
+
+    it('month_uses_an_inline_dot_instead_of_a_clipped_overflow_pill_or_compact_label', 0, () => {
+      expect(TeachingCalendarLogic.monthShowsExpandedRows(38, 1)).assertFalse();
+      expect(TeachingCalendarLogic.monthUsesInlineMarker(38, 1, true)).assertTrue();
+      expect(TeachingCalendarLogic.monthShowsCompactMarker(38, 0)).assertFalse();
+      expect(TeachingCalendarLogic.monthUsesInlineMarker(38, 0, true)).assertTrue();
+      expect(TeachingCalendarLogic.monthShowsExpandedRows(44, 1)).assertFalse();
+      expect(TeachingCalendarLogic.monthShowsExpandedRows(45, 1)).assertTrue();
+      expect(TeachingCalendarLogic.monthUsesInlineMarker(45, 1, true)).assertFalse();
+      expect(TeachingCalendarLogic.monthShowsCompactMarker(46, 0)).assertTrue();
+      expect(TeachingCalendarLogic.monthUsesInlineMarker(46, 0, true)).assertFalse();
+      expect(TeachingCalendarLogic.monthUsesInlineMarker(46, 0, false)).assertTrue();
+      expect(TeachingCalendarLogic.monthUsesInlineMarker(24, 1, false)).assertTrue();
     });
 
     it('month_measured_rows_fill_tall_short_and_large_font_header_capacity', 0, () => {
@@ -298,14 +369,13 @@ export default function teachingCalendarLogicTest() {
 
     it('month_short_viewport_keeps_all_sheet_stages_inside_the_available_grid', 0, () => {
       for (const expanded of [0, 13, 46, 93, 143]) {
+        const compact: number = TeachingCalendarLogic.measuredCollapsedMonthCellHeight(360, expanded * 6, expanded);
         for (const position of [0, 0.001, 0.5, 1, 1.001, 1.5, 2]) {
-          const row: number = TeachingCalendarLogic.monthRowHeight(position, 0, 3, expanded);
+          const row: number = TeachingCalendarLogic.monthRowHeight(position, expanded, compact);
           const viewport: number = TeachingCalendarLogic.monthGridViewportHeight(position, 6, row);
           expect(viewport <= expanded * 6).assertTrue();
           expect(row >= 0).assertTrue();
-          expect(TeachingCalendarLogic.monthRowHeight(position, 5, 3, expanded)).assertEqual(row);
         }
-        const compact: number = Math.min(expanded, 46);
         expect(TeachingCalendarLogic.monthGridViewportHeight(1, 6, compact)).assertEqual(compact * 6);
         expect(TeachingCalendarLogic.monthGridViewportHeight(2, 6, compact)).assertEqual(compact);
         expect(TeachingCalendarLogic.monthGridTranslationY(2, 3, compact)).assertEqual(-3 * compact);
@@ -324,17 +394,34 @@ export default function teachingCalendarLogicTest() {
 
     it('month_progress_has_no_geometry_jump_at_expanded_details_or_selected_week_endpoints', 0, () => {
       const expanded: number = 143;
+      const compact: number = TeachingCalendarLogic.measuredCollapsedMonthCellHeight(412, expanded * 6, expanded);
       for (const anchor of [0, 1, 2]) {
         const before: number = Math.max(anchor - 0.001, 0);
         const after: number = Math.min(anchor + 0.001, 2);
-        const beforeRow: number = TeachingCalendarLogic.monthRowHeight(before, 0, 3, expanded);
-        const afterRow: number = TeachingCalendarLogic.monthRowHeight(after, 0, 3, expanded);
+        const beforeRow: number = TeachingCalendarLogic.monthRowHeight(before, expanded, compact);
+        const afterRow: number = TeachingCalendarLogic.monthRowHeight(after, expanded, compact);
         expect(Math.abs(beforeRow - afterRow) <= 1).assertTrue();
         expect(Math.abs(TeachingCalendarLogic.monthGridViewportHeight(before, 6, beforeRow) -
           TeachingCalendarLogic.monthGridViewportHeight(after, 6, afterRow)) <= 1).assertTrue();
         expect(Math.abs(TeachingCalendarLogic.monthGridTranslationY(before, 3, beforeRow) -
           TeachingCalendarLogic.monthGridTranslationY(after, 3, afterRow)) <= 1).assertTrue();
       }
+    });
+
+    it('collapsed_month_scales_with_real_column_width_and_keeps_room_for_details', 0, () => {
+      const square: number = TeachingCalendarLogic.measuredCollapsedMonthCellHeight(412, 624, 104);
+      expect(square).assertEqual(57);
+      const fitted: number = TeachingCalendarLogic.measuredCollapsedMonthCellHeight(412, 350, 58);
+      expect(fitted).assertEqual(39);
+      expect(TeachingCalendarLogic.monthHasRoomForDetailsDetent(350, fitted)).assertTrue();
+      expect(350 - TeachingCalendarLogic.monthGridViewportHeight(1, 6, fitted) >= 112).assertTrue();
+      const short: number = TeachingCalendarLogic.measuredCollapsedMonthCellHeight(502, 140, 24);
+      expect(short).assertEqual(24);
+      expect(TeachingCalendarLogic.monthHasRoomForDetailsDetent(140, short)).assertFalse();
+      expect(TeachingCalendarLogic.monthRowHeight(1, 104, square)).assertEqual(square);
+      expect(TeachingCalendarLogic.monthGridTranslationY(2, 4, square)).assertEqual(-228);
+      expect(TeachingCalendarLogic.monthSheetDragPosition(-282, 0, 6 * (104 - square), 5 * square)).assertEqual(1);
+      expect(TeachingCalendarLogic.monthSheetDragPosition(-567, 0, 6 * (104 - square), 5 * square)).assertEqual(2);
     });
 
     it('month_drag_uses_two_measured_physical_segments_across_anchors', 0, () => {

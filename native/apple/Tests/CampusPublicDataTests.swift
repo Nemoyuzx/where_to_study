@@ -6,6 +6,47 @@ import XCTest
 #endif
 
 final class CampusPublicDataTests: XCTestCase {
+    func testPreparedForecastFilteringMatchesTheOriginalVotesWithLessRepeatWork() throws {
+        let periods = Array(SlotMetadata.defaults.indices)
+        let rooms: [[String: Any]] = (0..<180).reversed().map { index in
+            let available = index.isMultiple(of: 3) ? periods.filter { $0 != 5 } : periods
+            return ["building": "B\(index % 6)", "room": "\(100 + index)", "size": 80,
+                "available_slots": available, "unavailable_slots": [Int](), "predicted_slots": periods,
+                "sample_count_by_slot": periods.map { _ in 2 }, "free_count_by_slot": periods.map { available.contains($0) ? 2 : 1 }]
+        }
+        let data = try JSONSerialization.data(withJSONObject: ["date": "2026-12-15", "today": "2026-12-14", "campus_name": "西土城",
+            "is_holiday": false, "observed_slots": [Int](), "sample_dates": ["2026-12-14"], "rooms": rooms])
+        let snapshot = try JSONDecoder().decode(RoomForecastSnapshot.self, from: data)
+        let buildings: Set<String> = ["B0", "B1", "B2", "B3"]
+        let selection: [Set<Int>] = [[0, 1], [0, 3, 5], [5, 6, 9], Set(periods)]
+        let unsorted = Array(snapshot.rooms.reversed())
+
+        func original(_ slots: Set<Int>) -> [RoomForecastSnapshot.Room] {
+            unsorted.filter { room in buildings.contains(room.building) && slots.allSatisfy { room.state(at: $0) == .free } }
+                .sorted { ($0.building, $0.room) < ($1.building, $1.room) }
+        }
+        func prepared(_ slots: Set<Int>) -> [RoomForecastSnapshot.Room] {
+            snapshot.matchingRooms(buildings: buildings, slots: slots)
+        }
+        for slots in selection {
+            XCTAssertEqual(prepared(slots).map(\.id), original(slots).map(\.id))
+        }
+
+        let clock = ContinuousClock()
+        func sample(_ filter: (Set<Int>) -> [RoomForecastSnapshot.Room]) -> (ms: Double, rows: Int) {
+            let start = clock.now
+            var rows = 0
+            for _ in 0..<100 { for slots in selection { rows += filter(slots).count } }
+            let elapsed = start.duration(to: clock.now).components
+            return (Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15, rows)
+        }
+        let before = sample(original)
+        let after = sample(prepared)
+        XCTAssertEqual(after.rows, before.rows)
+        XCTAssertLessThan(after.ms, before.ms)
+        print("Forecast room filtering (180 rooms, 400 queries): original \(before.ms) ms, prepared \(after.ms) ms")
+    }
+
     func testForecastRequiresPublishedTeachingWeeksAndExcludesStatutoryHolidaysAtBothEnds() throws {
         func mayRequest(_ today: String, _ date: String, holidays: Set<String> = []) throws -> Bool {
             let now = try XCTUnwrap(StrictContractDateParser.date(from: today))

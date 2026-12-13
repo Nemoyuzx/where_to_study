@@ -127,29 +127,34 @@ pub fn parse_sjd_week_numbers(course: &Value) -> Vec<i64> {
 }
 
 pub fn parse_sjd_slots(course: &Value) -> Option<(usize, usize)> {
+    static TIME_NODES: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\d{2}").expect("valid regex"));
+    static NOTE_NODES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+").expect("valid regex"));
     let class_time = json_string(course.get("classTime"));
     // SJD encodes classTime as "<course-count><node><node>...", e.g. "1030405"
     // means one course using nodes 03, 04, 05. Skip the leading count digit.
-    let class_time_tail: String = class_time.chars().skip(1).collect();
-    let node_regex = Regex::new(r"\d{2}").expect("valid regex");
-    let mut nodes: Vec<usize> = node_regex
-        .find_iter(&class_time_tail)
-        .filter_map(|item| item.as_str().parse::<usize>().ok())
-        .collect();
-
-    if nodes.is_empty() {
-        nodes = Regex::new(r"\d+")
-            .expect("valid regex")
-            .find_iter(&json_string(course.get("weekNoteDetail")))
-            .filter_map(|item| item.as_str().parse::<usize>().ok())
-            .collect();
-    }
-    let start_slot = nodes.iter().min().copied()?.checked_sub(1)?;
-    let end_slot = nodes.iter().max().copied()?.checked_sub(1)?;
-    if start_slot >= SLOT_TIMES.len() || end_slot >= SLOT_TIMES.len() || start_slot > end_slot {
+    let class_time_tail = class_time
+        .char_indices()
+        .nth(1)
+        .map_or("", |(index, _)| &class_time[index..]);
+    let (start, end) = slot_node_bounds(&TIME_NODES, class_time_tail)
+        .or_else(|| slot_node_bounds(&NOTE_NODES, &json_string(course.get("weekNoteDetail"))))?;
+    let start_slot = start.checked_sub(1)?;
+    let end_slot = end.checked_sub(1)?;
+    if end_slot >= SLOT_TIMES.len() {
         return None;
     }
     Some((start_slot, end_slot))
+}
+
+fn slot_node_bounds(regex: &Regex, text: &str) -> Option<(usize, usize)> {
+    let mut nodes = regex
+        .find_iter(text)
+        .filter_map(|item| item.as_str().parse::<usize>().ok());
+    let first = nodes.next()?;
+    Some(nodes.fold((first, first), |(start, end), node| {
+        (start.min(node), end.max(node))
+    }))
 }
 
 const MAX_SJD_COURSE_NESTING_DEPTH: usize = 64;
@@ -591,6 +596,28 @@ fn apply_schedule_term(schedule: &mut ScheduleResponse, manual_term: Option<(Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn course_slot_bounds_prefer_encoded_nodes_and_keep_validated_fallback() {
+        for (course, expected) in [
+            (
+                serde_json::json!({ "classTime": "1050304", "weekNoteDetail": "第1节" }),
+                Some((2, 4)),
+            ),
+            (serde_json::json!({ "classTime": "课0503" }), Some((2, 4))),
+            (
+                serde_json::json!({ "classTime": "", "weekNoteDetail": "第5节、第3节" }),
+                Some((2, 4)),
+            ),
+            (
+                serde_json::json!({ "classTime": "10004", "weekNoteDetail": "第3节" }),
+                None,
+            ),
+            (serde_json::json!({ "classTime": "11415" }), None),
+        ] {
+            assert_eq!(parse_sjd_slots(&course), expected, "{course}");
+        }
+    }
 
     #[test]
     fn shared_schedule_fetch_retains_manual_term_and_disables_exams_from_other_terms() {

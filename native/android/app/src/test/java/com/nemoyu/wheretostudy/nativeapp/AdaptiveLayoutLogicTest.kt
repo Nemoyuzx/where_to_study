@@ -310,6 +310,12 @@ class AdaptiveLayoutLogicTest {
         assertEquals((0..13).toSet(), PlannerPeriodClock.endedAt(20 * 60 + 55))
     }
 
+    @Test fun plannerFitsScaledTimeLabelsWithoutReducingStandardWideLayouts() {
+        assertEquals(2, AdaptiveContentLogic.plannerSlotColumns(320, 672, 228, 10))
+        assertEquals(3, AdaptiveContentLogic.plannerSlotColumns(320, 672, 185, 10))
+        assertEquals(7, AdaptiveContentLogic.plannerSlotColumns(900, 2170, 250, 10))
+    }
+
     @Test fun excludingPastPeriodsOnlyChangesTodayAndDisablingMakesThemSelectableAgain() {
         val state = PlannerQueryState("01")
         val minute = 9 * 60 + 10

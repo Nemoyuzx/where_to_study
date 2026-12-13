@@ -165,6 +165,25 @@ export class PhoneNavigationLayout {
   static readonly minimumBottomClearanceVp: number = 28;
   static readonly minimumContentBottomInsetVp: number = 100;
 
+  // Five controls need both a readable label and an independent hit target.
+  // Grow the side gutters only after the labels have sufficient room.
+  static barWidth(width: number): number {
+    return Math.max(0, Math.min(width - 24, Math.max(356, width - 88), 520));
+  }
+
+  static useRail(width: number, height: number): boolean {
+    return width >= 520 && height > 0 && height <= 460 && width / height >= 1.42;
+  }
+
+  static railItemHeight(height: number): number {
+    // Two 6vp insets and four 3vp gaps. Below 244vp the rail itself scrolls.
+    return Math.max(44, Math.min(58, Math.floor((height - 24) / 5)));
+  }
+
+  static bottomOffset(reported: number, insetAlreadyConsumed: number): number {
+    return Math.max(0, reported - Math.max(0, insetAlreadyConsumed));
+  }
+
   private static normalizedInset(value: number): number {
     return value >= 0 && value < 1000 ? value : 0;
   }

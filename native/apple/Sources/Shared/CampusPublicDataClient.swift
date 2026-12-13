@@ -101,6 +101,7 @@ struct RoomForecastSnapshot: Decodable, Sendable {
     let observedSlots: [Int]
     let sampleDates: [String]
     let rooms: [Room]
+    private let freeSlotsInEachRoom: [Set<Int>]
 
     enum CodingKeys: String, CodingKey {
         case date, today, rooms
@@ -108,20 +109,38 @@ struct RoomForecastSnapshot: Decodable, Sendable {
         case observedSlots = "observed_slots", sampleDates = "sample_dates"
     }
 
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        date = try values.decode(String.self, forKey: .date)
+        today = try values.decode(String.self, forKey: .today)
+        campusName = try values.decode(String.self, forKey: .campusName)
+        isHoliday = try values.decode(Bool.self, forKey: .isHoliday)
+        observedSlots = try values.decode([Int].self, forKey: .observedSlots)
+        sampleDates = try values.decode([String].self, forKey: .sampleDates)
+        let rooms = try values.decode([Room].self, forKey: .rooms)
+        guard rooms.count <= 1000, Set(rooms.map(\.id)).count == rooms.count, rooms.allSatisfy(\.isValid) else {
+            throw DecodingError.dataCorruptedError(forKey: .rooms, in: values, debugDescription: "Invalid classroom forecast rooms")
+        }
+        // The observations stay fixed while users change the campus filters
+        // and selected periods. Interpret each room's votes just once.
+        let sortedRooms = rooms.sorted { ($0.building, $0.room) < ($1.building, $1.room) }
+        self.rooms = sortedRooms
+        freeSlotsInEachRoom = sortedRooms.map { room in Set(room.availableSlots.filter { room.state(at: $0) == .free }) }
+    }
+
     func isValid(for query: RoomForecastQuery) -> Bool {
-        guard date == query.date, campusName == query.campus, today == query.today, date > today,
-              observedSlots.isEmpty, sampleDates.count <= 16, rooms.count <= 1000,
-              sampleDates.allSatisfy({ StrictContractDateParser.date(from: $0) != nil && $0 <= today }),
-              Set(rooms.map(\.id)).count == rooms.count else { return false }
-        return rooms.allSatisfy(\.isValid)
+        date == query.date && campusName == query.campus && today == query.today && date > today
+            && observedSlots.isEmpty && sampleDates.count <= 16
+            && sampleDates.allSatisfy { StrictContractDateParser.date(from: $0) != nil && $0 <= today }
     }
 
     var buildings: [String] { Set(rooms.map(\.building)).sorted() }
 
     func matchingRooms(buildings: Set<String>, slots: Set<Int>) -> [Room] {
         guard !isHoliday, !sampleDates.isEmpty, !slots.isEmpty, !buildings.isEmpty else { return [] }
-        return rooms.filter { room in buildings.contains(room.building) && slots.allSatisfy { room.state(at: $0) == .free } }
-            .sorted { ($0.building, $0.room) < ($1.building, $1.room) }
+        return zip(rooms, freeSlotsInEachRoom).compactMap { room, free in
+            buildings.contains(room.building) && slots.isSubset(of: free) ? room : nil
+        }
     }
 
     struct Room: Decodable, Identifiable, Sendable {

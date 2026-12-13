@@ -18,7 +18,9 @@ export struct LanguagePickerView {
           .type(ButtonType.Normal)
           .fontColor(AppTheme.primary())
           .backgroundColor(AppTheme.surfaceVariant())
-          .height(ControlMetrics.height)
+          .constraintSize({ minHeight: ControlMetrics.height, maxWidth: '30%' })
+          .labelStyle({ maxLines: 2 })
+          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
           .borderRadius(ControlMetrics.height / 2)
           .id('settings.language.back')
           .onClick(() => this.onClose())
@@ -40,7 +42,6 @@ export struct LanguagePickerView {
                 .fontWeight(this.model.languageSetting() === language ? FontWeight.Bold : FontWeight.Regular)
                 .fontColor(AppTheme.text())
                 .textDirection(TextDirection.AUTO)
-                .maxLines(2)
                 .layoutWeight(1)
               if (this.model.languageSetting() === language) {
                 SymbolGlyph($r('sys.symbol.checkmark'))

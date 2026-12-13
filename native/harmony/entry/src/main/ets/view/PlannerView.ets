@@ -23,7 +23,16 @@ export class PlannerLayoutMetrics {
 export struct PlannerView {
   @Consumer('appModel') model: AppModel = new AppModel();
   @Local appVisibility: AppVisibility = AppContext.visibility;
+  @Param phoneContentBottomInset: number = 0;
   @Local contentWidth: number = 350;
+  @Computed
+  get visibleRooms(): Classroom[] {
+    return this.model.matchingRooms();
+  }
+  @Computed
+  get selectedPeriodText(): string {
+    return this.model.text(this.selectedRanges());
+  }
   // 宽屏双列时左列（查询/节次/教学楼）实际宽度，用于节次/教学楼列数计算。
   @Local leftColumnWidth: number = 300;
   // 当天日期文本：跨午夜自动刷新（BUG-024 修复）。
@@ -56,7 +65,7 @@ export struct PlannerView {
   }
 
   private refreshDerivedState(): void {
-    this.todayCoursesValue = this.model.todayCourses();
+    this.todayCoursesValue = this.model.coursesOn(this.model.classroomQueryDate());
     this.busySlotsValue = this.model.usePersonalSchedule ?
       this.model.personalBusySlots() : new Set<number>();
   }
@@ -130,19 +139,19 @@ export struct PlannerView {
   }
 
   private slotColumnCount(): number {
-    const available: number = Math.max(this.sectionWidth(), 200);
+    const available: number = Math.max(this.sectionWidth() - 2 * this.surfacePadding(), 0);
     const count: number = Math.floor(
       (available + PlannerLayoutMetrics.slotSpacing) /
       (PlannerLayoutMetrics.slotMinimumWidth + PlannerLayoutMetrics.slotSpacing));
-    return Math.max(2, Math.min(count, 6));
+    return Math.max(1, Math.min(count, 6));
   }
 
   private buildingColumnCount(): number {
-    const available: number = Math.max(this.sectionWidth(), 200);
+    const available: number = Math.max(this.sectionWidth() - 2 * this.surfacePadding(), 0);
     const count: number = Math.floor(
       (available + PlannerLayoutMetrics.buildingSpacing) /
       (PlannerLayoutMetrics.buildingMinimumWidth + PlannerLayoutMetrics.buildingSpacing));
-    return Math.max(2, Math.min(count, 4));
+    return Math.max(1, Math.min(count, 4));
   }
 
   private isCompact(): boolean {
@@ -238,12 +247,9 @@ export struct PlannerView {
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)
-          if (this.isCompact()) {
-            Blank().height(72)
-          }
         }
       }
-      .padding({ left: 20, right: 20, top: 20, bottom: 28 })
+      .padding({ left: 20, right: 20, top: 20, bottom: Math.max(20, this.phoneContentBottomInset) })
       .width('100%')
       .alignItems(HorizontalAlign.Start)
       .onAreaChange((oldArea: Area, newArea: Area) => {
@@ -270,16 +276,19 @@ export struct PlannerView {
       Row({ space: 12 }) {
         Text(this.model.text('联动查询'))
           .fontSize(this.isCompact() ? 28 : 34)
+          .minFontSize(19)
+          .maxFontSize(this.isCompact() ? 28 : 34)
+          .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST)
           .fontWeight(FontWeight.Bold)
           .fontColor(AppTheme.text())
-          .maxLines(1)
+          .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
         Row({ space: 5 }) {
           SymbolGlyph($r('sys.symbol.clock'))
             .fontSize(14)
             .fontColor([AppTheme.secondaryText()])
-          Text(this.todayText)
+          Text(this.model.classroomForecastDate || this.todayText)
             .fontSize(this.isCompact() ? 13 : 14)
             .fontColor(AppTheme.secondaryText())
         }
@@ -482,7 +491,7 @@ export struct PlannerView {
         .fontWeight(FontWeight.Bold)
         .fontColor(AppTheme.text())
     }
-    .height(this.isCompact() ? 22 : 24)
+    .constraintSize({ minHeight: this.isCompact() ? 22 : 24 })
     .alignItems(VerticalAlign.Center)
   }
 
@@ -492,7 +501,7 @@ export struct PlannerView {
       .fontSize(this.isCompact() ? 12.5 : 14)
       .fontColor(AppTheme.secondaryText())
       .width('100%')
-      .height(this.isCompact() ? 56 : 72)
+      .constraintSize({ minHeight: this.isCompact() ? 56 : 72 })
       .textAlign(TextAlign.Center)
   }
 
@@ -503,7 +512,7 @@ export struct PlannerView {
       Blank().height(6)
       this.campusSegment()
       Blank().height(6)
-      if (!this.model.isSampleMode()) {
+      if (!this.model.isSampleMode() && this.model.classroomDateOptions().length > 1) {
         this.classroomDateStrip()
         Blank().height(6)
       }
@@ -540,18 +549,19 @@ export struct PlannerView {
   @Builder
   classroomDateStrip() {
     Scroll() {
-      Row({ space: 6 }) {
+      Row({ space: 2 }) {
         ForEach(this.model.classroomDateOptions(), (date: string) => {
           Button(this.dateOptionLabel(date))
             .type(ButtonType.Normal)
             .height(ControlMetrics.height)
-            .padding({ left: 10, right: 10 })
+            .padding({ left: this.contentWidth < 315 ? 2 : 7, right: this.contentWidth < 315 ? 2 : 7 })
             .fontSize(13)
             .borderRadius(8)
             .fontColor(AppTheme.text())
             .backgroundColor(date === (this.model.classroomForecastDate || this.todayText) ?
               AppTheme.segmentedSelection() : Color.Transparent)
             .accessibilitySelected(date === (this.model.classroomForecastDate || this.todayText))
+            .id('planner.date.' + date)
             .onClick(() => this.model.selectClassroomDate(date))
         }, (date: string) => date)
       }.padding(2)
@@ -611,7 +621,7 @@ export struct PlannerView {
           })
       }
       .width('100%')
-      .height(32)
+      .constraintSize({ minHeight: 32 })
       .alignItems(VerticalAlign.Center)
       .margin({ top: 4, bottom: 4 })
 
@@ -703,6 +713,8 @@ export struct PlannerView {
     })
     .animation({ duration: 160, curve: Curve.EaseOut })
     .enabled(!this.model.isPastClassroomSlot(slot.index))
+    .id('planner.slot.' + slot.index.toString())
+    .accessibilitySelected(this.model.selectedSlots.has(slot.index))
     .opacity(this.model.isPastClassroomSlot(slot.index) ? 0.55 : 1)
     .onClick(() => {
       if (!this.busySlotsValue.has(slot.index)) {
@@ -714,7 +726,7 @@ export struct PlannerView {
   @Builder
   todayCoursesSurface() {
     Column() {
-      this.sectionHeader($r('sys.symbol.calendar'), '当天课程')
+      this.sectionHeader($r('sys.symbol.calendar'), this.model.classroomForecastDate.length > 0 ? '课程' : '当天课程')
       if (this.todayCoursesValue.length === 0) {
         this.emptyMessage('暂无本地课程，请在设置中获取/刷新个人课表')
       } else {
@@ -726,7 +738,7 @@ export struct PlannerView {
             }
           }
           .width('100%')
-        }, (course: Course, index: number) => 'today-course.' + course.id + '.' + index.toString())
+        }, (course: Course, index: number) => 'today-course.' + (this.model.classroomForecastDate || this.todayText) + '.' + course.id + '.' + index.toString())
       }
     }
     .padding(this.surfacePadding())
@@ -754,7 +766,7 @@ export struct PlannerView {
       Text(this.model.courseTimeText(course))
         .fontSize(13)
         .fontColor(AppTheme.secondaryText())
-      CourseRemovalButton({ course: course, date: StrictDates.todayParts() })
+      CourseRemovalButton({ course: course, date: this.model.classroomQueryDate() })
     }
     .width('100%')
     .padding({ top: this.isCompact() ? 7 : 10, bottom: this.isCompact() ? 7 : 10 })
@@ -856,11 +868,11 @@ export struct PlannerView {
         this.emptyMessage('未选择教学楼')
       } else if (this.model.selectedSlots.size === 0) {
         this.emptyMessage('未选择节次')
-      } else if (this.model.matchingRooms().length === 0) {
+      } else if (this.visibleRooms.length === 0) {
         this.emptyMessage('暂无匹配空教室')
       } else {
         Grid() {
-          ForEach(this.model.matchingRooms(), (room: Classroom) => {
+          ForEach(this.visibleRooms, (room: Classroom) => {
             GridItem() {
               this.classroomRow(room)
             }
@@ -896,7 +908,7 @@ export struct PlannerView {
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
-      Text(this.model.text(this.selectedRanges()))
+      Text(this.selectedPeriodText)
         .fontSize(this.isCompact() ? 11 : 12)
         .fontColor(AppTheme.primary())
     }
@@ -921,7 +933,7 @@ export struct PlannerView {
       .height(24)
       .alignItems(VerticalAlign.Center)
       Row({ space: 0 }) {
-        this.summaryItem('当天课程', this.todayCoursesValue.length)
+        this.summaryItem(this.model.classroomForecastDate.length > 0 ? '课程' : '当天课程', this.todayCoursesValue.length)
         Divider()
           .vertical(true)
           .height(64)
@@ -931,7 +943,7 @@ export struct PlannerView {
           .vertical(true)
           .height(64)
           .color(AppTheme.border())
-        this.summaryItem('匹配教室', this.model.matchingRooms().length)
+        this.summaryItem('匹配教室', this.visibleRooms.length)
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -1001,10 +1013,8 @@ export struct PlannerView {
   }
 
   private freeSlotCount(): number {
-    if (this.model.usePersonalSchedule) {
-      return this.model.slots.length - this.busySlotsValue.size;
-    }
-    return this.model.slots.length;
+    return this.model.slots.filter((slot: SlotMetadata): boolean =>
+      !this.busySlotsValue.has(slot.index) && !this.model.isPastClassroomSlot(slot.index)).length;
   }
 
   private selectedRanges(): string {

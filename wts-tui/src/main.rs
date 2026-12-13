@@ -230,33 +230,61 @@ fn ensure_holidays(app: &mut App, tx: &mpsc::Sender<Message>, year: i32) {
     });
 }
 
+#[derive(Default)]
+struct TerminalRedraw {
+    pending: bool,
+    clock: Option<(i64, bool)>,
+}
+
+impl TerminalRedraw {
+    fn take(&mut self, now_seconds: i64, showing_event_deadlines: bool) -> bool {
+        // Events may expire on any second. The other views show time to the minute.
+        let time = if showing_event_deadlines {
+            now_seconds
+        } else {
+            now_seconds.div_euclid(60)
+        };
+        let clock = (time, showing_event_deadlines);
+        let clock_changed = self.clock.replace(clock) != Some(clock);
+        std::mem::take(&mut self.pending) || clock_changed
+    }
+}
+
 fn run(
     terminal: &mut AppTerminal,
     app: &mut App,
     rx: &mpsc::Receiver<Message>,
     tx: &mpsc::Sender<Message>,
 ) -> io::Result<()> {
+    let mut redraw = TerminalRedraw::default();
     loop {
         campus_query::tick(app, tx);
-        let theme = current_theme(app);
-        terminal.draw(|frame| ui::draw(frame, app, &theme))?;
-
+        let showing_event_deadlines =
+            matches!(app.tab, Tab::Query) && app.query_section == QuerySection::Events;
+        if redraw.take(chrono::Utc::now().timestamp(), showing_event_deadlines) {
+            let theme = current_theme(app);
+            terminal.draw(|frame| ui::draw(frame, app, &theme))?;
+        }
         if event::poll(Duration::from_millis(120))? {
-            if let Event::Key(key) = event::read()? {
-                if key.kind == KeyEventKind::Press && handle_key(app, key, tx) {
-                    return Ok(());
-                }
-            }
-            while event::poll(Duration::ZERO)? {
-                if let Event::Key(key) = event::read()? {
-                    if key.kind == KeyEventKind::Press && handle_key(app, key, tx) {
-                        return Ok(());
+            loop {
+                match event::read()? {
+                    Event::Key(key) if key.kind == KeyEventKind::Press => {
+                        redraw.pending = true;
+                        if handle_key(app, key, tx) {
+                            return Ok(());
+                        }
                     }
+                    Event::Resize(_, _) | Event::FocusGained => redraw.pending = true,
+                    _ => {}
+                }
+                if !event::poll(Duration::ZERO)? {
+                    break;
                 }
             }
         }
 
         while let Ok(message) = rx.try_recv() {
+            redraw.pending = true;
             match message {
                 Message::Schedule { request_id, result } => {
                     if !app.finish_schedule_request(request_id) {
@@ -1256,6 +1284,26 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn redraw_waits_for_clock_or_dirty_state_when_terminal_is_idle() {
+        let mut redraw = TerminalRedraw::default();
+        // The event loop polls every 120ms. Simulate an idle minute without sleeping.
+        let idle_frames = (0..500)
+            .filter(|tick| redraw.take(tick * 120 / 1000, false))
+            .count();
+        assert_eq!(idle_frames, 1);
+        assert!(redraw.take(60, false));
+        assert!(!redraw.take(60, false));
+        redraw.pending = true;
+        assert!(redraw.take(60, false));
+        assert!(!redraw.take(60, false));
+
+        assert!(redraw.take(60, true));
+        assert!(!redraw.take(60, true));
+        assert!(redraw.take(61, true));
+        assert!(redraw.take(61, false));
+    }
 
     #[test]
     fn academic_password_change_cancels_grades_even_when_cloud_password_is_unchanged() {

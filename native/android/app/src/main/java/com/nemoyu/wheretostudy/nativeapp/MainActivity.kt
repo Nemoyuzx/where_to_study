@@ -14,6 +14,7 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
@@ -27,6 +28,7 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import android.view.animation.AccelerateDecelerateInterpolator
@@ -75,6 +77,7 @@ class MainActivity : Activity() {
     private lateinit var adaptiveRoot: FrameLayout
     private val navigationViews = mutableMapOf<Destination, TextView>()
     private var phoneNavigationBar: PhoneNavigationBar? = null
+    private var keyboardVisible = false
     private val credentialStore get() = activitySession.credentials
     private var qmWarmRefreshForeground = false
     private val preferences get() = activitySession.preferences
@@ -113,7 +116,7 @@ class MainActivity : Activity() {
     private var pendingNotificationPermissionCompletion: ((Boolean) -> Unit)? = null
     private var currentLayoutSpec: AdaptiveLayoutSpec? = null
     private var navigationRailCollapsed = false
-    private var navigationRail: LinearLayout? = null
+    private var navigationRail: ScrollView? = null
     private var navigationRailHeader: LinearLayout? = null
     private var navigationRailBrand: LinearLayout? = null
     private var navigationRailToggle: TextView? = null
@@ -266,6 +269,11 @@ class MainActivity : Activity() {
 
     private fun installAdaptiveRoot() {
         check(!::adaptiveRoot.isInitialized) { "Application root is already installed." }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            @Suppress("DEPRECATION")
+            window.setDecorFitsSystemWindows(false)
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        }
         adaptiveRoot = FrameLayout(this).apply {
             id = R.id.adaptive_root
             setThemeBackgroundColor { Palette.background }
@@ -353,10 +361,8 @@ class MainActivity : Activity() {
         LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         setThemeBackgroundColor { Palette.background }
-        val rail = LinearLayout(this@MainActivity).apply {
-            id = R.id.tablet_navigation
+        val railContent = LinearLayout(this@MainActivity).apply {
             orientation = LinearLayout.VERTICAL
-            setThemeBackgroundColor { Palette.surface }
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -402,6 +408,12 @@ class MainActivity : Activity() {
             Destination.entries.forEach { destination ->
                 addView(navigationTab(destination, compact = false))
             }
+        }
+        val rail = ScrollView(this@MainActivity).apply {
+            id = R.id.tablet_navigation
+            isFillViewport = true
+            setThemeBackgroundColor { Palette.surface }
+            addView(railContent, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         navigationRail = rail
         addView(rail, LinearLayout.LayoutParams(dp(spec.navigationWidthDp), ViewGroup.LayoutParams.MATCH_PARENT))
@@ -1037,7 +1049,7 @@ class MainActivity : Activity() {
 
     private fun updatePhoneNavigationVisibility() {
         if (currentLayoutSpec?.usesBottomNavigation != true) return
-        adaptiveRoot.findViewById<View?>(R.id.phone_navigation)?.visibility = View.VISIBLE
+        phoneNavigationBar?.visibility = if (keyboardVisible) View.INVISIBLE else View.VISIBLE
     }
 
     private fun showFavoriteManagementOverlay() {
@@ -1753,8 +1765,18 @@ class MainActivity : Activity() {
     private fun applySystemInsets(root: View) {
         root.setOnApplyWindowInsetsListener { view, insets ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val bars = insets.getInsets(WindowInsets.Type.systemBars())
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+                val imeVisible = insets.isVisible(WindowInsets.Type.ime())
+                if (keyboardVisible != imeVisible) {
+                    keyboardVisible = imeVisible
+                    updatePhoneNavigationVisibility()
+                    if (imeVisible) view.post {
+                        currentFocus?.takeIf { it.isAttachedToWindow }?.let { field ->
+                            field.requestRectangleOnScreen(Rect(0, 0, field.width, field.height), true)
+                        }
+                    }
+                }
             } else {
                 @Suppress("DEPRECATION")
                 view.setPadding(

@@ -1121,12 +1121,17 @@ export struct QMPlusConnectionView {
       Row({ space: 8 }) {
         Button(this.model.text('返回'))
           .type(ButtonType.Normal)
-          .height(ControlMetrics.height)
+          .constraintSize({ minHeight: ControlMetrics.height, maxWidth: '30%' })
+          .labelStyle({ maxLines: 2 })
+          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
           .backgroundColor(AppTheme.surfaceVariant())
           .fontColor(AppTheme.primary())
           .borderRadius(ControlMetrics.height / 2)
           .id('qmplus.login.close')
-          .onClick(() => this.close())
+          .onClick(() => {
+            this.getUIContext().getFocusController().clearFocus();
+            this.close();
+          })
         Text('QMplus')
           .fontSize(20)
           .fontWeight(FontWeight.Bold)
@@ -1134,34 +1139,46 @@ export struct QMPlusConnectionView {
           .layoutWeight(1)
         if (this.session.errorCode === 'QM_ERROR_PAGE' || this.session.errorCode === 'QM_WEB_CLEAR_PENDING') {
           Button(this.model.text('连接 QMplus'))
-            .height(ControlMetrics.height)
+            .constraintSize({ minHeight: ControlMetrics.height, maxWidth: '38%' })
+            .labelStyle({ maxLines: 2 })
+            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
             .onClick(() => this.session.openLogin())
         }
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 12, bottom: 8 })
-      Text(this.model.text('仅在官方网页完成 SSO/MFA；只有您主动保存时，本机系统安全存储才保存独立的 QMplus 登录资料。'))
-        .fontSize(12)
-        .fontColor(AppTheme.secondaryText())
+      .padding({ left: 16, right: 16, top: 8, bottom: 6 })
+      Scroll() {
+        Column({ space: 8 }) {
+          if (this.session.error.length > 0) {
+            Text(this.model.text(this.session.error) + (this.session.errorCode.length > 0 &&
+              this.session.errorCode !== 'QM_LOGIN_REQUIRED' ? ' (' + this.session.errorCode + ')' : ''))
+              .fontSize(12)
+              .fontColor(AppTheme.danger())
+              .width('100%')
+          }
+          if (this.session.autoFillEnabled) {
+            Text(this.model.text(this.authStatus.length > 0 ? this.authStatus :
+              '已保存的账号和密码用于自动完成官方登录；只有验证码或 MFA 需要您操作。未知页面会暂停，可手动继续。'))
+              .fontSize(12)
+              .fontColor(AppTheme.secondaryText())
+              .width('100%')
+              .id('qmplus.login.auth-status')
+          }
+          Text(this.model.text('仅在官方网页完成 SSO/MFA；只有您主动保存时，本机系统安全存储才保存独立的 QMplus 登录资料。'))
+            .fontSize(12)
+            .fontColor(AppTheme.secondaryText())
+            .width('100%')
+        }
         .width('100%')
         .padding({ left: 16, right: 16, bottom: 8 })
-      if (this.session.autoFillEnabled) {
-        Text(this.model.text(this.authStatus.length > 0 ? this.authStatus :
-          '已保存的账号和密码用于自动完成官方登录；只有验证码或 MFA 需要您操作。未知页面会暂停，可手动继续。'))
-          .fontSize(12)
-          .fontColor(AppTheme.secondaryText())
-          .width('100%')
-          .padding({ left: 16, right: 16, bottom: 8 })
-          .id('qmplus.login.auth-status')
       }
-      if (this.session.error.length > 0) {
-        Text(this.model.text(this.session.error) + (this.session.errorCode.length > 0 &&
-          this.session.errorCode !== 'QM_LOGIN_REQUIRED' ? ' (' + this.session.errorCode + ')' : ''))
-          .fontSize(12)
-          .fontColor(AppTheme.danger())
-          .width('100%')
-          .padding({ left: 16, right: 16, bottom: 8 })
-      }
+      .width('100%')
+      .height(LayoutPolicy.wrapContent)
+      .constraintSize({ maxHeight: '25%' })
+      .align(Alignment.Top)
+      .scrollBar(BarState.On)
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+      .id('qmplus.login.messages')
       // API24's app-wide normal profile is reserved for QMplus by policy.
       // A pending durable fence is resolved on a non-network blank page first.
       Web({ src: 'about:blank', controller: this.controller, incognitoMode: QMPlusWebProfileStore.incognitoMode })

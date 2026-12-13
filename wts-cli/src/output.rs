@@ -15,12 +15,45 @@ pub fn day_courses(schedule: &ScheduleResponse, date: NaiveDate) -> Vec<&Course>
         .iter()
         .filter(|course| academic::occurs_on(course, date, start))
         .collect();
-    courses.sort_by(|a, b| {
-        academic::course_minutes(a)
-            .cmp(&academic::course_minutes(b))
-            .then(a.name.cmp(&b.name))
-    });
+    sort_day_courses(&mut courses);
     courses
+}
+
+pub(crate) fn week_courses(
+    schedule: &ScheduleResponse,
+    monday: NaiveDate,
+) -> [(NaiveDate, Vec<&Course>); 7] {
+    let mut days =
+        std::array::from_fn(|offset| (monday + Duration::days(offset as i64), Vec::new()));
+    let Ok(term_start) = NaiveDate::parse_from_str(&schedule.term_start_date, "%Y-%m-%d") else {
+        return days;
+    };
+    let first_weekday = i64::from(monday.weekday().number_from_monday());
+    for course in &schedule.courses {
+        if academic::is_exam(course) {
+            // Exams use their exact date, independent of the stored recurring weekday.
+            if let Some((_, courses)) = days
+                .iter_mut()
+                .find(|(day, _)| academic::occurs_on(course, *day, term_start))
+            {
+                courses.push(course);
+            }
+        } else if (1..=7).contains(&course.weekday) {
+            let offset = (course.weekday - first_weekday).rem_euclid(7) as usize;
+            let (day, courses) = &mut days[offset];
+            if academic::occurs_on(course, *day, term_start) {
+                courses.push(course);
+            }
+        }
+    }
+    for (_, courses) in &mut days {
+        sort_day_courses(courses);
+    }
+    days
+}
+
+fn sort_day_courses(courses: &mut [&Course]) {
+    courses.sort_by_cached_key(|&course| (academic::course_minutes(course), course.name.as_str()));
 }
 
 pub fn course_time(course: &Course) -> String {
@@ -197,10 +230,8 @@ pub fn print_schedule_week(
         monday.format("%Y-%m-%d")
     );
     println!("{}", exam_status(schedule));
-    for offset in 0..7 {
-        let day = monday + Duration::days(offset);
-        let courses = day_courses(schedule, day);
-        let weekday = WEEKDAY_LABELS[offset as usize];
+    for (offset, (day, courses)) in week_courses(schedule, monday).into_iter().enumerate() {
+        let weekday = WEEKDAY_LABELS[offset];
         if courses.is_empty() {
             println!("  {} {}：无课", day.format("%m-%d"), weekday);
             continue;
@@ -411,6 +442,45 @@ pub fn print_important_events(
 mod academic_tests {
     use super::*;
     use where_to_study_lib::academic::GradeItem;
+
+    #[test]
+    fn week_courses_matches_daily_views_for_dates_exams_and_ordering() {
+        let lesson = |id: &str, weekday: i64, week: i64, start_slot: usize| Course {
+            id: id.into(),
+            name: id.into(),
+            weekday,
+            week_numbers: vec![week],
+            start_slot,
+            end_slot: start_slot,
+            ..Default::default()
+        };
+        let schedule = ScheduleResponse {
+            term_start_date: "2026-09-01".into(),
+            courses: vec![
+                lesson("late", 2, 1, 6),
+                lesson("before-term", 1, 1, 0),
+                lesson("early", 2, 1, 0),
+                lesson("next-tuesday", 2, 2, 0),
+                lesson("invalid-weekday", i64::MIN, 1, 0),
+                Course {
+                    event_kind: Some("exam".into()),
+                    event_date: Some("2026-08-31".into()),
+                    ..lesson("monday-exam", 5, 1, 0)
+                },
+            ],
+            ..Default::default()
+        };
+        let monday = NaiveDate::from_ymd_opt(2026, 8, 31).unwrap();
+        let week = week_courses(&schedule, monday);
+        let ids = |courses: &[&Course]| -> Vec<String> {
+            courses.iter().map(|course| course.id.clone()).collect()
+        };
+        assert_eq!(ids(&week[0].1), ["monday-exam"]);
+        assert_eq!(ids(&week[1].1), ["early", "late"]);
+        for (date, courses) in week {
+            assert_eq!(ids(&courses), ids(&day_courses(&schedule, date)));
+        }
+    }
 
     #[test]
     fn grade_output_preserves_zero_qualitative_missing_and_school_gpa() {
