@@ -34,6 +34,8 @@ function SourceLink({href, children}) {
   return url ? <a href={url} target="_blank" rel="noreferrer">{children} <ExternalLink size={12}/></a> : <span>{children}</span>
 }
 
+const compactCategories = {'食堂':'Dining', '生活场馆':'Amenities', '体育场馆':'Sports'}
+
 function ServiceRow({entry, report, t, language}) {
   const {status, periods} = entry
   const {next} = status
@@ -117,8 +119,12 @@ export function ServiceHours({command, now, today, language, t}) {
       <div className="campus-options service-categories" role="group" aria-label={t('分类')}>
         {['',...categories].map(c=>{
           const active=(categories.includes(category)?category:'')===c
-          return <button type="button" key={c} aria-pressed={active} className={active?'active':''}
-            onClick={()=>{if(!active){setCategory(c);setPlace('')}}}>{t(c || '全部')}</button>
+          const full=t(c || '全部')
+          const compact=language==='en' && compactCategories[c]
+          return <button type="button" key={c} aria-pressed={active} aria-label={full} className={active?'active':''}
+            onClick={()=>{if(!active){setCategory(c);setPlace('')}}}>
+            {compact ? <><span className="category-full">{full}</span><span className="category-short">{compact}</span></> : full}
+          </button>
         })}
       </div>
       <button type="button" disabled={!current} onClick={()=>retry(n=>n+1)} aria-label={t('刷新')}><RefreshCw size={17}/></button>

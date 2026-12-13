@@ -5443,6 +5443,29 @@ input:disabled {
   color: var(--primary-text);
 }
 
+.public-query-tabs {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  min-width: 0;
+}
+.public-query-tabs button {
+  min-width: 0;
+  padding: 0 4px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.public-query-tabs svg { flex: none; }
+.public-query-tabs .query-tab-short { display: none; }
+@media (max-width: 900px) {
+  .public-query-tabs { gap: 2px; padding: 3px; }
+  .public-query-tabs button { gap: 5px; padding: 0 2px; }
+  .public-query-tabs .query-tab-short { display: inline; }
+  .public-query-tabs .query-tab-full { display: none; }
+}
+@media (max-width: 370px) {
+  .public-query-tabs button { font-size: 12px; gap: 3px; }
+  .public-query-tabs svg { width: 15px; height: 15px; }
+}
+
 .query-events.campus-services {
   container-type: inline-size;
   align-content: start;
@@ -5485,6 +5508,13 @@ input:disabled {
   color: var(--on-primary);
 }
 .service-header .service-categories { flex-wrap: wrap; }
+.service-categories button span {
+  font: inherit;
+  color: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.service-categories .category-short { display: none; }
 .service-header > button { justify-self: end; }
 .campus-filters {
   display: grid;
@@ -5625,6 +5655,8 @@ input:disabled {
   .service-header .campus-options button { padding-inline: 6px; }
 }
 @container (max-width: 470px) {
+  .service-categories .category-full { display: none; }
+  .service-categories .category-short { display: inline; }
   .service-row .service-state { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 2px 7px; }
   .service-row .service-name { grid-column: 1; }
   .service-row { grid-template-columns: minmax(0, 1fr) minmax(80px, auto); }
@@ -5642,8 +5674,7 @@ input:disabled {
   .service-header .service-categories { grid-row: 3; }
 }
 @media (max-width: 720px) {
-  .query-hub > .query-hub-segments:has([aria-controls="campus-service-hours"]) { grid-template-columns: repeat(3,minmax(0,1fr)); }
-  .query-hub-segments [role="tab"] { flex-wrap: wrap; overflow-wrap: anywhere; }
+  .query-hub-segments:not(.public-query-tabs) [role="tab"] { flex-wrap: wrap; overflow-wrap: anywhere; }
   .service-row { grid-template-columns: minmax(0, 1fr) auto; gap: 5px; padding: 7px 4px; }
   .service-periods { grid-column: 1 / -1; grid-row: 2; }
 }

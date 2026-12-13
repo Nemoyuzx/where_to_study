@@ -121,6 +121,19 @@ export function ShuttleTimetableDisclosure({title,subtitle,status,className='',c
   </section>
 }
 
+// Narrow labels are visual only. Keep each destination's full accessible name.
+const compactQueryLabels = {
+  en: ['Shuttle', 'Events', 'Hours'], es: ['Bus', 'Eventos', 'Horarios'],
+  pt: ['Ônibus', 'Eventos', 'Horários'], ja: ['バス', 'イベント', '営業時間'],
+  ru: ['Автобус', 'События', 'Часы'], tr: ['Servis', 'Etkinlik', 'Saatler'],
+  ar: ['الحافلة', 'الفعاليات', 'الساعات'], th: ['รถรับส่ง', 'กิจกรรม', 'เวลา'],
+  ms: ['Bas', 'Acara', 'Waktu'], id: ['Bus', 'Acara', 'Jam'], vi: ['Xe buýt', 'Sự kiện', 'Giờ mở'],
+}
+
+function QueryTabLabel({full,compact}) {
+  return <><span className="query-tab-full">{full}</span><span className="query-tab-short">{compact || full}</span></>
+}
+
 export default function QueryHub({
   command,
   favoriteItems,
@@ -138,6 +151,7 @@ export default function QueryHub({
     [day.key, new Intl.DateTimeFormat(uiDateLocale(language), {weekday:'short',timeZone:'UTC'})
       .format(new Date(Date.UTC(2026,0,5+index)))])), [language])
   const [tab, setTab] = useState('shuttle')
+  const compact = compactQueryLabels[language] || []
   const [shuttle, setShuttle] = useState(null)
   const [shuttleLoading, setShuttleLoading] = useState(true)
   const [shuttleError, setShuttleError] = useState('')
@@ -294,15 +308,15 @@ export default function QueryHub({
 
   return (
     <section className="query-hub" aria-label={t('综合查询')}>
-      <div className="query-hub-segments" role="tablist" aria-label={t('查询类型')}>
-        <button type="button" role="tab" aria-selected={tab === 'shuttle'} className={tab === 'shuttle' ? 'active' : ''} onClick={() => setTab('shuttle')}>
-          <BusFront size={17} />{t('班车查询')}
+      <div className="query-hub-segments public-query-tabs" role="tablist" aria-label={t('查询类型')}>
+        <button type="button" role="tab" aria-label={t('班车查询')} aria-selected={tab === 'shuttle'} className={tab === 'shuttle' ? 'active' : ''} onClick={() => setTab('shuttle')}>
+          <BusFront size={17} aria-hidden="true"/><QueryTabLabel full={t('班车查询')} compact={compact[0]}/>
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'events'} className={tab === 'events' ? 'active' : ''} onClick={() => setTab('events')}>
-          <CalendarClock size={17} />{t('重要事件')}
+        <button type="button" role="tab" aria-label={t('重要事件')} aria-selected={tab === 'events'} className={tab === 'events' ? 'active' : ''} onClick={() => setTab('events')}>
+          <CalendarClock size={17} aria-hidden="true"/><QueryTabLabel full={t('重要事件')} compact={compact[1]}/>
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'services'} aria-controls="campus-service-hours" className={tab === 'services' ? 'active' : ''} onClick={() => setTab('services')}>
-          <Clock3 size={17} />{t('服务时间')}
+        <button type="button" role="tab" aria-label={t('服务时间')} aria-selected={tab === 'services'} aria-controls="campus-service-hours" className={tab === 'services' ? 'active' : ''} onClick={() => setTab('services')}>
+          <Clock3 size={17} aria-hidden="true"/><QueryTabLabel full={t('服务时间')} compact={compact[2]}/>
         </button>
       </div>
 

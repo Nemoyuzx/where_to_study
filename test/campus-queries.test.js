@@ -127,3 +127,15 @@ test('service lookup normalizes floor names, combines category and location, kee
   for(const link of ['http://hq.bupt.edu.cn','https://where-to-study.cn.example.net','https://u@hq.bupt.edu.cn/',
     'https://hq.bupt.edu.cn:9999','javascript:alert(1)']) assert.equal(safeCampusLink(link),null)
 })
+
+test('public query tabs use compact labels on narrow screens and retain the full accessible destinations',()=>{
+  const source=readFileSync(new URL('../src/QueryHub.jsx',import.meta.url),'utf8')
+  const css=readFileSync(new URL('../src/App.css',import.meta.url),'utf8')
+  const tabs=source.slice(source.indexOf('className="query-hub-segments public-query-tabs"'),source.indexOf("{tab === 'services' ? <ServiceHours"))
+  assert.equal(tabs.match(/role="tab" aria-label=/g)?.length,3)
+  assert.equal(tabs.match(/<QueryTabLabel /g)?.length,3)
+  assert.match(source,/en: \['Shuttle', 'Events', 'Hours'\]/)
+  assert.match(css,/\.public-query-tabs\s*\{[^}]*repeat\(3, minmax\(0, 1fr\)\)/)
+  assert.match(css,/\.public-query-tabs button\s*\{[^}]*white-space: nowrap/)
+  assert.match(css,/\.service-select svg\s*\{[^}]*inset-inline-end: 10px/)
+})
