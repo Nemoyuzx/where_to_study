@@ -29,7 +29,7 @@ test('local clear distinguishes a pending WebView restart from failures before a
       },
       startupSettingsToState(){return {}},metadata:{},DEFAULT_SETTINGS:{},setQueryCampusId:noop,
       clearAccountScopedViewState(){state.cleared=true},window:{localStorage:{removeItem(){state.removed=true}}},
-      FAVORITE_DEADLINES_STORAGE_KEY:'fixture',setFavoriteDeadlines:noop,colorTheme:{clear(){state.reset=true}},
+      FAVORITE_DEADLINES_STORAGE_KEY:'fixture',setFavoriteDeadlines:noop,setSharingOpen:noop,setSharedDetail:noop,setSharedLibrary:noop,writeShared:items=>assert.equal(items.length,0),colorTheme:{clear(){state.reset=true}},
       setCustomDeadlinesByDate:noop,setCustomDeadlinesErrorByDate:noop,setCustomDeadlinesLoadingDate:noop,
       setMinSeats:noop,setSettingsSaved:noop,setClearConfirmationOpen:noop,t:text=>text,
       setError:message=>{state.message=typeof message==='function'?message(''):message},

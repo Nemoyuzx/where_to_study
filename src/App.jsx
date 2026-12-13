@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useId } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useId } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import QmplusLoginSettings from './QmplusLoginSettings.jsx'
@@ -38,6 +38,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Share2,
   ShieldCheck,
   Star,
   Sun,
@@ -129,6 +130,7 @@ import {
   yearCourseOpacity,
 } from './planner-domain.js'
 import QueryHub from './QueryHub.jsx'
+import {courseLaneStyles,overlayLookup,readShared,writeShared} from './schedule-share.js'
 import {ClassroomResults, ClassroomWeekdays, useRoomForecast} from './CampusQueries.jsx'
 import {classroomDays, forecastMatch, pastClassroomSlots} from './campus-domain.js'
 import CourseHub, { CalendarAssignmentCourseDetail } from './CourseHub.jsx'
@@ -137,6 +139,8 @@ import { colorThemeHeatmap, resolvedColorTheme } from './color-themes.js'
 import './App.css'
 import uiCatalogs from './ui-catalogs.generated.json'
 import { UI_LANGUAGES, uiDirection, uiDateLocale, localizedWeek } from './ui-languages.js'
+
+const ScheduleSharing = lazy(() => import('./ScheduleSharing.jsx'))
 
 const NAV_ITEMS = [
   { id: 'planner', label: '空教室', Icon: Home },
@@ -514,6 +518,10 @@ const PRIVACY_SECTIONS = [
   {
     title: '节假日数据 / Holiday data',
     body: '应用可能通过 unpkg 获取固定版本 holiday-calendar 的中国法定节假日和调休数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”，不会把所有节日名称都当作休息日。\n\nThe app may retrieve pinned holiday-calendar data through unpkg; Android may also read the OS holiday calendar when permitted. Requests contain only CN and year. iOS marks rest days only from authoritative rest-day data, not from every festival name.',
+  },
+  {
+    title: '课表分享 / Schedule sharing',
+    body: '只分享你选中的普通课程，包括课程名、教师、地点、学期起始日期、周次和节次。文本与二维码为明文，发送前请核对内容。仅在你主动粘贴或导入时读取分享内容。预览确认后，好友课表独立保存在本机，可单独删除，也会随清除本地数据一起移除。\n\nOnly selected classes are shared, including names, teachers, locations, term start, weeks and periods. Text and QR codes are readable by recipients. Check the contents before sending. Shared data is read only when you paste or import it. After you confirm the preview, the schedule is stored separately on this device. Delete it individually or clear local data to remove it.',
   },
   {
     title: '校园公开查询 / Public campus queries',
@@ -1647,6 +1655,13 @@ function App() {
   )
   const [schedule, setSchedule] = useState(null)
   const [courseDeletions, setCourseDeletions] = useState([])
+  const [sharingOpen,setSharingOpen] = useState(false)
+  const [sharedLibrary,setSharedLibrary] = useState(readShared)
+  const [sharedDetail,setSharedDetail] = useState(null)
+  function storeShared(records) {
+    writeShared(records)
+    setSharedLibrary({records})
+  }
   const [courseEditDialog, setCourseEditDialog] = useState(null)
   const [courseRecoveryOpen, setCourseRecoveryOpen] = useState(false)
   const [courseEditBusy, setCourseEditBusy] = useState(false)
@@ -1788,7 +1803,7 @@ function App() {
 
   useEffect(() => {
     const handleDesktopShortcut = (event) => {
-      if (courseEditDialog || courseRecoveryOpen) return
+      if (courseEditDialog || courseRecoveryOpen || sharingOpen || sharedDetail) return
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
       if (event.altKey && !event.ctrlKey && !event.metaKey) {
@@ -1826,7 +1841,7 @@ function App() {
     }
     window.addEventListener('keydown', handleDesktopShortcut)
     return () => window.removeEventListener('keydown', handleDesktopShortcut)
-  }, [activePage, calendarDate, calendarView, todayDate, courseEditDialog, courseRecoveryOpen])
+  }, [activePage, calendarDate, calendarView, todayDate, courseEditDialog, courseRecoveryOpen, sharingOpen, sharedDetail])
 
   const calendarMonthKey = calendarDate.slice(0, 7)
   const calendarScrollSurfaceKey = calendarSurfaceKey(calendarView, calendarDate)
@@ -2455,7 +2470,9 @@ function App() {
   const slotMeta = metadata.slots?.length ? metadata.slots : FALLBACK_SLOTS
   const courses = useMemo(() => (schedule ? schedule.courses : []), [schedule])
   const activeTermStartDate = schedule?.term_start_date || settings.termStartDate
-  const scheduleLookup = useMemo(() => createScheduleLookup(courses, activeTermStartDate), [courses, activeTermStartDate])
+  const personalLookup = useMemo(() => createScheduleLookup(courses, activeTermStartDate), [courses, activeTermStartDate])
+  const scheduleLookup = useMemo(() => overlayLookup(personalLookup, sharedLibrary.records), [personalLookup, sharedLibrary.records])
+  const sharedCount = sharedLibrary.records.filter(entry => entry.enabled).length
   const calendarDayMap = useMemo(
     () => buildCalendarDayMap(calendarHolidayItems),
     [calendarHolidayItems],
@@ -2550,8 +2567,8 @@ function App() {
     return allDayEntriesByDate.get(dateString)
   }
   const plannerWeekState = useMemo(
-    () => scheduleLookup.stateFor(roomDate),
-    [scheduleLookup, roomDate],
+    () => personalLookup.stateFor(roomDate),
+    [personalLookup, roomDate],
   )
   const classrooms = useMemo(
     () => classroomsCache?.target_date === todayDate ? getCampusClassrooms(classroomsCache, queryCampusId) : null,
@@ -2612,6 +2629,8 @@ function App() {
     date, date === calendarDate ? calendarWeekState : scheduleLookup.stateFor(date),
   ])), [calendarDate, calendarWeekState, scheduleLookup, visibleCalendarDays])
   const calendarStateFor = (date) => calendarDayStates.get(date) || scheduleLookup.stateFor(date)
+  const sharedLanes = useMemo(() => new Map([...calendarDayStates].map(([date,state]) =>
+    [date,courseLaneStyles(state.dayCourses,slotMeta)])), [calendarDayStates,slotMeta])
   const deadlineMomentGroups=useMemo(()=>courseDeadlineMomentGroups(sharedCourseData),[sharedCourseData.assignments,sharedCourseData.qm])
   const visibleDeadlineMoments=useMemo(()=>deadlineMomentGroups.filter(group=>visibleCalendarDays.includes(group.date)),[deadlineMomentGroups,visibleCalendarDays])
   const selectedDeadlineGroup=useMemo(()=>{
@@ -4007,6 +4026,10 @@ function App() {
         // hardened/private WebViews, so keep the in-memory reset authoritative.
       }
       setFavoriteDeadlines([])
+      setSharingOpen(false)
+      setSharedDetail(null)
+      setSharedLibrary({records:[]})
+      try { writeShared([]) } catch { setError(uiLanguage==='zh-Hans' ? '未能清除好友课表，请重试。' : 'Could not clear shared schedules. Try again.') }
       try {
         colorTheme.clear()
       } catch {
@@ -4072,6 +4095,11 @@ function App() {
   }
 
   function openCourseDetails(course, date) {
+    if (course?.sharedOwner) {
+      setCalendarPopover(null)
+      setSharedDetail({course,date})
+      return
+    }
     if (!course || !schedule || settingsSaving || courseEditBusyRef.current) return
     setCourseEditError('')
     setCalendarPopover(null)
@@ -4081,7 +4109,7 @@ function App() {
 
   async function updateCourseDeletion(record = null, scope = 'once') {
     if (courseEditBusyRef.current || settingsSaving || (!record && !courseEditDialog)) return
-    if (!record && courseEditDialog.course.event_kind === 'exam') return
+    if (!record && (courseEditDialog.course.event_kind === 'exam' || courseEditDialog.course.sharedOwner)) return
     const selection = courseEditDialog
     const account = record ? courseAccount() : selection.account
     const accountRevision = localDataClearRevision.current
@@ -4488,6 +4516,10 @@ function App() {
                   <button type="button" className="calendar-icon-button" onClick={() => moveCalendar(1)} aria-label={t('下一段')} aria-keyshortcuts="PageDown Alt+ArrowRight">›</button>
                 </div>
                 <div className="calendar-data-actions">
+                  <button type="button" disabled={settingsSaving} onClick={()=>{setCalendarPopover(null);setSharingOpen(true)}}>
+                    <Share2 size={16}/>{uiLanguage.startsWith('zh') ? '分享与导入' : 'Share / Import'}
+                    {sharedCount > 0 && <span className="shared-count">{sharedCount}</span>}
+                  </button>
                   <button type="button" onClick={loadSchedule} disabled={!settingsLoaded || settingsSaving || !!loading}>
                     {loading === 'schedule' ? <Loader2 className="spin" size={16} /> : <RefreshCw size={16} />}
                     {t('获取/刷新个人课表')}
@@ -4708,7 +4740,8 @@ function App() {
                                   key={`${dateString}-${course.id}-${index}`}
                                   type="button"
                                   className={`time-course-block ${course.event_kind === 'exam' ? 'exam' : ''}`}
-                                  style={{ top: `${top}%`, height: `${height}%` }}
+                                  data-shared={course.sharedOwner ? 'true' : undefined}
+                                  style={{ top: `${top}%`, height: `${height}%`, ...sharedLanes.get(dateString)?.[index] }}
                                   title={`${course.name} · ${bounds.start}-${bounds.end} · ${course.room || t('地点未标注')}`}
                                   onClick={(event) => {
                                     event.stopPropagation()
@@ -5559,6 +5592,18 @@ function App() {
           }}><BookOpen size={16}/>{t('课程')}</button>
         </CourseManagementDialog>
       ) : null}
+      {sharingOpen && <Suspense fallback={<div className="calendar-agenda-backdrop"><Loader2 className="spin"/></div>}>
+        <ScheduleSharing schedule={schedule} library={sharedLibrary} onSave={storeShared}
+          onClose={()=>setSharingOpen(false)} language={uiLanguage}/>
+      </Suspense>}
+      {sharedDetail && <CourseManagementDialog title={uiLanguage.startsWith('zh')?'好友课表':'Shared schedule'}
+        onClose={()=>setSharedDetail(null)} busy={false} t={t}>
+        <div className="course-edit-summary">
+          <h3>{sharedDetail.course.name}</h3>
+          <p>{formatUiCourseDate(sharedDetail.date,uiLanguage)} · {sharedDetail.course.time_range}</p>
+          <p>{[sharedDetail.course.teacher,sharedDetail.course.room].filter(Boolean).join(' · ')}</p>
+        </div>
+      </CourseManagementDialog>}
       {courseEditDialog ? (
         <CourseEditDialog key={`${courseEditDialog.course.id}:${courseEditDialog.date}`}
           selection={courseEditDialog} busy={courseEditBusy} error={courseEditError}

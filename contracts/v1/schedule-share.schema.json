@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Where To Study offline timetable, without the WTS1: transport prefix",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "start", "courses"],
+  "properties": {
+    "v": {"const": 1},
+    "start": {"type": "string", "format": "date", "pattern": "^20[0-9]{2}-[0-9]{2}-[0-9]{2}$"},
+    "courses": {
+      "type": "array", "minItems": 1, "maxItems": 512,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["n", "t", "r", "d", "s", "e", "w"],
+        "properties": {
+          "n": {"type":"string","minLength":1,"maxLength":128},
+          "t": {"type":"string","maxLength":128},
+          "r": {"type":"string","maxLength":128},
+          "d": {"type":"integer","minimum":1,"maximum":7},
+          "s": {"type":"integer","minimum":0,"maximum":13},
+          "e": {"type":"integer","minimum":0,"maximum":13},
+          "w": {"type":"array","minItems":1,"maxItems":53,"items":{"type":"integer","minimum":1,"maximum":53}}
+        }
+      }
+    }
+  }
+}

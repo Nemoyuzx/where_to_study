@@ -1007,7 +1007,9 @@ internal class TeachingCalendarPage(
     private val availableWidthDp: Int,
     private val sessionState: TeachingCalendarSessionState,
     private val usesBottomNavigation: Boolean,
+    sharedTimetables: List<StoredSharedTimetable> = emptyList(),
 ) {
+    private val sharedCourses = SharedTimetableProjection(sharedTimetables)
     private val shanghai = TimeZone.getTimeZone("Asia/Shanghai")
     private val selectedDate = sessionState.selectedDate
     private var selectedMode: Mode
@@ -1385,6 +1387,14 @@ internal class TeachingCalendarPage(
         root.addView(calendarImportButton())
         root.addView(spacer(activity, 8))
         root.addView(favoriteCalendarImportButton())
+        root.addView(spacer(activity, 8))
+        root.addView(fixedTab(activity, activity.timetableShareText("共享课表", "Share timetables")) {
+            activity.showSharedTimetableMenu()
+        }.apply {
+            UiText.preserveRawText(this)
+            minHeight = activity.dp(48)
+            background = themedRoundedBackground(activity, { Palette.selectionSurface }, radius = UiMetrics.controlRadiusDp)
+        })
         root.addView(spacer(activity, 12))
         root.addView(LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2136,10 +2146,15 @@ internal class TeachingCalendarPage(
                                 showAcademicExamSchedule(activity, scheduleRepository.schedule?.examSchedule)
                                 true
                             }
+                            R.id.calendar_shared_timetable_menu_item -> {
+                                activity.showSharedTimetableMenu()
+                                true
+                            }
                             else -> false
                         }
                     }
                     menu.add(0, R.id.calendar_exam_menu_item, 2, activity.uiText("考试安排"))
+                    menu.add(0, R.id.calendar_shared_timetable_menu_item, 3, activity.timetableShareText("共享课表", "Share timetables"))
                 }.show()
             } else {
                 confirmImport()
@@ -4209,7 +4224,11 @@ internal class TeachingCalendarPage(
                     includeFontPadding = false
                 })
                 addView(TextView(activity).apply {
-                    text = if (course.eventKind == "exam") "考试安排" else "课程详情"
+                    text = when (course.eventKind) {
+                        "exam" -> "考试安排"
+                        sharedTimetableCourseKind -> activity.timetableShareText("他人课表", "Shared timetable")
+                        else -> "课程详情"
+                    }
                     textSize = 11f
                     setThemeTextColor { Palette.muted }
                     includeFontPadding = false
@@ -4252,7 +4271,7 @@ internal class TeachingCalendarPage(
                 if (index > 0) topMargin = activity.dp(10)
             })
         }
-        (if (course.eventKind == "exam") emptyList() else listOf(
+        (if (course.eventKind == "exam" || course.eventKind == sharedTimetableCourseKind) emptyList() else listOf(
             "仅删除这一次" to CourseDeletionScope.SINGLE_OCCURRENCE,
             "删除本学期整门课程" to CourseDeletionScope.WHOLE_COURSE,
         )).forEach { (label, scope) ->
@@ -4662,8 +4681,12 @@ internal class TeachingCalendarPage(
             DeadlineVisualKind.CUSTOM -> MonthCalendarEntryKind.CUSTOM
         }
 
-    private fun coursesOn(date: Calendar): List<Course> =
-        ScheduleLogic.courses(scheduleRepository.schedule, date)
+    private fun coursesOn(date: Calendar): List<Course> {
+        val personal = ScheduleLogic.courses(scheduleRepository.schedule, date)
+        val shared = sharedCourses.coursesOn(date)
+        return if (shared.isEmpty()) personal
+        else (personal + shared).sortedBy { AcademicScheduleLogic.interval(it)?.first ?: Int.MAX_VALUE }
+    }
 
     private fun weekDates(): List<Calendar> {
         val first = selectedDate.clone() as Calendar

@@ -1,7 +1,8 @@
 use std::collections::HashSet;
+#[cfg(test)]
 use std::env;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -18,6 +19,7 @@ use crate::models::{
     ImportantEventItem, ImportantEventsResponse, ShuttleBusNotice, ShuttleBusResponse,
     ShuttleBusSchedule, ShuttleBusStop,
 };
+use crate::terminal_data::{config_root, ensure_private_directory, write_atomically};
 
 const SHUTTLE_URL: &str = "https://where-to-study.cn/api/shuttle-bus";
 const CONTEST_PRIMARY_URL: &str = "https://nemoyuzx.github.io/contest-ddl/data/competitions.json";
@@ -1232,30 +1234,6 @@ struct FavoritesFile {
     items: Vec<ImportantEventItem>,
 }
 
-fn config_root() -> Option<PathBuf> {
-    #[cfg(target_os = "windows")]
-    {
-        return env::var_os("LOCALAPPDATA")
-            .or_else(|| env::var_os("APPDATA"))
-            .map(PathBuf::from);
-    }
-    #[cfg(target_os = "macos")]
-    {
-        env::var_os("HOME").map(|home| {
-            PathBuf::from(home)
-                .join("Library")
-                .join("Application Support")
-        })
-    }
-    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-    {
-        env::var_os("XDG_CONFIG_HOME")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-    }
-}
-
 pub fn favorite_events_path() -> ServiceResult<PathBuf> {
     config_root()
         .map(|root| root.join("where-to-study").join(FAVORITES_FILE))
@@ -1305,27 +1283,7 @@ fn load_favorites_from(path: &Path) -> ServiceResult<Vec<ImportantEventItem>> {
         .collect())
 }
 
-fn prepare_favorites_directory(parent: &Path) -> ServiceResult<()> {
-    fs::create_dir_all(parent)
-        .map_err(|error| ServiceError::new(format!("无法创建重要事件收藏目录：{error}")))?;
-    if fs::symlink_metadata(parent)
-        .is_ok_and(|metadata| metadata.file_type().is_symlink() || !metadata.is_dir())
-    {
-        return Err(ServiceError::new("重要事件收藏目录不是普通目录。"));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
-            .map_err(|error| ServiceError::new(format!("无法限制重要事件收藏目录权限：{error}")))?;
-    }
-    Ok(())
-}
-
 fn save_favorite_events_to(path: &Path, items: &[ImportantEventItem]) -> ServiceResult<()> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| ServiceError::new("重要事件收藏路径缺少父目录。"))?;
     if items.len() > MAX_EVENT_ITEMS {
         return Err(ServiceError::new("重要事件收藏已达到数量上限。"));
     }
@@ -1339,16 +1297,8 @@ fn save_favorite_events_to(path: &Path, items: &[ImportantEventItem]) -> Service
     if payload.len() > 2 * 1024 * 1024 {
         return Err(ServiceError::new("重要事件收藏已达到文件大小上限。"));
     }
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)
-        .map_err(|error| ServiceError::new(format!("无法创建收藏临时文件：{error}")))?;
-    temporary
-        .write_all(&payload)
-        .and_then(|_| temporary.as_file().sync_all())
-        .map_err(|error| ServiceError::new(format!("无法写入收藏临时文件：{error}")))?;
-    temporary
-        .persist(path)
-        .map_err(|error| ServiceError::new(format!("无法提交重要事件收藏：{}", error.error)))?;
-    Ok(())
+    write_atomically(path, &payload)
+        .map_err(|error| ServiceError::new(format!("无法提交重要事件收藏：{error}")))
 }
 
 pub fn load_favorite_events() -> ServiceResult<Vec<ImportantEventItem>> {
@@ -1363,7 +1313,8 @@ fn update_favorite_events(
     let parent = path
         .parent()
         .ok_or_else(|| ServiceError::new("重要事件收藏路径缺少父目录。"))?;
-    prepare_favorites_directory(parent)?;
+    ensure_private_directory(parent)
+        .map_err(|error| ServiceError::new(format!("无法准备重要事件收藏目录：{error}")))?;
     // Hold a lock on a separate file so replacing the JSON keeps all writers on the same lock.
     let lock_path = path.with_extension("lock");
     if fs::symlink_metadata(&lock_path)

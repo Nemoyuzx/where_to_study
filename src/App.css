@@ -6672,3 +6672,20 @@ input:disabled {
   }
   .app-shell[data-language-transition] > .app-frame {filter: none; transition: none}
 }
+
+.shared-count {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: var(--primary-surface-selected);
+  color: var(--primary-text);
+}
+.time-course-block[data-shared] {
+  border: 1px dashed var(--primary-text);
+  background: var(--surface);
+  color: var(--primary-text);
+  box-shadow: inset 4px 0 var(--primary-surface-selected-strong);
+  padding-inline: 5px;
+}
+.time-course-block[data-shared] :is(small,span) { color: inherit; }
+.time-course-block[data-shared]:hover { background: var(--primary-surface); }

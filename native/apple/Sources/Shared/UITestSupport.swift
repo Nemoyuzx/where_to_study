@@ -57,6 +57,14 @@ enum AppLaunchConfiguration {
         ProcessInfo.processInfo.arguments.contains(uiTestingArgument)
     }
 
+    static var usesScheduleSharingFixture: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        isUITesting && !isUITestingLive && ProcessInfo.processInfo.arguments.contains("--ui-test-schedule-sharing")
+        #else
+        false
+        #endif
+    }
+
     static var isReviewDemo: Bool {
         ProcessInfo.processInfo.arguments.contains(reviewDemoArgument)
             || ProcessInfo.processInfo.environment["WHERE_TO_STUDY_REVIEW_DEMO"] == "1"

@@ -2154,6 +2154,9 @@ class SettingsPage internal constructor(
         "节假日数据 / Holiday data" to
             ("应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。\n\n" +
                 "The app may retrieve pinned holiday-calendar data through unpkg; Android may read the OS holiday calendar when permitted. Requests contain only CN and year. iOS marks rest days only from authoritative rest-day data."),
+        "课表分享 / Schedule sharing" to
+            ("只分享你选中的普通课程，包括课程名、教师、地点、学期起始日期、周次和节次。文本与二维码为明文，发送前请核对内容。仅在你主动粘贴或导入时读取分享内容。预览确认后，好友课表独立保存在本机，可单独删除，也会随清除本地数据一起移除。\n\n" +
+                "Only selected classes are shared, including names, teachers, locations, term start, weeks and periods. Text and QR codes are readable by recipients. Check the contents before sending. Shared data is read only when you paste or import it. After you confirm the preview, the schedule is stored separately on this device. Delete it individually or clear local data to remove it."),
         "服务时间与空教室预测 / Service hours and classroom forecasts" to
             ("服务时间与其它日期空教室预测通过 HTTPS 从 where-to-study.cn 的公开接口获取。服务时间的校区、分类、搜索和日期筛选在本机进行。预测请求的查询参数仅包含你选定的校区和日期。个人课表只在本机参与筛选，查询不会上传账号、密码或个人课表。营业状态根据常规时段和北京时间当前时刻估算，空教室预测根据历史样本生成，两者均仅供参考。\n\n" +
                 "Service hours and classroom forecasts for other dates come from public HTTPS endpoints on where-to-study.cn. Campus, category, search, and date filters for service hours run on your device. A forecast request includes only the selected campus and date as query parameters. Personal schedules are used locally for filtering. These queries do not upload account details, passwords, or personal schedules. Estimated opening status uses standard hours and the current Beijing time. Classroom forecasts use historical observations. Both are for reference only."),

@@ -4,6 +4,7 @@ import { mediaquery } from '@kit.ArkUI';
 import { Course, HolidayItem, SlotMetadata } from '../../common/Models';
 import { StrictDates, DateParts } from '../../common/StrictDates';
 import { AppLanguage, AppLanguageInfo, AppLocalization } from '../../common/AppLocalization';
+import { SharedCalendarBlock, SharedCalendarCourse, SharedCalendarProjection } from './SharedCalendarProjection';
 
 // 深色模式探测：Android Palette 按 uiMode 取色，月/年课程填充色需要在代码里
 // 完成混色（对应 UiSupport.kt blend(primary, background, opacity)），
@@ -133,17 +134,49 @@ export class CalendarTimelineDay {
   readonly date: DateParts;
   readonly courses: Course[];
   readonly holidays: HolidayItem[];
+  readonly sharedCourses: SharedCalendarCourse[];
+  readonly sharedBlocks: SharedCalendarBlock[];
+  readonly hasSharedConflict: boolean;
 
-  constructor(date: DateParts, courses: Course[], holidays: HolidayItem[]) {
+  constructor(date: DateParts, courses: Course[], holidays: HolidayItem[], shared: SharedCalendarCourse[] = []) {
     this.date = date;
     this.courses = courses;
     this.holidays = holidays;
+    this.sharedCourses = shared;
+    this.sharedBlocks = SharedCalendarProjection.blocks(shared, courses);
+    this.hasSharedConflict = this.sharedBlocks.some((block: SharedCalendarBlock) => block.conflictsWithPersonal);
+  }
+}
+
+export class CalendarTimelineSharedPlacement {
+  readonly date: DateParts;
+  readonly dayIndex: number;
+  readonly block: SharedCalendarBlock;
+  readonly key: string;
+
+  constructor(date: DateParts, dayIndex: number, block: SharedCalendarBlock) {
+    this.date = date;
+    this.dayIndex = dayIndex;
+    this.block = block;
+    this.key = dayIndex.toString() + '|' + block.startMinute.toString() + '|' + block.endMinute.toString() + '|' +
+      block.conflictsWithPersonal.toString() + '|' + block.entries.map((entry: SharedCalendarCourse) =>
+        entry.id).join('|');
   }
 }
 
 export class CalendarTimelineLogic {
   static readonly startMinute: number = 8 * 60;
   static readonly endMinute: number = 22 * 60;
+
+  static sharedPlacements(days: CalendarTimelineDay[]): CalendarTimelineSharedPlacement[] {
+    const placements: CalendarTimelineSharedPlacement[] = [];
+    days.forEach((day: CalendarTimelineDay, index: number) => {
+      for (const block of day.sharedBlocks) {
+        placements.push(new CalendarTimelineSharedPlacement(day.date, index, block));
+      }
+    });
+    return placements;
+  }
 
   static minuteOf(value: string): number | null {
     const parts: string[] = value.split(':');
@@ -871,6 +904,20 @@ export class CalendarFormatters {
     const weekdays: string[] = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
     return day.year.toString() + '年' + day.month.toString() + '月' + day.day.toString() + '日 ' +
       weekdays[StrictDates.weekdayMonday1(day) - 1];
+  }
+
+  // The period header already includes the year. Reserve space for the
+  // separate personal-course count and chevron on compact phones.
+  static summaryDate(day: DateParts, language: AppLanguage, width: number): string {
+    if (width >= 440) { return CalendarFormatters.fullDate(day, language); }
+    if (language === AppLanguage.english) {
+      return CalendarFormatters.weekdayLabel(day, language) + ', ' +
+        CalendarFormatters.englishMonth(day.month).substring(0, 3) + ' ' + day.day.toString();
+    }
+    if (language === AppLanguage.simplifiedChinese && width >= 350) {
+      return CalendarFormatters.fullDate(day, language);
+    }
+    return CalendarFormatters.monthDayCompact(day, language) + ' ' + CalendarFormatters.weekdayLabel(day, language);
   }
 
   static monthDayCompact(day: DateParts, languageSetting: AppLanguage | boolean = false): string {

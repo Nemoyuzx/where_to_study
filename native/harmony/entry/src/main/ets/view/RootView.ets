@@ -6,6 +6,8 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { FrameCallback, FrameNode, window } from '@kit.ArkUI';
 import { settings } from '@kit.BasicServicesKit';
 import { vibrator } from '@kit.SensorServiceKit';
+import { SharedScheduleStore } from '../store/SharedScheduleStore';
+import { ScheduleSharingView } from './ScheduleSharingView';
 import { AppModel } from '../model/AppModel';
 import { AppLaunchConfiguration } from '../model/LaunchSupport';
 import { AppSection, AppSectionInfo } from '../common/AppSection';
@@ -57,6 +59,8 @@ class LanguageLayoutFrameCallback extends FrameCallback {
 export struct RootView {
   @Param backHandler: RootBackHandler = new RootBackHandler();
   @Consumer('appModel') model: AppModel = new AppModel();
+  @Consumer('sharedSchedules') sharedSchedules: SharedScheduleStore = new SharedScheduleStore();
+  @Local sharingPresented: boolean = false;
   @Local currentSection: AppSection = AppSection.planner;
   // 初始值按屏幕宽度预估，避免宽屏启动首帧闪 Tabs（BUG-022 修复）。
   @Local containerWidth: number = DeviceState.screenWidthVp();
@@ -116,6 +120,14 @@ export struct RootView {
 
   private isRightToLeftUI(): boolean {
     return AppLanguageInfo.isRightToLeft(this.model.resolvedLanguage());
+  }
+
+  @Monitor('model.runtimeMode')
+  onSharingModeChanged(): void {
+    this.sharingPresented = false;
+    if (!this.model.isSampleMode()) {
+      void this.sharedSchedules.load().catch((): void => {});
+    }
   }
 
   @Monitor('model.qmplusEnabled', 'model.localHydrationReady')
@@ -191,6 +203,8 @@ export struct RootView {
     }
     if (this.qmPlusSession.loginPresented) {
       this.qmPlusSession.closeLogin();
+    } else if (this.sharingPresented) {
+      this.sharingPresented = false;
     } else if (this.settingsSession.showingLanguagePicker) {
       this.settingsSession.showingLanguagePicker = false;
     } else if (this.settingsSession.showingPrivacyPolicy) {
@@ -218,6 +232,9 @@ export struct RootView {
     this.navigationAvoidanceActive = true;
     this.collectAssignmentNotices();
     this.attachPhoneNavigationAvoidance();
+    if (!this.model.isSampleMode()) {
+      void this.sharedSchedules.load().catch((): void => {});
+    }
     // 与 iOS 端 AppModel.init + RootView.onAppear 对应：引导加载后按需刷新当天教室。
     this.model.launch().then((): void => {
       if (!this.navigationAvoidanceActive || this.model.isSampleMode()) { return; }
@@ -617,7 +634,7 @@ export struct RootView {
   }
 
   private handleDesktopSectionKey(event: KeyEvent): boolean {
-    if (!AdaptiveLayoutPolicy.useSidebar(this.containerWidth) ||
+    if (this.sharingPresented || !AdaptiveLayoutPolicy.useSidebar(this.containerWidth) ||
       event.type !== KeyType.Down || event.metaKey === 0) {
       return false;
     }
@@ -647,7 +664,20 @@ export struct RootView {
       }
       .width('100%')
       .height('100%')
+      .hitTestBehavior(this.sharingPresented ? HitTestMode.None : HitTestMode.Default)
+      .accessibilityLevel(this.sharingPresented ? 'no-hide-descendants' : 'auto')
       .id('language.main.ui.' + this.model.languageSetting())
+
+      if (this.sharingPresented) {
+        ScheduleSharingView({
+          store: this.sharedSchedules, keyboardVisible: this.keyboardVisible,
+          onClose: (): void => { this.sharingPresented = false; }
+        })
+          .width('100%')
+          .height('100%')
+          .backgroundColor(AppTheme.background())
+          .zIndex(101)
+      }
 
       if (this.settingsFavoriteManagerVisible) {
         SettingsView({
@@ -763,7 +793,7 @@ export struct RootView {
         if (this.currentSection === AppSection.planner) {
           PlannerView({ phoneContentBottomInset: 0 })
         } else if (this.currentSection === AppSection.calendar) {
-          CalendarSectionView({ session: this.calendarSession, containerWidth: this.containerWidth - this.sidebarWidth(), compactLandscape: this.usePhoneRail(), qmPlusSession: this.qmPlusSession,
+          CalendarSectionView({ session: this.calendarSession, onShare: (): void => { this.sharingPresented = true; }, containerWidth: this.containerWidth - this.sidebarWidth(), compactLandscape: this.usePhoneRail(), qmPlusSession: this.qmPlusSession,
             onOpenCourse: (source: string, id: string): boolean => this.openCalendarCourse(source, id) })
             .direction(Direction.Ltr)
         } else if (this.currentSection === AppSection.courses) {
@@ -892,7 +922,7 @@ export struct RootView {
         if (this.currentSection === AppSection.planner) {
           PlannerView({ phoneContentBottomInset: 0 })
         } else if (this.currentSection === AppSection.calendar) {
-          CalendarSectionView({ session: this.calendarSession, containerWidth: this.containerWidth, qmPlusSession: this.qmPlusSession,
+          CalendarSectionView({ session: this.calendarSession, onShare: (): void => { this.sharingPresented = true; }, containerWidth: this.containerWidth, qmPlusSession: this.qmPlusSession,
             hasPhoneNavigation: this.phoneBarVisible(),
             phoneNavigationGlobalTop: this.phoneNavigationGlobalTop,
             phoneNavigationGlobalBottom: this.phoneNavigationGlobalBottom,

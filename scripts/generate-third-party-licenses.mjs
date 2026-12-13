@@ -187,6 +187,7 @@ function addAndroidRuntimeLicenses(documents, missing) {
   const androidPackages = [
     'org.jetbrains.kotlin:kotlin-stdlib@1.9.25 (Apache-2.0)',
     'org.jetbrains:annotations@13.0 (Apache-2.0)',
+    'com.google.zxing:core@3.5.4 (Apache-2.0)',
   ]
   if (!apacheDocument) {
     for (const label of androidPackages) missing.push({ label, ecosystem: 'Gradle', authors: [] })

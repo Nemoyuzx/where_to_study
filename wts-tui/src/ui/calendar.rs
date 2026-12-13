@@ -4,6 +4,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Borders, Cell, Paragraph, Row, Table};
 use ratatui::Frame;
 use where_to_study_lib::config::today_in_app_tz;
+use where_to_study_lib::shared_timetables;
 
 use crate::app::App;
 use crate::theme::Theme;
@@ -22,7 +23,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         .split(area);
 
     let title = Paragraph::new(format!(
-        "{}年{}月 · ←→ 切换月份 · 空格 回到今天 · i 班车/重要事件查询",
+        "{}年{}月 · ←→ 切换月份 · 空格 回到今天 · s 好友课表",
         year,
         month_index + 1
     ))
@@ -53,6 +54,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         let is_today = date == today;
         let holiday = app.holiday_on(date);
         let courses = app.courses_on(date);
+        let shared_count = shared_timetables::courses_on(&app.shared_timetables, date).len();
         let date_key = date.format("%Y-%m-%d").to_string();
         let (conference_count, other_event_count) = important_events
             .iter()
@@ -73,6 +75,9 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         }
         if !courses.is_empty() {
             content = format!("{content}·{}", courses.len());
+        }
+        if shared_count > 0 {
+            content = format!("{content}·友{shared_count}");
         }
         if conference_count > 0 {
             content = format!("{content}·会{conference_count}");
@@ -111,7 +116,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         theme
             .card_block()
             .borders(Borders::ALL)
-            .title("月历（休=红 班=金 数字=课程数 会=会议 事=重要事件）"),
+            .title("月历（休／班 · 数字=本人课程 · 友=好友 · 会=会议 · 事=重要事件）"),
     );
 
     frame.render_widget(table, header_chunks[1]);

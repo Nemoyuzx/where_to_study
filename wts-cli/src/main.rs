@@ -4,6 +4,7 @@ mod campus;
 mod commands;
 mod credentials;
 mod output;
+mod sharing;
 
 #[derive(Parser)]
 #[command(
@@ -22,6 +23,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// 离线分享个人课表或管理本地好友课表
+    Share {
+        #[command(subcommand)]
+        command: sharing::ShareCommands,
+    },
     /// 保存教务账号（交互输入密码），已保存时留空密码保持不变
     Login {
         /// 教务学号；省略时在终端中隐藏输入
@@ -103,6 +109,9 @@ enum Commands {
         /// 以 JSON 输出
         #[arg(long)]
         json: bool,
+        /// 在个人课程之后单独显示已启用的好友课程
+        #[arg(long)]
+        with_shared: bool,
     },
     /// 显示本周课程
     Week {
@@ -112,6 +121,9 @@ enum Commands {
         /// 以 JSON 输出
         #[arg(long)]
         json: bool,
+        /// 在个人周课表之后单独显示已启用的好友课程
+        #[arg(long)]
+        with_shared: bool,
     },
     /// 查询当天空教室
     Classrooms {
@@ -225,6 +237,7 @@ enum Commands {
 async fn main() {
     let cli = Cli::parse();
     let result = match cli.command {
+        Commands::Share { command } => sharing::run(command),
         Commands::Login {
             account,
             use_academic_password,
@@ -249,8 +262,16 @@ async fn main() {
             json,
         } => commands::grades(term, all_terms, records, json).await,
         Commands::Exams { json } => commands::exams(json).await,
-        Commands::Schedule { date, json } => commands::schedule(date, json).await,
-        Commands::Week { date, json } => commands::week(date, json).await,
+        Commands::Schedule {
+            date,
+            json,
+            with_shared,
+        } => commands::schedule(date, json, with_shared).await,
+        Commands::Week {
+            date,
+            json,
+            with_shared,
+        } => commands::week(date, json, with_shared).await,
         Commands::Classrooms {
             campus,
             building,

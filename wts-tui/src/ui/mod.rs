@@ -35,6 +35,10 @@ pub fn draw(frame: &mut Frame, app: &mut App, theme: &Theme) {
             area,
         );
     }
+    if let Some(panel) = &app.sharing_panel {
+        panel.draw(frame, app, theme);
+        return;
+    }
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)

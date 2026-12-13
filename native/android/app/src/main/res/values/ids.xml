@@ -86,6 +86,7 @@
     <item name="information_query_grades_term" type="id" />
     <item name="information_query_grades_refresh" type="id" />
     <item name="calendar_exam_menu_item" type="id" />
+    <item name="calendar_shared_timetable_menu_item" type="id" />
     <item name="information_query_content" type="id" />
     <item name="information_query_shuttle_status" type="id" />
     <item name="information_query_shuttle_refresh" type="id" />

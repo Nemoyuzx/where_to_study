@@ -10,7 +10,7 @@ struct CourseDeletionControl: View {
     @State private var showingFailure = false
 
     var body: some View {
-        if !model.isSampleMode, !course.isExam {
+        if !model.isSampleMode, !course.isExam, !course.isSharedSchedule {
             Menu {
                 Button("仅删除本次课程", role: .destructive) { confirm(.occurrence) }
                 Button("删除本学期整门课程", role: .destructive) { confirm(.course) }
@@ -65,6 +65,10 @@ struct CourseManagementModifier: ViewModifier {
                 VStack(alignment: .leading, spacing: 14) {
                     if course.isExam { Text(model.localized("考试")).font(.caption.bold()) }
                     Text(course.name).font(.title2.weight(.semibold))
+                    if let source = course.sharedScheduleName {
+                        Label(source, systemImage: "person.crop.circle")
+                            .accessibilityLabel(ScheduleSharingCopy.text(model.appLanguage, "好友课表：\(source)", "Shared schedule: \(source)"))
+                    }
                     Text(StrictContractDateParser.string(from: date))
                     Text(course.isExam && course.minuteInterval == nil ? model.localized("时间待定") + " · " + course.timeRange : course.timeRange)
                     Text(course.room)

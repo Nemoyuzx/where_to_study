@@ -96,6 +96,7 @@ dependencies {
     implementation("androidx.core:core:1.16.0")
     implementation("androidx.window:window:1.5.1")
     implementation("androidx.window:window-java:1.5.1")
+    implementation("com.google.zxing:core:3.5.4") { version { strictly("3.5.4") } }
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260719")

@@ -7,6 +7,7 @@ use where_to_study_lib::error::{ServiceError, ServiceResult};
 use where_to_study_lib::models::Course;
 use where_to_study_lib::models::{ClassroomsRequest, ScheduleRequest, ScheduleResponse};
 use where_to_study_lib::public_queries::first_remaining_classroom_slot;
+use where_to_study_lib::shared_timetables::{courses_on, SharedTimetableStore};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::credentials;
@@ -27,7 +28,7 @@ pub struct EventsOptions {
 }
 
 /// Parse a yyyy-MM-dd date, defaulting to today (Shanghai timezone).
-fn parse_date(value: Option<&str>) -> ServiceResult<NaiveDate> {
+pub(crate) fn parse_date(value: Option<&str>) -> ServiceResult<NaiveDate> {
     match value {
         Some(text) => NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d")
             .map_err(|_| ServiceError::new(format!("日期格式不正确：{text}，请使用 yyyy-MM-dd。"))),
@@ -432,36 +433,77 @@ pub async fn exams(json: bool) -> ServiceResult<()> {
     Ok(())
 }
 
-pub async fn schedule(date: Option<String>, json: bool) -> ServiceResult<()> {
+pub async fn schedule(date: Option<String>, json: bool, with_shared: bool) -> ServiceResult<()> {
     let credentials = require_credentials()?;
     let target_date = parse_date(date.as_deref())?;
     let schedule = effective_schedule(&credentials).await?;
     let week = schedule_week_for_query(&schedule, target_date, false)?;
+    let shared = with_shared
+        .then(|| SharedTimetableStore::open().and_then(|store| store.load()))
+        .transpose()?;
     if json {
+        let mut payload = day_schedule_json(&schedule, target_date, week);
+        if let Some(entries) = &shared {
+            payload["shared_courses"] = serde_json::json!(courses_on(entries, target_date));
+        }
         println!(
             "{}",
-            serde_json::to_string_pretty(&day_schedule_json(&schedule, target_date, week))
+            serde_json::to_string_pretty(&payload)
                 .map_err(|error| ServiceError::new(format!("无法序列化输出：{error}")))?
         );
         return Ok(());
     }
-    output::print_schedule_day(&schedule, target_date, week)
+    output::print_schedule_day(&schedule, target_date, week)?;
+    if let Some(entries) = &shared {
+        crate::sharing::print_day(target_date, &courses_on(entries, target_date));
+    }
+    Ok(())
 }
 
-pub async fn week(date: Option<String>, json: bool) -> ServiceResult<()> {
+pub async fn week(date: Option<String>, json: bool, with_shared: bool) -> ServiceResult<()> {
     let credentials = require_credentials()?;
     let target_date = parse_date(date.as_deref())?;
     let schedule = effective_schedule(&credentials).await?;
     let week = schedule_week_for_query(&schedule, target_date, true)?;
+    let shared = with_shared
+        .then(|| SharedTimetableStore::open().and_then(|store| store.load()))
+        .transpose()?;
     if json {
+        let mut payload = week_schedule_json(&schedule, target_date, week);
+        if let Some(entries) = &shared {
+            payload["shared_days"] = serde_json::json!(shared_week_dates(target_date)
+                .map(|date| serde_json::json!({
+                    "date": date.to_string(), "shared_courses": courses_on(entries, date),
+                }))
+                .collect::<Vec<_>>());
+        }
         println!(
             "{}",
-            serde_json::to_string_pretty(&week_schedule_json(&schedule, target_date, week))
+            serde_json::to_string_pretty(&payload)
                 .map_err(|error| ServiceError::new(format!("无法序列化输出：{error}")))?
         );
         return Ok(());
     }
-    output::print_schedule_week(&schedule, target_date, week)
+    output::print_schedule_week(&schedule, target_date, week)?;
+    if let Some(entries) = &shared {
+        println!("本周好友课表");
+        for date in shared_week_dates(target_date) {
+            let rows = courses_on(entries, date);
+            if !rows.is_empty() {
+                crate::sharing::print_day(date, &rows);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn shared_week_dates(target: NaiveDate) -> impl Iterator<Item = NaiveDate> {
+    let monday = target
+        .checked_sub_days(chrono::Days::new(u64::from(
+            target.weekday().num_days_from_monday(),
+        )))
+        .unwrap_or(target);
+    (0..7).filter_map(move |offset| monday.checked_add_days(chrono::Days::new(offset)))
 }
 
 pub async fn classrooms(

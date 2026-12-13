@@ -1,6 +1,7 @@
 // 教学日历一级页面，对应 iOS 端 AdaptiveTeachingCalendarView：
 // 内容宽度不足 868vp 或半折叠时使用 MobileTeachingCalendarView；
 // 横屏平板达到七个 96vp 日期列的几何宽度后使用 ExpandedTeachingCalendarView。
+import { AppLanguage } from '../common/AppLocalization';
 import { AppModel } from '../model/AppModel';
 import { AdaptiveLayoutPolicy } from '../common/DeviceState';
 import { MobileTeachingCalendarView } from './calendar/MobileTeachingCalendarView';
@@ -21,6 +22,7 @@ export struct CalendarSectionView {
   @Param hasPhoneNavigation: boolean = false;
   @Param phoneNavigationGlobalTop: number = -1;
   @Param phoneNavigationGlobalBottom: number = -1;
+  @Event onShare: () => void = () => {};
   @Event onOpenCourse: (source: string, id: string) => boolean = () => false;
   @Param session: TeachingCalendarSession = new TeachingCalendarSession();
   private viewportPreloader: CalendarViewportPreloadController =
@@ -58,10 +60,21 @@ export struct CalendarSectionView {
 
   build() {
     Column() {
-      Text(this.model.text(this.model.examStatusMessage()))
-        .fontSize(12).fontColor(AppTheme.secondaryText()).width('100%')
-        .padding({ left: 16, right: 16, top: 6, bottom: 6 })
-        .id('calendar.exam.status')
+      Row({ space: 8 }) {
+        Text(this.model.text(this.model.examStatusMessage()))
+          .fontSize(12).fontColor(AppTheme.secondaryText()).layoutWeight(1)
+          .id('calendar.exam.status')
+        Button(this.model.resolvedLanguage() === AppLanguage.english ? 'Share / Import' : '分享与导入')
+          .fontSize(13).fontColor(AppTheme.primary()).backgroundColor(AppTheme.surfaceVariant())
+          .type(ButtonType.Normal).borderRadius(8)
+          .padding({ left: 9, right: 9, top: 4, bottom: 4 })
+          .constraintSize({ minHeight: 32, maxWidth: '48%' })
+          .labelStyle({ maxLines: 2 })
+          .id('calendar.share')
+          .onClick(() => this.onShare())
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 3, bottom: 3 })
       Column() {
     if (!this.compactLandscape && AdaptiveLayoutPolicy.useExpandedCalendar(this.containerWidth)) {
       ExpandedTeachingCalendarView({ session: this.session, qmPlusSession: this.qmPlusSession, onOpenCourse: this.onOpenCourse })

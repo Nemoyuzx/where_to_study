@@ -18,6 +18,8 @@ internal class ActivitySessionState(context: Context) {
     val credentials = SecureCredentialStore(appContext)
     val preferences = AppPreferences(appContext)
     val newAssignments = NewAssignmentNotices(appContext)
+    val sharedTimetables = SharedTimetableLibrary(appContext)
+    var pendingSharedQrText: String? = null
     private val scheduleDelegate = lazy { ScheduleRepository(appContext, credentials, preferences) }
     val schedule by scheduleDelegate
     private val classroomsDelegate = lazy { ClassroomRepository(appContext, credentials) }
@@ -53,6 +55,22 @@ internal class ActivitySessionState(context: Context) {
     var customValidationToken = 0L
     var customValidationPending = false
     var applicationStarted = false
+
+    fun <T> localSharedTimetableWork(task: (Context) -> T, onComplete: (MainActivity, Result<T>) -> Unit) {
+        val generation = LocalDataCoordinator.snapshot()
+        if (closed.get()) return
+        try {
+            localWorker.execute {
+                if (closed.get() || !LocalDataCoordinator.isCurrent(generation)) return@execute
+                val result = runCatching { task(appContext) }
+                mainHandler.post {
+                    if (!closed.get() && LocalDataCoordinator.isCurrent(generation)) {
+                        uiOwner.current()?.let { onComplete(it, result) }
+                    }
+                }
+            }
+        } catch (_: RejectedExecutionException) { /* The retained session was closed. */ }
+    }
 
     fun ensureClassroomRefreshScheduled() {
         val generation = LocalDataCoordinator.snapshot()
@@ -104,6 +122,7 @@ internal class ActivitySessionState(context: Context) {
         mainHandler.removeCallbacksAndMessages(null)
         detachObservers()
         settings = null
+        pendingSharedQrText = null
         customValidationToken++
         customValidationPending = false
         scrollAnchors.clear()

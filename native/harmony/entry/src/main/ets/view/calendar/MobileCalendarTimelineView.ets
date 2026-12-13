@@ -9,8 +9,10 @@ import { CalendarTypography } from '../../common/CalendarTypography';
 import { AppLanguage } from '../../common/AppLocalization';
 import { AppModel } from '../../model/AppModel';
 import { DeviceState } from '../../common/DeviceState';
-import { CalendarFormatters, CalendarTimelineDay, CalendarTimelineLogic } from './CalendarLogic';
+import { CalendarFormatters, CalendarTimelineDay, CalendarTimelineLogic, CalendarTimelineSharedPlacement } from './CalendarLogic';
 import { CalendarCourseworkItem, CalendarDeadlineMoment, CalendarDeadlineBadge, CalendarDeadlineMoments } from './CalendarCourseworkProjection';
+import { SharedCalendarBlock, SharedCalendarCourse, SharedCalendarProjection } from './SharedCalendarProjection';
+import { SharedCalendarCourseList } from './SharedCalendarCourseList';
 
 export class MobileCalendarTimelineLayout {
   static readonly startMinute: number = 8 * 60;
@@ -50,6 +52,10 @@ export class MobileCalendarTimelineLayout {
           start = Math.min(start, Math.floor((ScheduleLogic.startMinute(course) ?? start) / 60) * 60);
           end = Math.max(end, Math.ceil((ScheduleLogic.endMinute(course) ?? end) / 60) * 60);
         }
+      }
+      for (const block of day.sharedBlocks) {
+        start = Math.min(start, Math.floor(block.startMinute / 60) * 60);
+        end = Math.max(end, Math.ceil(block.endMinute / 60) * 60);
       }
     }
     return [start, end];
@@ -119,6 +125,10 @@ export struct ExpandedCalendarTimelineDayHeaderView {
       this.dayAreaWidth, Math.max(this.days.length, 1));
   }
 
+  private sharedCountOn(date: DateParts): number {
+    return this.days.find((item: CalendarTimelineDay) => item.date.equals(date))?.sharedCourses.length ?? 0;
+  }
+
   build() {
     Row({ space: 0 }) {
       Stack({ alignContent: Alignment.TopStart }) {
@@ -159,12 +169,20 @@ export struct ExpandedCalendarTimelineDayHeaderView {
             .fontWeight(FontWeight.Bold)
             .fontColor(day.date.equals(this.selectedDate) ? AppTheme.onPrimary() : AppTheme.text())
             .maxLines(1)
-          Text(this.model.text(day.courses.length === 0 ? '无课' :
-            day.courses.length.toString() + ' 门课'))
+          Text(day.courses.length === 0 && this.sharedCountOn(day.date) > 0 ?
+            SharedCalendarProjection.noPersonalClasses(this.model.resolvedLanguage() === AppLanguage.english) :
+            this.model.text(day.courses.length === 0 ? '无课' : day.courses.length.toString() + ' 门课'))
             .fontSize(10)
             .fontColor(day.date.equals(this.selectedDate) ? AppTheme.onPrimary() :
               (day.courses.length > 0 ? AppTheme.primary() : AppTheme.secondaryText()))
             .maxLines(1)
+          if (this.sharedCountOn(day.date) > 0) {
+            Text(SharedCalendarProjection.countLabel(this.sharedCountOn(day.date),
+              this.model.resolvedLanguage() === AppLanguage.english))
+              .fontSize(10)
+              .fontColor(day.date.equals(this.selectedDate) ? AppTheme.onPrimary() : AppTheme.secondaryText())
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
           if (day.date.equals(StrictDates.todayParts())) {
             Column()
               .width('calc(100% - 12vp)')
@@ -215,12 +233,16 @@ export struct MobileCalendarTimelineView {
   // 各天课程布局缓存（BUG-046 修复）：由父组件在构造 days 时一次算好。
   @Param placements: Map<string, CoursePlacement[]> = new Map<string, CoursePlacement[]>();
   @Param coursework: Map<string, CalendarCourseworkItem[]> = new Map<string, CalendarCourseworkItem[]>();
+  @Param sharedInteractionEnabled: boolean = true;
   @Event onOpenCoursework: (item: CalendarCourseworkItem, day: DateParts) => void = () => {};
   @Event onMoreCoursework: (items: CalendarCourseworkItem[], day: DateParts) => void = () => {};
   @Event onSelectDay: (day: DateParts) => void = () => {
   };
   @Local nowEpochMs: number = Date.now();
   @Local viewportWidth: number = 300;
+  @Local sharedDetailsVisible: boolean = false;
+  @Local sharedDetailsEntries: SharedCalendarCourse[] = [];
+  @Local sharedDetailsDate: DateParts = StrictDates.todayParts();
   private readonly isPc: boolean = DeviceState.isPc2in1();
   private scroller: Scroller = new Scroller();
   private timerId: number = -1;
@@ -246,7 +268,8 @@ export struct MobileCalendarTimelineView {
   private badges(day: CalendarTimelineDay): CalendarDeadlineBadge[] {
     return CalendarDeadlineMoments.badges(this.moments(day), this.axisStartMinute(), this.bodyHeight(), this.hourHeight(),
       this.placementsOf(day).map((placement: CoursePlacement): number =>
-        this.yPos(ScheduleLogic.startMinute(placement.course) ?? this.axisStartMinute())));
+        this.yPos(ScheduleLogic.startMinute(placement.course) ?? this.axisStartMinute())).concat(
+        day.sharedBlocks.map((block: SharedCalendarBlock): number => this.yPos(block.startMinute))));
   }
 
   private hours(): number[] {
@@ -263,6 +286,17 @@ export struct MobileCalendarTimelineView {
 
   aboutToDisappear(): void {
     this.stopTimer();
+  }
+
+  @Monitor('days')
+  onTimelineDaysChanged(): void {
+    if (!this.sharedDetailsVisible) { return; }
+    const displayed: Set<string> = new Set<string>(
+      this.sharedDetailsEntries.map((entry: SharedCalendarCourse) => entry.id));
+    const current: SharedCalendarCourse[] = this.sharedCoursesOn(this.sharedDetailsDate)
+      .filter((entry: SharedCalendarCourse) => displayed.has(entry.id));
+    if (current.length === 0) { this.sharedDetailsVisible = false; }
+    this.sharedDetailsEntries = current;
   }
 
   // BUG-052 修复：标签页不可见时暂停 30 秒刷新定时器，避免后台空转。
@@ -325,7 +359,28 @@ export struct MobileCalendarTimelineView {
   }
 
   private totalHeight(): number {
-    return this.bodyHeight();
+    return this.bodyHeight() + (this.showSelectedSharedAction() ? 36 : 0);
+  }
+
+  private selectedSharedCourses(): SharedCalendarCourse[] {
+    return this.sharedCoursesOn(this.selectedDate);
+  }
+
+  private sharedCoursesOn(date: DateParts): SharedCalendarCourse[] {
+    const day: CalendarTimelineDay | undefined = this.days.find(
+      (item: CalendarTimelineDay) => item.date.equals(date));
+    return day?.sharedCourses ?? [];
+  }
+
+  private showSelectedSharedAction(): boolean {
+    return !this.expanded && this.selectedSharedCourses().length > 0;
+  }
+
+  private openSharedDetails(date: DateParts, entries: SharedCalendarCourse[]): void {
+    if (!this.sharedInteractionEnabled || entries.length === 0) { return; }
+    this.sharedDetailsDate = date;
+    this.sharedDetailsEntries = entries;
+    this.sharedDetailsVisible = true;
   }
 
   private viewportWidthValue(): number {
@@ -396,6 +451,19 @@ export struct MobileCalendarTimelineView {
 
   build() {
     Column() {
+      if (this.showSelectedSharedAction()) {
+        Button(SharedCalendarProjection.countLabel(this.selectedSharedCourses().length, this.isEnglish()))
+          .type(ButtonType.Normal)
+          .fontSize(12)
+          .fontColor(AppTheme.text())
+          .backgroundColor(AppTheme.surfaceVariant())
+          .width('100%')
+          .height(36)
+          .borderRadius(6)
+          .enabled(this.sharedInteractionEnabled)
+          .id('calendar.shared.selected-day-action')
+          .onClick(() => this.openSharedDetails(this.selectedDate, this.selectedSharedCourses()))
+      }
       Stack({ alignContent: Alignment.TopStart }) {
         // 左侧整点/节次轴与日期网格使用同一组线型；先画线、后画标签，
         // 保证平板和 PC 宽屏不会只在右侧日期列看到网格。
@@ -558,6 +626,11 @@ export struct MobileCalendarTimelineView {
               placement.track.toString())
           }, (day: CalendarTimelineDay) => 'day-blocks.' + this.dayKey(day))
 
+          // A retained date key would also retain the old inner ForEach item after a visibility change.
+          ForEach(CalendarTimelineLogic.sharedPlacements(this.days), (placement: CalendarTimelineSharedPlacement) => {
+            this.sharedCourseBlock(placement.dayIndex, placement.date, placement.block)
+          }, (placement: CalendarTimelineSharedPlacement) => placement.key)
+
           // 当前时间指示
           ForEach(this.days, (day: CalendarTimelineDay, dayIndex: number) => {
             ForEach(this.moments(day), (moment: CalendarDeadlineMoment) => {
@@ -608,6 +681,14 @@ export struct MobileCalendarTimelineView {
     .width('100%')
     .height(this.totalHeight())
     .backgroundColor(AppTheme.surface())
+    .bindSheet(this.sharedDetailsVisible, this.sharedDetailsSheet(), {
+      height: SheetSize.MEDIUM,
+      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      title: { title: SharedCalendarProjection.title(this.isEnglish()),
+        subtitle: CalendarFormatters.fullDate(this.sharedDetailsDate, this.model.resolvedLanguage()) },
+      backgroundColor: AppTheme.background(),
+      onDisappear: (): void => { this.sharedDetailsVisible = false; this.sharedDetailsEntries = []; }
+    })
     .onAreaChange((oldArea: Area, newArea: Area) => {
       this.viewportWidth = Math.max(Number(newArea.width) - this.axisWidth(), 1);
     })
@@ -676,6 +757,76 @@ export struct MobileCalendarTimelineView {
     } else {
       this.courseBlockForDay(dayIndex, placement)
     }
+  }
+
+  @Builder
+  sharedCourseBlock(dayIndex: number, date: DateParts, block: SharedCalendarBlock) {
+    Column({ space: 2 }) {
+      Text(this.sharedBlockLabel(dayIndex, block))
+        .fontSize(10).fontWeight(FontWeight.Bold).fontColor(AppTheme.text())
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      if (this.sharedBlockAreaWidth(dayIndex, block) >= 26 && block.entries.length === 1) {
+        Text(block.entries[0].course.name)
+          .fontSize(10).fontColor(AppTheme.text()).maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+    }
+    .width(this.sharedBlockAreaWidth(dayIndex, block) - 2 * this.sharedBlockInset(dayIndex, block))
+    .height(Math.max(this.yPos(block.endMinute) - this.yPos(block.startMinute) - 4, 1))
+    .padding(this.sharedBlockInset(dayIndex, block))
+    .alignItems(HorizontalAlign.Start)
+    .border({ width: 1, radius: 5, color: AppTheme.selectedDate(), style: BorderStyle.Dashed })
+    .borderRadius(5)
+    .backgroundColor(AppTheme.surfaceVariant())
+    .clip(true)
+    .zIndex(MobileCalendarTimelineLayout.courseBlockLayerZ)
+    .hitTestBehavior(this.sharedInteractionEnabled ? HitTestMode.Block : HitTestMode.None)
+    .focusable(this.sharedInteractionEnabled)
+    .position({ x: (dayIndex + 1) * this.dayWidthValue() - this.sharedBlockAreaWidth(dayIndex, block) +
+      this.sharedBlockInset(dayIndex, block), y: this.yPos(block.startMinute) + 2 })
+    .accessibilityText(SharedCalendarProjection.title(this.isEnglish()) + ' · ' +
+      (block.entries.length === 1 ? SharedCalendarProjection.calendarLabel(block.entries[0]) : block.entries.length.toString()))
+    .id('calendar.shared.block.' + block.entries[0].id)
+    .onClick(() => this.openSharedDetails(date, block.entries))
+  }
+
+  @Builder
+  sharedDetailsSheet() {
+    Scroll() {
+      SharedCalendarCourseList({ entries: this.sharedDetailsEntries, english: this.isEnglish(), showHeading: false })
+        .padding({ left: 16, right: 16, top: 8, bottom: 16 })
+    }
+    .width('100%')
+    .height('100%')
+    .align(Alignment.Top)
+    .scrollBar(BarState.Auto)
+    .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+    .id('calendar.shared.details-scroll')
+  }
+
+  private isEnglish(): boolean {
+    return this.model.resolvedLanguage() === AppLanguage.english;
+  }
+
+  private sharedBlockLabel(dayIndex: number, block: SharedCalendarBlock): string {
+    const width: number = this.sharedBlockAreaWidth(dayIndex, block);
+    if (width < 22) { return SharedCalendarProjection.shortLabel(this.isEnglish()); }
+    if (width < 40) { return this.isEnglish() ? 'Friend' : '好友'; }
+    return block.entries.length === 1 ? block.entries[0].owner :
+      SharedCalendarProjection.title(this.isEnglish()) + ' · ' + block.entries.length.toString();
+  }
+
+  private sharedBlockInset(dayIndex: number, block: SharedCalendarBlock): number {
+    return Math.min(this.sharedBlockAreaWidth(dayIndex, block) * 0.12, 4);
+  }
+
+  private sharedBlockAreaWidth(dayIndex: number, block: SharedCalendarBlock): number {
+    return block.conflictsWithPersonal ? this.sharedLaneWidth(dayIndex) : this.dayWidthValue();
+  }
+
+  private sharedLaneWidth(dayIndex: number): number {
+    return this.days[dayIndex].hasSharedConflict ?
+      SharedCalendarProjection.laneWidth(this.dayWidthValue(), this.showsWeekColumns && !this.expanded) : 0;
   }
 
   // 宽屏课程块沿用 macOS 层级；PC 单独遵循 >=10fp 下限，平板保留原字号。
@@ -844,34 +995,43 @@ export struct MobileCalendarTimelineView {
   }
 
   private blockTrackWidth(dayIndex: number): number {
-    return this.dayWidthValue() / this.blockTrackCount(dayIndex);
+    return (this.dayWidthValue() - this.sharedLaneWidth(dayIndex)) / this.blockTrackCount(dayIndex);
   }
 
   private blockDayWidth(dayIndex: number, placement: CoursePlacement): number {
-    return Math.max(this.blockTrackWidth(dayIndex) - 6, 8);
+    return this.personalBlockWidth(dayIndex, 3, 8);
   }
 
   private blockDayX(dayIndex: number, placement: CoursePlacement): number {
     return dayIndex * this.dayWidthValue() +
-      placement.track * this.blockTrackWidth(dayIndex) + 3;
+      placement.track * this.blockTrackWidth(dayIndex) + this.personalTrackInset(dayIndex, 3);
   }
 
   private blockExpandedWidth(dayIndex: number): number {
-    return Math.max(this.blockTrackWidth(dayIndex) - 6, 20);
+    return this.personalBlockWidth(dayIndex, 3, 20);
   }
 
   private blockExpandedX(dayIndex: number, placement: CoursePlacement): number {
     return dayIndex * this.dayWidthValue() +
-      placement.track * this.blockTrackWidth(dayIndex) + 3;
+      placement.track * this.blockTrackWidth(dayIndex) + this.personalTrackInset(dayIndex, 3);
   }
 
   private blockWeekWidth(dayIndex: number, placement: CoursePlacement): number {
-    return Math.max(this.blockTrackWidth(dayIndex) - 2, 8);
+    return this.personalBlockWidth(dayIndex, 1, 8);
   }
 
   private blockWeekX(dayIndex: number, placement: CoursePlacement): number {
     return dayIndex * this.dayWidthValue() +
-      placement.track * this.blockTrackWidth(dayIndex) + 1;
+      placement.track * this.blockTrackWidth(dayIndex) + this.personalTrackInset(dayIndex, 1);
+  }
+
+  private personalTrackInset(dayIndex: number, defaultInset: number): number {
+    return this.days[dayIndex].hasSharedConflict ? Math.min(defaultInset, this.blockTrackWidth(dayIndex) / 4) : defaultInset;
+  }
+
+  private personalBlockWidth(dayIndex: number, defaultInset: number, minimumWidth: number): number {
+    const width: number = this.blockTrackWidth(dayIndex) - 2 * this.personalTrackInset(dayIndex, defaultInset);
+    return this.days[dayIndex].hasSharedConflict ? width : Math.max(width, minimumWidth);
   }
 
   @Builder

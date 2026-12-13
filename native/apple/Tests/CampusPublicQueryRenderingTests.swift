@@ -285,7 +285,7 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         _ = try await renderedText(host, waitsFor: "Period 1-2", attachment: nil)
 
         let skipLabel = AppLocalization.string("排除已过节次", language: .english)
-        try clickLabel(skipLabel, in: host, window: window)
+        try HostedMacInteraction.clickLabel(skipLabel, in: host, window: window)
         let filtered = try await renderedText(host, waitsFor: "Period 2 08:50-09:35", attachment: "apple-classrooms-skip-past")
         XCTAssertTrue(filtered.contains("Orchard 101"), filtered)
         XCTAssertFalse(filtered.contains("Period 1-2"), filtered)
@@ -320,38 +320,11 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         return view.subviews.lazy.compactMap { self.find(type, in: $0, matching: matching) }.first
     }
 
-    private func clickLabel(_ label: String, in view: NSView, window: NSWindow) throws {
-        let frame = try XCTUnwrap(recognize(view).lines.first {
-            $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(label) == true
-        }?.boundingBox)
-        let heightFraction = view.isFlipped ? 1 - frame.midY : frame.midY
-        let center = NSPoint(x: frame.midX * view.bounds.width, y: heightFraction * view.bounds.height)
-        let point = view.convert(center, to: nil)
-        let kinds: [NSEvent.EventType] = [.leftMouseDown, .leftMouseUp]
-        for kind in kinds {
-            let event = try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [], timestamp: 0,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-            NSApplication.shared.postEvent(event, atStart: false)
-        }
-    }
-
-    private func recognize(_ view: NSView) throws -> (bitmap: NSBitmapImageRep, lines: [VNRecognizedTextObservation]) {
-        view.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        let image = try XCTUnwrap(bitmap.cgImage)
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.recognitionLanguages = ["en-US"]
-        try VNImageRequestHandler(cgImage: image).perform([request])
-        return (bitmap, request.results ?? [])
-    }
-
     private func renderedText(_ view: NSView, waitsFor expected: String, attachment name: String?) async throws -> String {
         var text = ""
         for _ in 0..<16 {
             try await Task.sleep(for: .milliseconds(70))
-            let (bitmap, lines) = try recognize(view)
+            let (bitmap, lines) = try HostedMacInteraction.recognize(view)
             text = lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
             if text.localizedCaseInsensitiveContains(expected) {
                 if let name {
@@ -367,6 +340,37 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         XCTFail("Missing \(expected) in the rendered view: \(text)")
         return text
     }
+}
+
+@MainActor
+enum HostedMacInteraction {
+    static func clickLabel(_ label: String, in view: NSView, window: NSWindow) throws {
+        let frame = try XCTUnwrap(recognize(view).lines.first {
+            $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(label) == true
+        }?.boundingBox)
+        let heightFraction = view.isFlipped ? 1 - frame.midY : frame.midY
+        let center = NSPoint(x: frame.midX * view.bounds.width, y: heightFraction * view.bounds.height)
+        let point = view.convert(center, to: nil)
+        let kinds: [NSEvent.EventType] = [.leftMouseDown, .leftMouseUp]
+        for kind in kinds {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            NSApplication.shared.postEvent(event, atStart: false)
+        }
+    }
+
+    static func recognize(_ view: NSView) throws -> (bitmap: NSBitmapImageRep, lines: [VNRecognizedTextObservation]) {
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let image = try XCTUnwrap(bitmap.cgImage)
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["en-US"]
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        return (bitmap, request.results ?? [])
+    }
+
 }
 
 @MainActor

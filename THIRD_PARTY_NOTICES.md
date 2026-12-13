@@ -78,3 +78,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Offline schedule sharing
+
+- [ZXing Core](https://github.com/zxing/zxing), 3.5.4, by ZXing authors, is used on Android to encode and decode QR codes under Apache-2.0.
+- [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), 2.0.4, by Kazuhiko Arase, is used to generate QR codes in the desktop webview under MIT.
+- [jsQR](https://github.com/cozmo/jsQR), 1.4.0, by Cosmo Wolfe and contributors, is used to decode user-selected QR images in the desktop webview under Apache-2.0.
+
+License texts are included in THIRD_PARTY_LICENSES.html.

@@ -88,8 +88,10 @@ struct Course: Codable, Identifiable, Equatable, Sendable {
     var eventDate: String? = nil
     var startTime: String? = nil
     var endTime: String? = nil
+    var sharedScheduleName: String? = nil
 
     var isExam: Bool { eventKind == "exam" }
+    var isSharedSchedule: Bool { eventKind == "shared-course" }
 
     var minuteInterval: Range<Int>? {
         // Ordinary timetable courses have always occupied their inclusive slot

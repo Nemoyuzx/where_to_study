@@ -1,0 +1,192 @@
+import Foundation
+import CoreFoundation
+
+struct SharedSchedulePayload: Codable, Equatable, Sendable {
+    let v: Int
+    let start: String
+    let courses: [SharedScheduleCourse]
+
+    var firstMonday: Date? { StrictContractDateParser.date(from: start) }
+}
+
+struct SharedScheduleCourse: Codable, Hashable, Sendable {
+    let n: String
+    let t: String
+    let r: String
+    let d: Int
+    let s: Int
+    let e: Int
+    let w: [Int]
+
+    var period: String { "\(SlotMetadata.defaults[s].start)–\(SlotMetadata.defaults[e].end)" }
+}
+
+struct ReceivedSchedule: Codable, Equatable, Identifiable, Sendable {
+    let id: UUID
+    let name: String
+    let payload: SharedSchedulePayload
+    var overlayEnabled: Bool
+
+    func courses(on date: Date, language: AppLanguage) -> [Course] {
+        guard let start = payload.firstMonday else { return [] }
+        let calendar = Calendar.shanghai
+        let day = calendar.startOfDay(for: date)
+        guard let offset = calendar.dateComponents([.day], from: start, to: day).day,
+              (0..<(53 * 7)).contains(offset) else { return [] }
+        let weekday = offset % 7 + 1
+        let week = offset / 7 + 1
+        let friend = ScheduleSharingCopy.text(language, "好友", "Friend")
+        return payload.courses.enumerated().compactMap { index, row in
+            guard row.d == weekday, row.w.contains(week) else { return nil }
+            return Course(id: "shared-\(id.uuidString)-\(index)", name: "\(friend) · \(row.n)", teacher: row.t, room: row.r,
+                          weekText: row.w.map(String.init).joined(separator: ", "), weekNumbers: row.w, examWeekNumbers: [],
+                          weekday: row.d, startSlot: row.s, endSlot: row.e, sectionText: "", timeRange: row.period,
+                          eventKind: "shared-course", eventDate: StrictContractDateParser.string(from: date), sharedScheduleName: name)
+        }
+    }
+}
+
+enum ScheduleSharingError: Error, Equatable {
+    case invalidFormat, tooLarge, duplicate, invalidName, unavailable, qrTooLarge, qrNotFound, unreadableFile
+
+    func title(_ language: AppLanguage) -> String {
+        switch self {
+        case .invalidFormat: ScheduleSharingCopy.text(language, "无法识别此课表分享文本。", "This text is not a valid shared schedule.")
+        case .tooLarge: ScheduleSharingCopy.text(language, "课表过大，可尝试分批分享。", "The schedule is too large. Try sharing fewer courses at once.")
+        case .duplicate: ScheduleSharingCopy.text(language, "这份课表已导入。", "This schedule has already been imported.")
+        case .invalidName: ScheduleSharingCopy.text(language, "请输入有效的课表名称。", "Enter a valid schedule name.")
+        case .unavailable: ScheduleSharingCopy.text(language, "当前没有可分享的普通课程。", "No regular courses are available to share.")
+        case .qrTooLarge: ScheduleSharingCopy.text(language, "课表放不进二维码。请减少课程数量或改用文本分享。", "The schedule does not fit in a QR code. Select fewer courses or share the text.")
+        case .qrNotFound: ScheduleSharingCopy.text(language, "图片中没有可识别的课表二维码。", "No shared schedule QR code was found in the image.")
+        case .unreadableFile: ScheduleSharingCopy.text(language, "无法读取此文件。", "This file could not be read.")
+        }
+    }
+}
+
+enum ScheduleSharingCopy {
+    static func text(_ language: AppLanguage, _ chinese: String, _ english: String) -> String {
+        language.usesChineseDateFormatting ? chinese : english
+    }
+}
+
+enum ScheduleSharingCodec {
+    static let prefix = "WTS1:"
+    static let maximumBytes = 128 * 1024
+    static let maximumCourses = 512
+    private static let invalidTextCharacters = CharacterSet.controlCharacters.union(.newlines)
+
+    static func export(schedule: ScheduleSnapshot?, selectedIDs: Set<String>? = nil) throws -> String {
+        guard let schedule else { throw ScheduleSharingError.unavailable }
+        let rows = schedule.courses.filter { course in
+            !course.isExam && !course.isSharedSchedule && (selectedIDs?.contains(course.id) ?? true)
+        }.map { course in
+            SharedScheduleCourse(n: course.name, t: course.teacher, r: course.room, d: course.weekday,
+                                 s: course.startSlot, e: course.endSlot, w: course.weekNumbers)
+        }
+        guard !rows.isEmpty else { throw ScheduleSharingError.unavailable }
+        return try encode(.init(v: 1, start: schedule.termStartDate, courses: rows))
+    }
+
+    static func encode(_ payload: SharedSchedulePayload) throws -> String {
+        let canonical = try validated(payload)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let data = try encoder.encode(canonical)
+        guard data.count + prefix.utf8.count <= maximumBytes else { throw ScheduleSharingError.tooLarge }
+        return prefix + String(decoding: data, as: UTF8.self)
+    }
+
+    static func decode(_ text: String) throws -> SharedSchedulePayload {
+        guard text.utf8.count <= maximumBytes else { throw ScheduleSharingError.tooLarge }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix(prefix), trimmed.rangeOfCharacter(from: .newlines) == nil else {
+            throw ScheduleSharingError.invalidFormat
+        }
+        let json = trimmed.dropFirst(prefix.count)
+        let data = Data(json.utf8)
+        guard json.first == "{", json.last == "}",
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              uniqueObjectKeys(in: data),
+              Set(object.keys) == ["v", "start", "courses"], integer(object["v"]) == 1,
+              let start = object["start"] as? String, let rawRows = object["courses"] as? [[String: Any]] else {
+            throw ScheduleSharingError.invalidFormat
+        }
+        guard rawRows.count <= maximumCourses else { throw ScheduleSharingError.tooLarge }
+        let rows = try rawRows.map { row in
+            guard Set(row.keys) == ["n", "t", "r", "d", "s", "e", "w"],
+                  let name = row["n"] as? String, let teacher = row["t"] as? String, let room = row["r"] as? String,
+                  let weekday = integer(row["d"]), let first = integer(row["s"]), let last = integer(row["e"]),
+                  let rawWeeks = row["w"] as? [Any], (1...53).contains(rawWeeks.count) else {
+                throw ScheduleSharingError.invalidFormat
+            }
+            let weeks = rawWeeks.compactMap(integer)
+            guard weeks.count == rawWeeks.count else { throw ScheduleSharingError.invalidFormat }
+            return SharedScheduleCourse(n: name, t: teacher, r: room, d: weekday, s: first, e: last, w: weeks)
+        }
+        return try validated(.init(v: 1, start: start, courses: rows))
+    }
+
+    static func validated(_ payload: SharedSchedulePayload) throws -> SharedSchedulePayload {
+        guard payload.v == 1, let start = payload.firstMonday, ("2000"..."2099").contains(String(payload.start.prefix(4))),
+              Calendar.shanghai.component(.weekday, from: start) == 2, !payload.courses.isEmpty else {
+            throw ScheduleSharingError.invalidFormat
+        }
+        guard payload.courses.count <= maximumCourses else { throw ScheduleSharingError.tooLarge }
+        let slotIndices = SlotMetadata.defaults.indices
+        let courses = try payload.courses.map { row in
+            guard validText(row.n, allowEmpty: false), validText(row.t, allowEmpty: true), validText(row.r, allowEmpty: true),
+                  (1...7).contains(row.d), slotIndices.contains(row.s), slotIndices.contains(row.e), row.s <= row.e,
+                  (1...53).contains(row.w.count), row.w.allSatisfy({ (1...53).contains($0) }) else { throw ScheduleSharingError.invalidFormat }
+            return SharedScheduleCourse(n: row.n, t: row.t, r: row.r, d: row.d, s: row.s, e: row.e, w: Set(row.w).sorted())
+        }
+        return .init(v: 1, start: payload.start, courses: courses)
+    }
+
+    static func name(_ text: String) throws -> String {
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard validText(name, allowEmpty: false) else { throw ScheduleSharingError.invalidName }
+        return name
+    }
+
+    private static func validText(_ text: String, allowEmpty: Bool) -> Bool {
+        text.utf16.count <= 128 && text.rangeOfCharacter(from: invalidTextCharacters) == nil &&
+            (allowEmpty || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    private static func integer(_ value: Any?) -> Int? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let integer = Int(exactly: number.doubleValue) else { return nil }
+        return integer
+    }
+
+    // Foundation accepts repeated members by assigning one of their values.
+    // Check the member names of the already parsed JSON before using it.
+    private static func uniqueObjectKeys(in data: Data) -> Bool {
+        let bytes = Array(data)
+        var keysByObject = [Set<String>]()
+        var index = 0
+        while index < bytes.count {
+            switch bytes[index] {
+            case 123: keysByObject.append([])
+            case 125: keysByObject.removeLast()
+            case 34:
+                let start = index
+                index += 1
+                while index < bytes.count, bytes[index] != 34 {
+                    index += bytes[index] == 92 ? 2 : 1
+                }
+                var next = index + 1
+                while next < bytes.count, bytes[next] == 32 || bytes[next] == 9 { next += 1 }
+                if next < bytes.count, bytes[next] == 58 {
+                    let token = Data(bytes[start...index])
+                    guard let key = try? JSONDecoder().decode(String.self, from: token),
+                          let object = keysByObject.indices.last,
+                          keysByObject[object].insert(key).inserted else { return false }
+                }
+            default: break
+            }
+            index += 1
+        }
+        return true
+    }
+}

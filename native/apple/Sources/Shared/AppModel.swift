@@ -241,6 +241,8 @@ final class AppModel: ObservableObject {
     @Published var usePersonalSchedule = true
     @Published var schedule: ScheduleSnapshot?
     @Published private(set) var courseDeletions: [CourseDeletion] = []
+    @Published private(set) var receivedSchedules: [ReceivedSchedule] = []
+    private var receivedScheduleRevision = 0
     @Published var classroomsCache: ClassroomsCache?
     @Published private(set) var holidaysByYear = [Int: HolidaysSnapshot]()
     @Published var statusMessage = ""
@@ -304,7 +306,7 @@ final class AppModel: ObservableObject {
     private var localDataGeneration = 0
     // Presentation tasks must discard frozen account data at the same boundary
     // as disk/network work, even when the selected date has not changed.
-    var calendarDataOwnerRevision: Int { localDataGeneration + courseDeletionRevision + assignmentCredentialRevision }
+    var calendarDataOwnerRevision: Int { localDataGeneration + courseDeletionRevision + assignmentCredentialRevision + receivedScheduleRevision }
     private var scheduleRefreshToken = 0
     private var classroomRefreshToken = 0
     private var calendarImportToken = 0
@@ -372,6 +374,7 @@ final class AppModel: ObservableObject {
         self.themeWidgetDefaults = themeWidgetDefaults
         self.reloadWidgetTheme = reloadWidgetTheme
         colorTheme = runtimeMode.isSample ? .default : ColorThemeConfiguration.load(defaults: defaults)
+        receivedSchedules = runtimeMode.isSample ? [] : Self.readReceivedSchedules(from: defaults)
         self.deferLocalDataLoading = deferLocalDataLoading
         appLanguage = AppLocalization.persistedLanguage(defaults: defaults)
         let initialAutomaticTermDetection = defaults.object(
@@ -494,7 +497,7 @@ final class AppModel: ObservableObject {
 
     @discardableResult
     func deleteCourse(_ course: Course, on date: Date, scope: CourseDeletionScope) -> Bool {
-        guard !isSampleMode, !course.isExam, !courseDeletionLoadFailed,
+        guard !isSampleMode, !course.isExam, !course.isSharedSchedule, !courseDeletionLoadFailed,
               let snapshot = rawSchedule, let savedCredentialAccount,
               snapshot.courses.contains(where: { $0.id == course.id })
         else {
@@ -604,6 +607,57 @@ final class AppModel: ObservableObject {
             let termStart = StrictContractDateParser.date(from: schedule.termStartDate)
         else { return [] }
         return ScheduleLogic.courses(on: date, termStart: termStart, courses: schedule.courses, exams: schedule.examSchedule)
+    }
+
+    var allowsReceivedSchedules: Bool { !isSampleMode || AppLaunchConfiguration.usesScheduleSharingFixture }
+
+    var visibleReceivedScheduleOverlays: [ReceivedSchedule] {
+        allowsReceivedSchedules ? receivedSchedules.filter(\.overlayEnabled) : []
+    }
+
+    func receivedScheduleCourses(on date: Date) -> [Course] {
+        visibleReceivedScheduleOverlays.flatMap { $0.courses(on: date, language: appLanguage) }
+    }
+
+    func addReceivedSchedule(_ payload: SharedSchedulePayload, name: String) throws {
+        guard allowsReceivedSchedules else { throw ScheduleSharingError.unavailable }
+        let checked = try ScheduleSharingCodec.validated(payload)
+        let name = try ScheduleSharingCodec.name(name)
+        var schedules = Self.readReceivedSchedules(from: defaults)
+        let courses = Set(checked.courses)
+        guard !schedules.contains(where: { $0.payload.start == checked.start && Set($0.payload.courses) == courses }) else {
+            throw ScheduleSharingError.duplicate
+        }
+        schedules.append(.init(id: UUID(), name: name, payload: checked, overlayEnabled: false))
+        try writeReceivedSchedules(schedules)
+    }
+
+    func setReceivedScheduleOverlay(_ id: UUID, enabled: Bool) throws {
+        guard allowsReceivedSchedules else { throw ScheduleSharingError.unavailable }
+        var schedules = Self.readReceivedSchedules(from: defaults)
+        guard let index = schedules.firstIndex(where: { $0.id == id }) else { return }
+        schedules[index].overlayEnabled = enabled
+        try writeReceivedSchedules(schedules)
+    }
+
+    func deleteReceivedSchedule(_ id: UUID) throws {
+        guard allowsReceivedSchedules else { throw ScheduleSharingError.unavailable }
+        try writeReceivedSchedules(Self.readReceivedSchedules(from: defaults).filter { $0.id != id })
+    }
+
+    private static func readReceivedSchedules(from defaults: UserDefaults) -> [ReceivedSchedule] {
+        guard let data = defaults.data(forKey: receivedSchedulesKey),
+              let schedules = try? JSONDecoder().decode([ReceivedSchedule].self, from: data) else { return [] }
+        return schedules.filter {
+            (try? ScheduleSharingCodec.name($0.name)) != nil && (try? ScheduleSharingCodec.validated($0.payload)) != nil
+        }
+    }
+
+    private func writeReceivedSchedules(_ schedules: [ReceivedSchedule]) throws {
+        if schedules.isEmpty { defaults.removeObject(forKey: Self.receivedSchedulesKey) }
+        else { defaults.set(try JSONEncoder().encode(schedules), forKey: Self.receivedSchedulesKey) }
+        receivedScheduleRevision &+= 1
+        receivedSchedules = schedules
     }
 
     func weekNumber(on date: Date) -> Int? {
@@ -1362,6 +1416,9 @@ final class AppModel: ObservableObject {
         defaults.removeObject(forKey: Self.customDeadlinesEnabledKey)
         defaults.removeObject(forKey: Self.customDeadlinesURLKey)
         defaults.removeObject(forKey: Self.favoriteDeadlinesKey)
+        defaults.removeObject(forKey: Self.receivedSchedulesKey)
+        receivedScheduleRevision &+= 1
+        receivedSchedules = []
         defaults.removeObject(forKey: AppLocalization.defaultsKey)
         defaults.removeObject(forKey: ColorThemeConfiguration.defaultsKey)
         themeWidgetDefaults?.removeObject(forKey: ColorThemeConfiguration.defaultsKey)
@@ -2306,6 +2363,7 @@ final class AppModel: ObservableObject {
     private static let customDeadlinesEnabledKey = "customDeadlinesEnabled"
     private static let customDeadlinesURLKey = "customDeadlinesURL"
     private static let favoriteDeadlinesKey = "favoriteDeadlines.v1"
+    private static let receivedSchedulesKey = "receivedSchedules.v1"
     static let maximumFavoriteDeadlines = 500
 
     static func loadQMplusEnabled(defaults: UserDefaults) -> Bool {

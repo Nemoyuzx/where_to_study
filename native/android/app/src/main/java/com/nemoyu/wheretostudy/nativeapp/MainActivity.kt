@@ -94,6 +94,10 @@ class MainActivity : Activity() {
     private var skipFirstResumeResourceLoads = false
     private val scheduleRepository get() = activitySession.schedule
     private val classroomRepository get() = activitySession.classrooms
+    private val sharedTimetableUi by lazy {
+        SharedTimetableUi(this, activitySession.sharedTimetables) { scheduleRepository.schedule }
+    }
+    private var pendingIncomingTimetable: String? = null
     private val weatherRepository get() = activitySession.weather
     private val shuttleBusRepository get() = activitySession.shuttles
     private val academicGradesRepository get() = activitySession.grades
@@ -153,6 +157,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         DailyCourseNotificationRuntimeMode.activateFrom(intent)
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) collectIncomingTimetable(intent)
         activitySession.uiOwner.attach(this)
         activitySession.newAssignments.onPending = {
             activitySession.uiOwner.current()?.let { owner -> owner.runOnUiThread { owner.showNewAssignmentNotices() } }
@@ -265,6 +270,7 @@ class MainActivity : Activity() {
         } else {
             calendarImportToken?.let(::reattachCalendarImport)
         }
+        showIncomingTimetableIfReady()
     }
 
     private fun installAdaptiveRoot() {
@@ -808,6 +814,7 @@ class MainActivity : Activity() {
                 currentLayoutSpec?.contentWidthDp ?: currentWindowWidthDp(),
                 teachingCalendarSessionState,
                 currentLayoutSpec?.usesBottomNavigation == true,
+                activitySession.sharedTimetables.snapshot(),
             ).build()
             Destination.QUERY -> FrameLayout(this).apply {
                 setThemeBackgroundColor { Palette.background }
@@ -983,8 +990,81 @@ class MainActivity : Activity() {
             .putExtra(QmplusClearService.EXTRA_RECEIVER, QmplusClearReceiver(repository, attempt)))
     }.isSuccess
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        collectIncomingTimetable(intent)
+        showIncomingTimetableIfReady()
+    }
+
+    private fun collectIncomingTimetable(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
+        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
+        intent.removeExtra(Intent.EXTRA_TEXT)
+        if (text != null && text.length <= SharedTimetableCodec.maximumBytes &&
+            text.startsWith(SharedTimetableCodec.prefix)) pendingIncomingTimetable = text.toString()
+    }
+
+    private fun showIncomingTimetableIfReady() {
+        if (!applicationContentStarted || !privacyConsentStore.hasAcceptedCurrentPolicy) return
+        val payload = pendingIncomingTimetable ?: return
+        pendingIncomingTimetable = null
+        selectedDestination.takeUnless { it == Destination.CALENDAR }?.let { navigate(Destination.CALENDAR) }
+        adaptiveRoot.post { if (isCurrentUiOwner()) sharedTimetableUi.previewText(payload) }
+    }
+
+    internal fun showSharedTimetableMenu() = sharedTimetableUi.showMenu()
+
+    internal fun sharedTimetableDidChange() {
+        if (selectedDestination == Destination.CALENDAR) refreshCurrentPage()
+    }
+
+    internal fun pickSharedTimetableQr() {
+        runCatching {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("image/*"), SHARED_TIMETABLE_READ_QR)
+        }.onFailure { Toast.makeText(this, timetableShareText("无法打开图片选择器。", "Could not open the image picker."), Toast.LENGTH_LONG).show() }
+    }
+
+    internal fun saveSharedTimetableQr(payload: String) {
+        activitySession.pendingSharedQrText = payload
+        runCatching {
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("image/png").putExtra(Intent.EXTRA_TITLE, "where-to-study-qr.png"), SHARED_TIMETABLE_SAVE_QR)
+        }.onFailure {
+            activitySession.pendingSharedQrText = null
+            Toast.makeText(this, timetableShareText("无法打开保存位置选择器。", "Could not open the document picker."), Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SHARED_TIMETABLE_READ_QR || requestCode == SHARED_TIMETABLE_SAVE_QR) {
+            val payload = activitySession.pendingSharedQrText
+            if (requestCode == SHARED_TIMETABLE_SAVE_QR) activitySession.pendingSharedQrText = null
+            val uri = data?.data?.takeIf { it.scheme == "content" }
+            if (resultCode != RESULT_OK || uri == null || !privacyConsentStore.hasAcceptedCurrentPolicy || isFinishing || isDestroyed) return
+            if (requestCode == SHARED_TIMETABLE_READ_QR) {
+                activitySession.localSharedTimetableWork({ SharedTimetableQr.readImage(it.contentResolver, uri) }) { activity, result ->
+                    result.onSuccess { activity.sharedTimetableUi.preview(it) }.onFailure {
+                        Toast.makeText(activity, activity.timetableShareText("没有读到有效的课表二维码。", "No valid timetable QR code was found."), Toast.LENGTH_LONG).show()
+                    }
+                }
+            } else if (payload != null) {
+                activitySession.localSharedTimetableWork({ context ->
+                    val image = SharedTimetableQr.bitmap(payload)
+                    try {
+                        requireNotNull(context.contentResolver.openOutputStream(uri)).use {
+                            check(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+                        }
+                    } finally { image.recycle() }
+                }) { activity, result ->
+                    val text = if (result.isSuccess) activity.timetableShareText("二维码已保存。", "QR image saved.")
+                        else activity.timetableShareText("无法保存二维码。", "Could not save the QR image.")
+                    Toast.makeText(activity, text, Toast.LENGTH_LONG).show()
+                }
+            }
+            return
+        }
         if (requestCode != QMPLUS_REQUEST_CODE || isFinishing || isDestroyed) return
         val repository = activitySession.qmplus
         if (data?.getBooleanExtra(QmplusActivity.EXTRA_RECONNECT_REQUEST, false) == true) {
@@ -1534,6 +1614,7 @@ class MainActivity : Activity() {
             clearItem("颜色主题") { ColorThemePreferences(this).clear() }
             clearItem("后台刷新状态") { DailyClassroomRetryStore(this).clear() }
             clearItem("个人课表") { scheduleRepository.clearLocalDataCoordinated() }
+            clearItem(timetableShareText("他人课表", "Shared timetables")) { activitySession.sharedTimetables.clear() }
             clearItem("空教室缓存") { classroomRepository.clearLocalDataCoordinated() }
             clearItem("节假日缓存") {
                 if (activitySession.holidayDelegate.isInitialized()) {
@@ -1552,6 +1633,8 @@ class MainActivity : Activity() {
             TodayCourseWidgetProvider.refresh(this)
         }
         activitySession.settings = null
+        activitySession.pendingSharedQrText = null
+        pendingIncomingTimetable = null
         activitySession.customValidationToken++
         activitySession.customValidationPending = false
         activitySession.scrollAnchors.clear()
@@ -1909,6 +1992,8 @@ class MainActivity : Activity() {
         const val INFORMATION_QUERY_MODE_KEY = "information_query_mode"
         const val COURSE_MODE_KEY = "course_mode"
         const val QMPLUS_REQUEST_CODE = 7401
+        const val SHARED_TIMETABLE_READ_QR = 7402
+        const val SHARED_TIMETABLE_SAVE_QR = 7403
         const val CALENDAR_PERMISSION_REQUEST_CODE = 4107
         const val CALENDAR_PERMISSION_PENDING_KEY = "calendar_permission_request_pending"
         const val CALENDAR_IMPORT_TOKEN_KEY = "calendar_import_token"

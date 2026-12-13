@@ -27,6 +27,9 @@ import {
 import { vibrator } from '@kit.SensorServiceKit';
 import { AppLanguage, AppLocalization, LocalizationValues } from '../../common/AppLocalization';
 import { DeviceState, PhoneNavigationLayout } from '../../common/DeviceState';
+import { SharedScheduleStore } from '../../store/SharedScheduleStore';
+import { SharedCalendarCourse, SharedCalendarProjection } from './SharedCalendarProjection';
+import { SharedCalendarCourseList, SharedCalendarMarker } from './SharedCalendarCourseList';
 
 class MonthEvent {
   readonly id: string;
@@ -53,6 +56,7 @@ class CalendarDayData {
   readonly assignments: AssignmentDeadlineItem[];
   readonly deadlines: PublicDeadlineItem[];
   monthEvents: MonthEvent[] | null = null;
+  monthSharedCourses: SharedCalendarCourse[] | null = null;
 
   constructor(courses: Course[], holidays: HolidayItem[], assignments: AssignmentDeadlineItem[],
     deadlines: PublicDeadlineItem[]) {
@@ -66,6 +70,7 @@ class CalendarDayData {
 @ComponentV2
 export struct MobileTeachingCalendarView {
   @Consumer('appModel') model: AppModel = new AppModel();
+  @Consumer('sharedSchedules') sharedSchedules: SharedScheduleStore = new SharedScheduleStore();
   @Param session: TeachingCalendarSession = new TeachingCalendarSession();
   @Param qmPlusSession: QMPlusSession = new QMPlusSession();
   @Param hasPhoneNavigation: boolean = false;
@@ -112,6 +117,7 @@ export struct MobileTeachingCalendarView {
   private pendingCalendarDataRevision: boolean = false;
   private cachedCalendarDataRevision: number = -1;
   private cachedCalendarDays: Map<string, CalendarDayData> = new Map<string, CalendarDayData>();
+  private readonly sharedCalendar: SharedCalendarProjection = new SharedCalendarProjection();
   private pageAnimating: boolean = false;
   private pageQueue: CalendarPageTransitionQueue = new CalendarPageTransitionQueue();
   private timelineScroller: Scroller = new Scroller();
@@ -307,6 +313,11 @@ export struct MobileTeachingCalendarView {
 
   private holidayItemsOn(date: DateParts): HolidayItem[] {
     return this.dayDataOn(date).holidays;
+  }
+
+  private sharedCoursesOn(date: DateParts): SharedCalendarCourse[] {
+    // Share visibility changes should repaint even while the personal-course summary is animating.
+    return this.model.isSampleMode() ? [] : this.sharedCalendar.coursesOn(this.sharedSchedules.records, date);
   }
 
   private dayDataOn(date: DateParts): CalendarDayData {
@@ -1026,6 +1037,10 @@ export struct MobileTeachingCalendarView {
             .backgroundColor(day.equals(this.selectedDate()) ? AppTheme.onPrimary() :
               this.stripForeground(this.firstHoliday(day)))
         }
+        if (this.sharedCoursesOn(day).length > 0) {
+          SharedCalendarMarker({ english: this.isEnglish(),
+            tint: day.equals(this.selectedDate()) ? AppTheme.onPrimary() : AppTheme.secondaryText() })
+        }
       }
       .height(this.isPc ? 14 : 8)
     }
@@ -1033,7 +1048,9 @@ export struct MobileTeachingCalendarView {
     .height(this.dateStripHeight())
     .justifyContent(FlexAlign.Center)
     .id('calendar.mobile.date-strip.' + StrictDates.formatDateParts(day))
-    .accessibilityText(CalendarFormatters.fullDate(day, this.model.resolvedLanguage()))
+    .accessibilityText(CalendarFormatters.fullDate(day, this.model.resolvedLanguage()) +
+      (this.sharedCoursesOn(day).length > 0 ? ' · ' +
+        SharedCalendarProjection.countLabel(this.sharedCoursesOn(day).length, this.isEnglish()) : ''))
     .backgroundColor(day.equals(this.selectedDate()) ? AppTheme.selectedDate() : Color.Transparent)
     .borderRadius(10)
     .border({
@@ -1174,6 +1191,7 @@ export struct MobileTeachingCalendarView {
               coursework: this.timelineCoursework(renderMode, renderDate),
               selectedDate: renderDate,
               showsWeekColumns: renderMode === CalendarMode.week,
+              sharedInteractionEnabled: interactive,
               onSelectDay: (day: DateParts): void => {
                 if (interactive) {
                   this.navigateTo(day);
@@ -1247,7 +1265,7 @@ export struct MobileTeachingCalendarView {
       this.weekDates(renderDate) : [renderDate];
     const result: CalendarTimelineDay[] = [];
     for (const day of days) {
-      result.push(new CalendarTimelineDay(day, this.coursesOn(day), this.holidayItemsOn(day)));
+      result.push(new CalendarTimelineDay(day, this.coursesOn(day), this.holidayItemsOn(day), this.sharedCoursesOn(day)));
     }
     return result;
   }
@@ -1255,14 +1273,20 @@ export struct MobileTeachingCalendarView {
   @Builder
   selectedDateSummary(renderDate: DateParts, interactive: boolean) {
     Row({ space: 8 }) {
-      Text(CalendarFormatters.fullDate(renderDate, this.model.resolvedLanguage()))
+      Text(CalendarFormatters.summaryDate(renderDate, this.model.resolvedLanguage(), this.rootWidth))
+        .accessibilityText(CalendarFormatters.fullDate(renderDate, this.model.resolvedLanguage()))
         .fontSize(14)
+        .maxFontSize(14)
+        .minFontSize(11)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
         .fontWeight(FontWeight.Bold)
         .fontColor(AppTheme.text())
         .maxLines(1)
         .layoutWeight(1)
-      Text(this.model.text(this.coursesOn(renderDate).length === 0 ? '暂无课程' :
-        this.coursesOn(renderDate).length.toString() + ' 门课'))
+      Text(this.coursesOn(renderDate).length === 0 && this.sharedCoursesOn(renderDate).length > 0 ?
+        SharedCalendarProjection.noPersonalClasses(this.isEnglish()) :
+        this.model.text(this.coursesOn(renderDate).length === 0 ? '暂无课程' :
+          this.coursesOn(renderDate).length.toString() + ' 门课'))
         .fontSize(11)
         .fontColor(AppTheme.secondaryText())
       SymbolGlyph($r('sys.symbol.chevron_down'))
@@ -1605,6 +1629,10 @@ export struct MobileTeachingCalendarView {
               ForEach([this.renderedMonthDate(renderDate, interactive)], (day: DateParts) => {
                 Column({ space: 10 }) {
                   this.daySummaryCard(day)
+                  if (this.sharedCoursesOn(day).length > 0) {
+                    SharedCalendarCourseList({ entries: this.sharedCoursesOn(day), english: this.isEnglish() })
+                      .padding({ left: 14, right: 14, bottom: 6 })
+                  }
                 }
                 .width('100%')
                 .id('calendar.mobile.month-summary.' + StrictDates.formatDateParts(day))
@@ -1824,7 +1852,11 @@ export struct MobileTeachingCalendarView {
               .borderRadius(2.5)
               .backgroundColor(AppTheme.nowIndicator())
           }
-          if (this.monthEvents(day).length > 0 && TeachingCalendarLogic.monthUsesInlineMarker(
+          if (this.sharedCoursesOn(day).length > 0) {
+            SharedCalendarMarker({ english: this.isEnglish(),
+              tint: this.monthForeground(day, this.renderedMonthDate(renderDate, interactive)) })
+              .id('calendar.mobile.month-shared.' + StrictDates.formatDateParts(day))
+          } else if (this.monthEvents(day).length > 0 && TeachingCalendarLogic.monthUsesInlineMarker(
             this.currentMonthCellHeight(interactive),
             this.monthExpansionProgress(this.renderedMonthSheetPosition(interactive)),
             this.compactMonthMarker(day).length > 0)) {
@@ -1885,7 +1917,9 @@ export struct MobileTeachingCalendarView {
     .borderRadius(10)
     .clip(true)
     .accessibilityText(CalendarFormatters.fullDate(day, this.model.resolvedLanguage()) +
-      (this.monthEvents(day).length > 0 ? ' · ' + this.monthEvents(day).length.toString() + ' ' + this.model.text('事件') : ''))
+      (this.monthEvents(day).length > 0 ? ' · ' + this.monthEvents(day).length.toString() + ' ' + this.model.text('事件') : '') +
+      (this.sharedCoursesOn(day).length > 0 ? ' · ' +
+        SharedCalendarProjection.countLabel(this.sharedCoursesOn(day).length, this.isEnglish()) : ''))
     .onClick(() => {
       if (!interactive) {
         return;
@@ -1999,7 +2033,9 @@ export struct MobileTeachingCalendarView {
 
   private monthEvents(day: DateParts): MonthEvent[] {
     const data: CalendarDayData = this.dayDataOn(day);
-    if (data.monthEvents !== null) {
+    const shared: SharedCalendarCourse[] = this.sharedCoursesOn(day);
+    if (data.monthEvents !== null && (data.monthSharedCourses === shared ||
+      (data.monthSharedCourses?.length === 0 && shared.length === 0))) {
       return data.monthEvents as MonthEvent[];
     }
     const result: MonthEvent[] = [];
@@ -2027,6 +2063,11 @@ export struct MobileTeachingCalendarView {
             false, false,
           DeadlineVisual.colorForItem(item), DeadlineVisual.surfaceForItem(item)));
     }
+    for (const entry of shared) {
+      result.push(new MonthEvent('shared-' + entry.id, SharedCalendarProjection.calendarLabel(entry), false, false,
+        AppTheme.text(), AppTheme.surfaceVariant()));
+    }
+    data.monthSharedCourses = shared;
     data.monthEvents = result;
     return result;
   }
@@ -2614,7 +2655,8 @@ export struct MobileTeachingCalendarView {
       }, (item: HolidayItem) => 'summary-holiday.' + item.id())
 
       if (this.coursesOn(day).length === 0) {
-        Text(this.model.text('暂无课程'))
+        Text(this.mode() === CalendarMode.month && this.sharedCoursesOn(day).length > 0 ?
+          SharedCalendarProjection.noPersonalClasses(this.isEnglish()) : this.model.text('暂无课程'))
           .fontSize(14)
           .fontColor(AppTheme.secondaryText())
       } else {

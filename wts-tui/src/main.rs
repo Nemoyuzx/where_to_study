@@ -3,6 +3,7 @@ mod campus_query;
 mod color_theme;
 mod course_manager;
 mod file_credentials;
+mod sharing;
 mod theme;
 mod ui;
 
@@ -172,6 +173,12 @@ fn main() -> io::Result<()> {
         Ok(favorites) => app.favorite_events = favorites,
         Err(error) => app.set_error(error.message),
     }
+    match where_to_study_lib::shared_timetables::SharedTimetableStore::open()
+        .and_then(|store| store.load())
+    {
+        Ok(entries) => app.shared_timetables = entries,
+        Err(error) => app.set_error(error.message),
+    }
 
     let (tx, rx) = mpsc::channel::<Message>();
     ensure_holidays(&mut app, &tx, today_in_app_tz().year());
@@ -264,6 +271,9 @@ fn run(
         if redraw.take(chrono::Utc::now().timestamp(), showing_event_deadlines) {
             let theme = current_theme(app);
             terminal.draw(|frame| ui::draw(frame, app, &theme))?;
+            if let Some(panel) = app.sharing_panel.as_mut() {
+                panel.did_draw();
+            }
         }
         if event::poll(Duration::from_millis(120))? {
             loop {
@@ -415,6 +425,12 @@ fn current_theme(app: &App) -> Theme {
 }
 
 fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool {
+    if let Some(mut panel) = app.sharing_panel.take() {
+        if panel.key(key, app) {
+            app.sharing_panel = Some(panel);
+        }
+        return false;
+    }
     if app.course_manager.is_some() {
         course_manager::handle_key(app, key);
         return false;
@@ -493,6 +509,13 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
         }
         KeyCode::Char('m') if matches!(app.selected_tab_index, 0 | 1 | 3 | 5) => {
             app.course_manager = Some(course_manager::CourseManager::new());
+        }
+        KeyCode::Char('s')
+            if matches!(app.selected_tab_index, 1 | 3) && key.modifiers.is_empty() =>
+        {
+            app.sharing_panel = Some(sharing::SharingPanel::new(
+                (app.selected_tab_index == 3).then_some(app.calendar_month),
+            ));
         }
         KeyCode::Char('u') if app.selected_tab_index == 5 => {
             app.use_academic_password = true;

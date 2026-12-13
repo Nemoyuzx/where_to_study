@@ -275,6 +275,7 @@ final class MobileMonthDetailsScrollState {
 }
 
 struct MobileTeachingCalendarView: View {
+    @State private var showingScheduleSharing = false
     @Environment(\.appTheme) private var theme
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var courseSession: CoursesViewSession
@@ -392,6 +393,7 @@ struct MobileTeachingCalendarView: View {
             rebaseYearPages()
             snapshotCache.invalidate()
         }
+        .sheet(isPresented: $showingScheduleSharing) { ScheduleSharingView() }
         .onChange(of: selectedDate) { _ in
             if monthPageWindow?.transition == nil || monthPageWindow?.selectedDate != selectedDate {
                 resetMonthDetailsScroll()
@@ -497,6 +499,10 @@ struct MobileTeachingCalendarView: View {
 
     private var actionMenu: some View {
         Menu {
+            Button { showingScheduleSharing = true } label: {
+                Label(ScheduleSharingCopy.text(model.appLanguage, "课表分享", "Share Schedule"), systemImage: "square.and.arrow.up")
+            }
+            .accessibilityIdentifier("calendar.share-schedule")
             Button {
                 model.refreshSchedule()
             } label: {
@@ -1932,6 +1938,10 @@ struct MobileTeachingCalendarView: View {
                 detailRow("教师", course.teacher.isEmpty ? "未标注" : course.teacher)
                 detailRow("教学周", course.weekText)
             }
+            if let source = course.sharedScheduleName {
+                Text(ScheduleSharingCopy.text(model.appLanguage, "好友课表：\(source)", "Shared schedule: \(source)"))
+                    .font(.caption).foregroundStyle(theme.secondaryText)
+            }
             CourseDeletionControl(course: course, date: day) { presentedDetail = nil }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2049,11 +2059,7 @@ struct MobileTeachingCalendarView: View {
     }
 
     private func courses(on date: Date) -> [Course] {
-        guard
-            let schedule = model.schedule,
-            let start = StrictContractDateParser.date(from: schedule.termStartDate)
-        else { return [] }
-        return ScheduleLogic.courses(on: date, termStart: start, courses: schedule.courses, exams: schedule.examSchedule)
+        model.courses(on: date) + model.receivedScheduleCourses(on: date)
     }
 
     private func holidayItems(on date: Date) -> [HolidayItem] {
@@ -2313,7 +2319,7 @@ struct MobileTeachingCalendarView: View {
                 summerCampEnabled: model.summerCampDeadlinesEnabled,
                 hackathonEnabled: model.hackathonDeadlinesEnabled,
                 customEnabled: model.customDeadlinesEnabled
-            ), language: model.appLanguage, today: .now
+            ), language: model.appLanguage, today: .now, receivedSchedules: model.visibleReceivedScheduleOverlays
         )
     }
 

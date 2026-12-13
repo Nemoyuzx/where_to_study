@@ -29,6 +29,9 @@ import {
 } from '../../net/CalendarDailyInfoClient';
 import { AppLanguage, AppLocalization, LocalizationValues } from '../../common/AppLocalization';
 import { AppContext } from '../../store/AppContext';
+import { SharedScheduleRecord, SharedScheduleStore } from '../../store/SharedScheduleStore';
+import { SharedCalendarCourse, SharedCalendarProjection } from './SharedCalendarProjection';
+import { SharedCalendarCourseList, SharedCalendarMarker } from './SharedCalendarCourseList';
 
 class MonthEventItem {
   readonly id: string;
@@ -45,6 +48,7 @@ class MonthEventItem {
 @ComponentV2
 export struct ExpandedTeachingCalendarView {
   @Consumer('appModel') model: AppModel = new AppModel();
+  @Consumer('sharedSchedules') sharedSchedules: SharedScheduleStore = new SharedScheduleStore();
   @Param session: TeachingCalendarSession = new TeachingCalendarSession();
   @Param qmPlusSession: QMPlusSession = new QMPlusSession();
   @Event onOpenCourse: (source: string, id: string) => boolean = () => false;
@@ -72,12 +76,14 @@ export struct ExpandedTeachingCalendarView {
   private darkModeProbe: DarkModeProbe = new DarkModeProbe();
   private cachedTimelineRevision: number = -1;
   private cachedTimelineScopeKey: string = '';
+  private cachedTimelineSharedRecords: SharedScheduleRecord[] | null = null;
   private cachedTimelineDays: CalendarTimelineDay[] = [];
   private cachedTimelineAllDayItems: Map<string, ExpandedAllDayItem[]> =
     new Map<string, ExpandedAllDayItem[]>();
   private cachedTimelineAllDayRowCount: number = 0;
   private cachedTimelinePlacements: Map<string, CoursePlacement[]> =
     new Map<string, CoursePlacement[]>();
+  private readonly sharedCalendar: SharedCalendarProjection = new SharedCalendarProjection();
   private contentMotionRevision: number = 0;
   private contentSwitchTimer: number = -1;
   private contentSettleTimer: number = -1;
@@ -93,7 +99,7 @@ export struct ExpandedTeachingCalendarView {
     'model.conferenceDeadlinesEnabled', 'model.schoolContestNoticesEnabled',
     'model.summerCampDeadlinesEnabled', 'model.hackathonDeadlinesEnabled',
     'model.customDeadlinesEnabled', 'model.languageSettingRawValue', 'model.systemLanguageID',
-    'model.colorTheme.selection', 'model.colorTheme.dark')
+    'model.colorTheme.selection', 'model.colorTheme.dark', 'model.runtimeMode')
   onTimelineDataChange(monitor: IMonitor): void {
     this.timelineDataRevision++;
   }
@@ -141,6 +147,10 @@ export struct ExpandedTeachingCalendarView {
 
   private coursesOn(date: DateParts): Course[] {
     return this.model.coursesOn(date);
+  }
+
+  private sharedCoursesOn(date: DateParts): SharedCalendarCourse[] {
+    return this.model.isSampleMode() ? [] : this.sharedCalendar.coursesOn(this.sharedSchedules.records, date);
   }
 
   private holidayItemsOn(date: DateParts): HolidayItem[] {
@@ -819,10 +829,12 @@ export struct ExpandedTeachingCalendarView {
 
   private ensureTimelineSnapshot(): void {
     const revision: number = this.timelineDataRevision;
+    const sharedRecords: SharedScheduleRecord[] = this.sharedSchedules.records;
     const scopeKey: string = this.mode() + '|' + StrictDates.formatDateParts(this.selectedDate()) +
       '|' + this.model.resolvedLanguage() + '|' + JSON.stringify(this.model.colorTheme.selection) +
-      '|' + this.model.colorTheme.dark;
-    if (this.cachedTimelineRevision === revision && this.cachedTimelineScopeKey === scopeKey) {
+      '|' + this.model.colorTheme.dark + '|' + this.model.isSampleMode();
+    if (this.cachedTimelineRevision === revision && this.cachedTimelineScopeKey === scopeKey &&
+      this.cachedTimelineSharedRecords === sharedRecords) {
       return;
     }
     const days: DateParts[] = this.timelineDates();
@@ -831,7 +843,7 @@ export struct ExpandedTeachingCalendarView {
       new Map<string, ExpandedAllDayItem[]>();
     let maximumAllDayItems: number = 0;
     for (const day of days) {
-      timelineDays.push(new CalendarTimelineDay(day, this.coursesOn(day), this.holidayItemsOn(day)));
+      timelineDays.push(new CalendarTimelineDay(day, this.coursesOn(day), this.holidayItemsOn(day), this.sharedCoursesOn(day)));
       const items: ExpandedAllDayItem[] = this.allDayItemsOn(day);
       allDayItems.set(StrictDates.formatDateParts(day), items);
       maximumAllDayItems = Math.max(maximumAllDayItems, items.length);
@@ -842,6 +854,7 @@ export struct ExpandedTeachingCalendarView {
     this.cachedTimelinePlacements = MobileCalendarTimelineView.placementsFor(timelineDays);
     this.cachedTimelineRevision = revision;
     this.cachedTimelineScopeKey = scopeKey;
+    this.cachedTimelineSharedRecords = sharedRecords;
   }
 
   @Builder
@@ -1067,6 +1080,9 @@ export struct ExpandedTeachingCalendarView {
 
       Column({ space: 10 }) {
         this.daySummaryCard(this.selectedDate())
+        if (this.sharedCoursesOn(this.selectedDate()).length > 0) {
+          SharedCalendarCourseList({ entries: this.sharedCoursesOn(this.selectedDate()), english: this.isEnglish() })
+        }
         CalendarDailyInfoCards({ day: this.selectedDate() })
       }
       .width('100%')
@@ -1115,6 +1131,10 @@ export struct ExpandedTeachingCalendarView {
               .height(5)
               .borderRadius(2.5)
               .backgroundColor(AppTheme.nowIndicator())
+          }
+          if (this.sharedCoursesOn(day).length > 0) {
+            SharedCalendarMarker({ english: this.isEnglish(), compact: false, tint: this.monthForeground(day) })
+              .id('calendar.expanded.month-shared.' + StrictDates.formatDateParts(day))
           }
         }
         .width('100%')
@@ -1168,6 +1188,9 @@ export struct ExpandedTeachingCalendarView {
     .backgroundColor(day.equals(this.selectedDate()) ?
       AppTheme.selectedDate() : this.monthBackground(day))
     .clip(true)
+    .accessibilityText(CalendarFormatters.fullDate(day, this.model.resolvedLanguage()) +
+      (this.sharedCoursesOn(day).length > 0 ? ' · ' +
+        SharedCalendarProjection.countLabel(this.sharedCoursesOn(day).length, this.isEnglish()) : ''))
     .onClick(() => {
       const selected: DateParts = this.selectedDate();
       if (day.year !== selected.year || day.month !== selected.month) {
@@ -1202,6 +1225,9 @@ export struct ExpandedTeachingCalendarView {
         (school ? this.model.text('校内') :
           this.model.text(PublicDeadlineKindInfo.title(item.kind))) + ' ' + item.name,
         DeadlineVisual.colorForItem(item)));
+    }
+    for (const entry of this.sharedCoursesOn(day)) {
+      result.push(new MonthEventItem('shared-' + entry.id, SharedCalendarProjection.calendarLabel(entry), AppTheme.text()));
     }
     return result;
   }
@@ -1670,7 +1696,8 @@ export struct ExpandedTeachingCalendarView {
           .fontColor(item.type === 'holiday' ? AppTheme.holiday() : AppTheme.primary())
       }, (item: HolidayItem) => 'summary-holiday.' + item.id())
       if (this.coursesOn(day).length === 0) {
-        Text(this.model.text('暂无课程'))
+        Text(this.mode() === CalendarMode.month && this.sharedCoursesOn(day).length > 0 ?
+          SharedCalendarProjection.noPersonalClasses(this.isEnglish()) : this.model.text('暂无课程'))
           .fontSize(13)
           .fontColor(AppTheme.secondaryText())
       } else {

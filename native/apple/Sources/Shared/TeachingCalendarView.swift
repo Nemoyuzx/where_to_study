@@ -473,6 +473,7 @@ final class CalendarSnapshotInvalidationObserver: ObservableObject {
             model.$holidaysByYear.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             model.$favoriteDeadlines.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             model.$appLanguage.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            model.$receivedSchedules.dropFirst().map { _ in () }.eraseToAnyPublisher(),
         ]
         let sourceChanges: [AnyPublisher<Void, Never>] = [
             model.$competitionDeadlinesEnabled.dropFirst().map { _ in () }.eraseToAnyPublisher(),
@@ -1095,6 +1096,7 @@ enum TeachingCalendarLogic {
 }
 
 struct TeachingCalendarView: View {
+    @State private var showingScheduleSharing = false
     @Environment(\.appTheme) private var theme
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var dailyInfo: DailyInfoStore
@@ -1187,6 +1189,7 @@ struct TeachingCalendarView: View {
         .coordinateSpace(name: Self.calendarCoordinateSpace)
         .onChange(of: model.qmplusEnabled) { _ in presentedTimelineAgenda = nil }
         .onChange(of: model.calendarDataOwnerRevision) { _ in presentedTimelineAgenda = nil }
+        .sheet(isPresented: $showingScheduleSharing) { ScheduleSharingView() }
         .onChange(of: mode) { _ in
             dismissYearPopover()
             presentedTimelineAgenda = nil
@@ -1414,15 +1417,21 @@ struct TeachingCalendarView: View {
                 }
                 .disabled(model.schedule == nil || model.isRefreshingSchedule || model.isImportingCalendar)
             }
-            Button {
-                model.importFavoriteDeadlinesToCalendar()
-            } label: {
-                Label(
-                    model.isImportingCalendar ? "正在导入…" : "导入已收藏日程",
-                    systemImage: "star.square.on.square"
-                )
+            HStack(spacing: 8) {
+                Button { showingScheduleSharing = true } label: {
+                    Label(ScheduleSharingCopy.text(model.appLanguage, "课表分享", "Share Schedule"), systemImage: "square.and.arrow.up")
+                }
+                .accessibilityIdentifier("calendar.share-schedule")
+                Button {
+                    model.importFavoriteDeadlinesToCalendar()
+                } label: {
+                    Label(
+                        model.isImportingCalendar ? "正在导入…" : "导入已收藏日程",
+                        systemImage: "star.square.on.square"
+                    )
+                }
+                .disabled(model.favoriteDeadlines.isEmpty || model.isImportingCalendar)
             }
-            .disabled(model.favoriteDeadlines.isEmpty || model.isImportingCalendar)
         }
     }
 
@@ -3435,7 +3444,7 @@ struct TeachingCalendarView: View {
 
     private func cachedTimelineDays(for days: [Date]) -> [CalendarTimelineDay] {
         let firstDate = days.first.map { StrictContractDateParser.string(from: $0) } ?? "empty"
-        let key = "\(firstDate)|\(days.count)"
+        let key = "\(firstDate)|\(days.count)|\(model.calendarDataOwnerRevision)"
         let cached = timelineSnapshotCache.value(for: key) { days.map(timelineDay) }
         return CourseDeadlineCalendarProjection.applying(to: cached, snapshot: qmplus.displaySnapshot,
             enabled: model.qmplusEnabled, showsOtherTerms: courseSession.showsOtherQMplusTerms,
@@ -3476,11 +3485,7 @@ struct TeachingCalendarView: View {
     }
 
     private func courses(on date: Date) -> [Course] {
-        guard
-            let schedule = model.schedule,
-            let start = StrictContractDateParser.date(from: schedule.termStartDate)
-        else { return [] }
-        return ScheduleLogic.courses(on: date, termStart: start, courses: schedule.courses, exams: schedule.examSchedule)
+        model.courses(on: date) + model.receivedScheduleCourses(on: date)
     }
 
     private func holidayItems(on date: Date) -> [HolidayItem] {
@@ -3600,7 +3605,7 @@ struct TeachingCalendarView: View {
             )
             let schoolNotices = publicItems.filter { $0.source == .schoolNotice }
             let publicDeadlines = publicItems.filter { $0.source != .schoolNotice }
-            let courses = coursesByDate[dateKey] ?? []
+            let courses = (coursesByDate[dateKey] ?? []) + model.receivedScheduleCourses(on: day)
             let allDayEvents = calendarAllDayEvents(
                 dateKey: dateKey,
                 holidays: holidays,
@@ -3641,7 +3646,7 @@ struct TeachingCalendarView: View {
         scope: String
     ) -> CalendarDaySnapshotCollection {
         let firstDate = days.first.map { StrictContractDateParser.string(from: $0) } ?? "empty"
-        let key = "\(scope)|\(firstDate)|\(days.count)"
+        let key = "\(scope)|\(firstDate)|\(days.count)|\(model.calendarDataOwnerRevision)"
         return monthSnapshotCache.value(for: key) {
             CalendarDaySnapshotCollection(days: monthDaySnapshots(for: days))
         }

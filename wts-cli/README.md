@@ -28,6 +28,27 @@
 占用虚构节次。成绩不写入磁盘缓存，文字成绩、零分和未公布值分别保留，平均学分绩点
 仅在学校返回时展示。成绩及考试使用教务密码，不使用独立教学云密码。
 
+## 离线分享与好友课表
+
+先获取一份自己的可见课程快照，保存在私有目录中。之后的文本生成和好友管理均可离线运行。
+
+```bash
+where-to-study-cli courses --json > my-schedule.json
+where-to-study-cli share export --from my-schedule.json > schedule.txt
+where-to-study-cli share export --from my-schedule.json --course 数学 --course 英语 > selected.txt
+where-to-study-cli share import --name '小林' < received.txt
+where-to-study-cli share list
+where-to-study-cli share enable '小林'
+where-to-study-cli share show --date 2026-09-21 --json
+where-to-study-cli share disable '小林'
+where-to-study-cli share remove '小林'
+where-to-study-cli share clear
+```
+
+`--course` 按精确课程名匹配，保留同名课程的所有排课。输出为一行 WTS1 明文，包含所选课程名、教师、教室和排课时间。导入会先展示预览，并在控制终端输入 `y` 后保存，好友备注只保存在当前机器。新导入的课表默认隐藏，运行 `share enable <备注>` 后才会叠加。CLI 与 TUI 使用同一份独立的好友列表，可通过 `share clear` 清除。
+
+`share show` 无需登录，也不受本人学期限制。日程和周课表命令可加 `--with-shared`，在个人课程之外单独展示已启用好友的排课。
+
 ## 构建
 
 ```bash

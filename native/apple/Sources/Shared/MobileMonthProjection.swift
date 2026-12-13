@@ -34,6 +34,7 @@ struct MobileMonthProjectionInput: Sendable {
     let visibility: MobileMonthSourceVisibility
     let language: AppLanguage
     let today: Date
+    var receivedSchedules: [ReceivedSchedule] = []
 }
 
 struct MobileMonthEventProjection: Identifiable, Equatable, Sendable {
@@ -84,7 +85,7 @@ actor MobileMonthProjectionWorker {
         for date in input.days {
             try Task.checkCancellation()
             let dateKey = StrictContractDateParser.string(from: date, calendar: calendar)
-            let courses = coursesByDate[dateKey] ?? []
+            let courses = (coursesByDate[dateKey] ?? []) + input.receivedSchedules.flatMap { $0.courses(on: date, language: input.language) }
             let holidays = holidaysByDate[dateKey] ?? []
             let assignments = input.assignmentsByDate[dateKey] ?? []
             let publicItems = Self.visibleItems(

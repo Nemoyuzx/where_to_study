@@ -1,3 +1,4 @@
+import { SharedScheduleStore } from '../store/SharedScheduleStore';
 import { AppModel } from '../model/AppModel';
 import { AppLaunchConfiguration } from '../model/LaunchSupport';
 import { RootBackHandler, RootView } from '../view/RootView';
@@ -20,6 +21,7 @@ enum PrivacyConsentPhase {
 @ComponentV2
 struct Index {
   @Provider('appModel') model: AppModel = AppLaunchConfiguration.makeModel();
+  @Provider('sharedSchedules') sharedSchedules: SharedScheduleStore = this.model.sharedScheduleStore;
   @Local privacyConsentPhase: PrivacyConsentPhase = PrivacyConsentPhase.loading;
   @Local showingPrivacyPolicy: boolean = false;
   @Local privacyConsentPersistenceFailed: boolean = false;

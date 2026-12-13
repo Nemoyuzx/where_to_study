@@ -110,6 +110,12 @@ Sign-in retention still depends on the OS, cookie lifetime and official service 
 
 The app writes to the system calendar or schedules local course notifications, including daily summaries and independent pre-class reminders, only after your action and the applicable system permission. Lead times, reminder counts and deduplication records remain on your device and are used with the local effective timetable. Android users may optionally grant Alarms & reminders special access for more timely pre-class delivery; without it, approximate reminders may be delayed. This grants no additional data collection. The app manages only calendar events marked by Where To Study, and course widgets are available only on platforms that support them. This data is not uploaded to the maintainer.
 
+## 课表分享 / Schedule sharing
+
+只分享你选中的普通课程，包括课程名、教师、地点、学期起始日期、周次和节次。文本与二维码为明文，发送前请核对内容。仅在你主动粘贴或导入时读取分享内容。预览确认后，好友课表独立保存在本机，可单独删除，也会随清除本地数据一起移除。课程分享不附带学号、凭据、原始课程 ID、成绩或考试。分享内容不经过项目服务器。复制后，剪贴板和系统分享目标按其自身设置处理副本。删除本机记录无法撤回已发送的副本。
+
+Only selected classes are shared, including names, teachers, locations, term start, weeks and periods. Text and QR codes are readable by recipients. Check the contents before sending. Shared data is read only when you paste or import it. After you confirm the preview, the schedule is stored separately on this device. Delete it individually or clear local data to remove it. Account IDs, credentials, source course IDs, grades and exams are excluded. The project server does not handle these transfers. The system clipboard and chosen sharing destination handle copies under their own settings. Removing a local record cannot recall a sent copy.
+
 ## 不收集的数据与第三方元数据 / Data not collected and third-party metadata
 
 本项目运营的固定公开接口提供班车、活动、服务时间与空教室预测数据，不提供用户账户、云端同步、广告、分析或行为跟踪服务，也不收集 GPS 位置、联系人、广告标识符、诊断或使用行为。北邮服务、QMplus、Microsoft、unpkg、UAPI、Timeless、GitHub Pages、Where To Study 固定公开接口和用户选择的自定义日程服务器可能依据各自政策处理 IP 地址、请求时间等普通网络元数据。你在 QMplus／Microsoft 官方网页登录页主动输入的信息由其官方服务按自身政策处理，并非提交给本项目服务器。

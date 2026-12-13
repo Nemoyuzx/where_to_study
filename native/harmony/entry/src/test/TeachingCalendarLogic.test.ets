@@ -136,6 +136,11 @@ export default function teachingCalendarLogicTest() {
       const japanese: string = TeachingCalendarLogic.periodTitle(date, CalendarMode.day, AppLanguage.japanese);
       expect(japanese.includes('2026')).assertTrue();
       expect(japanese.includes('14')).assertTrue();
+      const december: DateParts = new DateParts(2026, 12, 14);
+      expect(CalendarFormatters.summaryDate(december, AppLanguage.english, 320)).assertEqual('Mon, Dec 14');
+      expect(CalendarFormatters.summaryDate(december, AppLanguage.simplifiedChinese, 320)).assertEqual('12月14日 周一');
+      expect(CalendarFormatters.summaryDate(december, AppLanguage.english, 600))
+        .assertEqual(CalendarFormatters.fullDate(december, AppLanguage.english));
       const arabic: string = CalendarFormatters.fullDate(date, AppLanguage.arabic);
       expect(arabic.length > 0).assertTrue();
       expect(arabic === CalendarFormatters.fullDate(date, false)).assertFalse();

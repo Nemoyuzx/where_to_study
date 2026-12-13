@@ -4,15 +4,18 @@ use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Borders, Cell, Paragraph, Row, Table, Wrap};
 use ratatui::Frame;
 use where_to_study_lib::config::{today_in_app_tz, SLOT_TIMES};
+use where_to_study_lib::shared_timetables;
 
 use crate::app::App;
 use crate::theme::Theme;
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let Some(_) = &app.schedule else {
-        let msg = Paragraph::new("尚未获取课表。请在设置页登录并刷新，或按 r 获取。")
-            .block(theme.card_block().borders(Borders::ALL).title("周课表"))
-            .style(theme.muted_text());
+        let msg = Paragraph::new(
+            "尚未获取课表。请在设置页登录并刷新，或按 r 获取。按 s 查看本地好友课表。",
+        )
+        .block(theme.card_block().borders(Borders::ALL).title("周课表"))
+        .style(theme.muted_text());
         frame.render_widget(msg, area);
         return;
     };
@@ -39,8 +42,12 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     for &(day, _) in &days {
         let is_today = day == today;
         let mut label = format!("{}", day.format("%m/%d"));
+        let shared = shared_timetables::courses_on(&app.shared_timetables, day).len();
         if is_today {
             label = format!("▶ {label}");
+        }
+        if shared > 0 {
+            label.push('友');
         }
         header.push(Cell::from(label).style(if is_today {
             Style::default()
@@ -86,7 +93,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     ];
     let table =
         Table::new(rows, widths).block(theme.card_block().borders(Borders::ALL).title(format!(
-            "本周课程 · 公历第 {} 周 · {}",
+            "本周课程 · 公历第 {} 周 · {} · s 好友课表",
             today.iso_week().week(),
             week.map_or_else(|| "教学周范围外".into(), |week| format!("教学第 {week} 周"))
         )));

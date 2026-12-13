@@ -1,0 +1,216 @@
+package com.nemoyu.wheretostudy.nativeapp
+
+import android.content.ClipboardManager
+import android.content.ContentValues
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.os.Environment
+import android.provider.MediaStore
+import android.view.View
+import android.view.ViewGroup
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import java.io.File
+import java.util.Calendar
+import java.util.regex.Pattern
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion = 28)
+class SharedTimetableUiTest {
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private val context get() = instrumentation.targetContext
+    private val device get() = UiDevice.getInstance(instrumentation)
+
+    @Test fun receivedTextPreviewsAndSavesThenTogglesAndRemovesCalendarOverlay() {
+        val prefs = AppPreferences(context)
+        val language = prefs.languageCode
+        prefs.languageCode = "en"
+        ensurePrivacyConsentForUiTest()
+        val library = SharedTimetableLibrary(context)
+        library.clear()
+        try {
+            val date = requireNotNull(CampusPublicDay.calendar(CampusPublicDay.date()))
+            val weekday = (date.get(Calendar.DAY_OF_WEEK) + 5) % 7 + 1
+            date.add(Calendar.DATE, 1 - weekday)
+            val packet = SharedTimetable(CampusPublicDay.date(date.timeInMillis),
+                listOf(SharedTimetableCourse("Synthetic seminar", "Test teacher", "Test 101", weekday, 0, 1, listOf(1))))
+            val launch = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, SharedTimetableCodec.encode(packet))
+                .putExtra(DailyCourseNotificationRuntimeMode.UI_TEST_INTENT_EXTRA, true)
+            ActivityScenario.launch<MainActivity>(launch).use { scenario ->
+                visible("Preview shared timetable")
+                val name = device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5_000)
+                assertNotNull(name)
+                name.text = "Study partner"
+                visible("Study partner")
+                screenshot("import-preview")
+                click("Save on this device")
+                assertEquals("Study partner", library.snapshot().single().name)
+                assertFalse(library.snapshot().single().visible)
+                assertTrue(runCatching { library.add("Duplicate", packet) }.exceptionOrNull() is DuplicateSharedTimetable)
+                openCalendarSharing(scenario)
+                click("Manage shared timetables")
+                click("View timetable")
+                assertTrue(device.wait(Until.hasObject(By.textContains("Synthetic seminar")), 5_000))
+                click("OK")
+                click("Show in calendar")
+                assertTrue(library.snapshot().single().visible)
+                device.pressBack()
+
+                listOf(R.id.calendar_mode_day, R.id.calendar_mode_week).forEach { id ->
+                    scenario.onActivity { activity ->
+                        activity.findViewById<View>(id).performClick()
+                    }
+                    instrumentation.waitForIdleSync()
+                    scenario.onActivity { activity ->
+                        assertTrue(allViews(activity.findViewById(R.id.calendar_timeline)).any { view ->
+                            view.contentDescription?.contains("[Study partner] Synthetic seminar") == true
+                        })
+                    }
+                }
+                screenshot("shared-week-overlay")
+                scenario.onActivity { it.findViewById<View>(R.id.calendar_mode_month).performClick() }
+                assertTrue(device.wait(Until.hasObject(By.descContains("[Study partner] Synthetic seminar")), 5_000))
+                screenshot("shared-month-overlay")
+
+                openCalendarSharing(scenario)
+                click("Manage shared timetables")
+                click("Show in calendar")
+                assertFalse(library.snapshot().single().visible)
+                click("Remove timetable")
+                click("Remove")
+                val deadline = android.os.SystemClock.elapsedRealtime() + 5_000
+                while (library.snapshot().isNotEmpty() && android.os.SystemClock.elapsedRealtime() < deadline) {
+                    android.os.SystemClock.sleep(100)
+                }
+                assertTrue("The confirmed removal must clear the local record", library.snapshot().isEmpty())
+            }
+        } finally {
+            library.clear()
+            prefs.languageCode = language
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 29)
+    fun decodesAContentUriQRCodeWithoutCameraPermission() {
+        val packet = SharedTimetable("2026-09-07",
+            listOf(SharedTimetableCourse("二维码示例", "", "", 1, 0, 1, listOf(1))))
+        val bitmap = SharedTimetableQr.bitmap(SharedTimetableCodec.encode(packet))
+        val resolver = context.contentResolver
+        val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "wts-fixture-timetable-qr.png")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+        }))
+        try {
+            requireNotNull(resolver.openOutputStream(uri)).use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            assertEquals(packet, SharedTimetableQr.readImage(resolver, uri))
+            @Suppress("DEPRECATION")
+            val requested = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+                .requestedPermissions.orEmpty()
+            assertFalse(android.Manifest.permission.CAMERA in requested)
+        } finally {
+            bitmap.recycle()
+            resolver.delete(uri, null, null)
+        }
+    }
+
+    @Test fun selectedCourseCopiesCanonicalTextAndProducesAQRCode() {
+        val prefs = AppPreferences(context)
+        val language = prefs.languageCode
+        prefs.languageCode = "en"
+        ensurePrivacyConsentForUiTest()
+        val today = requireNotNull(CampusPublicDay.calendar(CampusPublicDay.date()))
+        val weekday = (today.get(Calendar.DAY_OF_WEEK) + 5) % 7 + 1
+        today.add(Calendar.DATE, 1 - weekday)
+        val start = CampusPublicDay.date(today.timeInMillis)
+        val logicTerm = SemesterLogic.suggestTermForDate(today).termId
+        val course = Course("private-synthetic-id", "Alpha seminar", "Fixture teacher", "Test 201", "1",
+            listOf(1), emptyList(), weekday, 0, 1, "1–2", "08:00–09:35")
+        val scheduleStore = ScheduleStore(context)
+        scheduleStore.save(ScheduleSnapshot(logicTerm, start, "fixture", listOf(course, course.copy(id = "second", name = "Beta seminar"))))
+        try {
+            val launch = Intent(context, MainActivity::class.java).putExtra(DailyCourseNotificationRuntimeMode.UI_TEST_INTENT_EXTRA, true)
+            ActivityScenario.launch<MainActivity>(launch).use { scenario ->
+                val deadline = android.os.SystemClock.elapsedRealtime() + 5_000
+                var ready = false
+                while (!ready && android.os.SystemClock.elapsedRealtime() < deadline) {
+                    scenario.onActivity { activity ->
+                        val session = MainActivity::class.java.getDeclaredMethod("getActivitySession").apply { isAccessible = true }
+                            .invoke(activity) as ActivitySessionState
+                        ready = session.schedule.schedule?.courses?.size == 2
+                    }
+                    if (!ready) android.os.SystemClock.sleep(100)
+                }
+                assertTrue(ready)
+                openCalendarSharing(scenario)
+                click("Share selected courses")
+                click("Alpha seminar")
+                click("Continue")
+                click("Copy text")
+                val payload = awaitClipboard(scenario)
+                val shared = SharedTimetableCodec.decode(payload)
+                assertEquals(listOf("Alpha seminar"), shared.courses.map(SharedTimetableCourse::name))
+                assertFalse(payload.contains("private-synthetic-id"))
+                scenario.onActivity { it.getSystemService(ClipboardManager::class.java).clearPrimaryClip() }
+                openCalendarSharing(scenario)
+                click("Share semester")
+                click("Show QR code")
+                visible("Timetable QR code")
+                screenshot("share-qr")
+            }
+        } finally {
+            scheduleStore.clear()
+            prefs.languageCode = language
+        }
+    }
+
+    private fun openCalendarSharing(scenario: ActivityScenario<MainActivity>) {
+        scenario.onActivity { activity ->
+            activity.findViewById<View>(R.id.navigation_calendar).performClick()
+            activity.findViewById<View>(R.id.calendar_overflow_button).performClick()
+        }
+        click("Share timetables")
+    }
+
+    private fun selector(text: String) = By.text(Pattern.compile(Pattern.quote(text), Pattern.CASE_INSENSITIVE))
+
+    private fun allViews(view: View): List<View> = listOf(view) + if (view is ViewGroup)
+        (0 until view.childCount).flatMap { allViews(view.getChildAt(it)) } else emptyList()
+
+    private fun awaitClipboard(scenario: ActivityScenario<MainActivity>): String {
+        val deadline = android.os.SystemClock.elapsedRealtime() + 5_000
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            var payload: String? = null
+            scenario.onActivity { activity ->
+                if (activity.window.decorView.hasWindowFocus()) {
+                    payload = activity.getSystemService(ClipboardManager::class.java)
+                        ?.primaryClip?.getItemAt(0)?.text?.toString()
+                }
+            }
+            payload?.let { return it }
+            android.os.SystemClock.sleep(100)
+        }
+        error("App clipboard never became readable after dismissing the share picker")
+    }
+
+    private fun click(text: String) { visible(text); device.findObject(selector(text)).click() }
+
+    private fun visible(text: String) {
+        assertTrue("Missing text: $text", device.wait(Until.hasObject(selector(text)), 8_000))
+    }
+
+    private fun screenshot(name: String) {
+        val output = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "shared-timetable").apply { mkdirs() }
+        assertTrue(device.takeScreenshot(File(output, "$name.png")))
+    }
+}

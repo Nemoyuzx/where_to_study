@@ -22,7 +22,10 @@ pub mod models;
 pub mod public_queries;
 #[path = "../../src-tauri/src/schedule.rs"]
 pub mod schedule;
+pub mod schedule_share;
 #[path = "../../src-tauri/src/scoped_cache.rs"]
 pub mod scoped_cache;
 #[path = "../../src-tauri/src/session_cache.rs"]
 pub mod session_cache;
+pub mod shared_timetables;
+mod terminal_data;

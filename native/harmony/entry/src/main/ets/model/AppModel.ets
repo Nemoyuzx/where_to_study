@@ -1,6 +1,7 @@
 // 与 iOS 端 AppModel.swift 对应的应用状态机（ArkTS 版）。
 // 状态使用 V2 的 @ObservedV2/@Trace 装饰，由 Index 根组件通过 @Provider 注入。
 // 账号密码只进 ASSET 安全存储；课表/空教室/节假日缓存只进沙箱 JSON 文件。
+import { SharedScheduleStore } from '../store/SharedScheduleStore';
 import { AppSection } from '../common/AppSection';
 import { Classroom, ClassroomDefaults, ClassroomsCache, Course, HolidayItem,
   HolidaysSnapshot, ScheduleDefaults, ScheduleSnapshot, SlotMetadata } from '../common/Models';
@@ -210,6 +211,7 @@ class LaunchPreferenceReader {
 
 @ObservedV2
 export class AppModel implements CalendarViewportPreloadTarget {
+  readonly sharedScheduleStore: SharedScheduleStore = new SharedScheduleStore();
   @Trace localHydrationReady: boolean = false;
   @Trace isSavingAccountSettings: boolean = false;
   @Trace newAssignmentNotice: NewAssignmentNotice | null = null;
@@ -2272,6 +2274,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
     await this.preferences.remove(PreClassNotificationSettings.enabledKey);
     const failures: string[] = [];
 
+    try { await this.sharedScheduleStore.clear(); } catch (e) { failures.push('好友课表'); }
     try { await this.courseDTOStore.clear(); } catch (e) { failures.push('课程作业缓存'); }
 
     try {
