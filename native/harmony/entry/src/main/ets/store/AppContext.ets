@@ -2,8 +2,14 @@
 // 供 store 层定位应用沙箱文件目录（对应 iOS Application Support 目录）。
 import { common } from '@kit.AbilityKit';
 
+@ObservedV2
+export class AppVisibility {
+  @Trace foreground: boolean = false;
+}
+
 export class AppContext {
   private static abilityContext: common.UIAbilityContext | null = null;
+  static readonly visibility: AppVisibility = new AppVisibility();
 
   static init(context: common.UIAbilityContext): void {
     AppContext.abilityContext = context;

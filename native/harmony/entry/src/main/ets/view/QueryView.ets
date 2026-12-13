@@ -10,6 +10,7 @@ import { DeadlineVisual } from '../common/DeadlineVisual';
 import { PhoneNavigationLayout } from '../common/DeviceState';
 import { AppContext } from '../store/AppContext';
 import { QuerySession } from './QuerySession';
+import { CampusServicesView } from './CampusServicesView';
 import { DisclosureClip, PageTitle } from './SharedComponents';
 import { ShuttleQueryLayout } from './ShuttleQueryLayout';
 import {
@@ -77,7 +78,7 @@ export struct QueryView {
   }
 
   private saveCurrentTabScroll(): void {
-    if (this.selectedTab() === QueryPageTab.events) {
+    if (this.selectedTab() !== QueryPageTab.shuttle) {
       return;
     }
     try {
@@ -234,6 +235,7 @@ export struct QueryView {
   }
 
   private selectedTab(): QueryPageTab {
+    if (this.session.selectedTabRawValue === QueryPageTab.services) { return QueryPageTab.services; }
     return this.session.selectedTabRawValue === QueryPageTab.events ? QueryPageTab.events : QueryPageTab.shuttle;
   }
 
@@ -360,7 +362,11 @@ export struct QueryView {
       if (this.selectedTab() !== QueryPageTab.events) {
         Scroll(this.regularScroller) {
           Column({ space: 16 }) {
-            this.shuttleContent()
+            if (this.selectedTab() === QueryPageTab.services) {
+              CampusServicesView({ session: this.session.campusServices })
+            } else {
+              this.shuttleContent()
+            }
           }
           .width('100%')
           .constraintSize({ maxWidth: ShuttleQueryLayout.maximumPageWidthVp })

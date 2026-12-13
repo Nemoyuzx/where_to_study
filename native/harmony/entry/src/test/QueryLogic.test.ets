@@ -11,10 +11,11 @@ import {
 
 export default function queryLogicTest() {
   describe('QueryLogicTest', () => {
-    it('query_contract_keeps_only_public_shuttle_and_events_tabs', 0, () => {
-      expect(QueryPageContract.tabs.length).assertEqual(2);
+    it('query_contract_keeps_public_shuttle_events_and_services_tabs', 0, () => {
+      expect(QueryPageContract.tabs.length).assertEqual(3);
       expect(QueryPageContract.tabs[0]).assertEqual(QueryPageTab.shuttle);
       expect(QueryPageContract.tabs[1]).assertEqual(QueryPageTab.events);
+      expect(QueryPageContract.tabs[2]).assertEqual(QueryPageTab.services);
       expect(QueryPageContract.filters.indexOf(ImportantEventFilter.conference) >= 0).assertTrue();
       expect(QueryPageContract.filters.indexOf(ImportantEventFilter.schoolNotice) >= 0).assertTrue();
       expect(QueryPageContract.tabAccessibilityID(QueryPageTab.events))
@@ -22,7 +23,7 @@ export default function queryLogicTest() {
     });
 
     it('query_tabs_fit_equal_width_segments_with_icon_and_padding_reserved', 0, () => {
-      // Two segments preserve full labels on a normal phone; narrow floating windows use icons.
+      // Normal phones keep short labels; narrow floating windows use icons.
       expect(QueryPageContract.iconOnlyTabs(358, 28, true)).assertFalse();
       expect(QueryPageContract.iconOnlyTabs(128, 28, true)).assertTrue();
       expect(QueryPageContract.iconOnlyTabs(358, 60, true)).assertFalse();
@@ -31,9 +32,9 @@ export default function queryLogicTest() {
     });
 
     it('query_tabs_change_presentation_only_at_a_complete_label_boundary', 0, () => {
-      expect(QueryPageContract.iconOnlyTabs(134, 28, true)).assertFalse();
-      expect(QueryPageContract.iconOnlyTabs(133, 28, true)).assertTrue();
-      expect(QueryPageContract.iconOnlyTabs(134, 28.1, true)).assertTrue();
+      expect(QueryPageContract.iconOnlyTabs(198, 28, true)).assertFalse();
+      expect(QueryPageContract.iconOnlyTabs(197, 28, true)).assertTrue();
+      expect(QueryPageContract.iconOnlyTabs(198, 28.1, true)).assertTrue();
       // Wide layouts keep text until the actual localized label no longer fits.
       expect(QueryPageContract.iconOnlyTabs(992, 160, false)).assertFalse();
       expect(QueryPageContract.iconOnlyTabs(250, 120, false)).assertTrue();
@@ -47,9 +48,9 @@ export default function queryLogicTest() {
     });
 
     it('query_tabs_keep_complete_accessibility_names_in_both_languages', 0, () => {
-      const chinese: string[] = ['班车查询', '重要事件'];
-      const english: string[] = ['Shuttle Bus', 'Important Events'];
-      const compactEnglish: string[] = ['Shuttle', 'Events'];
+      const chinese: string[] = ['班车查询', '重要事件', '服务时间'];
+      const english: string[] = ['Shuttle Bus', 'Important Events', 'Service Hours'];
+      const compactEnglish: string[] = ['Shuttle', 'Events', 'Service Hours'];
       for (let index: number = 0; index < QueryPageContract.tabs.length; index++) {
         const tab: QueryPageTab = QueryPageContract.tabs[index];
         expect(AppLocalization.text(QueryPageContract.tabTitle(tab), AppLanguage.simplifiedChinese, 'zh-CN'))

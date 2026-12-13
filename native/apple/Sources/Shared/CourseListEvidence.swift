@@ -10,6 +10,12 @@ struct TeachingCloudAssignmentDisplayID: Hashable, Sendable {
     let courseID: String?
     let legacyCourseName: String?
     let assignmentID: String
+    let deadline: String
+
+    var eventID: String {
+        [courseID ?? "", legacyCourseName ?? "", assignmentID, deadline]
+            .map { "\($0.utf8.count):\($0)" }.joined()
+    }
 }
 
 extension AssignmentDeadlineItem {
@@ -18,7 +24,7 @@ extension AssignmentDeadlineItem {
     var teachingCloudDisplayID: TeachingCloudAssignmentDisplayID {
         .init(courseID: courseID,
               legacyCourseName: courseID == nil ? TeachingCloudCourseGrouping.normalizedName(courseName) : nil,
-              assignmentID: id)
+              assignmentID: id, deadline: deadline)
     }
 }
 
@@ -59,7 +65,8 @@ enum CourseListEvidence {
             if let courseID = item.courseID { return courseIDs.contains(courseID) }
             return group.name != nil && TeachingCloudCourseGrouping.normalizedName(item.courseName) == group.name
         }.filter { seen.insert($0.teachingCloudDisplayID).inserted }
-            .sorted { ($0.deadline, $0.id, $0.courseID ?? "") < ($1.deadline, $1.id, $1.courseID ?? "") }
+            .sorted { ($0.deadlineDate ?? .distantFuture, $0.id, $0.courseID ?? "")
+                < ($1.deadlineDate ?? .distantFuture, $1.id, $1.courseID ?? "") }
     }
 
     static func qmplusActivities(courseID: String, snapshot: QMplusSnapshot?) -> [QMplusActivity] {

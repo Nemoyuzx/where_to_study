@@ -210,45 +210,52 @@ export class SJDScheduleParser {
 
   private static weekNumbers(raw: Record<string, Object>): number[] {
     const details: string = JsonUtil.string(raw['classWeekDetails']);
-    const explicit: number[] = RegexUtil.integerMatches(details);
-    if (explicit.length > 0) {
-      const seen: Set<number> = new Set<number>(explicit);
-      const result: number[] = [];
-      for (const value of seen) {
-        result.push(value);
-      }
-      result.sort((a: number, b: number) => a - b);
-      return result;
-    }
+    const explicit: number[] = SJDScheduleParser.explicitWeeks(details);
+    if (explicit.length > 0) { return explicit; }
+    const compact: number[] = SJDScheduleParser.expandWeeks(JsonUtil.string(raw['classWeek']));
+    return compact.length > 0 ? compact : SJDScheduleParser.expandWeeks(details);
+  }
 
-    const text: string = JsonUtil.string(raw['classWeek'])
-      .replace(/周/g, '')
-      .replace(/ /g, '');
-    const odd: boolean = text.includes('单');
-    const even: boolean = text.includes('双');
-    const weeks: number[] = [];
-    const items: string[] = text.replace(/，/g, ',').split(',');
-    for (const item of items) {
-      const numbers: number[] = RegexUtil.integerMatches(item);
-      if (numbers.length >= 2) {
-        for (let n = numbers[0]; n <= numbers[1]; n++) {
-          weeks.push(n);
-        }
-      } else if (numbers.length === 1) {
-        weeks.push(numbers[0]);
+  private static teachingWeek(text: string): number | null {
+    const value: number = Number(text);
+    return /^\+?\d+$/.test(text) && value >= 1 && value <= 53 ? value : null;
+  }
+
+  private static explicitWeeks(text: string): number[] {
+    let cleaned: string = text.replace(/[\s第周]/g, '');
+    if (cleaned.startsWith('[') && cleaned.endsWith(']')) { cleaned = cleaned.slice(1, -1); }
+    const weeks: Set<number> = new Set<number>();
+    for (const item of cleaned.split(/[,，、]/)) {
+      if (item.length === 0) { continue; }
+      const value: number | null = SJDScheduleParser.teachingWeek(item);
+      if (value === null) { return []; }
+      weeks.add(value);
+    }
+    return Array.from(weeks).sort((a: number, b: number) => a - b);
+  }
+
+  private static expandWeeks(text: string): number[] {
+    const weeks: Set<number> = new Set<number>();
+    for (const segment of text.split(/[,，、]/)) {
+      const item: string = segment.replace(/[\s第周]/g, '')
+        .replace(/（/g, '(').replace(/）/g, ')')
+        .replace(/【/g, '[').replace(/】/g, ']')
+        .replace(/[－–—]/g, '-')
+        .replace(/\(([单双])\)|\[([单双])\]/g, '$1$2')
+        .replace(/\[[^\]]*\]|\([^)]*\)/g, '');
+      const odd: boolean = item.includes('单');
+      const even: boolean = item.includes('双');
+      if (odd && even) { continue; }
+      const bounds: string[] = item.replace(/[单双]/g, '').split('-');
+      if (bounds.length > 2) { continue; }
+      const first: number | null = SJDScheduleParser.teachingWeek(bounds[0]);
+      const last: number | null = SJDScheduleParser.teachingWeek(bounds[1] ?? bounds[0]);
+      if (first === null || last === null) { continue; }
+      for (let week = first; week <= last; week++) {
+        if ((!odd || week % 2 !== 0) && (!even || week % 2 === 0)) { weeks.add(week); }
       }
     }
-    const seen: Set<number> = new Set<number>();
-    const result: number[] = [];
-    for (const week of weeks) {
-      const keep: boolean = (!odd || week % 2 !== 0) && (!even || week % 2 === 0);
-      if (keep && !seen.has(week)) {
-        seen.add(week);
-        result.push(week);
-      }
-    }
-    result.sort((a: number, b: number) => a - b);
-    return result;
+    return Array.from(weeks).sort((a: number, b: number) => a - b);
   }
 
   private static slots(raw: Record<string, Object>): number[] | null {

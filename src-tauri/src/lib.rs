@@ -3,6 +3,7 @@ mod assignment_seen;
 pub mod assignments;
 pub mod auth;
 mod calendar_export;
+pub mod campus_info;
 pub mod classrooms;
 mod classrooms_store;
 pub mod config;
@@ -187,15 +188,20 @@ impl LocalDataCoordinator {
         &self,
         persist_revocation: impl FnOnce() -> Result<(), String>,
         operation: impl FnOnce() -> Result<T, String>,
-    ) -> Result<T, String> {
+    ) -> Result<T, AccountScopeUpdateError> {
         let _guard = self
             .io_lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        persist_revocation()?;
+        persist_revocation().map_err(|message| {
+            AccountScopeUpdateError::new(
+                message,
+                self.account_access_revoked.load(Ordering::Acquire),
+            )
+        })?;
         self.generation.fetch_add(1, Ordering::AcqRel);
         self.account_access_revoked.store(true, Ordering::Release);
-        operation()
+        operation().map_err(|message| AccountScopeUpdateError::new(message, true))
     }
 
     fn set_account_access_revoked(&self, revoked: bool) {
@@ -292,10 +298,16 @@ fn finalize_account_scope_update<T>(
 }
 
 fn finalize_local_data_clear<T>(
-    result: Result<T, String>,
+    result: Result<T, AccountScopeUpdateError>,
     on_account_data_cleared: impl FnOnce(),
-) -> Result<T, String> {
-    on_account_data_cleared();
+) -> Result<T, AccountScopeUpdateError> {
+    if result
+        .as_ref()
+        .err()
+        .is_none_or(|error| error.account_scope_cleared)
+    {
+        on_account_data_cleared();
+    }
     result
 }
 
@@ -347,6 +359,46 @@ fn ensure_academic_credential_revision(expected: u64) -> Result<(), String> {
     }
 }
 static COURSE_EDITS_REVISION: AtomicU64 = AtomicU64::new(0);
+static SCHEDULE_OPTIONS_REVISION: AtomicU64 = AtomicU64::new(0);
+
+fn schedule_options_changed(before: &SavedSettings, after: &SavedSettings) -> bool {
+    before.automatic_term_detection_enabled != after.automatic_term_detection_enabled
+        || before.term_id != after.term_id
+        || before.term_start_date != after.term_start_date
+}
+
+fn ensure_schedule_options_revision(expected: u64) -> Result<(), String> {
+    if SCHEDULE_OPTIONS_REVISION.load(Ordering::Acquire) == expected {
+        Ok(())
+    } else {
+        Err("学期设置已更改，请重新刷新课表。".into())
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn pending_schedule_refresh_is_sensitive_only_to_saved_term_options() {
+    let before = SavedSettings::with_defaults();
+    let mut after = before.clone();
+    after.daily_course_notifications_enabled = !before.daily_course_notifications_enabled;
+    assert!(!schedule_options_changed(&before, &after));
+    for changed in [
+        SavedSettings {
+            automatic_term_detection_enabled: !before.automatic_term_detection_enabled,
+            ..before.clone()
+        },
+        SavedSettings {
+            term_id: "2026-2027-1".into(),
+            ..before.clone()
+        },
+        SavedSettings {
+            term_start_date: "2026-09-14".into(),
+            ..before.clone()
+        },
+    ] {
+        assert!(schedule_options_changed(&before, &changed));
+    }
+}
 
 // Call while holding LOCAL_DATA's account gate: edits advance this revision in
 // that same gate, so checking and publishing cannot straddle a successful edit.
@@ -906,7 +958,8 @@ mod local_data_coordination_tests {
             )
             .expect_err("clear operation must report the storage failure");
 
-        assert_eq!(error, "credential deletion failed");
+        assert_eq!(error.message, "credential deletion failed");
+        assert!(error.account_scope_cleared);
         assert_eq!(
             coordinator.with_current_account(coordinator.begin(), || Ok(())),
             Err(LocalDataAccessError::AccountAccessRevoked)
@@ -917,14 +970,45 @@ mod local_data_coordination_tests {
     fn failed_local_clear_still_notifies_all_account_surfaces() {
         let notifications = AtomicUsize::new(0);
 
-        let error =
-            finalize_local_data_clear(Err::<(), _>("partial storage failure".to_string()), || {
+        let error = finalize_local_data_clear(
+            Err::<(), _>(AccountScopeUpdateError::new(
+                "partial storage failure".into(),
+                true,
+            )),
+            || {
                 notifications.fetch_add(1, Ordering::Relaxed);
-            })
-            .expect_err("partial clear must remain visible to the caller");
+            },
+        )
+        .expect_err("partial clear must remain visible to the caller");
 
-        assert_eq!(error, "partial storage failure");
+        assert_eq!(error.message, "partial storage failure");
         assert_eq!(notifications.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn local_clear_that_cannot_persist_the_revocation_preserves_the_existing_scope() {
+        let coordinator = LocalDataCoordinator::new();
+        let generation = coordinator.begin();
+        let result = coordinator.revoke_and_clear(
+            || Err("revocation marker unavailable".into()),
+            || -> Result<(), String> {
+                panic!("cleanup must not start without a revocation marker")
+            },
+        );
+        let error =
+            finalize_local_data_clear(result, || panic!("must not publish an account clear"))
+                .expect_err("should surface the revocation write failure");
+        assert_eq!(
+            coordinator.with_current_account(generation, || Ok(())),
+            Ok(())
+        );
+        assert_eq!(
+            serde_json::to_value(error).unwrap(),
+            serde_json::json!({
+                "message": "revocation marker unavailable",
+                "account_scope_cleared": false,
+            })
+        );
     }
 
     #[test]
@@ -1101,7 +1185,14 @@ fn save_saved_settings_sync(
             }
             // Invalidate before attempting the secure-store transaction: a
             // failed settings write followed by a failed rollback is uncertain.
+            let previous_settings = settings_store::load_preferences(&app).ok();
             let saved = settings_store::commit_save(&app, plan).map_err(|error| error.message)?;
+            if previous_settings
+                .as_ref()
+                .is_none_or(|old| schedule_options_changed(old, &saved))
+            {
+                SCHEDULE_OPTIONS_REVISION.fetch_add(1, Ordering::AcqRel);
+            }
             settings_store::clear_account_access_revoked(&app).map_err(|error| error.message)?;
             Ok(saved)
         },
@@ -1170,22 +1261,64 @@ fn clear_account_scoped_caches(app: &tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn clear_local_data(app: tauri::AppHandle) -> Result<bool, String> {
-    qmplus_feature::set(&app, false)?;
-    let clearing = qmplus::disconnect_qmplus(app.clone()).await;
-    if let Err(error) = clearing.as_ref() {
-        if error != qmplus_profile::RESTART_REQUIRED {
-            return Err(error.clone());
-        }
-    }
-    let result = tauri::async_runtime::spawn_blocking(move || clear_local_data_sync(app))
+async fn clear_local_data(
+    app: tauri::AppHandle,
+) -> Result<LocalDataClearResult, AccountScopeUpdateError> {
+    qmplus_feature::set(&app, false)
+        .map_err(|message| AccountScopeUpdateError::new(message, false))?;
+    let restart_required =
+        qmplus_clear_restart_required(qmplus::disconnect_qmplus(app.clone()).await)
+            .map_err(|message| AccountScopeUpdateError::new(message, false))?;
+    tauri::async_runtime::spawn_blocking(move || clear_local_data_sync(app))
         .await
-        .map_err(|e| e.to_string())??;
-    clearing?;
-    Ok(result)
+        .map_err(|error| {
+            AccountScopeUpdateError::new(error.to_string(), LOCAL_DATA.account_access_revoked())
+        })??;
+    Ok(LocalDataClearResult {
+        cleared: true,
+        restart_required,
+    })
 }
 
-fn clear_local_data_sync(app: tauri::AppHandle) -> Result<bool, String> {
+#[derive(serde::Serialize)]
+struct LocalDataClearResult {
+    cleared: bool,
+    restart_required: bool,
+}
+
+fn qmplus_clear_restart_required(clearing: Result<(), String>) -> Result<bool, String> {
+    match clearing {
+        Ok(_) => Ok(false),
+        Err(error) if error == qmplus_profile::RESTART_REQUIRED => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn local_data_clear_exposes_the_qmplus_restart_gate_without_swallowing_other_errors() {
+    assert_eq!(qmplus_clear_restart_required(Ok(())), Ok(false));
+    assert_eq!(
+        qmplus_clear_restart_required(Err(qmplus_profile::RESTART_REQUIRED.into())),
+        Ok(true)
+    );
+    assert_eq!(
+        qmplus_clear_restart_required(Err("not authorized".into())),
+        Err("not authorized".into())
+    );
+    let result = LocalDataClearResult {
+        cleared: true,
+        restart_required: true,
+    };
+    assert_eq!(
+        serde_json::to_value(result).unwrap(),
+        serde_json::json!({
+            "cleared": true, "restart_required": true,
+        })
+    );
+}
+
+fn clear_local_data_sync(app: tauri::AppHandle) -> Result<(), AccountScopeUpdateError> {
     let result = LOCAL_DATA.revoke_and_clear(
         || settings_store::mark_account_access_revoked(&app).map_err(|error| error.message),
         || {
@@ -1225,23 +1358,59 @@ fn clear_local_data_sync(app: tauri::AppHandle) -> Result<bool, String> {
             }
 
             if errors.is_empty() {
-                Ok(true)
+                Ok(())
             } else {
                 Err(errors.join("；"))
             }
         },
     );
-    let result = finalize_local_data_clear(result, || notify_account_scope_cleared(&app));
-    #[cfg(not(mobile))]
-    {
-        course_reminders::configure(&app, &SavedSettings::with_defaults());
-        set_desktop_notification_preferences(
-            &app,
-            false,
-            models::DEFAULT_DAILY_COURSE_NOTIFICATION_MINUTES,
-        );
+    finalize_local_data_clear(result, || {
+        notify_account_scope_cleared(&app);
+        #[cfg(not(mobile))]
+        {
+            course_reminders::configure(&app, &SavedSettings::with_defaults());
+            set_desktop_notification_preferences(
+                &app,
+                false,
+                models::DEFAULT_DAILY_COURSE_NOTIFICATION_MINUTES,
+            );
+        }
+    })
+}
+
+#[derive(serde::Deserialize)]
+struct CampusServiceHoursRequest {
+    campus: String,
+    date: Option<String>,
+    time: Option<String>,
+    #[serde(default)]
+    refresh: bool,
+}
+
+#[tauri::command]
+async fn get_campus_service_hours(
+    payload: CampusServiceHoursRequest,
+) -> Result<campus_info::CampusServiceHours, String> {
+    let date = payload.date.as_deref();
+    let time = payload.time.as_deref();
+    if payload.refresh {
+        campus_info::refresh_campus_service_hours(&payload.campus, date, time).await
+    } else {
+        campus_info::fetch_campus_service_hours(&payload.campus, date, time).await
     }
-    result
+}
+
+#[derive(serde::Deserialize)]
+struct ClassroomForecastRequest {
+    campus: String,
+    date: Option<String>,
+}
+
+#[tauri::command]
+async fn get_classroom_forecast(
+    payload: ClassroomForecastRequest,
+) -> Result<campus_info::ClassroomForecast, String> {
+    campus_info::fetch_classroom_forecast(&payload.campus, payload.date.as_deref()).await
 }
 
 #[tauri::command]
@@ -1339,11 +1508,8 @@ async fn fetch_schedule(
     app: tauri::AppHandle,
     mut payload: ScheduleRequest,
 ) -> Result<ScheduleResponse, String> {
-    let automatic_term_detection_enabled = payload.automatic_term_detection_enabled.unwrap_or(true);
-    let manual_term_id = payload.term_id.clone();
-    let manual_term_start_date = payload.term_start_date.clone();
     let generation = LOCAL_DATA.begin();
-    let (account_scope, credential_revision, session_epoch) = LOCAL_DATA
+    let (account_scope, credential_revision, schedule_options_revision, session_epoch) = LOCAL_DATA
         .with_current_account(generation, || {
             settings_store::apply_saved_credentials(&mut payload.account, &mut payload.password)
                 .map_err(|error| error.message)?;
@@ -1353,6 +1519,7 @@ async fn fetch_schedule(
             Ok((
                 request_scope,
                 academic_credential_revision(),
+                SCHEDULE_OPTIONS_REVISION.load(Ordering::Acquire),
                 classrooms::session_epoch(),
             ))
         })
@@ -1360,26 +1527,10 @@ async fn fetch_schedule(
     let mut schedule = schedule::fetch_schedule_at(session_epoch, &payload)
         .await
         .map_err(|error| error.message)?;
-    if !automatic_term_detection_enabled {
-        if let Some(term_id) = manual_term_id.filter(|value| !value.trim().is_empty()) {
-            schedule.term_id = term_id;
-        }
-        if let Some(term_start_date) = manual_term_start_date
-            .filter(|value| chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d").is_ok())
-        {
-            schedule.term_start_date = term_start_date;
-        }
-    }
-    if let Some(exams) = schedule.exam_schedule.as_mut() {
-        if exams.term_id != schedule.term_id {
-            exams.status = "failed".into();
-            exams.message = "考试学期与手动课表学期不一致，请启用自动学期或更正设置。".into();
-            exams.items.clear();
-        }
-    }
     LOCAL_DATA
         .with_current_account(generation, || {
             ensure_academic_credential_revision(credential_revision)?;
+            ensure_schedule_options_revision(schedule_options_revision)?;
             let previous =
                 schedule_store::load_raw(&app, &account_scope).map_err(|error| error.message)?;
             academic::merge_exam_fallback(&mut schedule, previous.as_ref());
@@ -1400,6 +1551,7 @@ async fn fetch_schedule(
     let rules = LOCAL_DATA
         .with_current_account(generation, || {
             ensure_academic_credential_revision(credential_revision)?;
+            ensure_schedule_options_revision(schedule_options_revision)?;
             let path = schedule_store::deletion_path(&app).map_err(|error| error.message)?;
             course_deletions::load(&path, &account_scope).map_err(|error| error.message)
         })
@@ -2609,8 +2761,8 @@ async fn load_today_course_content(
         );
     }
 
-    let (request, account_scope, credential_revision, session_epoch) = match LOCAL_DATA
-        .with_current_account(generation, || {
+    let (request, account_scope, credential_revision, schedule_options_revision, session_epoch) =
+        match LOCAL_DATA.with_current_account(generation, || {
             let settings = settings_store::load(&app).map_err(|error| error.message)?;
             let mut request = ScheduleRequest {
                 account: non_empty_option(settings.account),
@@ -2626,22 +2778,30 @@ async fn load_today_course_content(
                 request,
                 account_scope,
                 academic_credential_revision(),
+                SCHEDULE_OPTIONS_REVISION.load(Ordering::Acquire),
                 classrooms::session_epoch(),
             ))
         }) {
-        Ok(request) => request,
-        Err(error) => return TrayCourseContent::Message(error.message()),
-    };
+            Ok(request) => request,
+            Err(error) => return TrayCourseContent::Message(error.message()),
+        };
     let schedule = match schedule::fetch_schedule_at(session_epoch, &request).await {
         Ok(mut schedule) => {
             match LOCAL_DATA.with_current_account(generation, || {
                 ensure_academic_credential_revision(credential_revision)?;
+                ensure_schedule_options_revision(schedule_options_revision)?;
                 let previous = schedule_store::load_raw(&app, &account_scope)
                     .map_err(|error| error.message)?;
                 academic::merge_exam_fallback(&mut schedule, previous.as_ref());
                 schedule_store::save(&app, &account_scope, &schedule)
                     .map_err(|error| error.message)?;
                 COURSE_EDITS_REVISION.fetch_add(1, Ordering::SeqCst);
+                let _ = app.emit(
+                    "schedule:updated",
+                    ScheduleUpdatedEvent {
+                        account_scope: account_scope.clone(),
+                    },
+                );
                 wake_desktop_scheduler();
                 schedule_store::load(&app, &account_scope)
                     .map_err(|error| error.message)?
@@ -4068,6 +4228,8 @@ pub fn run() {
             qmplus_login::set_qmplus_autofill,
             qmplus_login::clear_qmplus_login,
             get_metadata,
+            get_campus_service_hours,
+            get_classroom_forecast,
             load_saved_settings,
             save_saved_settings,
             clear_local_data,

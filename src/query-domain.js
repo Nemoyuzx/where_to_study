@@ -1,3 +1,5 @@
+import {courseTimestamp} from './course-domain.js'
+
 export const SHUTTLE_WEEKDAYS = Object.freeze([
   { key: 'monday', label: '周一', english: 'Mon' },
   { key: 'tuesday', label: '周二', english: 'Tue' },
@@ -245,10 +247,7 @@ export function shanghaiClockMinutes(date = new Date()) {
 function deadlineTimestamp(value) {
   // UCloud also returns timezone-less school-local timestamps. Interpret those
   // in Asia/Shanghai even when the desktop itself is in a different timezone.
-  const raw = String(value || '').trim()
-  const normalized = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(raw)
-    ? `${raw.replace(' ', 'T')}+08:00` : raw
-  const timestamp = new Date(normalized).getTime()
+  const timestamp = courseTimestamp(String(value || '').trim())
   return Number.isFinite(timestamp) ? timestamp : null
 }
 

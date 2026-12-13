@@ -950,7 +950,7 @@ export struct ExpandedTeachingCalendarView {
     const date: string = StrictDates.formatDateParts(day);
     for (const item of this.model.assignmentDeadlinesByDate.get(date) ?? []) {
       const coursework: CalendarCourseworkItem = CalendarCourseworkProjection.cloud(item, this.model.cloudCourses);
-      result.push(new ExpandedAllDayItem(date + '.assignment.' + item.id,
+      result.push(new ExpandedAllDayItem(date + '.assignment.' + item.key(),
         this.model.text('作业') + ' · ' + item.title,
         this.deadlineTime(item.deadline), AppTheme.assignment(), AppTheme.assignmentSurface(),
         null, CalendarDailyInfoSources.assignments, coursework));
@@ -1193,7 +1193,7 @@ export struct ExpandedTeachingCalendarView {
     }
     const date: string = StrictDates.formatDateParts(day);
     for (const item of this.model.assignmentDeadlinesByDate.get(date) ?? []) {
-      result.push(new MonthEventItem('assignment-' + item.id,
+      result.push(new MonthEventItem('assignment-' + item.key(),
         this.model.text('作业') + ' ' + item.title, AppTheme.assignment()));
     }
     for (const item of this.model.deadlineItems(date)) {

@@ -10,7 +10,7 @@ const android = source('../native/android/app/src/main/java/com/nemoyu/wheretost
 const harmony = source('../native/harmony/entry/src/main/ets/view/QueryView.ets')
 
 test('shuttle content has transportation glyphs instead of academic query glyphs', () => {
-  const webShuttle = web.slice(web.indexOf("{tab === 'shuttle' ? ("), web.indexOf("{tab === 'events' ? ("))
+  const webShuttle = web.slice(web.indexOf("tab === 'shuttle' ? ("), web.indexOf("tab === 'events' ? ("))
   assert.match(webShuttle, /departure\.next \? <BusFront[\s\S]*: <Route/)
   assert.doesNotMatch(webShuttle, /<(CheckCircle2|CalendarClock|Clock3)\b/)
   const appleShuttle = apple.slice(apple.indexOf('private var shuttleContent'), apple.indexOf('private var importantEventsContent'))

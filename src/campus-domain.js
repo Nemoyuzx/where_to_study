@@ -1,0 +1,75 @@
+import { addDays, displayBuildingName } from './planner-domain.js'
+
+export function campusDates(today, lastOffset) {
+  return Array.from({length: lastOffset + 1}, (_, index) => addDays(today, index))
+}
+
+// A label without evidence of a majority is unknown, even if the room exists.
+export function forecastSlot(room, index) {
+  if (!room.predicted_slots?.includes(index)) return '未知'
+  const count = room.sample_count_by_slot?.[index]
+  const free = room.free_count_by_slot?.[index]
+  if (!Number.isInteger(count) || !Number.isInteger(free) || count <= 0 || free < 0 || free > count) return '未知'
+  const available = room.available_slots?.includes(index)
+  const occupied = room.unavailable_slots?.includes(index)
+  if (free * 2 > count && available && !occupied) return '空闲'
+  if (free * 2 < count && occupied && !available) return '占用'
+  return '未知'
+}
+
+export function forecastRooms(report, {today, date, campus}) {
+  if (report?.today !== today || report.date !== date || report.campus_name !== campus ||
+      date <= today || date > addDays(today, 7) || !Array.isArray(report.sample_dates) ||
+      !Array.isArray(report.rooms) || !Array.isArray(report.observed_slots) || report.observed_slots.length) {
+    throw new Error('空教室预测暂不可用')
+  }
+  if (report.is_holiday || !report.sample_dates.length) return []
+  return report.rooms.map(room => ({
+    ...room,
+    id: JSON.stringify([date, campus, room.building, room.room]),
+    name: displayBuildingName(`${room.building}-${room.room}`),
+  }))
+}
+
+export function forecastMatch(room, selected) {
+  if (!selected.length) return '未知'
+  const states = selected.map(index => forecastSlot(room, index))
+  if (states.includes('占用')) return '占用'
+  return states.includes('未知') ? '未知' : '空闲'
+}
+
+export function serviceSearchKey(text) {
+  return text.normalize('NFKC').replaceAll('浴室', '澡堂')
+    .replace(/([一二三四五六七八九\d])(?:层|楼|F)/gi, (_, n) =>
+      (/\d/.test(n) ? n : '〇一二三四五六七八九'.indexOf(n)) + '层').toLowerCase()
+}
+
+export function selectServices(report, {category, place, search, onlyOpen}) {
+  const entries = report?.entries || []
+  const categories = [...new Set(entries.map(row => row.category))]
+  const scoped = entries.filter(row => !categories.includes(category) || category === row.category)
+  const places = [...new Set(scoped.map(row => row.place))]
+  const words = serviceSearchKey(search).trim().split(/\s+/).filter(Boolean)
+  const matches = scoped.filter(entry => {
+    const {category, room, place: location, aliases} = entry
+    const key = serviceSearchKey([report.campus, category, location, room, entry.location, aliases].join(' '))
+    return (!places.includes(place) || place === location) && words.every(word => key.includes(word))
+  })
+  const canFilterOpen = matches.some(row => row.status.state !== 'pending')
+  const groups = new Map()
+  for (const entry of matches) {
+    if (onlyOpen && canFilterOpen && entry.status.state !== 'open') continue
+    if (!groups.has(entry.group)) groups.set(entry.group, [])
+    groups.get(entry.group).push(entry)
+  }
+  return {categories, places, canFilterOpen, groups}
+}
+
+export function safeCampusLink(value) {
+  try {
+    const url = new URL(value)
+    const hosts = ['where-to-study.cn', 'hq.bupt.edu.cn', 'www.bupt.edu.cn', 'guide.byrdocs.org', 'www.xiaohongshu.com', 'zgtjh.com.cn']
+    if (url.protocol === 'https:' && !url.username && !url.password && !url.port && hosts.includes(url.hostname)) return url.href
+  } catch { /* A missing or unrecognized source remains a plain label. */ }
+  return null
+}

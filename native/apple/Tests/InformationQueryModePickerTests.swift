@@ -11,8 +11,8 @@ import UIKit
 @MainActor
 final class InformationQueryModePickerTests: XCTestCase {
     func testAllQueryDestinationsHaveDistinctAvailableSymbolsAndTranslatedLabels() throws {
-        XCTAssertEqual(InformationQueryMode.allCases, [.shuttle, .importantEvents])
-        XCTAssertEqual(Set(InformationQueryMode.allCases.map(\.systemImage)).count, 2)
+        XCTAssertEqual(InformationQueryMode.allCases, [.shuttle, .importantEvents, .services])
+        XCTAssertEqual(Set(InformationQueryMode.allCases.map(\.systemImage)).count, InformationQueryMode.allCases.count)
         for mode in InformationQueryMode.allCases {
             #if os(macOS)
             XCTAssertNotNil(NSImage(systemSymbolName: mode.systemImage, accessibilityDescription: nil))
@@ -74,11 +74,11 @@ final class InformationQueryModePickerTests: XCTestCase {
                         #if os(macOS)
                         host.layoutSubtreeIfNeeded()
                         let control = try XCTUnwrap(findSegment(host))
-                        XCTAssertEqual(control.segmentCount, 2)
+                        XCTAssertEqual(control.segmentCount, InformationQueryMode.allCases.count)
                         XCTAssertEqual(control.selectedSegment, 1)
                         XCTAssertLessThanOrEqual(control.bounds.width, width + 1)
                         if control.image(forSegment: 0) != nil {
-                            for index in 0..<2 { XCTAssertNotNil(control.image(forSegment: index)) }
+                            for index in 0..<control.segmentCount { XCTAssertNotNil(control.image(forSegment: index)) }
                         } else if width == 900 && size == .large {
                             for (index, mode) in InformationQueryMode.allCases.enumerated() {
                                 XCTAssertEqual(control.label(forSegment: index), AppLocalization.string(mode.titleKey, language: language))
@@ -90,11 +90,11 @@ final class InformationQueryModePickerTests: XCTestCase {
                         #else
                         host.view.layoutIfNeeded()
                         let control = try XCTUnwrap(findSegment(host.view))
-                        XCTAssertEqual(control.numberOfSegments, 2)
+                        XCTAssertEqual(control.numberOfSegments, InformationQueryMode.allCases.count)
                         XCTAssertEqual(control.selectedSegmentIndex, 1)
                         XCTAssertEqual(control.bounds.width, width, accuracy: 1)
                         if UIDevice.current.userInterfaceIdiom == .phone || width == 320 {
-                            for index in 0..<2 {
+                            for index in 0..<control.numberOfSegments {
                                 let icon = try XCTUnwrap(control.imageForSegment(at: index))
                                 XCTAssertLessThanOrEqual(icon.size.height, control.bounds.height)
                                 XCTAssertLessThanOrEqual(icon.size.width, control.bounds.width / 2)

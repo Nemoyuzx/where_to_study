@@ -18,7 +18,10 @@ function load(path,injected={}){
 }
 const query=load('main/ets/common/QueryLogic.ets')
 const shuttle=load('main/ets/net/ShuttleBusClient.ets')
-const {QuerySession}=load('main/ets/view/QuerySession.ets',{...query,...shuttle})
+const services=load('main/ets/view/CampusServicesSession.ets',{
+  CampusPublicClient:{services:()=>assert.fail('shuttle tests must not request service hours')},
+})
+const {QuerySession}=load('main/ets/view/QuerySession.ets',{...query,...shuttle,...services})
 const dedicated=[]
 load('test/QuerySession.test.ets',{QuerySession,...query,...shuttle,
   describe:(_name,work)=>work(),it:(name,_level,work)=>dedicated.push({name,work}),

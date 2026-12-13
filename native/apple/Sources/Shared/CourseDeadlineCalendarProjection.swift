@@ -49,7 +49,7 @@ enum CalendarDeadlineMomentLogic {
 
     static func minute(of event: CalendarAllDayEvent, on date: Date) -> Int? {
         if let item = event.assignmentItem {
-            guard let deadline = explicitDate(item.deadline), Calendar.shanghai.isDate(deadline, inSameDayAs: date) else { return nil }
+            guard let deadline = item.deadlineDate, Calendar.shanghai.isDate(deadline, inSameDayAs: date) else { return nil }
             let components = Calendar.shanghai.dateComponents([.hour, .minute], from: deadline)
             return (components.hour ?? 0) * 60 + (components.minute ?? 0)
         }
@@ -62,19 +62,27 @@ enum CalendarDeadlineMomentLogic {
 
     static func explicitDate(_ value: String) -> Date? {
         let raw = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard raw.range(of: #"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$"#,
+        guard raw.range(of: #"^\d{4}-\d{2}-\d{2}[ Tt]\d{2}:\d{2}(:\d{2}(\.\d+)?)?([Zz]|[+-]\d{2}(:?\d{2})?)?$"#,
                         options: .regularExpression) != nil,
               let day = StrictContractDateParser.date(from: String(raw.prefix(10))) else { return nil }
         let time = String(raw.dropFirst(11).prefix(5))
         guard let minute = CalendarTimelineLogic.minute(of: time) else { return nil }
         let bytes = Array(raw.utf8)
+        var seconds: Double = 0
         if bytes.count > 16, bytes[16] == 58 {
             guard let second = Int(String(raw.dropFirst(17).prefix(2))), (0 ... 59).contains(second) else { return nil }
+            seconds = Double(raw.dropFirst(17)) ?? Double(second)
         }
-        if raw.hasSuffix("Z") || raw.dropFirst(16).contains("+") || raw.dropFirst(16).contains("-") {
+        let offsetStart = raw.dropFirst(16).firstIndex { $0 == "+" || $0 == "-" }
+        if let offsetStart {
+            let offset = raw[raw.index(after: offsetStart)...].replacingOccurrences(of: ":", with: "")
+            guard let hours = Int(offset.prefix(2)), hours < 24,
+                  offset.count == 2 || (Int(offset.suffix(2)).map { $0 < 60 } == true) else { return nil }
+        }
+        if raw.hasSuffix("Z") || raw.hasSuffix("z") || offsetStart != nil {
             // QMplus's snapshot validator deliberately accepts UTC-Z only;
             // cloud timestamps can also carry an explicit numeric offset.
-            var timestamp = raw.replacingOccurrences(of: " ", with: "T")
+            var timestamp = raw.uppercased().replacingOccurrences(of: " ", with: "T")
             if bytes[16] != 58 {
                 timestamp.insert(contentsOf: ":00", at: timestamp.index(timestamp.startIndex, offsetBy: 16))
             }
@@ -84,7 +92,7 @@ enum CalendarDeadlineMomentLogic {
             formatter.formatOptions = [.withInternetDateTime]
             return formatter.date(from: timestamp)
         }
-        return Calendar.shanghai.date(byAdding: .minute, value: minute, to: day)
+        return day.addingTimeInterval(Double(minute * 60) + seconds)
     }
 
     // Only move the small label to protect class titles / viewport edges; the
@@ -148,21 +156,24 @@ enum CourseDeadlineCalendarProjection {
 
     static func applying(to days: [CalendarTimelineDay], snapshot: QMplusSnapshot?, enabled: Bool,
                          showsOtherTerms: Bool = false, assignments: [AssignmentDeadlineItem]? = nil) -> [CalendarTimelineDay] {
-        // The old all-day cache groups raw date prefixes. Read the same owner's
-        // account-wide cache for the added time layer, so UTC/offset deadlines
-        // still land in their correct Shanghai day without changing that area.
-        var timedCloud = [String: [CalendarAllDayEvent]]()
-        for item in assignments ?? [] {
-            guard let deadline = CalendarDeadlineMomentLogic.explicitDate(item.deadline) else { continue }
-            let key = StrictContractDateParser.string(from: deadline)
-            timedCloud[key, default: []].append(CalendarAllDayEvent(
-                id: "\(key)-assignment-\(item.id)", title: item.title, kind: .assignment, assignmentItem: item))
-        }
+        let cloudByDate = Dictionary(grouping: assignments ?? [], by: \.deadlineDay)
         return days.map { day in
-            let base = day.allDayEvents.filter { !$0.id.hasPrefix("qmplus-calendar|") }
-            let events = base + qmplusEvents(on: day.date, snapshot: snapshot, enabled: enabled, showsOtherTerms: showsOtherTerms)
-            let points = CalendarDeadlineMomentLogic.moments(on: day.date,
-                events: events + (timedCloud[StrictContractDateParser.string(from: day.date)] ?? []))
+            let key = StrictContractDateParser.string(from: day.date)
+            let cloud = cloudByDate[key] ?? []
+            var pending = Dictionary(cloud.map { ($0.teachingCloudDisplayID, $0) }, uniquingKeysWith: { earlier, _ in earlier })
+            func cloudEvent(_ item: AssignmentDeadlineItem) -> CalendarAllDayEvent {
+                return CalendarAllDayEvent(id: "\(key)-assignment-\(item.teachingCloudDisplayID.eventID)", title: item.title,
+                    time: item.deadlineTime, kind: .assignment, destinationURL: CalendarDeadlineSources.assignments, assignmentItem: item)
+            }
+            let base = day.allDayEvents.compactMap { event -> CalendarAllDayEvent? in
+                guard !event.id.hasPrefix("qmplus-calendar|") else { return nil }
+                guard let item = event.assignmentItem, item.deadlineDate != nil else { return event }
+                guard item.deadlineDay == key else { return nil }
+                return pending.removeValue(forKey: item.teachingCloudDisplayID).map(cloudEvent) ?? event
+            }
+            let events = base + cloud.compactMap { pending.removeValue(forKey: $0.teachingCloudDisplayID).map(cloudEvent) }
+                + qmplusEvents(on: day.date, snapshot: snapshot, enabled: enabled, showsOtherTerms: showsOtherTerms)
+            let points = CalendarDeadlineMomentLogic.moments(on: day.date, events: events)
             return CalendarTimelineDay(copying: day, allDayEvents: events, deadlineMoments: points)
         }
     }

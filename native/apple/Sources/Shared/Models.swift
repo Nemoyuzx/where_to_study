@@ -126,6 +126,15 @@ struct ScheduleSnapshot: Codable, Equatable, Sendable {
     let fetchedAt: String
     let courses: [Course]
     var examSchedule: ExamSchedule? = nil
+    var accountKey: String? = nil
+
+    var ownerAccountKey: String? {
+        if let accountKey { return accountKey }
+        // Older caches predate a schedule owner but bundled exams from the
+        // same authenticated refresh. Caches without that evidence stay hidden.
+        guard let examSchedule, examSchedule.termID == termID else { return nil }
+        return examSchedule.accountKey
+    }
 
     enum CodingKeys: String, CodingKey {
         case courses
@@ -133,6 +142,7 @@ struct ScheduleSnapshot: Codable, Equatable, Sendable {
         case termStartDate = "term_start_date"
         case fetchedAt = "fetched_at"
         case examSchedule = "exam_schedule"
+        case accountKey = "account_key"
     }
 }
 

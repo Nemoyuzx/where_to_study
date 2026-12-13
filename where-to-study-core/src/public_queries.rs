@@ -11,6 +11,8 @@ use chrono_tz::Asia::Shanghai;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 
+use crate::campus_info::{ForecastRoom, ServiceEntry};
+use crate::config::SLOT_TIMES;
 use crate::error::{ServiceError, ServiceResult};
 use crate::models::{
     ImportantEventItem, ImportantEventsResponse, ShuttleBusNotice, ShuttleBusResponse,
@@ -945,6 +947,126 @@ pub fn favorite_key(item: &ImportantEventItem) -> String {
     format!("{}:{}", item.source_type, item.id)
 }
 
+fn campus_query_matches(search: &str, fields: &[&str]) -> bool {
+    if search.trim().is_empty() {
+        return true;
+    }
+    let words = search.to_lowercase();
+    let text = fields.join(" ").to_lowercase();
+    words.split_whitespace().all(|word| text.contains(word))
+}
+
+pub fn service_entry_matches(entry: &ServiceEntry, campus: &str, search: &str) -> bool {
+    let campus_names = if campus == "西土城" {
+        "西土城 海淀 本部"
+    } else {
+        campus
+    };
+    campus_query_matches(
+        search,
+        &[
+            campus_names,
+            &entry.category,
+            &entry.group,
+            &entry.place,
+            &entry.room,
+            entry.location.as_deref().unwrap_or_default(),
+            entry.aliases.as_deref().unwrap_or_default(),
+        ],
+    )
+}
+
+pub fn forecast_room_matches(room: &ForecastRoom, search: &str) -> bool {
+    campus_query_matches(search, &[&room.building, &room.room])
+}
+
+pub fn forecast_room_is_free(room: &ForecastRoom, selected: &[u8]) -> bool {
+    !room.available_slots.is_empty()
+        && selected
+            .iter()
+            .all(|slot| room.available_slots.contains(slot))
+}
+
+pub fn forecast_has_unknown<'a>(
+    rooms: impl IntoIterator<Item = &'a ForecastRoom>,
+    selected: &[u8],
+) -> bool {
+    rooms.into_iter().any(|room| {
+        let unknown =
+            |slot| !room.available_slots.contains(&slot) && !room.unavailable_slots.contains(&slot);
+        if selected.is_empty() {
+            (0..SLOT_TIMES.len() as u8).any(unknown)
+        } else {
+            selected.iter().copied().any(unknown)
+        }
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ForecastPeriodSource {
+    Estimated,
+    Observed,
+}
+
+impl ForecastPeriodSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Estimated => "推测",
+            Self::Observed => "真实数据",
+        }
+    }
+}
+
+pub fn forecast_period_source(room: &ForecastRoom, slot: u8) -> ForecastPeriodSource {
+    if room.predicted_slots.contains(&slot) {
+        ForecastPeriodSource::Estimated
+    } else {
+        ForecastPeriodSource::Observed
+    }
+}
+
+pub fn service_entry_periods(entry: &ServiceEntry) -> String {
+    const DAYS: [&str; 7] = ["日", "一", "二", "三", "四", "五", "六"];
+    let mut periods = entry
+        .periods
+        .iter()
+        .filter(|_| entry.hours.is_empty())
+        .map(|period| {
+            let meal = period.meal.as_deref().unwrap_or_default();
+            format!("{meal} {}–{}", period.start, period.end)
+                .trim()
+                .to_string()
+        })
+        .collect::<Vec<_>>();
+    for rule in &entry.hours {
+        let days = rule
+            .days
+            .as_ref()
+            .map(|days| {
+                let labels = days
+                    .iter()
+                    .filter_map(|&day| DAYS.get(usize::from(day)).copied())
+                    .collect::<Vec<_>>();
+                format!(" 周{}", labels.join("、"))
+            })
+            .unwrap_or_default();
+        let label = rule.label.as_deref().unwrap_or_default();
+        periods.push(
+            format!("{label} {}–{}{days}", rule.start, rule.end)
+                .trim()
+                .to_string(),
+        );
+    }
+    if periods.is_empty() {
+        return "暂无公布时段".into();
+    }
+    if entry.weekdays_only {
+        periods.push("工作日".into());
+    }
+    periods.join(" · ")
+}
+
 pub fn available_event_types(items: &[ImportantEventItem]) -> Vec<String> {
     IMPORTANT_EVENT_TYPES
         .iter()
@@ -1131,10 +1253,7 @@ fn load_favorites_from(path: &Path) -> ServiceResult<Vec<ImportantEventItem>> {
         .collect())
 }
 
-fn save_favorites_to(path: &Path, items: &[ImportantEventItem]) -> ServiceResult<()> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| ServiceError::new("重要事件收藏路径缺少父目录。"))?;
+fn prepare_favorites_directory(parent: &Path) -> ServiceResult<()> {
     fs::create_dir_all(parent)
         .map_err(|error| ServiceError::new(format!("无法创建重要事件收藏目录：{error}")))?;
     if fs::symlink_metadata(parent)
@@ -1142,16 +1261,21 @@ fn save_favorites_to(path: &Path, items: &[ImportantEventItem]) -> ServiceResult
     {
         return Err(ServiceError::new("重要事件收藏目录不是普通目录。"));
     }
-    if fs::symlink_metadata(path)
-        .is_ok_and(|metadata| metadata.file_type().is_symlink() || !metadata.is_file())
-    {
-        return Err(ServiceError::new("重要事件收藏路径不是普通文件。"));
-    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
             .map_err(|error| ServiceError::new(format!("无法限制重要事件收藏目录权限：{error}")))?;
+    }
+    Ok(())
+}
+
+fn save_favorite_events_to(path: &Path, items: &[ImportantEventItem]) -> ServiceResult<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| ServiceError::new("重要事件收藏路径缺少父目录。"))?;
+    if items.len() > MAX_EVENT_ITEMS {
+        return Err(ServiceError::new("重要事件收藏已达到数量上限。"));
     }
     let stored = FavoritesFile {
         version: FAVORITES_VERSION,
@@ -1160,26 +1284,18 @@ fn save_favorites_to(path: &Path, items: &[ImportantEventItem]) -> ServiceResult
     };
     let payload = serde_json::to_vec_pretty(&stored)
         .map_err(|error| ServiceError::new(format!("无法序列化重要事件收藏：{error}")))?;
+    if payload.len() > 2 * 1024 * 1024 {
+        return Err(ServiceError::new("重要事件收藏已达到文件大小上限。"));
+    }
     let mut temporary = tempfile::NamedTempFile::new_in(parent)
         .map_err(|error| ServiceError::new(format!("无法创建收藏临时文件：{error}")))?;
     temporary
         .write_all(&payload)
         .and_then(|_| temporary.as_file().sync_all())
         .map_err(|error| ServiceError::new(format!("无法写入收藏临时文件：{error}")))?;
-    #[cfg(target_os = "windows")]
-    if path.exists() {
-        fs::remove_file(path)
-            .map_err(|error| ServiceError::new(format!("无法替换旧收藏文件：{error}")))?;
-    }
     temporary
         .persist(path)
         .map_err(|error| ServiceError::new(format!("无法提交重要事件收藏：{}", error.error)))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-            .map_err(|error| ServiceError::new(format!("无法限制重要事件收藏文件权限：{error}")))?;
-    }
     Ok(())
 }
 
@@ -1187,45 +1303,145 @@ pub fn load_favorite_events() -> ServiceResult<Vec<ImportantEventItem>> {
     load_favorites_from(&favorite_events_path()?)
 }
 
-pub fn save_favorite_events(items: &[ImportantEventItem]) -> ServiceResult<()> {
-    let mut unique = Vec::new();
-    let mut seen = HashSet::new();
-    for item in items {
-        if seen.insert(favorite_key(item)) {
-            unique.push(item.clone());
-        }
+fn update_favorite_events(
+    path: &Path,
+    wait_for_lock: bool,
+    update: impl FnOnce(&mut Vec<ImportantEventItem>) -> ServiceResult<bool>,
+) -> ServiceResult<(Vec<ImportantEventItem>, bool)> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| ServiceError::new("重要事件收藏路径缺少父目录。"))?;
+    prepare_favorites_directory(parent)?;
+    // Hold a lock on a separate file so replacing the JSON keeps all writers on the same lock.
+    let lock_path = path.with_extension("lock");
+    if fs::symlink_metadata(&lock_path)
+        .is_ok_and(|metadata| metadata.file_type().is_symlink() || !metadata.is_file())
+    {
+        return Err(ServiceError::new("重要事件收藏锁路径不是普通文件。"));
     }
-    save_favorites_to(&favorite_events_path()?, &unique)
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(lock_path)
+        .map_err(|error| ServiceError::new(format!("无法打开重要事件收藏锁：{error}")))?;
+    if wait_for_lock {
+        lock.lock()
+            .map_err(|error| ServiceError::new(format!("无法锁定重要事件收藏：{error}")))?;
+    } else {
+        lock.try_lock().map_err(|error| match error {
+            fs::TryLockError::WouldBlock => {
+                ServiceError::new("另一终端正在更新重要事件收藏，请稍后重试。")
+            }
+            _ => ServiceError::new(format!("无法锁定重要事件收藏：{error}")),
+        })?;
+    }
+    let mut favorites = load_favorites_from(path)?;
+    let changed = update(&mut favorites)?;
+    if changed {
+        save_favorite_events_to(path, &favorites)?;
+    }
+    Ok((favorites, changed))
 }
 
-pub fn toggle_favorite_event(
-    favorites: &mut Vec<ImportantEventItem>,
+fn set_favorite_event_at(
+    path: &Path,
     item: &ImportantEventItem,
-) -> ServiceResult<bool> {
+    wanted: bool,
+    wait_for_lock: bool,
+) -> ServiceResult<(Vec<ImportantEventItem>, bool)> {
     let key = favorite_key(item);
-    if let Some(index) = favorites
-        .iter()
-        .position(|favorite| favorite_key(favorite) == key)
-    {
-        let removed = favorites.remove(index);
-        if let Err(error) = save_favorite_events(favorites) {
-            favorites.insert(index, removed);
-            return Err(error);
-        }
-        Ok(false)
-    } else {
-        favorites.push(item.clone());
-        if let Err(error) = save_favorite_events(favorites) {
-            favorites.pop();
-            return Err(error);
+    update_favorite_events(path, wait_for_lock, |favorites| {
+        let index = favorites
+            .iter()
+            .position(|favorite| favorite_key(favorite) == key);
+        match (wanted, index) {
+            (true, None) => favorites.push(item.clone()),
+            (false, Some(index)) => {
+                favorites.remove(index);
+            }
+            _ => return Ok(false),
         }
         Ok(true)
-    }
+    })
+}
+
+pub fn set_favorite_event(
+    item: &ImportantEventItem,
+    wanted: bool,
+) -> ServiceResult<(Vec<ImportantEventItem>, bool)> {
+    set_favorite_event_at(&favorite_events_path()?, item, wanted, true)
+}
+
+pub fn try_set_favorite_event(
+    item: &ImportantEventItem,
+    wanted: bool,
+) -> ServiceResult<(Vec<ImportantEventItem>, bool)> {
+    set_favorite_event_at(&favorite_events_path()?, item, wanted, false)
+}
+
+pub fn remove_favorite_event(identifier: &str) -> ServiceResult<Vec<ImportantEventItem>> {
+    let (favorites, _) = update_favorite_events(&favorite_events_path()?, true, |favorites| {
+        let index = favorites
+            .iter()
+            .position(|item| favorite_key(item) == identifier);
+        let index = match index {
+            Some(index) => index,
+            None => {
+                let mut matches = favorites
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, item)| item.id == identifier);
+                match (matches.next(), matches.next()) {
+                    (Some((index, _)), None) => index,
+                    (None, _) => return Err(ServiceError::new(format!(
+                        "未找到收藏：{identifier}。请使用 events --favorites-only 查看 favorite_key。"
+                    ))),
+                    _ => return Err(ServiceError::new(format!(
+                        "ID {identifier} 不唯一，请使用输出中的 favorite_key。"
+                    ))),
+                }
+            }
+        };
+        favorites.remove(index);
+        Ok(true)
+    })?;
+    Ok(favorites)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forecast_distinguishes_sources_and_unknown_periods() {
+        let room = ForecastRoom {
+            building: "教2".into(),
+            room: "201".into(),
+            size: None,
+            available_slots: vec![0, 2],
+            unavailable_slots: vec![1],
+            predicted_slots: (2..14).collect(),
+            sample_count_by_slot: [0, 0, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            free_count_by_slot: [0, 0, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        };
+        assert!(!forecast_has_unknown([&room], &[0, 1, 2]));
+        assert!(forecast_has_unknown([&room], &[3]));
+        assert!(forecast_has_unknown([&room], &[4]));
+        assert!(forecast_has_unknown([&room], &[]));
+        assert!(!forecast_has_unknown([], &[]));
+        assert!(!forecast_room_is_free(&room, &[0, 1]));
+        assert!(forecast_room_is_free(&room, &[0, 2]));
+        assert_eq!(
+            forecast_period_source(&room, 0),
+            ForecastPeriodSource::Observed
+        );
+        assert_eq!(
+            forecast_period_source(&room, 2),
+            ForecastPeriodSource::Estimated
+        );
+    }
 
     fn contest_fixture() -> Vec<u8> {
         serde_json::to_vec(&serde_json::json!({
@@ -1381,7 +1597,7 @@ mod tests {
         let path = directory.path().join(FAVORITES_FILE);
         let (items, _) = parse_contest_events(&contest_fixture()).unwrap();
         let conference = items.iter().find(|item| item.id == "c1").unwrap();
-        save_favorites_to(&path, std::slice::from_ref(conference)).unwrap();
+        set_favorite_event_at(&path, conference, true, true).unwrap();
         let loaded = load_favorites_from(&path).unwrap();
         assert_eq!(loaded.len(), 1);
         assert_eq!(favorite_key(&loaded[0]), "contest_ddl:c1");
@@ -1393,6 +1609,82 @@ mod tests {
             symlink(&path, &link).unwrap();
             assert!(load_favorites_from(&link).is_err());
         }
+    }
+
+    #[test]
+    fn interactive_favorite_write_reports_contention_and_leaves_existing_data_intact() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(FAVORITES_FILE);
+        let (items, _) = parse_contest_events(&contest_fixture()).unwrap();
+        let item = items.iter().find(|item| item.id == "c1").unwrap();
+        set_favorite_event_at(&path, item, true, true).unwrap();
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path.with_extension("lock"))
+            .unwrap();
+        lock.lock().unwrap();
+        let error = set_favorite_event_at(&path, item, false, false).unwrap_err();
+        assert!(error.message.contains("另一终端正在更新"));
+        assert_eq!(load_favorites_from(&path).unwrap().len(), 1);
+        drop(lock);
+        assert!(set_favorite_event_at(&path, item, false, false)
+            .unwrap()
+            .0
+            .is_empty());
+    }
+
+    #[test]
+    fn concurrent_favorites_keep_other_writers_changes() {
+        const CHILD_PATH: &str = "WTS_TEST_FAVORITES_CHILD_PATH";
+        const CHILD_ID: &str = "WTS_TEST_FAVORITES_CHILD_ID";
+        let (items, _) = parse_contest_events(&contest_fixture()).unwrap();
+        let mut item = items.iter().find(|item| item.id == "c1").unwrap().clone();
+        if let Some(path) = env::var_os(CHILD_PATH) {
+            item.id = env::var(CHILD_ID).unwrap();
+            assert!(
+                set_favorite_event_at(Path::new(&path), &item, true, true)
+                    .unwrap()
+                    .1
+            );
+            return;
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(FAVORITES_FILE);
+        set_favorite_event_at(&path, &item, true, true).unwrap();
+        let executable = env::current_exe().unwrap();
+        let mut children: Vec<_> = (0..8)
+            .map(|index| {
+                std::process::Command::new(&executable)
+                    .args([
+                        "--exact",
+                        "public_queries::tests::concurrent_favorites_keep_other_writers_changes",
+                    ])
+                    .env(CHILD_PATH, &path)
+                    .env(CHILD_ID, format!("concurrent-{index}"))
+                    .stdout(std::process::Stdio::piped())
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        for child in children.drain(..) {
+            let output = child.wait_with_output().unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+        }
+        let (updated, removed) = set_favorite_event_at(&path, &item, false, true).unwrap();
+        assert!(removed);
+        assert_eq!(updated.len(), 8);
+        assert!(updated
+            .iter()
+            .all(|item| item.id.starts_with("concurrent-")));
+        let (updated, removed_again) = set_favorite_event_at(&path, &item, false, true).unwrap();
+        assert!(!removed_again);
+        assert_eq!(updated, load_favorites_from(&path).unwrap());
     }
 
     #[test]

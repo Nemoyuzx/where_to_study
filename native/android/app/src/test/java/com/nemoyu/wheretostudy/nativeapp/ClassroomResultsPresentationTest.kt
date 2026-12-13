@@ -26,6 +26,12 @@ class ClassroomResultsPresentationTest {
         assertTrue(empty.rooms.isEmpty())
     }
 
+    @Test
+    fun distinguishesObservedAndEstimatedResultsWithOnlyASourceLabel() {
+        assertEquals("真实数据", ClassroomResultsPresentation.sourceLabel(forecast = false))
+        assertEquals("推测", ClassroomResultsPresentation.sourceLabel(forecast = true))
+    }
+
     private fun classroom(index: Int) = Classroom(
         id = index.toString(),
         name = "主楼-${index.toString().padStart(3, '0')}",

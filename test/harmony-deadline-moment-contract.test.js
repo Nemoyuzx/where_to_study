@@ -35,7 +35,7 @@ test('Harmony shows a six-vp red pending dot only through existing evidence, wit
   assert.match(marker, /this\.onMoreCoursework\(moment\.items, day\.date\)/)
 })
 
-test('both Harmony day/week consumers project the fenced full catalog independently of old all-day buckets and register all eight pure cases', () => {
+test('both Harmony timelines use the full catalogue and cover Beijing dates and class-scoped identity', () => {
   for (const name of ['MobileTeachingCalendarView', 'ExpandedTeachingCalendarView']) {
     const source = read(`${root}main/ets/view/calendar/${name}.ets`)
     const start = source.indexOf('private timelineCoursework(')
@@ -50,5 +50,8 @@ test('both Harmony day/week consumers project the fenced full catalog independen
   const registry = read(`${root}test/List.test.ets`)
   assert.match(registry, /import calendarDeadlineMomentsTest from '\.\/CalendarDeadlineMoments\.test';/)
   assert.match(registry, /calendarDeadlineMomentsTest\(\);/)
-  assert.equal([...read(`${root}test/CalendarDeadlineMoments.test.ets`).matchAll(/\bit\('/g)].length, 8)
+  const cases = read(`${root}test/CalendarDeadlineMoments.test.ets`)
+  assert.match(cases, /it\('query_uses_the_same_shanghai_day_as_the_timeline_and_rejects_invalid_clocks'/)
+  assert.match(cases, /it\('same_assignment_id_and_instant_survive_for_each_site_and_ambiguous_home_rows_do_not_merge_sites'/)
+  assert.ok([...cases.matchAll(/\bit\('/g)].length >= 10)
 })

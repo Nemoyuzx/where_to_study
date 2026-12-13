@@ -2,7 +2,6 @@ package com.nemoyu.wheretostudy.nativeapp
 
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
 
@@ -12,10 +11,11 @@ data class TimelineDeadline(val id: String, val title: String, val courseName: S
 
 internal object CalendarCourseworkProjection {
     private val shanghai = TimeZone.getTimeZone("Asia/Shanghai")
-    private val explicitTimestamp = Regex("^(\\d{4}-\\d{2}-\\d{2})[T ](\\d{2}):(\\d{2})(?::(\\d{2})(?:\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2})?$")
-    fun timestamp(value: String): Pair<String, Int>? = runCatching {
+    private val explicitTimestamp = Regex("^(\\d{4}-\\d{2}-\\d{2})[T ](\\d{2}):(\\d{2})(?::(\\d{2})(?:\\.(\\d+))?)?(Z|[+-]\\d{2}:\\d{2})?$")
+    fun normalizedTimestamp(value: String): String? = runCatching {
+        require(value.length <= 64)
         val match = requireNotNull(explicitTimestamp.matchEntire(value))
-        val (day, hour, minute, seconds, offset) = match.destructured
+        val (day, hour, minute, seconds, fraction, offset) = match.destructured
         val zone = when {
             offset.isEmpty() -> shanghai
             offset == "Z" -> TimeZone.getTimeZone("UTC")
@@ -31,20 +31,25 @@ internal object CalendarCourseworkProjection {
         val position = ParsePosition(0)
         val instant = requireNotNull(parser.parse(text, position))
         require(position.index == text.length && position.errorIndex < 0)
-        val local = Calendar.getInstance(shanghai, Locale.ROOT).apply { time = instant }
-        SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply { timeZone = shanghai }.format(instant) to
-            (local.get(Calendar.HOUR_OF_DAY) * 60 + local.get(Calendar.MINUTE))
+        val local = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).apply { timeZone = shanghai }.format(instant)
+        val precision = fraction.trimEnd('0')
+        require(local.length == 19)
+        if (precision.isEmpty()) local else "$local.$precision"
     }.getOrNull()
 
+    fun timestamp(value: String): Pair<String, Int>? = normalizedTimestamp(value)?.let {
+        it.take(10) to (it.substring(11, 13).toInt() * 60 + it.substring(14, 16).toInt())
+    }
+
     fun cloud(items: List<AssignmentDeadlineItem>, courses: List<TeachingCloudCourse>): List<TimelineDeadline> {
-        val evidence = items.groupBy { it.courseID to it.id }
+        val evidence = items.groupBy(AssignmentDeadlineItem::identity)
         return items.mapNotNull { item ->
             val stamp = timestamp(item.deadline) ?: return@mapNotNull null
             val matches = courses.filter { course -> item.courseID?.let { it == course.id }
                 ?: (item.courseName?.trim()?.takeIf(String::isNotEmpty)?.let { it == course.name?.trim() } == true) }
-            TimelineDeadline("ucloud:${item.courseID.orEmpty()}:${item.id}", item.title, item.courseName ?: matches.singleOrNull()?.name, stamp.first, stamp.second,
+            TimelineDeadline("ucloud:${item.courseID.orEmpty()}:${item.id}:${item.deadline}", item.title, item.courseName ?: matches.singleOrNull()?.name, stamp.first, stamp.second,
                 matches.singleOrNull()?.let { "teaching-cloud.course.${it.id}" },
-                CourseDirectoryLogic.isClearlyPending(evidence[item.courseID to item.id].orEmpty().map { it.status }))
+                CourseDirectoryLogic.isClearlyPending(evidence[item.identity].orEmpty().map { it.status }))
         }
     }
 

@@ -48,6 +48,15 @@ export function deadlineMoment(value,source='ucloud') {
   return {date:`${parts.year}-${parts.month}-${parts.day}`,minute:minutes,clock:`${parts.hour}:${parts.minute}${Number(parts.second)?`:${parts.second}`:''}`,timestamp}
 }
 
+export function assignmentDay(deadline) {
+  return deadlineMoment(deadline)?.date ?? null
+}
+
+export function assignmentTime(deadline) {
+  const moment = deadlineMoment(deadline)
+  return moment ? `${moment.date} ${moment.clock}` : deadline
+}
+
 export function courseDeadlineMomentGroups(data) {
   const groups=new Map(),seen=new Set()
   const add=(item,source,value,courseName='')=>{
@@ -160,8 +169,8 @@ export function courseTimestamp(value) {
   if(typeof value!=='string')return NaN
   // The existing Teaching Cloud parser retains its official Shanghai wall
   // clock format; do not reinterpret it as the Windows/Linux user's timezone.
-  const zoned=/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?$/.test(value)
-    ? value.replace(' ','T')+'+08:00' : value
+  const zoned=/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?$/.test(value)
+    ? value.replace(' ','T')+'+08:00' : value.replace(/^(\d{4}-\d{2}-\d{2}) /,'$1T')
   return Date.parse(zoned)
 }
 

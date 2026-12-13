@@ -1,8 +1,11 @@
 package com.nemoyu.wheretostudy.nativeapp
 
+import android.app.AlertDialog
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.net.Uri
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextUtils
@@ -32,6 +35,7 @@ class PlannerQueryState(defaultCampusID: String) {
     val selectedSlots: MutableSet<Int> = mutableSetOf()
     val selectedBuildings: MutableSet<String> = mutableSetOf()
     var usePersonalSchedule: Boolean = true
+    var forecastDate: String? = null
     private var slotSelectionInitialized: Boolean = false
     private var automaticSlotSelection: Set<Int> = emptySet()
     private var userEditedSlotSelection = false
@@ -43,6 +47,10 @@ class PlannerQueryState(defaultCampusID: String) {
     fun toggleWeather() {
         weatherExpanded = !weatherExpanded
     }
+
+    internal fun forecastFor(today: String): ClassroomForecastRequest? =
+        forecastDate?.let { ClassroomForecastRequest.create(campusID, it, today) }
+            .also { if (it == null) forecastDate = null }
 
     fun ensureSlotSelection(allSlots: Iterable<Int>, personalBusySlots: Set<Int>) {
         // A provisional all-free selection is rebuilt when the cached personal
@@ -63,19 +71,23 @@ class PlannerQueryState(defaultCampusID: String) {
         selectedSlots.filterNot { usePersonalSchedule && it in personalBusySlots }.toSet()
 }
 
-class PlannerPage(
+internal class PlannerPage(
     private val activity: MainActivity,
     private val queryState: PlannerQueryState,
     private val scheduleRepository: ScheduleRepository,
     private val classroomRepository: ClassroomRepository,
     private val weatherRepository: WeatherRepository,
+    private val publicQueries: CampusPublicQueryRepository,
     private val preferences: AppPreferences,
     private val availableWidthDp: Int,
     private val usesBottomNavigation: Boolean,
 ) {
     private val shanghai = TimeZone.getTimeZone("Asia/Shanghai")
-    private val today = Calendar.getInstance(shanghai)
-    private val personalBusySlots = ScheduleLogic.busySlots(scheduleRepository.schedule, today)
+    private val today = CampusPublicDay.date()
+    private val forecastRequest = queryState.forecastFor(today)
+    private val queryDate = forecastRequest?.date ?: today
+    private val selectedDay = requireNotNull(CampusPublicDay.calendar(queryDate))
+    private val personalBusySlots = ScheduleLogic.busySlots(scheduleRepository.schedule, selectedDay)
     private val selectedSlots: MutableSet<Int> = queryState.selectedSlots
     private val effectiveSelectedSlots: Set<Int>
         get() = queryState.effectiveSlotSelection(personalBusySlots)
@@ -92,6 +104,10 @@ class PlannerPage(
     private var weatherHeadline: TextView? = null
     private var weatherMotion: DisclosureMotionController? = null
     private var pendingWeatherRefresh = false
+    private var forecastDialog: AlertDialog? = null
+    private val dayBoundary = Runnable {
+        if (pageRoot?.windowVisibility == View.VISIBLE) refreshAtDayChange()
+    }
 
     fun build(): ScrollView {
         queryState.ensureSlotSelection(
@@ -125,7 +141,7 @@ class PlannerPage(
                 if (preferences.weatherEnabled) addSection(weatherSurface())
                 addSection(querySurface())
                 addSection(slotSurface())
-                addSection(todayCoursesSurface())
+                addSection(selectedDayCoursesSurface())
                 addSection(buildingsSurface())
                 addSection(resultsSurface())
                 summaryContainer = plannerSurface().apply {
@@ -140,7 +156,38 @@ class PlannerPage(
                 addView(summaryContainer)
             })
             renderResultsAndSummary()
+            addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(view: View) {
+                    view.post {
+                        if (!view.isAttachedToWindow || refreshAtDayChange()) return@post
+                        if (forecastRequest != null) publicQueries.addObserver(view, ::refreshClassroomsInPlace)
+                        publicQueries.loadForecast(forecastRequest)
+                        if (forecastRequest != null) refreshClassroomsInPlace()
+                        view.postDelayed(dayBoundary, CampusPublicDay.untilNextDay(System.currentTimeMillis()) + 20L)
+                    }
+                }
+
+                override fun onViewDetachedFromWindow(view: View) {
+                    view.removeCallbacks(dayBoundary)
+                    publicQueries.removeObserver(view)
+                    forecastDialog?.dismiss()
+                    forecastDialog = null
+                }
+            })
         }.also { pageRoot = it }
+    }
+
+    fun refreshAtDayChange(): Boolean {
+        val currentDay = CampusPublicDay.date()
+        if (pageRoot?.isAttachedToWindow != true || currentDay == today) return false
+        publicQueries.loadForecast(queryState.forecastFor(currentDay))
+        activity.refreshCurrentPage()
+        return true
+    }
+
+    fun refreshTodayClassroomsIfNeeded() {
+        if (pageRoot?.isAttachedToWindow != true || pageRoot?.windowVisibility != View.VISIBLE) return
+        activity.refreshPlannerClassroomsIfNeeded(today, showsToday = forecastRequest == null)
     }
 
     fun refreshWeatherInPlace() {
@@ -166,6 +213,7 @@ class PlannerPage(
         val root = pageRoot ?: return
         root.post {
             if (pageRoot !== root || !root.isAttachedToWindow) return@post
+            if (refreshAtDayChange()) return@post
             // Classroom publications must not replace the weather animation,
             // the scroll owner, or the user's selected slots/buildings.
             listOf(R.id.planner_query_surface, R.id.planner_buildings_surface).forEach { id ->
@@ -468,14 +516,46 @@ class PlannerPage(
         })
         addView(campusControl())
         addView(spacer(activity, 6))
-        addView(fetchButton())
-        classroomRepository.cache?.let { cache ->
-            addView(TextView(activity).apply {
-                text = activity.getString(R.string.classroom_source_format, cache.targetDate)
-                textSize = 12f
-                setThemeTextColor { Palette.muted }
-                setPadding(0, activity.dp(4), 0, 0)
+        addView(forecastDatePicker())
+        addView(spacer(activity, 6))
+        if (forecastRequest == null) {
+            addView(fetchButton())
+        } else {
+            addView(fixedTab(activity, activity.uiText("刷新")) {
+                publicQueries.loadForecast(forecastRequest, force = true)
+                refreshClassroomsInPlace()
+            }.apply {
+                tag = "planner.forecast.refresh"
+                isEnabled = !publicQueries.forecast(forecastRequest).loading
+                setSelectedStyle(activity, selected = true)
             })
+        }
+    }
+
+    private fun forecastDatePicker(): TextView {
+        val days = listOf(today) + CampusPublicDay.nextDays(today, 7)
+        val labels = days.mapIndexed { index, date ->
+            when (index) {
+                0 -> activity.uiText("今天") + " · " + date
+                1 -> activity.uiText("明天") + " · " + date
+                else -> date
+            }
+        }
+        val title = activity.uiText(if (forecastRequest == null) "其它日期空教室" else "查询日期")
+        val label = "$title · ${labels[days.indexOf(queryDate)]}"
+        return fixedTab(activity, label) {
+            forecastDialog = AlertDialog.Builder(activity).setTitle(activity.uiText("查询日期"))
+                .setSingleChoiceItems(labels.toTypedArray(), days.indexOf(queryDate)) { dialog, index ->
+                    dialog.dismiss()
+                    queryState.forecastDate = days[index]
+                    publicQueries.loadForecast(queryState.forecastFor(CampusPublicDay.date()))
+                    activity.refreshCurrentPage()
+                }.showLocalized()
+        }.apply {
+            tag = "planner.forecast.date"
+            isSingleLine = false
+            minHeight = activity.dp(controlHeightDp)
+            background = themedRoundedBackground(activity, { Palette.surfaceVariant }, radius = controlRadiusDp)
         }
     }
 
@@ -506,6 +586,7 @@ class PlannerPage(
                 activity.performControlHaptic(it)
                 queryState.selectCampus(campus.id)
                 selectedBuildings.clear()
+                publicQueries.loadForecast(queryState.forecastFor(CampusPublicDay.date()))
                 activity.refreshCurrentPage()
             }
             tab.layoutParams = LinearLayout.LayoutParams(
@@ -764,9 +845,9 @@ class PlannerPage(
         }
     }
 
-    private fun todayCoursesSurface(): LinearLayout = plannerSurface().apply {
+    private fun selectedDayCoursesSurface(): LinearLayout = plannerSurface().apply {
         addView(plannerSectionTitle("当天课程", R.drawable.ic_nav_calendar))
-        val courses = ScheduleLogic.courses(scheduleRepository.schedule, today)
+        val courses = ScheduleLogic.courses(scheduleRepository.schedule, selectedDay)
         if (courses.isEmpty()) {
             addView(emptyMessage("暂无本地课程，请在设置中获取/刷新个人课表"))
         } else {
@@ -788,9 +869,7 @@ class PlannerPage(
     private fun buildingsSurface(): LinearLayout = plannerSurface().apply {
         id = R.id.planner_buildings_surface
         addView(plannerSectionTitle("教学楼", R.drawable.ic_section_building))
-        val buildings = AppMetadata.buildings(queryState.campusID).ifEmpty {
-            campusRooms().map(Classroom::building).distinct().sorted()
-        }
+        val buildings = availableBuildings()
         if (buildings.isEmpty()) {
             addView(emptyMessage("暂无教学楼，请先获取当天空教室"))
             return@apply
@@ -891,11 +970,31 @@ class PlannerPage(
     }
 
     private fun renderResults() {
+        resultsContainer.removeAllViews()
+        val forecast = forecastRequest?.let(publicQueries::forecast)
+        val todayCache = if (forecast == null) todayClassroomCache() else null
+        if (forecast != null || todayCache != null) {
+            resultsContainer.addView(emptyMessage(activity.uiText(ClassroomResultsPresentation.sourceLabel(forecast != null))))
+        }
+        if (forecast != null) {
+            if (forecast.loading) resultsContainer.addView(emptyMessage(activity.uiText("正在获取…")))
+            if (forecast.failed) resultsContainer.addView(emptyMessage(activity.uiText(
+                if (forecast.data == null) "空教室预测暂不可用" else "当前展示最近一次成功同步的缓存")))
+            if (forecast.data?.holiday == true) {
+                resultsContainer.addView(emptyMessage(activity.uiText("法定节假日不提供预测")))
+                return
+            }
+            if (forecast.data == null) return
+            if (!forecast.data.hasData) {
+                resultsContainer.addView(emptyMessage(activity.uiText("暂无预测数据")))
+                return
+            }
+        }
         val presentation = when {
-            classroomRepository.cache == null -> {
+            forecast == null && todayCache == null -> {
                 ClassroomResultsPresentation.empty("暂无本地空教室数据")
             }
-            selectedBuildings.isEmpty() -> {
+            selectedBuildingFilters().isEmpty() -> {
                 ClassroomResultsPresentation.empty("未选择教学楼")
             }
             effectiveSelectedSlots.isEmpty() -> {
@@ -904,13 +1003,12 @@ class PlannerPage(
             else -> {
                 val rooms = matchingRooms()
                 if (rooms.isEmpty()) {
-                    ClassroomResultsPresentation.empty("暂无匹配空教室")
+                    ClassroomResultsPresentation.empty(if (forecast == null) "暂无匹配空教室" else "没有符合条件的教室")
                 } else {
                     ClassroomResultsPresentation.from(rooms)
                 }
             }
         }
-        resultsContainer.removeAllViews()
         presentation.message?.let { message ->
             resultsContainer.addView(emptyMessage(message))
             return
@@ -969,9 +1067,9 @@ class PlannerPage(
             AppMetadata.slots.size
         }
         val values = listOf(
-            "当天课程" to ScheduleLogic.courses(scheduleRepository.schedule, today).size,
+            "当天课程" to ScheduleLogic.courses(scheduleRepository.schedule, selectedDay).size,
             "个人空闲节次" to freeCount,
-            "匹配教室" to if (selectedBuildings.isEmpty() || effectiveSelectedSlots.isEmpty()) 0 else matchingRooms().size,
+            "匹配教室" to if (effectiveSelectedSlots.isEmpty()) 0 else matchingRooms().size,
         )
         val columns = AdaptiveContentLogic.plannerSummaryColumns(availableWidthDp)
         fun metric(label: String, value: Int): LinearLayout = LinearLayout(activity).apply {
@@ -1022,15 +1120,31 @@ class PlannerPage(
         }
     }
 
-    private fun campusRooms(): List<Classroom> = classroomRepository
-        .campus(queryState.campusID)?.rooms.orEmpty()
+    private fun todayClassroomCache(): ClassroomsCache? = classroomRepository.cache?.takeIf { it.targetDate == today }
 
-    private fun matchingRooms(): List<Classroom> = campusRooms()
-        .asSequence()
-        .filter { it.building in selectedBuildings }
-        .filter { room -> effectiveSelectedSlots.all(room.availableSlots::contains) }
-        .sortedWith(compareBy(Classroom::building, Classroom::room))
-        .toList()
+    private fun campusRooms(): List<Classroom> = if (forecastRequest == null)
+        todayClassroomCache()?.campuses?.firstOrNull { it.campusID == queryState.campusID && it.targetDate == today }?.rooms.orEmpty()
+    else publicQueries.forecast(forecastRequest).data?.takeIf { it.hasData }
+        ?.rooms.orEmpty().map(ClassroomForecastRoom::classroom)
+
+    private fun availableBuildings(): List<String> {
+        val knownBuildings = AppMetadata.buildings(queryState.campusID)
+        return if (forecastRequest == null && knownBuildings.isNotEmpty()) knownBuildings
+        else (knownBuildings + campusRooms().map(Classroom::building).sorted()).distinct()
+    }
+
+    private fun selectedBuildingFilters(): Set<String> = selectedBuildings.intersect(availableBuildings().toSet())
+
+    private fun matchingRooms(): List<Classroom> {
+        val buildings = selectedBuildingFilters()
+        val slots = effectiveSelectedSlots
+        if (buildings.isEmpty() || slots.isEmpty()) return emptyList()
+        return campusRooms().asSequence()
+            .filter { it.building in buildings }
+            .filter { room -> slots.all(room.availableSlots::contains) }
+            .sortedWith(compareBy(Classroom::building, Classroom::room))
+            .toList()
+    }
 
     private fun selectedRanges(): String {
         val slots = effectiveSelectedSlots.sorted()
@@ -1180,6 +1294,32 @@ class PlannerPage(
             setThemeTextColor { Palette.primaryText }
             setPadding(0, activity.dp(3), 0, 0)
         })
+        forecastRequest?.let { request ->
+            val predictedRoom = publicQueries.forecast(request).data?.rooms?.firstOrNull { it.classroom.id == room.id }
+            if (predictedRoom != null) {
+                addView(fixedTab(activity, activity.uiText("教室全天安排")) {
+                    showForecastRoom(predictedRoom)
+                }.apply {
+                    contentDescription = activity.uiText("教室全天安排") + " · " + room.name
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    setThemeTextColor { Palette.primaryText }
+                })
+            }
+        }
+    }
+
+    private fun showForecastRoom(room: ClassroomForecastRoom) {
+        val slots = AppMetadata.slots.map { slot ->
+            "${slot.label} · ${slot.start}–${slot.end} · ${activity.uiText(room.availabilityLabel(slot.index))}"
+        }
+        val source = activity.uiText(ClassroomResultsPresentation.sourceLabel(forecast = true))
+        val title = listOf(room.classroom.name, queryDate, source).joinToString(" · ")
+        forecastDialog = AlertDialog.Builder(activity).setTitle(title)
+            .setItems(slots.toTypedArray(), null)
+            .setNeutralButton(activity.uiText("查看官网")) { _, _ ->
+                runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(CampusPublicQueries.FORECAST_PAGE))) }
+            }
+            .setPositiveButton(android.R.string.ok, null).showLocalized()
     }
 }
 
@@ -1188,6 +1328,8 @@ internal data class ClassroomResultsPresentation(
     val message: String?,
 ) {
     companion object {
+        fun sourceLabel(forecast: Boolean): String = if (forecast) "推测" else "真实数据"
+
         fun empty(message: String) = ClassroomResultsPresentation(emptyList(), message)
 
         fun from(rooms: List<Classroom>) = ClassroomResultsPresentation(rooms, null)

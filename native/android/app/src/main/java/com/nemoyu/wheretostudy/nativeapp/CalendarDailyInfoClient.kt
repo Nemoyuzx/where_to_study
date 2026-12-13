@@ -109,7 +109,13 @@ data class AssignmentDeadlineItem(
     val deadline: String,
     val status: String?,
     val courseID: String? = null,
-)
+) {
+    internal val identity: Triple<String?, String, String> get() = Triple(courseID, id, deadline)
+}
+
+internal fun android.content.Context.partialAssignmentWarning(courses: List<String>): String =
+    uiText("部分作业未能刷新，已保留可用结果。") + if (courses.isEmpty()) "" else
+        "\n" + uiText("未刷新的教学班") + " · " + courses.joinToString("、")
 
 internal object CalendarDailyInfoSources {
     const val uapiOrigin = "https://uapis.cn"
@@ -448,22 +454,20 @@ internal object AssignmentDeadlineResponseParser {
         source: JSONObject,
         courseNameOverride: String?,
         courseIDOverride: String? = null,
+        requireRecords: Boolean = false,
     ): List<AssignmentDeadlineItem> {
         val firstData = source.optJSONObject("data") ?: source
         val secondData = firstData.optJSONObject("data") ?: firstData
         val records = secondData.optJSONArray("records")
             ?: secondData.optJSONArray("undoneList")
-            ?: JSONArray()
+            ?: if (requireRecords) throw DailyInfoClientException("作业数据格式不正确。") else JSONArray()
         return (0 until records.length()).mapNotNull { index ->
             val item = records.optJSONObject(index) ?: return@mapNotNull null
             if (item.has("type") && item.optInt("type", -1) !in listOf(3, 5)) {
                 return@mapNotNull null
             }
             val deadline = firstString(item, "assignmentEndTime", "endTime")
-                ?: return@mapNotNull null
-            if (!isAssignmentTimestamp(deadline)) {
-                return@mapNotNull null
-            }
+                ?.let(CalendarCourseworkProjection::normalizedTimestamp) ?: return@mapNotNull null
             val id = firstString(item, "id", "assignmentId", "activityId")
                 ?: return@mapNotNull null
             val title = firstString(item, "assignmentTitle", "activityName", "title")
@@ -486,9 +490,6 @@ internal object AssignmentDeadlineResponseParser {
         }
     }
 
-    private fun isAssignmentTimestamp(value: String): Boolean =
-        Regex("^\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}(?::\\d{2})?(?:.*)?$")
-            .matches(value)
 }
 
 class CalendarDailyInfoClient internal constructor(
@@ -1033,6 +1034,7 @@ internal class CalendarDailyInfoRepository(
         } catch (_: RejectedExecutionException) { publishAssignments(requestRevision) { loadingCurrentCourses.set(false) } }
     }
     fun allAssignmentsError(): String? = queryAssignmentError ?: assignmentClient?.cachePersistenceWarning
+    fun partialAssignmentCourseNames(): List<String>? = assignmentClient?.partialCourseNames()
     fun isLoadingAllAssignments(): Boolean = loadingAllAssignments.get()
 
     fun loadAllAssignments(force: Boolean = false) {
@@ -1409,7 +1411,7 @@ internal class CalendarDailyInfoRepository(
         true
     }
 
-    fun clearAssignments() = synchronized(assignmentStateLock) {
+    fun clearAssignments(clearHistory: Boolean = true) = synchronized(assignmentStateLock) {
         assignmentRevision.incrementAndGet()
         assignmentsByDate.clear()
         assignmentErrors.clear()
@@ -1420,7 +1422,7 @@ internal class CalendarDailyInfoRepository(
         queryCourseError = null
         loadingCurrentCourses.set(false)
         loadingAllAssignments.set(false)
-        assignmentClient?.reset()
+        assignmentClient?.reset(clearHistory)
     }
 
     private fun postCompletion(date: String, onComplete: () -> Unit) {
@@ -1433,7 +1435,7 @@ internal class CalendarDailyInfoRepository(
 
     fun close() {
         if (!closed.compareAndSet(false, true)) return
-        clearAssignments()
+        clearAssignments(clearHistory = false)
         observers.clear()
         mainHandler.removeCallbacksAndMessages(null)
         worker.shutdownNow()

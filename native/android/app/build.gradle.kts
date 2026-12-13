@@ -84,6 +84,7 @@ android {
         getByName("main").assets.srcDir(rootProject.file("../../contracts/qmplus"))
         getByName("test").resources.srcDir(rootProject.file("../../contracts/v1/fixtures"))
         getByName("test").resources.srcDir(rootProject.file("../../contracts/v1"))
+        getByName("test").resources.srcDir(rootProject.file("../../localization"))
     }
 }
 

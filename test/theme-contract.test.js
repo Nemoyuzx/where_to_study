@@ -333,7 +333,7 @@ test('mobile navigation keeps the same icon and label hierarchy as iOS tabs', ()
 
 test('every client uses the concise linked-query page title', () => {
   assert.match(appSource, /: t\('联动查询'\)/)
-  assert.match(applePlannerSource, /title: "联动查询"/)
+  assert.match(applePlannerSource, /title: model\.localized\("联动查询"\)/)
   assert.match(androidPlannerSource, /"联动查询"/)
   for (const source of [appSource, applePlannerSource, androidPlannerSource]) {
     assert.doesNotMatch(source, /空教室与个人课表联动查询/)

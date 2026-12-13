@@ -7,7 +7,6 @@
     <string name="cellular_assist_description">"Wi-Fi 請求失敗時嘗試行動網路，可能產生數據費用。僅對可安全重試的唯讀請求回退一次；不會重送登入密碼，QMplus 網頁仍由系統處理。"</string>
     <string name="cellular_assist_save_failed">"無法儲存行動網路設定，請重試。關閉失敗時，本次工作階段仍停止行動網路回退。"</string>
     <string name="cellular_assist_title">"使用行動網路改善資料取得"</string>
-    <string name="classroom_source_format">"數據源：移動教務實時接口 · %1$s"</string>
     <string name="course_assignments_not_loaded">"尚未獲取課程作業；可在作業查詢中主動刷新。"</string>
     <string name="course_detail_assignments">"已同步作業"</string>
     <string name="course_detail_back">"返回"</string>

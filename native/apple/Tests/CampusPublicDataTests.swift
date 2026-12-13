@@ -1,0 +1,110 @@
+import XCTest
+#if os(macOS)
+@testable import WhereToStudyMac
+#else
+@testable import WhereToStudyiOS
+#endif
+
+final class CampusPublicDataTests: XCTestCase {
+    func testServiceHoursKeepMealBreaksRecurringRulesAndUnknownEstimates() async throws {
+        let data = Data(#"""
+        {"checkedAt":"2026-12-13T16:00:00Z","serverTime":"2026-12-13T16:30:00Z","status":"healthy",
+         "published":"2026-08-19","source":"https://hq.bupt.edu.cn/info/1006/1096.htm","notices":"https://hq.bupt.edu.cn/tzgg.htm",
+         "noticeReview":{"candidates":[{"title":"Temporary arrangement","url":"https://hq.bupt.edu.cn/info/1010/1234.htm",
+           "published":"2026-12-10","start":"2026-12-15","end":"2026-12-15","campus":"西土城"}]},
+         "campuses":[{"campus":"西土城","rows":[{"hall":"学生食堂","room":"一层","weekdaysOnly":true,"periods":[
+           {"meal":"早餐","start":"07:00","end":"09:00"},{"meal":"午餐","start":"11:00","end":"13:00"}]}],
+          "services":[{"category":"商铺","place":"瑞幸咖啡","aliases":"Luckin coffee","location":"商贸街",
+            "hours":[{"start":"07:00","end":"20:00","days":[1,2,3,4,5],"label":"周一至周五"},
+              {"start":"08:00","end":"21:00","days":[0,6],"label":"周末"}],"source":{"label":"后勤部","url":null}}]},
+          {"campus":"沙河","rows":[],"services":[]}]}
+        """#.utf8)
+        let client = CampusPublicDataClient(load: { request in
+            XCTAssertEqual(request.url?.absoluteString, "https://where-to-study.cn/api/dining-hours")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            XCTAssertFalse(request.httpShouldHandleCookies)
+            return data
+        })
+        let snapshot = try await client.serviceHours()
+        let campus = try XCTUnwrap(snapshot.campuses.first)
+        let now = try XCTUnwrap(snapshot.serverDate)
+        let dining = try XCTUnwrap(campus.entries.first)
+        let shop = try XCTUnwrap(campus.entries.last)
+        XCTAssertEqual(dining.periods.map(\.meal), ["早餐", "午餐"])
+        XCTAssertEqual(shop.periods.count, 2)
+        XCTAssertEqual(shop.periods(on: now).map(\.end), ["20:00"])
+        let saturday = try XCTUnwrap(StrictContractDateParser.date(from: "2026-12-19"))
+        let weekdayOnlyShop = CampusServiceSnapshot.Entry(id: "weekday", category: "商铺", title: "Shop", subtitle: "", aliases: "",
+            periods: [try XCTUnwrap(shop.periods.first)], weekdaysOnly: false, selfService: false,
+            reference: false, note: nil, source: nil)
+        let weekend = CampusServiceHours.estimate(weekdayOnlyShop, campus: campus.campus, snapshot: snapshot,
+            date: saturday, minute: 540, now: now)
+        XCTAssertEqual(weekend.state, .pending)
+        let selfServiceShop = CampusServiceSnapshot.Entry(id: "self-service", category: "商铺", title: "Shop", subtitle: "", aliases: "",
+            periods: shop.periods, weekdaysOnly: false, selfService: true, reference: false, note: nil, source: nil)
+        let overnight = CampusServiceHours.estimate(selfServiceShop, campus: campus.campus, snapshot: snapshot,
+            date: now, minute: 23 * 60, now: now)
+        XCTAssertEqual(overnight.state, .open)
+        XCTAssertTrue(overnight.selfService)
+        XCTAssertTrue(CampusServiceHours.matches(dining, campus: campus.campus, category: "食堂", query: "海淀 1F"))
+        XCTAssertTrue(CampusServiceHours.matches(shop, campus: campus.campus, category: "商铺", query: "LUCKIN"))
+        XCTAssertFalse(CampusServiceHours.matches(shop, campus: campus.campus, category: "食堂", query: "coffee"))
+
+        func estimate(_ date: Date, _ minute: Int, serverNow: Date) -> CampusServiceHours.Estimate {
+            CampusServiceHours.estimate(dining, campus: campus.campus, snapshot: snapshot, date: date, minute: minute, now: serverNow)
+        }
+        XCTAssertEqual(estimate(now, 8 * 60, serverNow: now), .init(state: .open, next: .init(date: "2026-12-14", time: "09:00", opens: false)))
+        XCTAssertEqual(estimate(now, 9 * 60, serverNow: now), .init(state: .closed, next: .init(date: "2026-12-14", time: "11:00", opens: true)))
+        XCTAssertEqual(estimate(now, 15 * 60, serverNow: now), .init(state: .closed, next: nil))
+        XCTAssertEqual(estimate(now, 8 * 60, serverNow: now.addingTimeInterval(14_400)).state, .pending)
+        let adjusted = try XCTUnwrap(StrictContractDateParser.date(from: "2026-12-15"))
+        XCTAssertEqual(estimate(adjusted, 8 * 60, serverNow: now).state, .pending)
+        let holiday = try XCTUnwrap(StrictContractDateParser.date(from: "2027-01-01"))
+        XCTAssertEqual(estimate(holiday, 8 * 60, serverNow: now).state, .pending)
+        XCTAssertEqual(CampusServiceHours.minute("24:00"), 1440)
+        XCTAssertNil(CampusServiceHours.minute("24:01"))
+    }
+
+    func testForecastUsesOnlyMatchingFutureCampusDateAndDistinguishesTiesAndMissingEvidence() async throws {
+        let now = try XCTUnwrap(StrictContractDateParser.date(from: "2026-12-14"))
+        let query = try XCTUnwrap(RoomForecastQuery(campusID: "01", date: "2026-12-21", now: now))
+        XCTAssertNil(RoomForecastQuery(campusID: "01", date: "2026-12-14", now: now))
+        XCTAssertNil(RoomForecastQuery(campusID: "01", date: "2026-12-22", now: now))
+        XCTAssertNil(RoomForecastQuery(campusID: "anything", date: "2026-12-20", now: now))
+        let body = #"""
+        {"date":"2026-12-21","today":"2026-12-14","campus_name":"西土城","is_holiday":false,"observed_slots":[],
+         "sample_dates":["2026-12-14","2026-12-07"],"rooms":[{"building":"教2","room":"201","size":180,
+         "available_slots":[0],"unavailable_slots":[2],"predicted_slots":[0,1,2,3],
+         "sample_count_by_slot":[2,2,2,0,0,0,0,0,0,0,0,0,0,0],"free_count_by_slot":[2,1,0,0,0,0,0,0,0,0,0,0,0,0]}]}
+        """#
+        let client = CampusPublicDataClient(load: { request in
+            let url = try XCTUnwrap(request.url)
+            let parameters = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+            XCTAssertEqual(url.host, "where-to-study.cn")
+            XCTAssertEqual(url.path, "/api/classrooms/forecast")
+            XCTAssertEqual(parameters, [.init(name: "campus", value: "西土城"), .init(name: "date", value: "2026-12-21")])
+            XCTAssertFalse(request.httpShouldHandleCookies)
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            return Data(body.utf8)
+        })
+        let forecast = try await client.roomForecast(for: query)
+        let room = try XCTUnwrap(forecast.rooms.first)
+        XCTAssertEqual(forecast.matchingRooms(buildings: ["教2"], slots: [0]).map(\.id), [room.id])
+        XCTAssertTrue(forecast.matchingRooms(buildings: ["教3"], slots: [0]).isEmpty)
+        XCTAssertTrue(forecast.matchingRooms(buildings: ["教2"], slots: [0, 1]).isEmpty)
+        XCTAssertEqual([0, 1, 2, 3].map(room.state(at:)), [.free, .unknown, .occupied, .unknown])
+
+        let wrongCampus = CampusPublicDataClient(load: { _ in Data(body.replacingOccurrences(of: "西土城", with: "沙河").utf8) })
+        do {
+            _ = try await wrongCampus.roomForecast(for: query)
+            XCTFail("A forecast for the other campus must be rejected")
+        } catch let error as URLError { XCTAssertEqual(error.code, .cannotParseResponse) }
+
+        let emptyClient = CampusPublicDataClient(load: { _ in
+            Data(#"{"date":"2026-12-21","today":"2026-12-14","campus_name":"西土城","is_holiday":false,"observed_slots":[],"sample_dates":[],"rooms":[]}"#.utf8)
+        })
+        let empty = try await emptyClient.roomForecast(for: query)
+        XCTAssertTrue(empty.rooms.isEmpty)
+        XCTAssertTrue(empty.sampleDates.isEmpty)
+    }
+}

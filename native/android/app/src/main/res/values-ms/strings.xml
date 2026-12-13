@@ -7,7 +7,6 @@
     <string name="cellular_assist_description">"Jika permintaan Wi-Fi gagal, cuba data mudah alih; caj data mungkin dikenakan. Hanya permintaan baca sahaja yang selamat untuk diulang akan dicuba sekali lagi. Kata laluan log masuk tidak dihantar semula, dan trafik web QMplus tetap dikendalikan oleh sistem."</string>
     <string name="cellular_assist_save_failed">"Tetapan data mudah alih tidak dapat disimpan. Cuba lagi. Jika penutupan gagal, penggunaan data mudah alih sebagai sandaran tetap dihentikan sepanjang sesi ini."</string>
     <string name="cellular_assist_title">"Gunakan data mudah alih untuk meningkatkan pengambilan data"</string>
-    <string name="classroom_source_format">"Sumber data: API akademik langsung · %1$s"</string>
     <string name="course_assignments_not_loaded">"Tugasan kursus belum diambil; muat semula secara manual dalam paparan tugasan."</string>
     <string name="course_detail_assignments">"Tugasan disegerakkan"</string>
     <string name="course_detail_back">"Kembali"</string>

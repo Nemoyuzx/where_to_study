@@ -7,7 +7,6 @@
     <string name="cellular_assist_description">"Wi-Fiでのリクエストに失敗した場合、モバイルデータを試します。通信料が発生する場合があります。安全に再試行できる読み取り専用リクエストだけを1回再試行し、ログインパスワードは再送しません。QMplusのウェブ通信は引き続きシステムが管理します。"</string>
     <string name="cellular_assist_save_failed">"モバイルデータ設定を保存できません。再試行してください。無効化に失敗しても、このセッションではモバイルデータへの切り替えを停止します。"</string>
     <string name="cellular_assist_title">"モバイルデータで取得を補助"</string>
-    <string name="classroom_source_format">"データ提供元：モバイル教務リアルタイムAPI · %1$s"</string>
     <string name="course_assignments_not_loaded">"課題はまだ取得していません。課題検索から手動で更新できます。"</string>
     <string name="course_detail_assignments">"同期済みの課題"</string>
     <string name="course_detail_back">"戻る"</string>

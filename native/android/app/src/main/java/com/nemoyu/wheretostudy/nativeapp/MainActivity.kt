@@ -289,6 +289,7 @@ class MainActivity : Activity() {
             calendarDailyInfoRepository.loadImportantEvents()
             shuttleBusRepository.load()
         }
+        plannerPage?.let { if (!it.refreshAtDayChange()) it.refreshTodayClassroomsIfNeeded() }
         activitySession.reconcileNotifications()
     }
 
@@ -775,6 +776,7 @@ class MainActivity : Activity() {
                 scheduleRepository,
                 classroomRepository,
                 weatherRepository,
+                activitySession.publicQueries,
                 preferences,
                 currentLayoutSpec?.contentWidthDp ?: currentWindowWidthDp(),
                 currentLayoutSpec?.usesBottomNavigation == true,
@@ -804,6 +806,7 @@ class MainActivity : Activity() {
                         usesBottomNavigation = currentLayoutSpec?.usesBottomNavigation == true,
                         gradesRepository = academicGradesRepository,
                         scheduleRepository = scheduleRepository,
+                        campusPublicQueries = activitySession.publicQueries,
                     ).also { informationQueryPage = it }.build(),
                     FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -872,6 +875,7 @@ class MainActivity : Activity() {
                 scroll.sessionKey()?.let { activitySession.scrollAnchors[it] }?.let(scroll::restoreAnchor)
             }
             restoringUiState = false
+            plannerPage?.refreshTodayClassroomsIfNeeded()
         } }
     }
 
@@ -1550,6 +1554,17 @@ class MainActivity : Activity() {
 
     private fun refreshClassroomsAtStartup() {
         classroomRepository.refresh(force = false, onComplete = classroomCompletionCallback())
+    }
+
+    internal fun refreshPlannerClassroomsIfNeeded(day: String, showsToday: Boolean) {
+        if (day != ClassroomRepository.today()) return
+        val hasCredentials = credentialStore.cachedIdentity()?.let { it.account.isNotBlank() && it.hasPassword } == true
+        if (activitySession.plannerClassroomRefresh.claim(
+                day, showsToday, allowsAutomaticPageLoads() && privacyConsentStore.hasAcceptedCurrentPolicy,
+                DailyCourseNotificationRuntimeMode.isUiTesting, hasCredentials, classroomRepository.cache?.targetDate
+            )) {
+            classroomRepository.refresh(force = false, onComplete = classroomCompletionCallback())
+        }
     }
 
     private fun refreshScheduleAtStartup() {

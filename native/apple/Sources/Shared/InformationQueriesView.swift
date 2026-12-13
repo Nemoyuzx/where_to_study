@@ -3,6 +3,7 @@ import SwiftUI
 enum InformationQueryMode: String, QueryDestinationMode {
     case shuttle
     case importantEvents
+    case services
 
     var id: String { rawValue }
 
@@ -10,6 +11,7 @@ enum InformationQueryMode: String, QueryDestinationMode {
         switch self {
         case .shuttle: "bus"
         case .importantEvents: "calendar.badge.exclamationmark"
+        case .services: "clock"
         }
     }
 
@@ -17,6 +19,7 @@ enum InformationQueryMode: String, QueryDestinationMode {
         switch self {
         case .shuttle: "班车查询"
         case .importantEvents: "重要事件"
+        case .services: "服务时间"
         }
     }
 }
@@ -347,6 +350,8 @@ struct InformationQueriesView: View {
             shuttleContent
         case .importantEvents:
             importantEventsContent
+        case .services:
+            CampusServiceHoursView()
         }
     }
 

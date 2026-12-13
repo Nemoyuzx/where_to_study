@@ -1,8 +1,8 @@
 import { describe, it, expect } from '@ohos/hypium';
 import { CalendarCourseworkItem, CalendarCourseworkProjection, CalendarDeadlineMoments } from '../main/ets/view/calendar/CalendarCourseworkProjection';
 import { QMPlusActivity, QMPlusCourse, QMPlusSnapshot } from '../main/ets/net/QMPlusSnapshot';
-import { AssignmentDeadlineItem } from '../main/ets/net/CalendarDailyInfoClient';
-import { UCloudCourse } from '../main/ets/net/UCloudAssignmentClient';
+import { AssignmentDeadlineItem, AssignmentDeadlineResponseParser } from '../main/ets/net/CalendarDailyInfoClient';
+import { UCloudAssignmentClient, UCloudCourse } from '../main/ets/net/UCloudAssignmentClient';
 
 function deadline(id: string, value: string): CalendarCourseworkItem {
   return new CalendarCourseworkItem(id, 'Synthetic task', value, 'ucloud', 'course');
@@ -50,6 +50,29 @@ export default function calendarDeadlineMomentsTest() {
       expect(nextDay.length).assertEqual(2);
       expect(nextDay[0].deadline).assertEqual('2026-10-07 00:00');
       expect(nextDay[0].courseID).assertEqual('course');
+    });
+    it('query_uses_the_same_shanghai_day_as_the_timeline_and_rejects_invalid_clocks', 0, () => {
+      const body: string = '{"records":[' +
+        '{"id":"cross","title":"Cross midnight","endTime":"2026-10-05T18:00:00Z"},' +
+        '{"id":"local","title":"Local time","endTime":"2026-10-06 12:00:00"},' +
+        '{"id":"invalid","title":"Invalid date","endTime":"2026-02-30 25:69"}]}';
+      const items: AssignmentDeadlineItem[] = AssignmentDeadlineResponseParser.parse(body, '2026-10-06');
+      expect(items.map((item: AssignmentDeadlineItem): string => item.deadline).join(','))
+        .assertEqual('2026-10-06 02:00:00,2026-10-06 12:00:00');
+      expect(AssignmentDeadlineResponseParser.parse(body, '2026-10-05').length).assertEqual(0);
+      expect(CalendarDeadlineMoments.cloudOn('2026-10-06', items, []).length).assertEqual(2);
+    });
+    it('same_assignment_id_and_instant_survive_for_each_site_and_ambiguous_home_rows_do_not_merge_sites', 0, () => {
+      const catalog: AssignmentDeadlineItem[] = UCloudAssignmentClient.merge([
+        new AssignmentDeadlineItem('same', 'A work', 'A', '2026-10-06 02:00:00', '已提交', 'site-a'),
+        new AssignmentDeadlineItem('same', 'B work', 'B', '2026-10-05T18:00:00Z', '未提交', 'site-b'),
+        new AssignmentDeadlineItem('same', 'Homepage copy', null, '2026-10-06 02:00', null),
+        new AssignmentDeadlineItem('home-only', 'Extra work', 'C', '2026-10-06 06:00', null)
+      ]);
+      expect(catalog.map((item: AssignmentDeadlineItem): string => item.title).join(',')).assertEqual('A work,B work,Extra work');
+      expect(catalog[0].key() === catalog[1].key()).assertFalse();
+      const moments: CalendarCourseworkItem[] = CalendarDeadlineMoments.cloudOn('2026-10-06', catalog, []);
+      expect(CalendarDeadlineMoments.groups('2026-10-06', moments)[0].items.length).assertEqual(2);
     });
     it('bottom_adjacent_badges_merge_but_keep_both_actual_moment_anchors', 0, () => {
       const groups = CalendarDeadlineMoments.groups('2026-10-06', [

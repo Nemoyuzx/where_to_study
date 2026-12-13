@@ -59,6 +59,10 @@ internal object CredentialUpdateLogic {
     fun changesAccount(saved: Credentials?, resolved: Credentials): Boolean =
         saved?.account?.trim().orEmpty() != resolved.account
 
+    fun changesStoredFields(saved: Credentials?, resolved: Credentials): Boolean =
+        changesAccount(saved, resolved) || saved?.password.orEmpty() != resolved.password ||
+            saved?.teachingCloudPassword != resolved.teachingCloudPassword
+
     fun changesAssignmentCredentials(saved: Credentials?, resolved: Credentials): Boolean =
         changesAccount(saved, resolved) ||
             saved?.effectiveTeachingCloudPassword != resolved.effectiveTeachingCloudPassword ||

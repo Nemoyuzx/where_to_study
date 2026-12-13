@@ -29,6 +29,24 @@ pub enum QuerySection {
     Grades,
     Exams,
     Assignments,
+    ServiceHours,
+    Forecast,
+}
+
+impl QuerySection {
+    pub const ORDER: [Self; 7] = [
+        Self::Shuttle,
+        Self::Events,
+        Self::Grades,
+        Self::Exams,
+        Self::Assignments,
+        Self::ServiceHours,
+        Self::Forecast,
+    ];
+
+    pub fn is_campus(self) -> bool {
+        matches!(self, Self::ServiceHours | Self::Forecast)
+    }
 }
 
 pub struct App {
@@ -93,6 +111,7 @@ pub struct App {
     pub query_favorites_only: bool,
     pub query_event_cursor: usize,
     pub query_scroll: usize,
+    pub campus_queries: crate::campus_query::CampusQueries,
     request_sequence: u64,
     pending_schedule: Option<u64>,
     pending_classrooms: Option<u64>,
@@ -169,6 +188,7 @@ impl App {
             query_favorites_only: false,
             query_event_cursor: 0,
             query_scroll: 0,
+            campus_queries: Default::default(),
             request_sequence: 0,
             pending_schedule: None,
             pending_classrooms: None,
@@ -850,7 +870,11 @@ impl App {
         let item = self.selected_query_event().ok_or_else(|| {
             where_to_study_lib::error::ServiceError::new("当前没有可收藏的事件。")
         })?;
-        where_to_study_lib::public_queries::toggle_favorite_event(&mut self.favorite_events, &item)
+        let wanted = !self.is_favorite(&item);
+        let (favorites, _) =
+            where_to_study_lib::public_queries::try_set_favorite_event(&item, wanted)?;
+        self.favorite_events = favorites;
+        Ok(wanted)
     }
 }
 

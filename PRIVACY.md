@@ -8,9 +8,9 @@ Where To Study is an independent, unofficial client for viewing BUPT schedules, 
 
 ## 账户与教务请求 / Account and academic requests
 
-你输入的学号和密码保存在操作系统的受保护凭据存储中。应用会在你主动获取课表、空教室或课程作业时，按下述用途通过 HTTPS 使用这些凭据。课表和空教室请求会发送到 `jwglweixin.bupt.edu.cn`；保存有效凭据且开启“自动检测当前学期”后，应用还会在启动时自动刷新一次个人课表，用于校验学期号和第一周周一。当天空教室还可能在启动、回到前台，或平台允许的每日约 07:00 后台任务中自动刷新。项目维护者无法读取这些凭据，设置接口也不会返回已保存的密码。
+你输入的学号和密码保存在操作系统的受保护凭据存储中。应用会在你主动获取课表、当天教务空教室或课程作业时，按下述用途通过 HTTPS 使用这些凭据。课表和当天教务空教室请求会发送到 `jwglweixin.bupt.edu.cn`；保存有效凭据且开启“自动检测当前学期”后，应用还会在启动时自动刷新一次个人课表，用于校验学期号和第一周周一。当天空教室还可能在启动、回到前台，或平台允许的每日约 07:00 后台任务中自动刷新。项目维护者无法读取这些凭据，设置接口也不会返回已保存的密码。
 
-The account and password you enter are stored in the operating system's protected credential storage. The app uses them over HTTPS when you request schedules, empty classrooms, or assignments as described below. After valid credentials are saved and automatic term detection is enabled, the app also refreshes the personal schedule once at launch to verify the term identifier and first Monday. Schedule and classroom requests are sent to `jwglweixin.bupt.edu.cn`. The current day's classroom availability may additionally refresh at launch, on returning to the foreground, or around 07:00 where the platform permits background work. The maintainer cannot read these credentials, and settings APIs never return a saved password.
+The account and password you enter are stored in the operating system's protected credential storage. The app uses them over HTTPS when you request schedules, current-day academic classroom availability, or assignments as described below. After valid credentials are saved and automatic term detection is enabled, the app also refreshes the personal schedule once at launch to verify the term identifier and first Monday. Schedule and current-day academic classroom requests are sent to `jwglweixin.bupt.edu.cn`. The current day's classroom availability may additionally refresh at launch, on returning to the foreground, or around 07:00 where the platform permits background work. The maintainer cannot read these credentials, and settings APIs never return a saved password.
 
 ## 成绩与考试安排 / Grades and exam arrangements
 
@@ -47,6 +47,10 @@ The app may retrieve Chinese statutory holiday and transfer-workday data from th
 天气功能通过 UAPI 按所选校区对应的海淀或昌平行政区获取今日、明日天气，不读取 GPS 或精确位置。黄历功能通过 UAPI 获取基础农历信息，并可能通过 Timeless API 补充“宜/忌”。Contest DDL 的 GitHub Pages 主源提供学科竞赛、学术会议、期刊专题、夏令营、预推免和黑客松数据；客户端会与 `https://where-to-study.cn/contest-ddl/data/competitions.json` 镜像比较有效的 `generated_at`，镜像更新时使用镜像，两者都不可用时才访问原固定备用 API。校内竞赛通知由服务器脚本从学校内部网站的公开通知页提取整理，再由同域名下的固定 HTTPS API 提供。教学日历中的学科竞赛、学术会议、校内通知、夏令营和黑客松分别由对应开关控制；独立的“重要事件”查询页始终允许用户主动搜索这些公开数据，不包含课程作业或自定义日程。
 
 Weather uses UAPI to request today and tomorrow for the Haidian or Changping administrative district associated with the selected campus; it does not read GPS or precise location. Almanac data comes from UAPI, with optional `宜`/`忌` advice from the Timeless API. Contest DDL's GitHub Pages source provides public deadlines. Clients compare valid `generated_at` timestamps with the fixed mirror at `https://where-to-study.cn/contest-ddl/data/competitions.json`, use the mirror when newer, and use the existing backup API only when both static sources are unavailable. School competition notices are extracted and organized by a server-side script from public notice pages on the university's internal website, then exposed through a fixed HTTPS API on the same domain. Calendar display switches separately control competitions, conferences, school notices, summer camps, and hackathons. The user-opened Important Events query remains searchable independently and contains neither assignments nor custom-feed items.
+
+服务时间通过 `https://where-to-study.cn/api/dining-hours` 获取公开时段。其它日期空教室通过 `https://where-to-study.cn/api/classrooms/forecast` 查询，查询参数只有校区和日期。终端也可使用此接口查询当天。两项公开请求均不附带教务或 QMplus 凭据、个人课表或定位信息。个人空闲节次在本机计算。
+
+Service hours come from `https://where-to-study.cn/api/dining-hours`. Classroom forecasts use `https://where-to-study.cn/api/classrooms/forecast` with only the campus and date as query parameters. Terminal clients can also use this endpoint for today. Neither public request includes academic or QMplus credentials, your personal timetable or device location. Personal availability is calculated on your device.
 
 班车查询通过固定接口 `https://where-to-study.cn/api/shuttle-bus` 获取北京邮电大学后勤部公开通知及官方时刻表的结构化结果。客户端只发送无凭据 HTTPS `GET`，不上传学号、密码、课表、校区选择、GPS 或其他个人数据；服务端可能按其政策处理 IP 地址、请求时间等普通网络元数据。自动识别结果仅供参考，节假日、停运和临时调整以后勤部原文为准。
 
@@ -108,9 +112,9 @@ The app writes to the system calendar or schedules local course notifications, i
 
 ## 不收集的数据与第三方元数据 / Data not collected and third-party metadata
 
-本项目只运营用于整理公开班车与活动数据的固定接口，不提供用户账户、云端同步、广告、分析或行为跟踪服务，也不收集 GPS 位置、联系人、广告标识符、诊断或使用行为。北邮服务、QMplus、Microsoft、unpkg、UAPI、Timeless、GitHub Pages、Where To Study 固定公开接口和用户选择的自定义日程服务器可能依据各自政策处理 IP 地址、请求时间等普通网络元数据。你在 QMplus／Microsoft 官方网页登录页主动输入的信息由其官方服务按自身政策处理，并非提交给本项目服务器。
+本项目运营的固定公开接口提供班车、活动、服务时间与空教室预测数据，不提供用户账户、云端同步、广告、分析或行为跟踪服务，也不收集 GPS 位置、联系人、广告标识符、诊断或使用行为。北邮服务、QMplus、Microsoft、unpkg、UAPI、Timeless、GitHub Pages、Where To Study 固定公开接口和用户选择的自定义日程服务器可能依据各自政策处理 IP 地址、请求时间等普通网络元数据。你在 QMplus／Microsoft 官方网页登录页主动输入的信息由其官方服务按自身政策处理，并非提交给本项目服务器。
 
-The project operates only fixed endpoints that organize public shuttle and event data. It provides no user accounts, cloud synchronization, advertising, analytics, or behavioral tracking and does not collect GPS location, contacts, advertising identifiers, diagnostics, or usage behavior. BUPT services, QMplus, Microsoft, unpkg, UAPI, Timeless, GitHub Pages, the fixed public Where To Study endpoints, and a user-selected custom schedule server may process ordinary network metadata such as IP address and request time under their own policies. Information you enter on official QMplus/Microsoft sign-in pages is handled by those services under their own policies, not submitted to this project's server.
+The project operates fixed public endpoints for shuttles, events, service hours and classroom forecasts. It provides no user accounts, cloud synchronization, advertising, analytics, or behavioral tracking and does not collect GPS location, contacts, advertising identifiers, diagnostics, or usage behavior. BUPT services, QMplus, Microsoft, unpkg, UAPI, Timeless, GitHub Pages, the fixed public Where To Study endpoints, and a user-selected custom schedule server may process ordinary network metadata such as IP address and request time under their own policies. Information you enter on official QMplus/Microsoft sign-in pages is handled by those services under their own policies, not submitted to this project's server.
 
 ## 保留与删除 / Retention and deletion
 

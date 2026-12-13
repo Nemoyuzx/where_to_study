@@ -4,10 +4,11 @@ enum AssignmentQueryLogic {
     static func filtered(_ items: [AssignmentDeadlineItem], query: String, showsEnded: Bool, today: String) -> [AssignmentDeadlineItem] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return items.filter { item in
-            (showsEnded || String(item.deadline.prefix(10)) >= today)
-                && (needle.isEmpty || [item.title, item.courseName ?? "", item.status ?? "", item.deadline]
+            (showsEnded || item.deadlineDay >= today)
+                && (needle.isEmpty || [item.title, item.courseName ?? "", item.status ?? "", item.displayDeadline, item.deadline]
                     .contains { $0.localizedCaseInsensitiveContains(needle) })
-        }.sorted { ($0.deadline, $0.courseName ?? "", $0.title, $0.id) < ($1.deadline, $1.courseName ?? "", $1.title, $1.id) }
+        }.sorted { ($0.deadlineDate ?? .distantFuture, $0.courseName ?? "", $0.title, $0.id, $0.courseID ?? "")
+            < ($1.deadlineDate ?? .distantFuture, $1.courseName ?? "", $1.title, $1.id, $1.courseID ?? "") }
     }
 }
 
@@ -81,12 +82,12 @@ struct AssignmentQueryView: View {
                 if filtered.isEmpty {
                     Text(model.localized("暂无符合条件的课程作业")).foregroundStyle(theme.secondaryText)
                 }
-                ForEach(filtered) { item in
+                ForEach(filtered, id: \.teachingCloudDisplayID) { item in
                     Surface {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(item.title).font(.headline)
                             if let course = item.courseName { Text(course) }
-                            Label(item.deadline, systemImage: "calendar.badge.clock")
+                            Label(item.displayDeadline, systemImage: "calendar.badge.clock")
                             if let status = item.status { Text(model.localized(status)).font(.caption) }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)

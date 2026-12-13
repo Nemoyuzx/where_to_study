@@ -173,14 +173,14 @@ extension NewAssignmentNotice {
     }
     static func preview(_ items: [Self]) -> [Self] { Array(items.prefix(8)) }
     static func cloud(_ items: [AssignmentDeadlineItem]) -> [Self] {
-        items.map { .init(id: "\($0.courseID ?? ""):\($0.id)", title: $0.title, course: $0.courseName, deadline: $0.deadline) }
+        items.map { .init(id: "\($0.courseID ?? ""):\($0.id)", title: $0.title, course: $0.courseName, deadline: $0.displayDeadline) }
     }
     static func qmplus(_ snapshot: QMplusSnapshot) -> [Self] {
         let selection = QMplusCourseSelection(snapshot: snapshot, showsOtherTerms: false)
         return selection.activities.map { item in
             .init(id: "\(item.courseID):\(item.kind.rawValue):\(item.id)", title: item.title,
                   course: selection.courses.first { $0.id == item.courseID }?.name,
-                  deadline: item.dueAt ?? item.closesAt ?? item.cutoffAt)
+                  deadline: CourseListEvidence.qmplusShanghaiTime(item.dueAt ?? item.closesAt ?? item.cutoffAt))
         }
     }
 }

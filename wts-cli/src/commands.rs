@@ -320,7 +320,7 @@ fn ensure_assignment_credentials_current(
     Ok(())
 }
 
-fn print_json(value: &impl serde::Serialize) -> ServiceResult<()> {
+pub(crate) fn print_json(value: &impl serde::Serialize) -> ServiceResult<()> {
     println!(
         "{}",
         serde_json::to_string_pretty(value).map_err(|_| ServiceError::new("无法序列化输出。"))?
@@ -582,31 +582,38 @@ fn event_matches_identifier(
 }
 
 pub async fn events(options: EventsOptions) -> ServiceResult<()> {
-    use where_to_study_lib::public_queries::{ImportantEventFilter, ImportantEventSourceFilter};
+    use where_to_study_lib::public_queries::{
+        self, ImportantEventFilter, ImportantEventSourceFilter,
+    };
 
-    let mut favorites = where_to_study_lib::public_queries::load_favorite_events()?;
     let mut action = None;
-    if let Some(identifier) = options.unfavorite.as_deref() {
-        let Some(index) = favorites
-            .iter()
-            .position(|item| event_matches_identifier(item, identifier))
-        else {
-            return Err(ServiceError::new(format!(
-                "未找到收藏：{identifier}。请使用 events --favorites-only 查看 favorite_key。"
-            )));
-        };
-        favorites.remove(index);
-        where_to_study_lib::public_queries::save_favorite_events(&favorites)?;
+    let mut favorites = if let Some(identifier) = options.unfavorite.as_deref() {
+        let favorites = public_queries::remove_favorite_event(identifier)?;
         action = Some(format!("已取消收藏 {identifier}"));
-    }
+        favorites
+    } else {
+        public_queries::load_favorite_events()?
+    };
+    let local_only = options.unfavorite.is_some();
 
-    let remote = where_to_study_lib::public_queries::fetch_important_events().await;
+    let remote = if local_only {
+        Ok(None)
+    } else {
+        public_queries::fetch_important_events().await.map(Some)
+    };
     let (live, fetched_at, source, used_backup, remote_error) = match remote {
-        Ok(response) => (
+        Ok(Some(response)) => (
             response.items,
             Some(response.fetched_at),
             Some(response.source),
             response.used_backup,
+            None,
+        ),
+        Ok(None) => (
+            Vec::new(),
+            None,
+            Some("本地收藏快照".to_string()),
+            false,
             None,
         ),
         Err(error) if !favorites.is_empty() => (
@@ -639,22 +646,14 @@ pub async fn events(options: EventsOptions) -> ServiceResult<()> {
                 )))
             }
         };
-        if favorites.iter().any(|favorite| {
-            where_to_study_lib::public_queries::favorite_key(favorite)
-                == where_to_study_lib::public_queries::favorite_key(item)
-        }) {
-            action = Some(format!(
-                "已经收藏 {}",
-                where_to_study_lib::public_queries::favorite_key(item)
-            ));
+        let (updated, added) = public_queries::set_favorite_event(item, true)?;
+        favorites = updated;
+        let key = public_queries::favorite_key(item);
+        action = Some(if added {
+            format!("已收藏 {key}")
         } else {
-            favorites.push(item.clone());
-            where_to_study_lib::public_queries::save_favorite_events(&favorites)?;
-            action = Some(format!(
-                "已收藏 {}",
-                where_to_study_lib::public_queries::favorite_key(item)
-            ));
-        }
+            format!("已经收藏 {key}")
+        });
     }
 
     let source_filter = match options.source.as_str() {
@@ -841,7 +840,7 @@ fn courses_on_day(
         .collect()
 }
 
-fn parse_slot_filter(text: &str) -> ServiceResult<Vec<usize>> {
+pub(crate) fn parse_slot_filter(text: &str) -> ServiceResult<Vec<usize>> {
     let mut selected = Vec::new();
     for part in text.split(',') {
         let part = part.trim();

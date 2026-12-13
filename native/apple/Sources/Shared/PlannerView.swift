@@ -6,7 +6,77 @@ struct PlannerView: View {
     @EnvironmentObject private var dailyInfo: DailyInfoStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var isWeatherExpanded = false
+    @State private var referenceDate: Date
+    @StateObject private var dateSelection: CampusQueryDateSelection
+    @State private var forecastRevision = 0
+    @State private var forecastResponse: (key: ForecastLoadKey, snapshot: RoomForecastSnapshot?)?
+    @State private var forecastSlotSelection = Set(SlotMetadata.defaults.indices)
+    @State private var forecastBuildingSelection: Set<String>?
+    @State private var forecastUsesPersonalSchedule = true
+    @State private var forecastOnlyFree = true
+
+    private let client: CampusPublicDataClient
+    private let clock: @Sendable () -> Date
+
+    init(client: CampusPublicDataClient = .init(), dateSelection: CampusQueryDateSelection = .init(),
+         clock: @escaping @Sendable () -> Date = Date.init) {
+        self.client = client
+        self.clock = clock
+        _dateSelection = StateObject(wrappedValue: dateSelection)
+        _referenceDate = State(initialValue: clock())
+    }
+
+    private var queryDay: CampusQueryDay { dateSelection.day(around: referenceDate, through: 7) }
+    private var isForecast: Bool { queryDay.offset > 0 }
+    private var queryDate: Date { queryDay.date }
+    private var queryDateKey: String { queryDay.id }
+    private var todayRefreshDate: String? {
+        let day = queryDay
+        guard scenePhase == .active, day.offset == 0, model.shouldRefreshClassroomsAutomatically(on: day.id) else { return nil }
+        return day.id
+    }
+    private var forecastLoadKey: ForecastLoadKey {
+        let query = RoomForecastQuery(campusID: model.queryCampusID, date: queryDateKey, now: referenceDate)
+        return ForecastLoadKey(query: query, revision: forecastRevision, sampleMode: model.isSampleMode)
+    }
+    private var forecast: RoomForecastSnapshot? {
+        guard forecastResponse?.key == forecastLoadKey else { return nil }
+        return forecastResponse?.snapshot
+    }
+    private var forecastLoading: Bool { !model.isSampleMode && forecastResponse?.key != forecastLoadKey }
+    private var usesPersonalSchedule: Bool { isForecast ? forecastUsesPersonalSchedule : model.usePersonalSchedule }
+    private var busySlots: Set<Int> { isForecast ? model.personalBusySlots(on: queryDate) : model.personalBusySlots }
+    private var selectedSlots: Set<Int> {
+        guard isForecast else { return model.selectedSlots }
+        return usesPersonalSchedule ? forecastSlotSelection.subtracting(busySlots) : forecastSlotSelection
+    }
+    private var campusBuildings: [String] { isForecast ? forecast?.buildings ?? [] : model.campusBuildings }
+    private var selectedBuildings: Set<String> {
+        guard isForecast else { return model.selectedBuildings }
+        let available = Set(campusBuildings)
+        guard let forecastBuildingSelection else { return available }
+        let selected = forecastBuildingSelection.intersection(available)
+        return selected.isEmpty && !forecastBuildingSelection.isEmpty ? available : selected
+    }
+    private var matchingForecastRooms: [RoomForecastSnapshot.Room] {
+        forecast?.matchingRooms(buildings: selectedBuildings, slots: selectedSlots) ?? []
+    }
+    private var todayClassrooms: ClassroomsCache? {
+        guard let cache = model.classroomsCache, model.isSampleMode || cache.targetDate == queryDateKey else { return nil }
+        return cache
+    }
+    private var resultSourceKey: String? {
+        if isForecast {
+            guard let forecast, !forecast.isHoliday, !forecast.rooms.isEmpty, !forecast.sampleDates.isEmpty else { return nil }
+            return "推测"
+        }
+        guard let todayClassrooms else { return nil }
+        if model.isSampleMode { return "示例数据" }
+        return todayClassrooms.realtime ? "真实数据" : nil
+    }
+    private var queryCourses: [Course] { isForecast ? model.courses(on: queryDate) : model.todayCourses }
 
     private var slotColumns: [GridItem] {
         [GridItem(
@@ -43,7 +113,7 @@ struct PlannerView: View {
                     }
                 }
 
-                if model.weatherEnabled {
+                if model.weatherEnabled && !isForecast {
                     weatherSurface
                 }
 
@@ -110,6 +180,25 @@ struct PlannerView: View {
         }
         .background(theme.background)
         .accessibilityIdentifier("screen.planner")
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            repeat {
+                referenceDate = clock()
+                let midnight = Calendar.shanghai.startOfDay(for: referenceDate)
+                guard let tomorrow = Calendar.shanghai.date(byAdding: .day, value: 1, to: midnight) else { return }
+                do { try await Task.sleep(for: .seconds(tomorrow.timeIntervalSince(referenceDate))) } catch { return }
+            } while !Task.isCancelled
+        }
+        .onChange(of: model.queryCampusID) { _ in forecastBuildingSelection = nil }
+        .task(id: todayRefreshDate) { [date = todayRefreshDate] in
+            guard let date else { return }
+            await model.awaitInitialLocalData()
+            guard !Task.isCancelled, date == todayRefreshDate else { return }
+            model.refreshClassroomsIfNeeded()
+        }
+        .task(id: forecastLoadKey) { [key = forecastLoadKey] in
+            await loadForecast(for: key)
+        }
         .task(id: "\(model.queryCampusID)-\(model.weatherEnabled)") {
             guard model.weatherEnabled else { return }
             await dailyInfo.loadWeather(
@@ -120,11 +209,11 @@ struct PlannerView: View {
     }
 
     private func plannerTitle(compact: Bool) -> some View {
-        PageTitle(eyebrow: "Where To Study", title: "联动查询", compact: compact)
+        PageTitle(eyebrow: "Where To Study", title: model.localized("联动查询"), compact: compact)
     }
 
     private var todayLabel: some View {
-        Label(Self.todayLabel, systemImage: "clock")
+        Label(queryDateKey, systemImage: "clock")
             .font(.subheadline.monospacedDigit())
             .foregroundStyle(theme.secondaryText)
             .fixedSize()
@@ -293,6 +382,25 @@ struct PlannerView: View {
                 .background(ThemeSegmentedSurface())
                 .frame(maxWidth: .infinity)
 
+                Picker(model.localized("查询日期"), selection: Binding(get: { queryDateKey }, set: { dateSelection.date = $0 })) {
+                    ForEach(CampusQueryDay.options(around: referenceDate, through: 7)) { option in
+                        Text(option.label(language: model.appLanguage)).tag(option.id)
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("planner.query-date")
+
+                if isForecast {
+                    forecastQueryStatus
+                } else {
+                    liveQueryStatus
+                }
+            }
+        }
+    }
+
+    private var liveQueryStatus: some View {
+        Group {
                 Button {
                     AppHaptics.impact()
                     model.refreshClassrooms()
@@ -316,15 +424,36 @@ struct PlannerView: View {
                     Text(model.localized(model.classroomStatusMessage))
                         .font(.caption)
                         .foregroundStyle(theme.secondaryText)
-                } else if let cache = model.classroomsCache {
-                    Text(model.isSampleMode
-                        ? "数据源：内置示例数据 · \(cache.targetDate)"
-                        : "数据源：移动教务实时接口 · \(cache.targetDate)")
-                        .font(.caption)
-                        .foregroundStyle(theme.secondaryText)
                 }
+        }
+    }
+
+    private var forecastQueryStatus: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(model.localized("其它日期空教室")).font(.subheadline.weight(.semibold))
+            HStack {
+                Button { forecastRevision &+= 1 } label: {
+                    Label(model.localized("刷新"), systemImage: "arrow.clockwise")
+                }
+                .disabled(forecastLoading || model.isSampleMode)
+                Link(model.localized("查看官网"), destination: CampusPublicDataClient.classroomsPage)
             }
         }
+    }
+
+    private struct ForecastLoadKey: Equatable {
+        let query: RoomForecastQuery?
+        let revision: Int
+        let sampleMode: Bool
+    }
+
+    private func loadForecast(for key: ForecastLoadKey) async {
+        guard key == forecastLoadKey, !Task.isCancelled else { return }
+        forecastResponse = nil
+        guard let query = key.query, !key.sampleMode else { return }
+        let snapshot = try? await client.roomForecast(for: query)
+        guard !Task.isCancelled, key == forecastLoadKey else { return }
+        forecastResponse = (key, snapshot)
     }
 
     private var slotSurface: some View {
@@ -335,10 +464,11 @@ struct PlannerView: View {
                 Toggle(
                     "使用个人课表排除已有课程",
                     isOn: Binding(
-                        get: { model.usePersonalSchedule },
+                        get: { usesPersonalSchedule },
                         set: { enabled in
                             AppHaptics.selection()
-                            model.setUsePersonalSchedule(enabled)
+                            if isForecast { forecastUsesPersonalSchedule = enabled }
+                            else { model.setUsePersonalSchedule(enabled) }
                         }
                     )
                 )
@@ -348,12 +478,14 @@ struct PlannerView: View {
                 HStack(spacing: 8) {
                     Button("选中空闲") {
                         AppHaptics.impact()
-                        model.selectFreeSlots()
+                        if isForecast { forecastSlotSelection = Set(model.slots.indices) }
+                        else { model.selectFreeSlots() }
                     }
                         .buttonStyle(.bordered)
                     Button("清空") {
                         AppHaptics.impact()
-                        model.clearSelectedSlots()
+                        if isForecast { forecastSlotSelection.removeAll() }
+                        else { model.clearSelectedSlots() }
                     }
                         .buttonStyle(.bordered)
                 }
@@ -368,11 +500,13 @@ struct PlannerView: View {
     }
 
     private func slotButton(_ slot: SlotMetadata) -> some View {
-        let busy = model.usePersonalSchedule && model.personalBusySlots.contains(slot.index)
-        let selected = model.selectedSlots.contains(slot.index)
+        let busy = usesPersonalSchedule && busySlots.contains(slot.index)
+        let selected = selectedSlots.contains(slot.index)
         return Button {
             AppHaptics.selection()
-            model.toggleSlot(slot.index)
+            if isForecast {
+                if !forecastSlotSelection.insert(slot.index).inserted { forecastSlotSelection.remove(slot.index) }
+            } else { model.toggleSlot(slot.index) }
         } label: {
             VStack(spacing: 3) {
                 Text("第 \(slot.label) 节")
@@ -399,14 +533,14 @@ struct PlannerView: View {
     private var todayCoursesSurface: some View {
         Surface {
             VStack(alignment: .leading, spacing: 12) {
-                Label("当天课程", systemImage: "calendar")
+                Label(model.localized(isForecast ? "课程" : "当天课程"), systemImage: "calendar")
                     .font(.headline)
-                if model.todayCourses.isEmpty {
+                if queryCourses.isEmpty {
                     emptyMessage("暂无本地课程，请在设置中获取/刷新个人课表")
                 } else {
-                    ForEach(Array(model.todayCourses.enumerated()), id: \.element.id) { index, course in
+                    ForEach(Array(queryCourses.enumerated()), id: \.element.id) { index, course in
                         courseRow(course)
-                        if index < model.todayCourses.count - 1 { Divider() }
+                        if index < queryCourses.count - 1 { Divider() }
                     }
                 }
             }
@@ -429,23 +563,32 @@ struct PlannerView: View {
                 .fixedSize()
         }
         .padding(.vertical, 2)
-        .modifier(CourseManagementModifier(course: course, date: .now))
+        .modifier(CourseManagementModifier(course: course, date: queryDate))
     }
 
+    @ViewBuilder
     private var buildingsSurface: some View {
+        if !isForecast || !campusBuildings.isEmpty { buildingFilters }
+    }
+
+    private var buildingFilters: some View {
         Surface {
             VStack(alignment: .leading, spacing: 12) {
                 Label("教学楼", systemImage: "building.2")
                     .font(.headline)
-                if model.campusBuildings.isEmpty {
+                if campusBuildings.isEmpty {
                     emptyMessage("暂无教学楼，请先获取当天空教室")
                 } else {
                     LazyVGrid(columns: buildingColumns, spacing: 8) {
-                        ForEach(model.campusBuildings, id: \.self) { building in
-                            let selected = model.selectedBuildings.contains(building)
+                        ForEach(campusBuildings, id: \.self) { building in
+                            let selected = selectedBuildings.contains(building)
                             Button {
                                 AppHaptics.selection()
-                                model.toggleBuilding(building)
+                                if isForecast {
+                                    var selection = selectedBuildings
+                                    if !selection.insert(building).inserted { selection.remove(building) }
+                                    forecastBuildingSelection = selection
+                                } else { model.toggleBuilding(building) }
                             } label: {
                                 Label(building, systemImage: "mappin.and.ellipse")
                                     .font(.subheadline.bold())
@@ -471,9 +614,18 @@ struct PlannerView: View {
     private func resultsSurface(columnCount: Int) -> some View {
         Surface {
             VStack(alignment: .leading, spacing: 12) {
-                Label("空教室结果", systemImage: "checkmark.circle")
-                    .font(.headline)
-                if model.classroomsCache == nil {
+                HStack(alignment: .firstTextBaseline) {
+                    Label(model.localized("空教室结果"), systemImage: "checkmark.circle").font(.headline)
+                    Spacer(minLength: 8)
+                    if let source = resultSourceKey {
+                        Text(model.localized(source))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(source == "真实数据" ? theme.primary : theme.secondaryText)
+                    }
+                }
+                if isForecast {
+                    forecastResults
+                } else if todayClassrooms == nil {
                     emptyMessage("暂无本地空教室数据")
                 } else if model.selectedBuildings.isEmpty {
                     emptyMessage("请选择教学楼")
@@ -520,6 +672,51 @@ struct PlannerView: View {
         }
     }
 
+    @ViewBuilder
+    private var forecastResults: some View {
+        if forecastLoading {
+            ProgressView(model.localized("正在加载…")).controlSize(.small)
+        } else if model.isSampleMode {
+            emptyMessage("暂无预测数据")
+        } else if let forecast {
+            if forecast.isHoliday { emptyMessage("法定节假日不提供预测") }
+            else if forecast.rooms.isEmpty || forecast.sampleDates.isEmpty { emptyMessage("暂无预测数据") }
+            else if selectedBuildings.isEmpty { emptyMessage("请选择教学楼") }
+            else {
+                Toggle(model.localized("只看空闲"), isOn: $forecastOnlyFree)
+                let visibleRooms = forecastOnlyFree ? matchingForecastRooms : forecast.rooms
+                    .filter { selectedBuildings.contains($0.building) }.sorted { ($0.building, $0.room) < ($1.building, $1.room) }
+                if forecastOnlyFree && selectedSlots.isEmpty { emptyMessage("请选择节次") }
+                else if visibleRooms.isEmpty { emptyMessage("没有符合条件的教室") }
+                else {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(visibleRooms) { room in forecastRoomRow(room) }
+                    }
+                }
+            }
+        } else { emptyMessage("空教室预测暂不可用") }
+    }
+
+    private func forecastRoomRow(_ room: RoomForecastSnapshot.Room) -> some View {
+        DisclosureGroup {
+            ForecastRoomTimetable(room: room)
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(room.name).font(.headline)
+                    let free = Set(room.availableSlots.filter { room.state(at: $0) == .free })
+                    if !free.isEmpty {
+                        Text(slotRanges(forecastOnlyFree ? selectedSlots : free))
+                            .font(.caption.monospacedDigit()).foregroundStyle(theme.primary)
+                    }
+                }
+                Spacer(minLength: 8)
+                Text(room.size.map { "\($0) \(model.localized("座"))" } ?? model.localized("座位未知"))
+                    .font(.caption).foregroundStyle(theme.secondaryText)
+            }
+        }
+    }
+
     private func classroomRow(_ room: Classroom) -> some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
@@ -549,11 +746,11 @@ struct PlannerView: View {
 
     @ViewBuilder
     private var summaryItems: some View {
-        let freeSlots = model.usePersonalSchedule ? model.slots.count - model.personalBusySlots.count : model.slots.count
+        let freeSlots = usesPersonalSchedule ? model.slots.count - busySlots.count : model.slots.count
         let values = [
-            ("当天课程", model.todayCourses.count),
+            (isForecast ? "课程" : "当天课程", queryCourses.count),
             ("个人空闲节次", freeSlots),
-            ("匹配教室", model.matchingRooms.count)
+            ("匹配教室", isForecast ? matchingForecastRooms.count : (todayClassrooms == nil ? 0 : model.matchingRooms.count))
         ]
 
         if dynamicTypeSize.isAccessibilitySize {
@@ -608,8 +805,10 @@ struct PlannerView: View {
             .frame(maxWidth: .infinity, minHeight: 72)
     }
 
-    private var selectedRanges: String {
-        let slots = model.selectedSlots.sorted()
+    private var selectedRanges: String { slotRanges(selectedSlots) }
+
+    private func slotRanges(_ selection: Set<Int>) -> String {
+        let slots = selection.sorted()
         guard let first = slots.first else { return "未选择" }
         var ranges: [ClosedRange<Int>] = []
         var start = first
@@ -627,20 +826,30 @@ struct PlannerView: View {
         return ranges.map { range in
             let firstSlot = model.slots[range.lowerBound]
             let lastSlot = model.slots[range.upperBound]
-            let label = range.lowerBound == range.upperBound
-                ? "第 \(firstSlot.label) 节"
-                : "第 \(firstSlot.label)-\(lastSlot.label) 节"
+            let number = range.lowerBound == range.upperBound ? firstSlot.label : "\(firstSlot.label)-\(lastSlot.label)"
+            let label = model.localizedFormat("第 %@ 节", number)
             return "\(label) \(firstSlot.start)-\(lastSlot.end)"
         }.joined(separator: " / ")
     }
 
-    private static var todayLabel: String {
-        let formatter = DateFormatter()
-        formatter.calendar = .shanghai
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: .now)
+}
+
+struct ForecastRoomTimetable: View {
+    @EnvironmentObject private var model: AppModel
+    let room: RoomForecastSnapshot.Room
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(model.localized("教室全天安排")).font(.subheadline.bold())
+            ForEach(model.slots) { slot in
+                let state = room.state(at: slot.index)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(slot.label) · \(slot.start)–\(slot.end)")
+                    Spacer(minLength: 6)
+                    Text(model.localized(state == .free ? "空闲" : state == .occupied ? "占用" : "未知"))
+                }.font(.caption.monospacedDigit())
+            }
+        }.padding(.vertical, 8)
     }
 }
 

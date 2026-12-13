@@ -89,7 +89,7 @@ export struct AssignmentQueryView {
               }
             }.width('100%').padding(16).borderRadius(12).backgroundColor(AppTheme.surface())
               .alignItems(HorizontalAlign.Start)
-          }, (item: AssignmentDeadlineItem) => item.id + '|' + item.deadline)
+          }, (item: AssignmentDeadlineItem) => item.key())
           if (this.filtered().length > this.visibleCount) {
             Button(this.model.text('加载更多')).height(ControlMetrics.height).onClick(() => { this.visibleCount += 50; })
           }

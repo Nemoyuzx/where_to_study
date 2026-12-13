@@ -571,27 +571,46 @@ enum SJDScheduleParser {
 
     private static func weekNumbers(from raw: [String: Any]) -> [Int] {
         let details = SJDScheduleClient.string(raw["classWeekDetails"])
-        let explicit = integerMatches(in: details)
-        if !explicit.isEmpty { return Array(Set(explicit)).sorted() }
+        let compact = compactWeeks(details)
+        let explicitText = compact.hasPrefix("[") && compact.hasSuffix("]")
+            ? String(compact.dropFirst().dropLast()) : compact
+        let entries = weekSegments(explicitText)
+        let explicit = entries.compactMap { teachingWeek(String($0)) }
+        if !explicit.isEmpty && explicit.count == entries.count { return Set(explicit).sorted() }
 
-        let text = SJDScheduleClient.string(raw["classWeek"])
-            .replacingOccurrences(of: "周", with: "")
-            .replacingOccurrences(of: " ", with: "")
-        let odd = text.contains("单")
-        let even = text.contains("双")
-        var weeks: [Int] = []
-        for item in text.replacingOccurrences(of: "，", with: ",").split(separator: ",") {
-            let numbers = integerMatches(in: String(item))
-            if numbers.count >= 2 {
-                let lower = min(numbers[0], numbers[1])
-                let upper = max(numbers[0], numbers[1])
-                guard lower >= 1, upper <= 53 else { continue }
-                weeks.append(contentsOf: lower...upper)
-            } else if let number = numbers.first, (1...53).contains(number) {
-                weeks.append(number)
-            }
+        let weeks = expandWeekRanges(SJDScheduleClient.string(raw["classWeek"]))
+        return weeks.isEmpty ? expandWeekRanges(details) : weeks
+    }
+
+    private static func compactWeeks(_ value: String) -> String {
+        value.filter { !$0.isWhitespace && $0 != "周" && $0 != "第" }
+    }
+
+    private static func weekSegments(_ value: String) -> [Substring] {
+        value.split { $0 == "," || $0 == "，" || $0 == "、" }
+    }
+
+    private static func teachingWeek(_ value: String) -> Int? {
+        guard let week = Int(value), (1...53).contains(week) else { return nil }
+        return week
+    }
+
+    private static func expandWeekRanges(_ value: String) -> [Int] {
+        let normalized = compactWeeks(value)
+            .replacingOccurrences(of: "[－—–]", with: "-", options: .regularExpression)
+            .replacingOccurrences(of: "（", with: "(").replacingOccurrences(of: "）", with: ")")
+            .replacingOccurrences(of: "【", with: "[").replacingOccurrences(of: "】", with: "]")
+        var weeks = Set<Int>()
+        for segment in weekSegments(normalized) {
+            let item = segment.replacingOccurrences(of: #"\(([单双])\)|\[([单双])\]"#, with: "$1$2", options: .regularExpression)
+                .replacingOccurrences(of: #"\[[^\]]*\]|\([^)]*\)"#, with: "", options: .regularExpression)
+            let odd = item.contains("单"), even = item.contains("双")
+            let limits = item.filter { $0 != "单" && $0 != "双" }.split(separator: "-", omittingEmptySubsequences: false)
+            guard !(odd && even), limits.count <= 2, let first = limits.first, let last = limits.last,
+                  let start = teachingWeek(String(first)), let end = teachingWeek(String(last)), start <= end else { continue }
+            weeks.formUnion((start...end).filter { (!odd || !$0.isMultiple(of: 2)) && (!even || $0.isMultiple(of: 2)) })
         }
-        return Array(Set(weeks)).filter { (!odd || $0.isMultiple(of: 2) == false) && (!even || $0.isMultiple(of: 2)) }.sorted()
+        return weeks.sorted()
     }
 
     private static func slots(from raw: [String: Any]) -> (Int, Int)? {

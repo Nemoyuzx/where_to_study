@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   BusFront,
   CalendarClock,
+  Clock3,
   ChevronDown,
   ExternalLink,
   Loader2,
@@ -17,6 +18,7 @@ import { calendarDeadlineVisualKind, shanghaiDateString } from './planner-domain
 import { uiDateLocale } from './ui-languages.js'
 import { uiText } from './ui-text.js'
 import AnimatedDisclosure from './AnimatedDisclosure.jsx'
+import {ServiceHours} from './CampusQueries.jsx'
 import {
   buildShuttleDayView,
   buildShuttleTimetable,
@@ -299,9 +301,12 @@ export default function QueryHub({
         <button type="button" role="tab" aria-selected={tab === 'events'} className={tab === 'events' ? 'active' : ''} onClick={() => setTab('events')}>
           <CalendarClock size={17} />{t('重要事件')}
         </button>
+        <button type="button" role="tab" aria-selected={tab === 'services'} aria-controls="campus-service-hours" className={tab === 'services' ? 'active' : ''} onClick={() => setTab('services')}>
+          <Clock3 size={17} />{t('服务时间')}
+        </button>
       </div>
 
-      {tab === 'shuttle' ? (
+      {tab === 'services' ? <ServiceHours {...{command, now, today, language, t}}/> : tab === 'shuttle' ? (
         <div className="query-shuttle" role="tabpanel">
           <header className="query-section-header">
             <div><span>{t('今日校区班车')}</span><h2>{t('西土城 ↔ 沙河')}</h2></div>

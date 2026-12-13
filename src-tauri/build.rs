@@ -13,6 +13,8 @@ fn main() {
         "set_qmplus_autofill",
         "clear_qmplus_login",
         "get_metadata",
+        "get_campus_service_hours",
+        "get_classroom_forecast",
         "load_saved_settings",
         "save_saved_settings",
         "clear_local_data",

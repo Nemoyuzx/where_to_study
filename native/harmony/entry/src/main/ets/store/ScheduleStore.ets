@@ -74,12 +74,7 @@ export class FileScheduleStore implements ScheduleStoring {
     if (StrictDates.parseDateString(snapshot.termStartDate) === null) {
       throw new Error('本地课表的第一周周一日期格式不正确。');
     }
-    return new ScheduleSnapshot(
-      snapshot.termID,
-      snapshot.termStartDate,
-      snapshot.fetchedAt,
-      snapshot.courses, snapshot.examSchedule
-    );
+    return snapshot;
   }
 
   async save(schedule: ScheduleSnapshot): Promise<void> {

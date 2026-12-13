@@ -4,6 +4,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime};
+use chrono_tz::Asia::Shanghai;
 use regex::Regex;
 use reqwest::header::{
     HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE, COOKIE, LOCATION, REFERER,
@@ -475,18 +476,23 @@ fn text(value: Option<&Value>) -> String {
 
 pub(crate) fn normalized_deadline(value: &str) -> Option<(NaiveDate, String)> {
     let trimmed = value.trim();
-    if let Ok(timestamp) = DateTime::parse_from_rfc3339(trimmed) {
-        return Some((timestamp.date_naive(), timestamp.to_rfc3339()));
-    }
-    for format in ["%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"] {
-        if let Ok(timestamp) = NaiveDateTime::parse_from_str(trimmed, format) {
-            return Some((
-                timestamp.date(),
-                timestamp.format("%Y-%m-%d %H:%M:%S").to_string(),
-            ));
-        }
-    }
-    None
+    let timestamp = DateTime::parse_from_rfc3339(trimmed)
+        .map(|timestamp| timestamp.with_timezone(&Shanghai).naive_local())
+        .ok()
+        .or_else(|| {
+            [
+                "%Y-%m-%d %H:%M:%S%.f",
+                "%Y-%m-%d %H:%M",
+                "%Y-%m-%dT%H:%M:%S%.f",
+                "%Y-%m-%dT%H:%M",
+            ]
+            .into_iter()
+            .find_map(|format| NaiveDateTime::parse_from_str(trimmed, format).ok())
+        })?;
+    Some((
+        timestamp.date(),
+        timestamp.format("%Y-%m-%d %H:%M:%S%.f").to_string(),
+    ))
 }
 
 fn assignment_status(raw: &Value) -> Option<String> {
@@ -612,13 +618,11 @@ pub fn parse_assignment_deadlines(
     payload: &Value,
     requested_date: NaiveDate,
 ) -> Vec<AssignmentDeadlineItem> {
-    let requested = requested_date.to_string();
-    let mut items: Vec<_> = parse_all_assignment_deadlines(payload, None)
-        .into_iter()
-        .filter(|item| item.deadline.get(..10) == Some(requested.as_str()))
-        .collect();
-    sort_items(&mut items);
-    items
+    assignment_items_in_range(
+        parse_all_assignment_deadlines(payload, None),
+        requested_date,
+        requested_date,
+    )
 }
 
 fn sort_items(items: &mut [AssignmentDeadlineItem]) {
@@ -639,11 +643,10 @@ fn assignment_items_in_range(
 ) -> Vec<AssignmentDeadlineItem> {
     let mut items: Vec<_> = all_items
         .into_iter()
-        .filter(|item| {
-            item.deadline
-                .get(..10)
-                .and_then(|value| NaiveDate::parse_from_str(value, "%Y-%m-%d").ok())
-                .is_some_and(|date| date >= start && date <= end)
+        .filter_map(|mut item| {
+            let (date, deadline) = normalized_deadline(&item.deadline)?;
+            item.deadline = deadline;
+            (date >= start && date <= end).then_some(item)
         })
         .collect();
     sort_items(&mut items);
@@ -1059,25 +1062,37 @@ fn validate_course_collection(payload: &Value) -> ServiceResult<()> {
     }
 }
 
-fn merge_items(items: Vec<AssignmentDeadlineItem>) -> Vec<AssignmentDeadlineItem> {
-    let mut merged = BTreeMap::<String, AssignmentDeadlineItem>::new();
+pub(crate) fn merge_items(items: Vec<AssignmentDeadlineItem>) -> Vec<AssignmentDeadlineItem> {
+    let mut groups = BTreeMap::<_, BTreeMap<_, AssignmentDeadlineItem>>::new();
     for item in items.into_iter().take(MAX_ASSIGNMENTS) {
-        let key = format!("{}\u{1f}{}", item.id, item.deadline);
-        match merged.get_mut(&key) {
+        let courses = groups
+            .entry((item.id.clone(), item.deadline.clone()))
+            .or_default();
+        let key = item.course_id.clone();
+        match courses.get_mut(&key) {
             Some(existing) => {
                 if existing.course_name.is_none() {
                     existing.course_name = item.course_name;
                 }
-                if existing.course_id.is_none() {
-                    existing.course_id = item.course_id;
-                }
             }
             None => {
-                merged.insert(key, item);
+                courses.insert(key, item);
             }
         }
     }
-    let mut result: Vec<_> = merged.into_values().collect();
+    let mut result = Vec::new();
+    for mut courses in groups.into_values() {
+        if courses.len() == 2 {
+            if let Some(unknown) = courses.remove(&None) {
+                if let Some(known) = courses.values_mut().next() {
+                    if known.course_name.is_none() {
+                        known.course_name = unknown.course_name;
+                    }
+                }
+            }
+        }
+        result.extend(courses.into_values());
+    }
     sort_items(&mut result);
     result
 }
@@ -1242,14 +1257,10 @@ pub async fn fetch_assignments(
     let date = parse_date(payload.date.trim())?;
     let all_items =
         fetch_assignment_list(account, password, account_scope, request_revision, false).await?;
-    let requested = date.to_string();
-    let items = all_items
-        .into_iter()
-        .filter(|item| item.deadline.get(..10) == Some(requested.as_str()))
-        .collect();
+    let items = assignment_items_in_range(all_items, date, date);
     ASSIGNMENT_CACHE.ensure_revision(request_revision)?;
     Ok(AssignmentsResponse {
-        date: requested,
+        date: date.to_string(),
         source: SOURCE_URL.to_string(),
         items,
         unavailable_reason: None,
@@ -1320,6 +1331,53 @@ mod tests {
         let merged = merge_items(vec![old, items[0].clone()]);
         assert_eq!(merged.len(), 1);
         assert_eq!(merged[0].course_id.as_deref(), Some("course-a"));
+    }
+
+    #[test]
+    fn assignment_identity_keeps_reused_ids_and_only_folds_unique_homepage_matches() {
+        let payload = json!({"records":[
+            {"id":"shared","siteId":"class-a","title":"A","endTime":"2026-10-05T18:00:00Z"},
+            {"id":"shared","siteId":"class-b","title":"B","endTime":"2026-10-06 02:00:00"},
+            {"id":"shared","title":"Homepage","endTime":"2026-10-06T02:00:00+08:00"}
+        ]});
+        let mut items = parse_all_assignment_deadlines(&payload, None);
+        let merged = merge_items(items.clone());
+        assert_eq!(merged.len(), 3);
+        assert!(merged
+            .iter()
+            .any(|item| item.course_id.as_deref() == Some("class-a")));
+        assert!(merged
+            .iter()
+            .any(|item| item.course_id.as_deref() == Some("class-b")));
+        assert!(merged.iter().any(|item| item.course_id.is_none()));
+        items.remove(1);
+        let unique = merge_items(items);
+        assert_eq!(unique.len(), 1);
+        assert_eq!(unique[0].course_id.as_deref(), Some("class-a"));
+        assert_eq!(unique[0].deadline, "2026-10-06 02:00:00");
+    }
+
+    #[test]
+    fn list_and_calendar_assign_absolute_and_local_deadlines_to_the_shanghai_date() {
+        let payload = json!({"records":[
+            {"id":"midnight","title":"A","endTime":"2026-10-05T18:00:00Z"},
+            {"id":"noon","title":"B","endTime":"2026-10-06 12:00:00"},
+            {"id":"other","title":"C","endTime":"2026-10-06T00:15:00+09:00"}
+        ]});
+        let date = NaiveDate::from_ymd_opt(2026, 10, 6).unwrap();
+        let listed = parse_assignment_deadlines(&payload, date);
+        assert_eq!(
+            listed
+                .iter()
+                .map(|item| item.deadline.as_str())
+                .collect::<Vec<_>>(),
+            ["2026-10-06 02:00:00", "2026-10-06 12:00:00"]
+        );
+        let calendar =
+            assignment_items_in_range(parse_all_assignment_deadlines(&payload, None), date, date);
+        assert_eq!(listed, calendar);
+        let previous = parse_assignment_deadlines(&payload, date.pred_opt().unwrap());
+        assert_eq!(previous[0].deadline, "2026-10-05 23:15:00");
     }
 
     use super::*;

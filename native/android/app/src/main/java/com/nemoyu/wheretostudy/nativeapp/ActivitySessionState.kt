@@ -26,6 +26,8 @@ internal class ActivitySessionState(context: Context) {
     val weather by weatherDelegate
     private val shuttlesDelegate = lazy { ShuttleBusRepository() }
     val shuttles by shuttlesDelegate
+    private val publicQueriesDelegate = lazy { CampusPublicQueryRepository() }
+    val publicQueries by publicQueriesDelegate
     private val gradesDelegate = lazy { AcademicGradesRepository(credentials::load, credentialIdentity = credentials::cachedIdentity) }
     val grades by gradesDelegate
     private val dailyInfoDelegate = lazy { CalendarDailyInfoRepository(assignmentClient = UCloudAssignmentClient(credentials,
@@ -42,6 +44,7 @@ internal class ActivitySessionState(context: Context) {
     val holidays by holidayDelegate
     val uiOwner = CurrentActivityOwner()
     val planner = PlannerQueryState(preferences.campusID)
+    val plannerClassroomRefresh = PlannerClassroomRefreshGate(ClassroomRepository.today())
     var calendar: TeachingCalendarSessionState? = null
     var query: InformationQuerySessionState? = null
     var courses: InformationQuerySessionState? = null
@@ -108,6 +111,7 @@ internal class ActivitySessionState(context: Context) {
         if (classroomsDelegate.isInitialized()) classrooms.close()
         if (weatherDelegate.isInitialized()) weather.close()
         if (shuttlesDelegate.isInitialized()) shuttles.close()
+        if (publicQueriesDelegate.isInitialized()) publicQueries.close()
         if (gradesDelegate.isInitialized()) grades.close()
         if (dailyInfoDelegate.isInitialized()) dailyInfo.close()
         if (holidayDelegate.isInitialized()) holidays.close()

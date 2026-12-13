@@ -234,3 +234,32 @@ test('cached native restore, partial and malformed metadata cannot alert or dist
   owner.acceptNewAssignments('ucloud',{...snapshot('invalid'),fetched_at:'unknown',new_assignment_ids:['task-invalid']})
   assert.equal(owner.state.newAssignmentCount,1);assert.deepEqual([...owner.notified],before)
 })
+
+test('class-scoped notices keep equal task IDs separate and reject ambiguous legacy IDs',()=>{
+  const assignments=['A','B'].map(course_id=>({course_id,id:'same',deadline:'2026-10-05 10:00'}))
+  const value={courses:[{id:'A'},{id:'B'}],assignments,fetched_at:'2026-10-05T01:00:00Z'}
+  const ids=assignments.map(item=>JSON.stringify([item.course_id,item.id]))
+  const publish=(owner,ids,rows=assignments)=>owner.acceptNewAssignments('ucloud',
+    {...value,assignments:rows,new_assignment_ids:ids})
+  const {owner}=fixture({nativeNotices:true})
+  publish(owner,ids)
+  publish(owner,ids)
+  assert.deepEqual(owner.state.newAssignments.map(item=>item.course_id),['A','B'])
+  const legacy=fixture({nativeNotices:true}).owner
+  publish(legacy,['same'])
+  assert.equal(legacy.state.newAssignmentCount,0)
+  const unique=fixture({nativeNotices:true}).owner
+  publish(unique,['same'],assignments.slice(0,1))
+  assert.equal(unique.state.newAssignmentCount,1)
+})
+
+test('a legacy browser record migrates once without suppressing a later class with the same task ID',()=>{
+  const {owner}=fixture()
+  owner.browserSeen.observe('ucloud',String(owner.cloudKey),owner.term,['same'])
+  const publish=classes=>owner.acceptNewAssignments('ucloud',{courses:classes.map(id=>({id})),
+    assignments:classes.map(course_id=>({course_id,id:'same'}))})
+  publish(['A'])
+  assert.equal(owner.state.newAssignmentCount,0)
+  publish(['A','B'])
+  assert.deepEqual(owner.state.newAssignments.map(item=>item.course_id),['B'])
+})

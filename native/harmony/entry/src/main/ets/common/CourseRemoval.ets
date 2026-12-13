@@ -111,6 +111,6 @@ export class CourseRemovalLogic {
         course.sectionText, course.timeRange, course.sourceCourseID));
     }
     return new ScheduleSnapshot(schedule.termID, schedule.termStartDate, schedule.fetchedAt, courses,
-      schedule.examSchedule);
+      schedule.examSchedule, schedule.accountKey);
   }
 }

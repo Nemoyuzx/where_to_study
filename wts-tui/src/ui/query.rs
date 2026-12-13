@@ -22,15 +22,8 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
         ])
         .split(area);
 
-    let selected = match app.query_section {
-        QuerySection::Shuttle => 0,
-        QuerySection::Events => 1,
-        QuerySection::Grades => 2,
-        QuerySection::Exams => 3,
-        QuerySection::Assignments => 4,
-    };
-    let labels = if area.width < 64 {
-        ["班车", "事件", "成绩", "考试", "作业"]
+    let labels = if area.width < 100 {
+        ["班车", "事件", "成绩", "考试", "作业", "服务", "教室"]
     } else {
         [
             "班车查询",
@@ -38,21 +31,34 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
             "成绩查询",
             "考试查询",
             "课程作业",
+            "服务时间",
+            "空教室查询",
         ]
     };
     let tabs = Tabs::new(labels)
-        .select(selected)
+        .select(app.query_section as usize)
         .highlight_style(theme.primary_selected().add_modifier(Modifier::BOLD))
         .divider("  ")
         .block(theme.control_block().borders(Borders::ALL).title("查询"));
     frame.render_widget(tabs, chunks[0]);
 
+    if app.query_section.is_campus() {
+        let content = Rect::new(
+            area.x,
+            area.y + chunks[0].height,
+            area.width,
+            area.height.saturating_sub(chunks[0].height),
+        );
+        super::campus::draw(frame, content, app, theme);
+        return;
+    }
     match app.query_section {
         QuerySection::Shuttle => draw_shuttle(frame, &chunks, app, theme),
         QuerySection::Events => draw_events(frame, &chunks, app, theme),
         QuerySection::Grades => draw_grades(frame, &chunks, app, theme),
         QuerySection::Exams => draw_exams(frame, &chunks, app, theme),
         QuerySection::Assignments => draw_assignments(frame, &chunks, app, theme),
+        QuerySection::ServiceHours | QuerySection::Forecast => {}
     }
 }
 
@@ -732,5 +738,117 @@ mod tests {
         assert!(text.contains("时间待定"));
         assert!(text.contains("10:07–11:43"));
         assert!(text.contains("2026-2027-1"));
+    }
+
+    #[test]
+    fn campus_queries_render_reference_hours_period_sources_and_empty_states() {
+        use where_to_study_lib::campus_info::{
+            CampusServiceHours, ClassroomForecast, ForecastRoom, ServiceEntry, ServicePeriod,
+            ServiceSource, ServiceState, ServiceStatus,
+        };
+        let mut app = App::new(false);
+        app.query_section = QuerySection::ServiceHours;
+        app.campus_queries.service.result = Some(CampusServiceHours {
+            campus: "西土城".into(),
+            today: "2026-12-14".into(),
+            date: "2026-12-14".into(),
+            time: "12:30".into(),
+            server_time: String::new(),
+            checked_at: "2026-12-14T03:00:00Z".into(),
+            published: String::new(),
+            source: String::new(),
+            model: String::new(),
+            notices_url: String::new(),
+            calendar_url: String::new(),
+            image_url: String::new(),
+            declared: 1,
+            count_matches: true,
+            warning: None,
+            notices: Vec::new(),
+            entries: vec![ServiceEntry {
+                category: "食堂".into(),
+                group: "测试食堂".into(),
+                place: "测试食堂".into(),
+                room: "测试餐厅".into(),
+                location: None,
+                aliases: None,
+                periods: vec![ServicePeriod {
+                    start: "11:00".into(),
+                    end: "13:00".into(),
+                    meal: Some("午餐".into()),
+                }],
+                hours: Vec::new(),
+                weekdays_only: false,
+                reference: false,
+                self_service: false,
+                source: ServiceSource {
+                    label: "测试来源".into(),
+                    url: None,
+                },
+                note: None,
+                status: ServiceStatus {
+                    state: ServiceState::Open,
+                    label: "供餐中".into(),
+                    next: None,
+                },
+            }],
+        });
+        let text = rendered_text_at_size(&mut app, 60, 24);
+        assert!(text.contains("仅供参考"));
+        assert!(text.contains("测试餐厅"));
+        assert!(text.contains("11:00–13:00"));
+        app.campus_queries.service.search = "不可匹配".into();
+        assert!(rendered_text(&mut app).contains("暂无符合条件"));
+
+        app.query_section = QuerySection::Forecast;
+        let mut samples = [0; 14];
+        samples[2] = 2;
+        app.campus_queries.forecast.result = Some(ClassroomForecast {
+            today: "2026-12-14".into(),
+            date: "2026-12-14".into(),
+            campus_name: "西土城".into(),
+            is_holiday: false,
+            observed_at: Some("2026-12-14T08:36:41+08:00".into()),
+            observed_slots: vec![0],
+            sample_dates: vec!["2026-12-01".into(), "2026-12-08".into()],
+            lookback_weeks: 8,
+            rooms: vec![ForecastRoom {
+                building: "教1".into(),
+                room: "测试101".into(),
+                size: Some(60),
+                available_slots: vec![0, 2],
+                unavailable_slots: Vec::new(),
+                predicted_slots: (1..14).collect(),
+                sample_count_by_slot: samples,
+                free_count_by_slot: samples,
+            }],
+        });
+        let text = rendered_text_at_size(&mut app, 60, 24);
+        assert!(text.contains("测试101"));
+        assert!(text.contains("第1节08:00–08:45（真实数据）"));
+        assert!(text.contains("第3节09:50–10:35（推测）"));
+        for hidden in ["08:36:41", "2026-12-08", "2/2", "历史样本", "平票"] {
+            assert!(!text.contains(hidden), "{hidden}");
+        }
+        app.campus_queries.slot = Some(3);
+        let text = rendered_text(&mut app);
+        assert!(text.contains("状态未知"));
+        assert!(text.contains("暂无可确认空闲的教室"));
+        let room = &mut app.campus_queries.forecast.result.as_mut().unwrap().rooms[0];
+        room.sample_count_by_slot[3] = 2;
+        room.free_count_by_slot[3] = 1;
+        let text = rendered_text(&mut app);
+        assert!(text.contains("状态未知"));
+        assert!(!text.contains("平票"));
+        let room = &mut app.campus_queries.forecast.result.as_mut().unwrap().rooms[0];
+        room.free_count_by_slot[3] = 0;
+        room.unavailable_slots.push(3);
+        assert!(rendered_text(&mut app).contains("暂无符合筛选条件"));
+        let forecast = app.campus_queries.forecast.result.as_mut().unwrap();
+        forecast.rooms.clear();
+        forecast.sample_dates.clear();
+        let text = rendered_text(&mut app);
+        assert!(!text.contains("状态未知"));
+        assert!(text.contains("暂无教室数据"));
     }
 }

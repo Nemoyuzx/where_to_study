@@ -199,6 +199,17 @@ export class StrictDates {
     return localEpochDay * 86400000 + localMs - offsetMinutes * 60000;
   }
 
+  static normalizeAssignmentDeadline(value: string): string | null {
+    const match: RegExpMatchArray | null = value.match(
+      /^(\d{4}-\d{2}-\d{2})[ T]((?:[01]\d|2[0-3]):[0-5]\d)(?::([0-5]\d)(\.\d{1,3})?)?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/);
+    if (match === null || StrictDates.parseDateString(match[1]) === null) { return null; }
+    const timestamp: number | null = StrictDates.parseFetchedAt(
+      match[1] + 'T' + match[2] + ':' + (match[3] ?? '00') + (match[5] ?? '+08:00'));
+    if (timestamp === null) { return null; }
+    const fraction: string = (match[4] ?? '').replace(/0+$/, '').replace(/^\.$/, '');
+    return StrictDates.formatFetchedAt(timestamp).substring(0, 19).replace('T', ' ') + fraction;
+  }
+
   private static numberIn(value: string, start: number, length: number): number {
     let result: number = 0;
     for (let i = start; i < start + length; i++) {

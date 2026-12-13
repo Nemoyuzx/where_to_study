@@ -219,7 +219,7 @@ class DailyClassroomRefreshJobService : JobService() {
         )
         activeParameters = params
         repository = activeRepository
-        activeRepository.refresh(force = true) { result ->
+        activeRepository.refresh(force = false) { result ->
             if (activeParameters !== params) return@refresh
             activeParameters = null
             repository = null

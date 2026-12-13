@@ -95,6 +95,18 @@ class CourseReminderPlanningTest {
         assertTrue(CourseReminderPlanning.nextBatch(drafts, at(15, 0, 0), emptySet()).isEmpty())
     }
 
+    @Test fun foregroundReconciliationRecoversOnlyRegisteredAndStillDeliverableBatch() {
+        val drafts = plan(offsets = listOf(10, 5))
+        val first = drafts.first()
+        val keys = setOf(first.key)
+        val openWindow = at(7, 7, 53)
+        assertTrue(CourseReminderPlanning.registeredDue(drafts, true, keys, first.fireAtMillis, openWindow, emptySet()))
+        assertFalse(CourseReminderPlanning.registeredDue(drafts, false, keys, first.fireAtMillis, openWindow, emptySet()))
+        assertFalse(CourseReminderPlanning.registeredDue(drafts, true, emptySet(), first.fireAtMillis, openWindow, emptySet()))
+        assertFalse(CourseReminderPlanning.registeredDue(drafts, true, keys, first.fireAtMillis, openWindow, keys))
+        assertFalse(CourseReminderPlanning.registeredDue(drafts, true, keys, first.fireAtMillis, at(7, 7, 55), emptySet()))
+    }
+
     @Test fun delayedEarlierOffsetExpiresWhenTheNextOffsetArrivesAndNothingDeliversAfterStart() {
         val drafts = plan(offsets = listOf(10, 5))
         val first = drafts.first()

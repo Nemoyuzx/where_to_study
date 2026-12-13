@@ -251,7 +251,7 @@ private struct QMplusCourseSection: View {
             }
             Text(model.localized("QMplus 使用独立的官方网页登录，与北邮教务账号无关。"))
                 .font(.caption).foregroundStyle(theme.secondaryText)
-            if let snapshot = store.snapshot {
+            if let snapshot = store.displaySnapshot {
                 let selected = QMplusCourseSelection(snapshot: snapshot, showsOtherTerms: session.showsOtherQMplusTerms)
                 Text((CourseListEvidence.qmplusShanghaiTime(snapshot.fetchedAt) ?? snapshot.fetchedAt) + model.localized("（北京时间）"))
                     .font(.caption).foregroundStyle(theme.secondaryText)

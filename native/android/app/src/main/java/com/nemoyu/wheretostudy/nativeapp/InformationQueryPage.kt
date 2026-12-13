@@ -40,6 +40,7 @@ internal enum class InformationQueryMode(
 ) {
     SHUTTLE("班车查询", "班车", "Shuttle", R.drawable.ic_shuttle_bus),
     IMPORTANT_EVENTS("重要事件", "事件", "Events", R.drawable.ic_settings_notification),
+    SERVICE_HOURS("服务时间", "服务时间", "Service Hours", R.drawable.ic_section_clock),
     GRADES("成绩查询", "成绩", "Grades", R.drawable.ic_section_summary),
     EXAMS("考试查询", "考试安排", "Exams", R.drawable.ic_nav_calendar),
     ASSIGNMENTS("课程作业", "作业", "Tasks", R.drawable.ic_section_check),
@@ -47,7 +48,7 @@ internal enum class InformationQueryMode(
     QMPLUS("QMplus", "QMplus", "QMplus", R.drawable.ic_settings_language);
 
     companion object {
-        val queryModes = listOf(SHUTTLE, IMPORTANT_EVENTS)
+        val queryModes = listOf(SHUTTLE, IMPORTANT_EVENTS, SERVICE_HOURS)
         val courseModes = listOf(COURSES, GRADES, EXAMS, ASSIGNMENTS)
     }
 }
@@ -84,6 +85,7 @@ internal class InformationQuerySessionState(
     var courseDetailScrollY = 0
     var courseDetailVisibleCount = 20
     var fullTimetableExpanded = false
+    val campusServices = CampusServiceQueryState()
     val expandedTimetablePeriods = mutableSetOf<String>()
     val expandedTimetableDirections = mutableSetOf<String>()
     val expandedCourseKeys = mutableSetOf<String>()
@@ -321,6 +323,7 @@ internal class InformationQueryPage(
     private val modes: List<InformationQueryMode> = InformationQueryMode.queryModes,
     private val pageTitleText: String = "信息查询",
     private val qmplusRepository: QmplusRepository? = null,
+    private val campusPublicQueries: CampusPublicQueryRepository? = null,
 ) {
     private lateinit var root: LinearLayout
     private lateinit var content: FrameLayout
@@ -328,7 +331,9 @@ internal class InformationQueryPage(
     private var renderedMode: InformationQueryMode? = null
     private var renderRevision = 0
     private var restoringScroll = false
-    private var renderedAssignments: Triple<List<AssignmentDeadlineItem>?, Boolean, String?>? = null
+    private data class AssignmentQueryState(val items: List<AssignmentDeadlineItem>?, val loading: Boolean, val error: String?,
+        val partialCourseNames: List<String>?)
+    private var renderedAssignments: AssignmentQueryState? = null
     private var renderedCourses: Triple<List<TeachingCloudCourse>?, Boolean, String?>? = null
     private var isAppendingImportantEventPage = false
     private var qmplusRows: List<Pair<QmplusCourse, QmplusActivityItem?>> = emptyList()
@@ -571,6 +576,7 @@ internal class InformationQueryPage(
                     id = when (mode) {
                         InformationQueryMode.SHUTTLE -> R.id.information_query_shuttle_tab
                         InformationQueryMode.IMPORTANT_EVENTS -> R.id.information_query_events_tab
+                        InformationQueryMode.SERVICE_HOURS -> R.id.information_query_service_hours_tab
                         InformationQueryMode.GRADES -> R.id.information_query_grades_tab
                         InformationQueryMode.EXAMS -> R.id.information_query_exams_tab
                         InformationQueryMode.ASSIGNMENTS -> R.id.information_query_assignments_tab
@@ -619,7 +625,7 @@ internal class InformationQueryPage(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
         ))
-        // Keep all five destinations inside the track. Measure bold labels at
+        // Keep all destinations inside the track. Measure bold labels at
         // the user's real font scale; the whole phone control falls back to icons.
         fun updateLabels() {
             val width = InformationQueryLayoutLogic.modeThumbWidthPx(
@@ -735,6 +741,7 @@ internal class InformationQueryPage(
         scroll.id = when (mode) {
             InformationQueryMode.SHUTTLE -> R.id.information_query_shuttle_scroll
             InformationQueryMode.IMPORTANT_EVENTS -> R.id.information_query_events_scroll
+            InformationQueryMode.SERVICE_HOURS -> R.id.information_query_service_hours_scroll
             InformationQueryMode.GRADES -> R.id.information_query_grades_scroll
             InformationQueryMode.EXAMS -> R.id.information_query_exams_scroll
             InformationQueryMode.ASSIGNMENTS -> R.id.information_query_assignments_scroll
@@ -744,6 +751,13 @@ internal class InformationQueryPage(
         val page = when (sessionState.selectedMode) {
             InformationQueryMode.SHUTTLE -> shuttleContent()
             InformationQueryMode.IMPORTANT_EVENTS -> importantEventsContent()
+            InformationQueryMode.SERVICE_HOURS -> queryBody {
+                val campus = AppMetadata.campuses.firstOrNull { it.id == preferences.campusID } ?: AppMetadata.campuses.first()
+                val repository = campusPublicQueries
+                if (repository == null) addView(statusCard("服务时间暂不可用"))
+                else addView(CampusServiceHoursView(activity, repository, holidayRepository,
+                    sessionState.campusServices, campus.name, isCompact).build())
+            }
             InformationQueryMode.GRADES -> gradesContent()
             InformationQueryMode.EXAMS -> examsContent()
             InformationQueryMode.ASSIGNMENTS -> assignmentsContent()
@@ -943,7 +957,7 @@ internal class InformationQueryPage(
     }
 
     private fun assignmentsContent(): LinearLayout = privateQueryContent {
-        val (items, loading, error) = assignmentState().also { renderedAssignments = it }
+        val (items, loading, error, incompleteCourses) = assignmentState().also { renderedAssignments = it }
         if (!gradesRepository.hasCredentials) {
             addView(statusCard("请先在个人账户中保存教务账号和密码。"))
             addView(gradeAction("前往个人账户", R.drawable.ic_settings_account) {
@@ -960,8 +974,9 @@ internal class InformationQueryPage(
         error?.let { message ->
             addView(statusCard(if (items == null) message else "作业刷新失败，正在显示已获取的缓存。\n$message"))
         }
+        incompleteCourses?.let { addView(statusCard(activity.partialAssignmentWarning(it))) }
         when {
-            items != null && items.isEmpty() -> addView(statusCard("暂无课程作业 DDL"))
+            items != null && items.isEmpty() && incompleteCourses == null -> addView(statusCard("暂无课程作业 DDL"))
             items != null -> items.sortedWith(compareBy(AssignmentDeadlineItem::deadline, AssignmentDeadlineItem::title))
                 .forEach { item ->
                     addView(querySurface().apply {
@@ -1390,8 +1405,9 @@ internal class InformationQueryPage(
         sessionState.visibleQmplusRowCount = maxOf(20, target)
     }
 
-    private fun assignmentState() = Triple(dailyInfoRepository.allAssignments(),
-        dailyInfoRepository.isLoadingAllAssignments(), dailyInfoRepository.allAssignmentsError())
+    private fun assignmentState() = AssignmentQueryState(dailyInfoRepository.allAssignments(),
+        dailyInfoRepository.isLoadingAllAssignments(), dailyInfoRepository.allAssignmentsError(),
+        dailyInfoRepository.partialAssignmentCourseNames())
     private fun courseState() = Triple(dailyInfoRepository.currentTeachingCloudCourses(),
         dailyInfoRepository.isLoadingCurrentCourses(), dailyInfoRepository.currentCoursesError())
 

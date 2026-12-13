@@ -132,13 +132,15 @@ pub fn campus_name(campus_id: &str) -> String {
 }
 
 pub fn now_in_app_tz() -> String {
-    Utc::now()
-        .with_timezone(&Shanghai)
-        .to_rfc3339_opts(SecondsFormat::Secs, false)
+    now_in_app_clock().to_rfc3339_opts(SecondsFormat::Secs, false)
 }
 
 pub fn today_in_app_tz() -> NaiveDate {
-    Utc::now().with_timezone(&Shanghai).date_naive()
+    now_in_app_clock().date_naive()
+}
+
+pub fn now_in_app_clock() -> chrono::DateTime<chrono_tz::Tz> {
+    Utc::now().with_timezone(&Shanghai)
 }
 
 #[cfg(test)]

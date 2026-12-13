@@ -7,7 +7,6 @@
     <string name="cellular_assist_description">"Wi-Fi isteği başarısız olursa mobil veri denenir; veri ücreti doğabilir. Yalnızca güvenle yinelenebilen salt okunur istekler bir kez yeniden denenir. Giriş parolaları tekrar gönderilmez; QMplus web trafiğini sistem yönetir."</string>
     <string name="cellular_assist_save_failed">"Mobil veri ayarı kaydedilemedi. Yeniden deneyin. Kapatma başarısız olsa bile bu oturumda mobil veriye geçiş durur."</string>
     <string name="cellular_assist_title">"Veri alımını iyileştirmek için mobil veri kullan"</string>
-    <string name="classroom_source_format">"Kaynak: canlı Akademik İşler API · %1$s"</string>
     <string name="course_assignments_not_loaded">"Ödevler henüz alınmadı. Ödev görünümünde kendiniz yenileyin."</string>
     <string name="course_detail_assignments">"Eşitlenen ödevler"</string>
     <string name="course_detail_back">"Geri"</string>

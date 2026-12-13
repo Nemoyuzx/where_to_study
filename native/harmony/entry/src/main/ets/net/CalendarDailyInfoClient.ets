@@ -229,6 +229,17 @@ export class PublicDeadlineSnapshot {
 
 export class FavoriteDeadlineCodec {
   static readonly maximumFavorites: number = 500;
+  static readonly customIDPrefix: string = 'custom:';
+  static readonly maximumExternalIDLength: number = 128;
+
+  private static validID(id: string, source: PublicDeadlineSource): boolean {
+    if (source !== PublicDeadlineSource.custom) {
+      return id.length <= FavoriteDeadlineCodec.maximumExternalIDLength;
+    }
+    if (!id.startsWith(FavoriteDeadlineCodec.customIDPrefix)) { return false; }
+    const externalLength: number = id.length - FavoriteDeadlineCodec.customIDPrefix.length;
+    return externalLength > 0 && externalLength <= FavoriteDeadlineCodec.maximumExternalIDLength;
+  }
 
   static key(item: PublicDeadlineItem): string {
     const sourceIdentity: string = item.source === PublicDeadlineSource.custom ?
@@ -294,8 +305,9 @@ export class FavoriteDeadlineCodec {
         PublicDeadlineKindInfo.fromWireValue(kindValue);
       const source: PublicDeadlineSource | null = sourceValue === null ? null :
         PublicDeadlineSourceInfo.fromWireValue(sourceValue);
-      if (id === null || id.length > 128 || name === null || name.length > 200 ||
-        kind === null || source === null || deadline === null || deadline.length < 10 ||
+      if (id === null || name === null || name.length > 200 ||
+        kind === null || source === null || !FavoriteDeadlineCodec.validID(id, source) ||
+        deadline === null || deadline.length < 10 ||
         StrictDates.parseDateString(deadline.substring(0, 10)) === null) {
         continue;
       }
@@ -346,7 +358,7 @@ export class AssignmentDeadlineItem {
   readonly courseName: string | null;
   readonly deadline: string;
   readonly status: string | null;
-  // Only filled when a per-course Teaching Cloud response supplies the owning siteId.
+  // Teaching Cloud site ID from the assignment record or its enclosing course.
   readonly courseID: string | null;
 
   constructor(id: string, title: string, courseName: string | null, deadline: string,
@@ -354,9 +366,18 @@ export class AssignmentDeadlineItem {
     this.id = id;
     this.title = title;
     this.courseName = courseName;
-    this.deadline = deadline;
+    this.deadline = StrictDates.normalizeAssignmentDeadline(deadline) ?? deadline;
     this.status = status;
     this.courseID = courseID;
+  }
+
+  key(): string {
+    const course: string = this.courseID === null ? 'name:' + (this.courseName ?? '') : 'id:' + this.courseID;
+    return JSON.stringify([course, this.id, this.deadline]);
+  }
+
+  deadlineKey(): string {
+    return JSON.stringify([this.id, this.deadline]);
   }
 }
 
@@ -605,7 +626,8 @@ export class PublicDeadlineResponseParser {
       const id: string | null = CalendarResponseValues.optionalString(record, 'id');
       const name: string | null = CalendarResponseValues.optionalString(record, 'name');
       const deadline: string | null = CalendarResponseValues.optionalString(record, 'primary_deadline');
-      if (kind === null || id === null || id.length > 128 || name === null || name.length > 200 ||
+      if (kind === null || id === null || id.length > FavoriteDeadlineCodec.maximumExternalIDLength ||
+        name === null || name.length > 200 ||
         deadline === null || !PublicDeadlineResponseParser.rfc3339.test(deadline)) {
         continue;
       }
@@ -630,7 +652,7 @@ export class PublicDeadlineResponseParser {
       }
       const organizer: string = customOrganizer ?? sourceName;
       items.push(new PublicDeadlineItem(
-        'custom:' + id, name, kind, PublicDeadlineSource.custom, deadline, organizer, officialURL,
+        FavoriteDeadlineCodec.customIDPrefix + id, name, kind, PublicDeadlineSource.custom, deadline, organizer, officialURL,
         sourceName, sourceHomepage));
       indexed.set(date, items);
     }
@@ -784,9 +806,6 @@ export class PublicDeadlineResponseParser {
 }
 
 export class AssignmentDeadlineResponseParser {
-  private static readonly timestamp: RegExp = new RegExp(
-    '^\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}(?::\\d{2})?(?:.*)?$');
-
   static parse(payload: string, requestedDate: string): AssignmentDeadlineItem[] {
     if (StrictDates.parseDateString(requestedDate) === null) {
       throw new CalendarDailyInfoError('作业日期格式不正确。');
@@ -840,8 +859,7 @@ export class AssignmentDeadlineResponseParser {
         item, ['id', 'assignmentId', 'activityId']);
       const title: string | null = CalendarResponseValues.firstString(
         item, ['assignmentTitle', 'activityName', 'title']);
-      if (deadline === null || id === null || title === null ||
-        !AssignmentDeadlineResponseParser.timestamp.test(deadline)) {
+      if (deadline === null || id === null || title === null || StrictDates.normalizeAssignmentDeadline(deadline) === null) {
         continue;
       }
       const embeddedCourseName: string | null = CalendarResponseValues.firstString(
@@ -851,7 +869,8 @@ export class AssignmentDeadlineResponseParser {
           courseNameOverride.trim() : null);
       result.push(new AssignmentDeadlineItem(
         id, title, courseName,
-        deadline, AssignmentDeadlineResponseParser.status(item['assignmentStatus'])));
+        deadline, AssignmentDeadlineResponseParser.status(item['assignmentStatus']),
+        CalendarResponseValues.firstString(item, ['siteId', 'courseId'])));
     }
     return result;
   }
@@ -1237,7 +1256,7 @@ export class CustomDeadlineURLPolicy {
   }
 }
 
-class FixedPublicJsonTransport {
+export class FixedPublicJsonTransport {
   static async fetch(url: string, scheme: string, host: string, maximumBytes: number): Promise<string> {
     if (!FixedPublicJsonTransport.allows(url, scheme, host)) {
       throw new CalendarDailyInfoError('公开数据源地址不受信任。');

@@ -4,13 +4,18 @@ export class AssignmentSeen {
     if(storage===undefined&&typeof window!=='undefined')try{storage=window.localStorage}catch{}
     this.storage=storage;this.records=new Map()
   }
-  observe(source,owner,term,ids,{restore=false,partial=false}={}) {
+  observe(source,owner,term,ids,{restore=false,partial=false,legacyOwners}={}) {
     if(partial)return []
     const key=`wts-assignment-seen:${source}`
     let record=this.records.get(key)
     if(!record){try{record=JSON.parse(this.storage?.getItem(key)||'null')}catch{}}
     if(!record||record.owner!==owner||record.term!==term||!Array.isArray(record.ids)||record.ids.length>20000)record={owner,term,ids:[],baseline:false,saturated:false}
     const seen=new Set(record.ids),fresh=[]
+    // An old, unscoped ID can be migrated once when there is a single owner.
+    // Remove the alias so another class can later publish its own assignment.
+    if (legacyOwners) for (const [legacy, scoped] of legacyOwners) {
+      if (scoped && legacy !== scoped && seen.delete(legacy)) seen.add(scoped)
+    }
     for(const id of ids){if(seen.has(id))continue;if(seen.size>=20000){record.saturated=true;break}seen.add(id);if(record.baseline&&!restore&&!record.saturated)fresh.push(id)}
     record.ids=[...seen];record.baseline=true;this.records.set(key,record)
     // Never show an alert that cannot be recorded across browser restarts.

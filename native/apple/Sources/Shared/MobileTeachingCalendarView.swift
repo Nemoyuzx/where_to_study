@@ -652,7 +652,7 @@ struct MobileTeachingCalendarView: View {
     private func timelineContent(days: [Date]) -> some View {
         let key = snapshotCacheKey(for: days, scope: "timeline")
         let cached = snapshotCache.timelineValues(for: key) { days.map(timelineDay) }
-        let timelineDays = CourseDeadlineCalendarProjection.applying(to: cached, snapshot: qmplus.snapshot,
+        let timelineDays = CourseDeadlineCalendarProjection.applying(to: cached, snapshot: qmplus.displaySnapshot,
             enabled: model.qmplusEnabled, showsOtherTerms: courseSession.showsOtherQMplusTerms,
             assignments: CourseListEvidence.cachedAssignments(query: calendarDeadlines.assignmentQueryItems,
                 byDate: calendarDeadlines.assignmentsByDate))
@@ -1439,7 +1439,7 @@ struct MobileTeachingCalendarView: View {
                 .font(.callout)
                 .foregroundStyle(theme.secondaryText)
             } else {
-                ForEach(items) { item in
+                ForEach(items, id: \.teachingCloudDisplayID) { item in
                     HStack(alignment: .top, spacing: 9) {
                         Image(systemName: "doc.text")
                             .foregroundStyle(theme.primary)
@@ -1450,7 +1450,7 @@ struct MobileTeachingCalendarView: View {
                                 .foregroundStyle(theme.secondaryText)
                         }
                         Spacer(minLength: 8)
-                        Text(deadlineTime(item.deadline))
+                        Text(item.deadlineTime ?? model.localized("时间待定"))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(theme.secondaryText)
                     }
@@ -1838,7 +1838,7 @@ struct MobileTeachingCalendarView: View {
             Label("课程作业 DDL", systemImage: "checklist")
                 .font(.headline)
                 .foregroundStyle(AppTheme.assignment)
-            ForEach(items) { item in
+            ForEach(items, id: \.teachingCloudDisplayID) { item in
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.title).font(.subheadline.weight(.semibold))
@@ -1849,7 +1849,7 @@ struct MobileTeachingCalendarView: View {
                         }
                     }
                     Spacer(minLength: 8)
-                    Text(deadlineTime(item.deadline))
+                    Text(item.deadlineTime ?? model.localized("时间待定"))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(theme.secondaryText)
                 }
@@ -2117,9 +2117,9 @@ struct MobileTeachingCalendarView: View {
         }
         let assignmentEvents = assignments.map { assignment in
             CalendarAllDayEvent(
-                id: "\(dateKey)-assignment-\(assignment.id)",
+                id: "\(dateKey)-assignment-\(assignment.teachingCloudDisplayID.eventID)",
                 title: assignment.title,
-                time: deadlineTime(assignment.deadline),
+                time: assignment.deadlineTime,
                 kind: .assignment,
                 destinationURL: CalendarDeadlineSources.assignments,
                 assignmentItem: assignment

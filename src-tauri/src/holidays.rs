@@ -369,24 +369,35 @@ pub fn validate_fetch_year(year: i32) -> ServiceResult<()> {
     Ok(())
 }
 
+const FALLBACK_2026_RANGES: &[(&str, &str, &str, &str)] = &[
+    ("元旦", "2026-01-01", "2026-01-03", "holiday"),
+    ("元旦补班", "2026-01-04", "2026-01-04", "workday"),
+    ("春节补班", "2026-02-14", "2026-02-14", "workday"),
+    ("春节", "2026-02-15", "2026-02-23", "holiday"),
+    ("春节补班", "2026-02-28", "2026-02-28", "workday"),
+    ("清明节", "2026-04-04", "2026-04-06", "holiday"),
+    ("劳动节", "2026-05-01", "2026-05-05", "holiday"),
+    ("劳动节补班", "2026-05-09", "2026-05-09", "workday"),
+    ("端午节", "2026-06-19", "2026-06-21", "holiday"),
+    ("中秋节", "2026-09-25", "2026-09-27", "holiday"),
+    ("国庆节补班", "2026-09-20", "2026-09-20", "workday"),
+    ("国庆节", "2026-10-01", "2026-10-07", "holiday"),
+    ("国庆节补班", "2026-10-10", "2026-10-10", "workday"),
+];
+
+pub(crate) fn is_offline_public_holiday(date: NaiveDate) -> bool {
+    if date.year() != 2026 {
+        return false;
+    }
+    let date = date.to_string();
+    FALLBACK_2026_RANGES
+        .iter()
+        .any(|(_, start, end, kind)| *kind == "holiday" && (*start..=*end).contains(&date.as_str()))
+}
+
 fn fallback_2026_items() -> Vec<HolidayItem> {
-    let ranges = [
-        ("元旦", "2026-01-01", "2026-01-03", "holiday"),
-        ("元旦补班", "2026-01-04", "2026-01-04", "workday"),
-        ("春节补班", "2026-02-14", "2026-02-14", "workday"),
-        ("春节", "2026-02-15", "2026-02-23", "holiday"),
-        ("春节补班", "2026-02-28", "2026-02-28", "workday"),
-        ("清明节", "2026-04-04", "2026-04-06", "holiday"),
-        ("劳动节", "2026-05-01", "2026-05-05", "holiday"),
-        ("劳动节补班", "2026-05-09", "2026-05-09", "workday"),
-        ("端午节", "2026-06-19", "2026-06-21", "holiday"),
-        ("中秋节", "2026-09-25", "2026-09-27", "holiday"),
-        ("国庆节补班", "2026-09-20", "2026-09-20", "workday"),
-        ("国庆节", "2026-10-01", "2026-10-07", "holiday"),
-        ("国庆节补班", "2026-10-10", "2026-10-10", "workday"),
-    ];
     let mut items = Vec::new();
-    for (name, start, end, kind) in ranges {
+    for &(name, start, end, kind) in FALLBACK_2026_RANGES {
         let (Ok(mut date), Ok(end)) = (parse_contract_date(start), parse_contract_date(end)) else {
             continue;
         };

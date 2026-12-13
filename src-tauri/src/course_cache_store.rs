@@ -201,7 +201,7 @@ fn valid_cloud(value: &CloudCatalogue) -> bool {
         id(&item.id)
             && !item.title.trim().is_empty()
             && plain(&item.title, 2048)
-            && keys.insert((&item.id, &item.deadline))
+            && keys.insert((item.course_id.as_deref(), &item.id, &item.deadline))
             && crate::assignments::normalized_deadline(&item.deadline).is_some()
             && item.course_id.as_ref().is_none_or(|value| id(value))
             && item
@@ -256,20 +256,22 @@ pub fn load_cloud(
         Ok(value) => value,
         Err(_) => return Ok(None),
     };
-    let restored = (envelope.schema_version == 1
+    let mut restored = (envelope.schema_version == 1
         && envelope.account_scope == scope
         && envelope.owner_epoch == epoch
         && valid_cloud(&envelope.payload))
     .then_some(envelope.payload);
-    if let Some(value) = restored.as_ref() {
-        let _ = observe_at(
+    if let Some(value) = restored.as_mut() {
+        for item in &mut value.assignments {
+            if let Some((_, deadline)) = crate::assignments::normalized_deadline(&item.deadline) {
+                item.deadline = deadline;
+            }
+        }
+        value.assignments = crate::assignments::merge_items(std::mem::take(&mut value.assignments));
+        let _ = observe_cloud_at(
             &root(app)?.join("cloud-seen.json"),
             &format!("{scope}:{epoch}"),
-            &value
-                .assignments
-                .iter()
-                .map(|item| item.id.clone())
-                .collect::<Vec<_>>(),
+            value,
             true,
         );
     }
@@ -280,6 +282,7 @@ fn observe_at(
     owner: &str,
     ids: &[String],
     restore: bool,
+    legacy_cloud_ids: Option<&[(String, String)]>,
 ) -> Result<Vec<String>, String> {
     let mut seen: crate::assignment_seen::Seen = match read(path, 24 * 1024 * 1024)? {
         Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| ERROR)?,
@@ -292,10 +295,38 @@ fn observe_at(
         .with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap())
         .date_naive();
     let term = crate::config::suggested_term_for_date(today).0;
-    let fresh = seen.observe(owner, &term, ids, restore);
+    let fresh = if let Some(legacy) = legacy_cloud_ids {
+        seen.observe_cloud(owner, &term, ids, legacy, restore)
+    } else {
+        seen.observe(owner, &term, ids, restore)
+    };
     write(path, &serde_json::to_vec(&seen).map_err(|_| ERROR)?)?;
     Ok(fresh)
 }
+
+fn observe_cloud_at(
+    path: &Path,
+    owner: &str,
+    value: &CloudCatalogue,
+    restore: bool,
+) -> Result<Vec<String>, String> {
+    let mut legacy = Vec::new();
+    let ids: Vec<_> = value
+        .assignments
+        .iter()
+        .map(|item| match item.course_id.as_deref() {
+            Some(course_id) => {
+                let scoped = serde_json::to_string(&[course_id, &item.id])
+                    .expect("strings are serializable");
+                legacy.push((scoped.clone(), item.id.clone()));
+                scoped
+            }
+            None => item.id.clone(),
+        })
+        .collect();
+    observe_at(path, owner, &ids, restore, Some(&legacy))
+}
+
 pub fn observe_cloud(
     app: &tauri::AppHandle,
     scope: &str,
@@ -310,14 +341,10 @@ pub fn observe_cloud(
     {
         return Err(ERROR.into());
     }
-    observe_at(
+    observe_cloud_at(
         &root(app)?.join("cloud-seen.json"),
         &format!("{scope}:{epoch}"),
-        &value
-            .assignments
-            .iter()
-            .map(|item| item.id.clone())
-            .collect::<Vec<_>>(),
+        value,
         restore,
     )
 }
@@ -396,6 +423,7 @@ pub fn load_qm(app: &tauri::AppHandle, profile: &str) -> Result<Option<Snapshot>
             profile,
             &qm_ids(&envelope.payload),
             true,
+            None,
         );
     }
     Ok(Some(envelope.payload))
@@ -419,6 +447,7 @@ pub fn save_qm(
             profile,
             &qm_ids(value),
             false,
+            None,
         )
         .unwrap_or_default()
     };
@@ -481,6 +510,15 @@ mod tests {
         let mut value = fixture();
         value.assignments[0].id = "<script>".into();
         assert!(!valid_cloud(&value));
+    }
+
+    #[test]
+    fn course_cache_distinguishes_identical_assignments_from_different_classes() {
+        let mut value = fixture();
+        value.assignments.push(value.assignments[0].clone());
+        assert!(!valid_cloud(&value));
+        value.assignments[1].course_id = Some("other-class".into());
+        assert!(valid_cloud(&value));
     }
     #[test]
     fn owner_metadata_is_opaque_stable_and_private_and_bounded_reads_do_not_expand() {

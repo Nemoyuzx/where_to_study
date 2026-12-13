@@ -91,14 +91,15 @@ internal class CourseDTOCacheStore(context: Context) {
         }
         val assignments = if (root.isNull("assignments")) null else root.getJSONArray("assignments").let { rows ->
             require(rows.length() <= 5000)
-            val ids = mutableSetOf<String>()
+            val ids = mutableSetOf<Triple<String?, String, String>>()
             List(rows.length()) { index ->
                 val row = rows.getJSONObject(index); keys(row, setOf("id", "title", "course_name", "course_id", "deadline", "status"))
-                val id = text(row, "id", 256)!!; require(id.isNotEmpty() && ids.add(id))
-                val deadline = text(row, "deadline", 64)!!
-                require(validDeadlineDate(deadline))
+                val id = text(row, "id", 256)!!; require(id.isNotEmpty())
+                val deadline = requireNotNull(CalendarCourseworkProjection.normalizedTimestamp(text(row, "deadline", 64)!!))
                 AssignmentDeadlineItem(id, text(row, "title")!!, text(row, "course_name", nullable = true), deadline,
-                    text(row, "status", nullable = true), text(row, "course_id", 128, true))
+                    text(row, "status", nullable = true), text(row, "course_id", 128, true)).also {
+                    require(ids.add(it.identity))
+                }
             }
         }
         fun timestamp(key: String): Long {
@@ -118,17 +119,11 @@ internal class CourseDTOCacheStore(context: Context) {
         require(row.keys().asSequence().toSet() == allowed)
     }
     companion object {
-        fun validDeadlineDate(deadline: String): Boolean {
-            if (!deadlinePattern.matches(deadline)) return false
-            val day = deadline.take(10)
-            val position = java.text.ParsePosition(0)
-            return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
-                isLenient = false; timeZone = java.util.TimeZone.getTimeZone("UTC")
-            }.parse(day, position) != null && position.index == day.length
-        }
+        fun validDeadlineDate(deadline: String): Boolean =
+            CalendarCourseworkProjection.normalizedTimestamp(deadline) != null
+
         private const val MAXIMUM_BYTES = 2 * 1024 * 1024
         private val locks = ConcurrentHashMap<String, Any>()
         private val scopePattern = Regex("^[0-9a-f]{32}$")
-        private val deadlinePattern = Regex("^\\d{4}-\\d{2}-\\d{2}[ T](?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d{1,3})?)?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)?$")
     }
 }

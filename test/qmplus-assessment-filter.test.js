@@ -22,6 +22,35 @@ function response(data,raw=false) {
   },releaseLock(){},cancel:async()=>{}}),cancel:async()=>{}}}
 }
 
+test('elapsed budget preserves verified courses without reviving cancelled or foreign-page results', async () => {
+  for (const mode of ['timeout', 'cancel', 'navigate']) {
+    let elapsed = 0
+    const ctx = page({
+      Date: class extends Date { static now() { return elapsed } },
+      fetch: async (_, options) => {
+        if (JSON.parse(options.body)[0].methodname.includes('enrolled_courses')) {
+          return response({courses: [{id: 12, fullname: 'EBU1000 - Fixture - 2026/27'}], nextoffset: 0})
+        }
+        elapsed = 120001
+        if (mode === 'cancel') ctx.WTSQmCancel()
+        if (mode === 'navigate') ctx.location.origin = 'https://example.invalid'
+        return response(JSON.stringify({cm: []}))
+      },
+    })
+    const result = await ctx.WTSQmSync({now: Date.parse('2026-10-03T10:00:00Z')})
+    if (mode === 'timeout') {
+      assert.equal(result.ok, true)
+      assert.equal(result.partial, true)
+      assert.equal(result.courses.length, 1)
+      assert.ok(result.warnings.includes('QM_SYNC_TIMEOUT_PARTIAL'))
+    } else {
+      assert.equal(result.ok, false)
+      assert.equal(result.error_code, mode === 'navigate' ? 'QM_ORIGIN_REQUIRED' : 'QM_CANCELLED_OR_TIMEOUT')
+    }
+    assert.equal(ctx.__wtsQmFlight, undefined)
+  }
+})
+
 test('QM administrative filter has identical conservative fetch and cached-display policies',()=>{
   const predicate=page().WTSQmProtocol.includesAssessmentActivity
   const excluded=['COURSEWORK MARK REVIEW REQUEST','  coursework\tmark\u00A0review request  ',

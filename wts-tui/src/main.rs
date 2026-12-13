@@ -1,4 +1,5 @@
 mod app;
+mod campus_query;
 mod color_theme;
 mod course_manager;
 mod file_credentials;
@@ -56,6 +57,14 @@ enum Message {
     ImportantEvents {
         request_id: u64,
         result: ServiceResult<where_to_study_lib::models::ImportantEventsResponse>,
+    },
+    ServiceHours {
+        id: u64,
+        result: Result<where_to_study_lib::campus_info::CampusServiceHours, String>,
+    },
+    Forecast {
+        id: u64,
+        result: Result<where_to_study_lib::campus_info::ClassroomForecast, String>,
     },
     Grades {
         request_id: u64,
@@ -228,6 +237,7 @@ fn run(
     tx: &mpsc::Sender<Message>,
 ) -> io::Result<()> {
     loop {
+        campus_query::tick(app, tx);
         let theme = current_theme(app);
         terminal.draw(|frame| ui::draw(frame, app, &theme))?;
 
@@ -311,6 +321,10 @@ fn run(
                         Err(error) => app.set_error(error.message),
                     }
                 }
+                Message::ServiceHours { id, result } => {
+                    app.campus_queries.service.finish(id, result)
+                }
+                Message::Forecast { id, result } => app.campus_queries.forecast.finish(id, result),
                 Message::CredentialsSaved(result) => match result {
                     Ok((account, scope, has_cloud_password)) => {
                         app.credentials_changing = false;
@@ -404,18 +418,28 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
     if app.selected_tab_index == 5 && app.settings_editing {
         return handle_settings_input(app, key, tx);
     }
-    if app.selected_tab_index == 4 && app.query_search_editing {
+    if app.selected_tab_index == 4
+        && (app.query_search_editing || app.campus_queries.edit.is_some())
+    {
         return handle_query_key(app, key, tx);
     }
 
     match key.code {
         KeyCode::Char('q') if key.modifiers.is_empty() => return true,
-        KeyCode::Tab => {
-            let next = (app.selected_tab_index + 1) % TAB_LABELS.len();
+        KeyCode::Tab | KeyCode::BackTab => {
+            let offset = if key.code == KeyCode::BackTab {
+                TAB_LABELS.len() - 1
+            } else {
+                1
+            };
+            let next = (app.selected_tab_index + offset) % TAB_LABELS.len();
             activate_tab(app, next, tx);
             return false;
         }
-        KeyCode::Char(ch @ '1'..='6') => {
+        KeyCode::Char(ch @ '1'..='6')
+            if key.modifiers == KeyModifiers::ALT
+                || (key.modifiers.is_empty() && app.selected_tab_index != 2) =>
+        {
             activate_tab(app, ch.to_digit(10).unwrap_or(1) as usize - 1, tx);
             return false;
         }
@@ -464,7 +488,7 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
         }
         KeyCode::Char('l') if key.modifiers.is_empty() => login_with_form(app, tx),
         KeyCode::Char('o') if key.modifiers.is_empty() => clear_credentials(app, tx),
-        KeyCode::Char(ch) if app.selected_tab_index == 2 => {
+        KeyCode::Char(ch) if app.selected_tab_index == 2 && key.modifiers.is_empty() => {
             if let Some(slot) = slot_key_index(ch) {
                 toggle_slot(app, slot);
             } else {
@@ -532,6 +556,13 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
 }
 
 fn handle_query_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool {
+    if app.query_section.is_campus()
+        && (app.campus_queries.edit.is_some()
+            || !matches!(key.code, KeyCode::Left | KeyCode::Right))
+    {
+        campus_query::handle_key(app, key, tx);
+        return false;
+    }
     if app.query_search_editing {
         match key.code {
             KeyCode::Esc | KeyCode::Enter => app.query_search_editing = false,
@@ -551,24 +582,14 @@ fn handle_query_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) ->
     }
 
     match key.code {
-        KeyCode::Left => {
-            app.query_section = match app.query_section {
-                QuerySection::Shuttle => QuerySection::Assignments,
-                QuerySection::Events => QuerySection::Shuttle,
-                QuerySection::Grades => QuerySection::Events,
-                QuerySection::Exams => QuerySection::Grades,
-                QuerySection::Assignments => QuerySection::Exams,
+        KeyCode::Left | KeyCode::Right => {
+            let sections = QuerySection::ORDER;
+            let offset = if key.code == KeyCode::Left {
+                sections.len() - 1
+            } else {
+                1
             };
-            app.query_scroll = 0;
-        }
-        KeyCode::Right => {
-            app.query_section = match app.query_section {
-                QuerySection::Shuttle => QuerySection::Events,
-                QuerySection::Events => QuerySection::Grades,
-                QuerySection::Grades => QuerySection::Exams,
-                QuerySection::Exams => QuerySection::Assignments,
-                QuerySection::Assignments => QuerySection::Shuttle,
-            };
+            app.query_section = sections[(app.query_section as usize + offset) % sections.len()];
             app.query_scroll = 0;
         }
         KeyCode::Char('r') => match app.query_section {
@@ -577,6 +598,7 @@ fn handle_query_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) ->
             QuerySection::Grades => refresh_grades(app, tx, true),
             QuerySection::Exams => refresh_exams(app, tx),
             QuerySection::Assignments => refresh_assignments(app, tx),
+            QuerySection::ServiceHours | QuerySection::Forecast => {}
         },
         KeyCode::Up if app.query_section == QuerySection::Grades => app.move_grade_cursor(-1),
         KeyCode::Down if app.query_section == QuerySection::Grades => app.move_grade_cursor(1),
@@ -684,6 +706,7 @@ fn handle_query_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) ->
 fn ensure_query_loaded(app: &mut App, tx: &mpsc::Sender<Message>) {
     app.settings_editing = false;
     app.query_search_editing = false;
+    app.campus_queries.edit = None;
     app.query_scroll = 0;
     if app.shuttle.is_none() {
         refresh_shuttle(app, tx, false);
@@ -1373,6 +1396,26 @@ mod tests {
     }
 
     #[test]
+    fn planner_digits_filter_slots_and_tab_still_navigates() {
+        let (tx, _rx) = mpsc::channel();
+        let mut app = App::new(false);
+        switch_tab(&mut app, 2);
+        handle_key(&mut app, key(KeyCode::Char('c')), &tx);
+        for (index, digit) in ('1'..='6').enumerate() {
+            assert!(!handle_key(&mut app, key(KeyCode::Char(digit)), &tx));
+            assert_eq!(app.selected_tab_index, 2);
+            assert_eq!(app.selected_slots, (0..=index).collect::<Vec<_>>());
+        }
+        assert!(!handle_key(&mut app, key(KeyCode::Tab), &tx));
+        assert_eq!(app.selected_tab_index, 3);
+        assert!(!handle_key(&mut app, key(KeyCode::BackTab), &tx));
+        assert_eq!(app.selected_tab_index, 2);
+        let shortcut = KeyEvent::new(KeyCode::Char('1'), KeyModifiers::ALT);
+        assert!(!handle_key(&mut app, shortcut, &tx));
+        assert_eq!(app.selected_tab_index, 0);
+    }
+
+    #[test]
     fn month_shift_crosses_year_boundary() {
         let (tx, _rx) = mpsc::channel();
         let mut app = App::new(false);
@@ -1495,7 +1538,7 @@ mod tests {
     }
 
     #[test]
-    fn all_five_query_tabs_switch_without_starting_requests_or_loading_credentials() {
+    fn query_tabs_switch_without_starting_requests_or_loading_credentials() {
         let (tx, rx) = mpsc::channel();
         let mut app = App::new(false);
         switch_tab(&mut app, 4);
@@ -1504,6 +1547,8 @@ mod tests {
             QuerySection::Grades,
             QuerySection::Exams,
             QuerySection::Assignments,
+            QuerySection::ServiceHours,
+            QuerySection::Forecast,
             QuerySection::Shuttle,
         ] {
             handle_query_key(&mut app, key(KeyCode::Right), &tx);
@@ -1516,7 +1561,50 @@ mod tests {
             );
         }
         handle_query_key(&mut app, key(KeyCode::Left), &tx);
-        assert_eq!(app.query_section, QuerySection::Assignments);
+        assert_eq!(app.query_section, QuerySection::Forecast);
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn campus_filters_use_separate_sections_and_keep_digits_out_of_global_navigation() {
+        let (tx, _rx) = mpsc::channel();
+        let mut app = App::new(false);
+        switch_tab(&mut app, 4);
+        app.query_section = QuerySection::ServiceHours;
+        handle_key(&mut app, key(KeyCode::Char('c')), &tx);
+        let today = app.campus_queries.service.date();
+        for _ in 0..8 {
+            handle_key(&mut app, key(KeyCode::Char(']')), &tx);
+        }
+        assert_eq!(
+            app.campus_queries.service.date(),
+            today + chrono::Days::new(6)
+        );
+        assert_eq!(app.campus_queries.service.campus().id, "04");
+        handle_key(&mut app, key(KeyCode::Char('t')), &tx);
+        for ch in "12:30".chars() {
+            handle_key(&mut app, key(KeyCode::Char(ch)), &tx);
+        }
+        handle_key(&mut app, key(KeyCode::Enter), &tx);
+        assert_eq!(app.selected_tab_index, 4);
+        assert_eq!(app.campus_queries.time.as_deref(), Some("12:30"));
+        handle_key(&mut app, key(KeyCode::Right), &tx);
+        assert_eq!(app.query_section, QuerySection::Forecast);
+        assert_eq!(app.campus_queries.forecast.campus().id, "01");
+        for _ in 0..8 {
+            handle_key(&mut app, key(KeyCode::Char(']')), &tx);
+        }
+        assert_eq!(
+            app.campus_queries.forecast.date(),
+            today + chrono::Days::new(7)
+        );
+        handle_key(&mut app, key(KeyCode::Char('t')), &tx);
+        assert_eq!(app.campus_queries.slot, Some(0));
+        handle_key(&mut app, key(KeyCode::Char('/')), &tx);
+        handle_key(&mut app, key(KeyCode::Char('1')), &tx);
+        handle_key(&mut app, key(KeyCode::Enter), &tx);
+        assert_eq!(app.selected_tab_index, 4);
+        assert_eq!(app.campus_queries.forecast.search, "1");
+        assert!(app.campus_queries.service.search.is_empty());
     }
 }

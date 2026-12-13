@@ -1338,7 +1338,7 @@ export struct MobileTeachingCalendarView {
     }
     for (const item of this.dayDataOn(day).assignments) {
       const coursework: CalendarCourseworkItem = CalendarCourseworkProjection.cloud(item, this.model.cloudCourses);
-      result.push(new CalendarAllDayItem('assignment-' + item.id,
+      result.push(new CalendarAllDayItem('assignment-' + item.key(),
         this.model.text('作业') + ' · ' + item.title,
         AppTheme.assignment(), AppTheme.assignmentSurface(),
         TeachingCalendarLogic.timelineAgendaSortOrder('assignment'), null, coursework));
@@ -1787,7 +1787,7 @@ export struct MobileTeachingCalendarView {
         AppTheme.selectionText(), AppTheme.selection()));
     }
     for (const item of data.assignments) {
-      result.push(new MonthEvent('assignment-' + item.id,
+      result.push(new MonthEvent('assignment-' + item.key(),
         this.model.text('作业') + ' ' + item.title, false, false,
         AppTheme.assignment(), AppTheme.assignmentSurface()));
     }

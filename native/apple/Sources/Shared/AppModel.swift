@@ -323,6 +323,7 @@ final class AppModel: ObservableObject {
     private var statusMessageRevision: UInt64 = 0
     private var savedCredentialAccount: String?
     private var hasRequestedAutomaticScheduleRefresh = false
+    private var lastAutomaticClassroomRefreshDate: String?
 
     init(
         runtimeMode: AppRuntimeMode = .live,
@@ -558,7 +559,7 @@ final class AppModel: ObservableObject {
 
     private func assignSchedule(_ snapshot: ScheduleSnapshot?) {
         rawSchedule = snapshot
-        guard isSampleMode || (!courseDeletionLoadFailed && !credentialAccessPaused) else {
+        guard isSampleMode || (!courseDeletionLoadFailed && !credentialAccessPaused && ownsSchedule(snapshot)) else {
             schedule = nil
             return
         }
@@ -571,6 +572,11 @@ final class AppModel: ObservableObject {
             }
             return isSampleMode ? scoped : CourseDeletionLogic.applying(courseDeletions, to: scoped, account: savedCredentialAccount ?? "")
         }
+    }
+
+    private func ownsSchedule(_ snapshot: ScheduleSnapshot?) -> Bool {
+        guard hasSavedPassword, let savedCredentialAccount else { return false }
+        return snapshot?.ownerAccountKey == CourseDeletionLogic.accountKey(savedCredentialAccount)
     }
 
     private func refreshEffectiveSchedule() {
@@ -608,12 +614,14 @@ final class AppModel: ObservableObject {
         return ScheduleLogic.weekNumber(on: date, termStart: termStart)
     }
 
-    var personalBusySlots: Set<Int> {
+    var personalBusySlots: Set<Int> { personalBusySlots(on: .now) }
+
+    func personalBusySlots(on date: Date) -> Set<Int> {
         guard
             let schedule,
             let termStart = StrictContractDateParser.date(from: schedule.termStartDate)
         else { return [] }
-        return ScheduleLogic.busySlots(on: .now, termStart: termStart, courses: schedule.courses, exams: schedule.examSchedule)
+        return ScheduleLogic.busySlots(on: date, termStart: termStart, courses: schedule.courses, exams: schedule.examSchedule)
     }
 
     var campusRooms: [Classroom] {
@@ -1469,6 +1477,7 @@ final class AppModel: ObservableObject {
                         message: "考试安排的学期与手动课表学期不一致，请启用自动学期后重试。", items: []
                     ) }
                 )
+                resolvedSchedule.accountKey = CourseDeletionLogic.accountKey(credentials.account)
                 resolvedSchedule.examSchedule = ExamScheduleCachePolicy.resolve(
                     resolvedSchedule.examSchedule, previous: rawSchedule?.examSchedule,
                     termID: resolvedSchedule.termID, accountKey: CourseDeletionLogic.accountKey(credentials.account)
@@ -1642,9 +1651,13 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func shouldRefreshClassroomsAutomatically(on date: String) -> Bool {
+        !isSampleMode && hasSavedPassword && !credentialAccessPaused && !isRefreshingClassrooms
+            && date == Self.todayString && classroomsCache?.targetDate != date && lastAutomaticClassroomRefreshDate != date
+    }
+
     func refreshClassroomsIfNeeded() {
-        guard !isSampleMode else { return }
-        guard classroomsCache?.targetDate != Self.todayString else { return }
+        guard shouldRefreshClassroomsAutomatically(on: Self.todayString) else { return }
         refreshClassrooms(force: false)
     }
 
@@ -1663,7 +1676,8 @@ final class AppModel: ObservableObject {
             }
             return
         }
-        if !force, classroomsCache?.targetDate == Self.todayString { return }
+        let targetDate = Self.todayString
+        guard force || shouldRefreshClassroomsAutomatically(on: targetDate) else { return }
         let credentials: Credentials
         do {
             credentials = try credentialsForRequest()
@@ -1671,11 +1685,11 @@ final class AppModel: ObservableObject {
             classroomStatusMessage = error.localizedDescription
             return
         }
+        if !force { lastAutomaticClassroomRefreshDate = targetDate }
         isRefreshingClassrooms = true
         classroomRefreshToken &+= 1
         let refreshToken = classroomRefreshToken
         classroomStatusMessage = "正在获取当天空教室…"
-        let targetDate = Self.todayString
         let generation = localDataGeneration
 
         Task {
@@ -1688,17 +1702,19 @@ final class AppModel: ObservableObject {
                     credentials: credentials,
                     targetDate: targetDate
                 )
-                guard generation == localDataGeneration, refreshToken == classroomRefreshToken else { return }
+                guard generation == localDataGeneration, refreshToken == classroomRefreshToken,
+                      targetDate == Self.todayString, fetched.targetDate == targetDate else { return }
                 let saved = try await localDataPersistence.saveClassrooms(
                     fetched, to: classroomStore, generation: generation
                 )
                 guard saved, generation == localDataGeneration,
-                      refreshToken == classroomRefreshToken else { return }
+                      refreshToken == classroomRefreshToken, targetDate == Self.todayString else { return }
                 classroomsCache = fetched
                 selectedBuildings.formIntersection(Set(campusBuildings))
                 classroomStatusMessage = "当天空教室已更新"
             } catch {
-                guard generation == localDataGeneration, refreshToken == classroomRefreshToken else { return }
+                guard generation == localDataGeneration, refreshToken == classroomRefreshToken,
+                      targetDate == Self.todayString else { return }
                 classroomStatusMessage = error.localizedDescription
             }
         }
@@ -1815,6 +1831,12 @@ final class AppModel: ObservableObject {
         hasSavedPassword = false
         hasSavedTeachingCloudPassword = false
         hasRequestedAutomaticScheduleRefresh = false
+        if schedule != nil {
+            schedule = nil
+            synchronizeSelectedSlots()
+            synchronizeWidgetSchedule()
+            cancelDailyCourseNotifications(includingDelivered: true)
+        }
     }
 
     #if os(macOS)
@@ -1830,8 +1852,7 @@ final class AppModel: ObservableObject {
             await awaitInitialLocalData()
             guard !isSampleMode, generation == localDataGeneration,
                   revision == assignmentCredentialRevision else { return }
-            let knownAccountKey = previousAccount.map(CourseDeletionLogic.accountKey)
-                ?? rawSchedule?.examSchedule?.accountKey
+            let knownAccountKey = previousAccount.map(CourseDeletionLogic.accountKey) ?? rawSchedule?.ownerAccountKey
             let credentials = try await Task.detached(priority: .userInitiated) {
                 try store.reauthorize(knownAccountKey: knownAccountKey)
             }.value
@@ -1844,16 +1865,7 @@ final class AppModel: ObservableObject {
             updateSavedCredentialState(credentials, preserveDraft: true)
             assignmentCredentialRevision &+= 1
             setStatusMessage("")
-            // The schedule and exam records come from one authenticated fetch.
-            // Legacy snapshots without an owner cannot establish a new identity.
-            let ownerMatches = credentials.map { value in
-                if let exams = rawSchedule?.examSchedule {
-                    return exams.accountKey == CourseDeletionLogic.accountKey(value.account)
-                        && exams.termID == rawSchedule?.termID
-                }
-                return previousAccount == value.account
-            } ?? false
-            assignSchedule(hasSavedPassword && ownerMatches ? rawSchedule : nil)
+            assignSchedule(rawSchedule)
             synchronizeSelectedSlots()
             synchronizeWidgetSchedule()
             reconcileDailyCourseNotifications(requestPermissionIfNeeded: false)
@@ -1867,11 +1879,13 @@ final class AppModel: ObservableObject {
     #endif
 
     private func credentialsForRequest() throws -> Credentials {
-        try CredentialSettingsLogic.credentialsForRequest(
-            account: account,
-            password: password,
-            storedCredentials: credentialStore.load()
-        )
+        guard let credentials = try credentialStore.load(), !credentials.password.isEmpty,
+              let savedCredentialAccount,
+              CredentialSettingsLogic.normalizedAccount(credentials.account)
+                == CredentialSettingsLogic.normalizedAccount(savedCredentialAccount) else {
+            throw CredentialSettingsError.accountRequired
+        }
+        return credentials
     }
 
     private func updateSavedCredentialState(_ credentials: Credentials?, preserveDraft: Bool = false) {
@@ -1925,6 +1939,7 @@ final class AppModel: ObservableObject {
         initialLocalDataTask = nil
         scheduleRefreshToken &+= 1
         classroomRefreshToken &+= 1
+        lastAutomaticClassroomRefreshDate = nil
         isRefreshingSchedule = false
         isRefreshingClassrooms = false
     }
@@ -2008,12 +2023,13 @@ final class AppModel: ObservableObject {
                 }
             } else if automaticTermDetectionEnabled {
                 let currentDate = now()
-                let acceptedSettings = SemesterLogic.acceptedCachedSettings(
+                let validCachedSettings = SemesterLogic.acceptedCachedSettings(
                     termID: cachedSchedule?.termID,
                     termStartDate: cachedSchedule?.termStartDate,
                     for: currentDate
                 )
-                assignSchedule(acceptedSettings == nil ? nil : cachedSchedule)
+                let acceptedSettings = ownsSchedule(cachedSchedule) ? validCachedSettings : nil
+                assignSchedule(validCachedSettings == nil ? nil : cachedSchedule)
                 let automaticTerm = acceptedSettings ?? SemesterLogic.resolveSettings(
                     automaticDetectionEnabled: true,
                     persistedTermID: defaults.string(forKey: "termID"),

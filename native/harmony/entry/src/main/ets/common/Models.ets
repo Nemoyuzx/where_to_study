@@ -138,14 +138,16 @@ export class ScheduleSnapshot {
   readonly fetchedAt: string;
   readonly courses: Course[];
   readonly examSchedule: ExamSchedule | null;
+  readonly accountKey: string;
 
   constructor(termID: string, termStartDate: string, fetchedAt: string, courses: Course[],
-    examSchedule: ExamSchedule | null = null) {
+    examSchedule: ExamSchedule | null = null, accountKey: string = '') {
     this.termID = termID;
     this.termStartDate = termStartDate;
     this.fetchedAt = fetchedAt;
     this.courses = courses;
     this.examSchedule = examSchedule;
+    this.accountKey = accountKey;
   }
 
   static fromJson(raw: Record<string, Object>): ScheduleSnapshot {
@@ -157,7 +159,7 @@ export class ScheduleSnapshot {
       JsonUtil.string(raw['term_id']),
       JsonUtil.string(raw['term_start_date']),
       JsonUtil.string(raw['fetched_at']),
-      courses, ExamSchedule.fromJson(raw['exam_schedule'])
+      courses, ExamSchedule.fromJson(raw['exam_schedule']), JsonUtil.string(raw['account_key'])
     );
   }
 
@@ -172,6 +174,7 @@ export class ScheduleSnapshot {
     }
     out['courses'] = courseList;
     if (this.examSchedule !== null) { out['exam_schedule'] = this.examSchedule.toJson(); }
+    if (this.accountKey.length > 0) { out['account_key'] = this.accountKey; }
     return out;
   }
 }

@@ -5,7 +5,7 @@ import QmplusLoginSettings from './QmplusLoginSettings.jsx'
 import {uiFormat,uiText} from './ui-text.js'
 import {useLanguageTransition} from './use-language-transition.js'
 import {CourseDataOwner} from './course-data-owner.js'
-import {courseDeadlineMomentGroups,timelineForDeadlineMoments} from './course-domain.js'
+import {assignmentDay,assignmentTime,courseActivityKey,courseDeadlineMomentGroups,deadlineMoment,timelineForDeadlineMoments} from './course-domain.js'
 import CalendarDeadlineMarkers from './CalendarDeadlineMarkers.jsx'
 import {useCourseData} from './use-course-data.js'
 import LanguageCompletionMark from './LanguageCompletionMark.jsx'
@@ -128,6 +128,8 @@ import {
   yearCourseOpacity,
 } from './planner-domain.js'
 import QueryHub from './QueryHub.jsx'
+import {DateChoice, ForecastResults, useRoomForecast} from './CampusQueries.jsx'
+import {forecastMatch} from './campus-domain.js'
 import CourseHub, { CalendarAssignmentCourseDetail } from './CourseHub.jsx'
 import ColorThemeSettings, { useColorTheme } from './ColorThemeSettings.jsx'
 import { colorThemeHeatmap, resolvedColorTheme } from './color-themes.js'
@@ -513,6 +515,10 @@ const PRIVACY_SECTIONS = [
     body: '应用可能通过 unpkg 获取固定版本 holiday-calendar 的中国法定节假日和调休数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”，不会把所有节日名称都当作休息日。\n\nThe app may retrieve pinned holiday-calendar data through unpkg; Android may also read the OS holiday calendar when permitted. Requests contain only CN and year. iOS marks rest days only from authoritative rest-day data, not from every festival name.',
   },
   {
+    title: '校园公开查询 / Public campus queries',
+    body: '服务时间和空教室预测来自 where-to-study.cn。预测请求只包含校区和日期，个人课表仅在本机筛选，不随请求发送账号、密码或课表。营业状态与历史预测仅供参考。\n\nService hours and classroom forecasts come from where-to-study.cn. The forecast request contains only campus and date. Timetable filtering runs on this device. No account, password or personal schedule is sent with these requests. Opening status and historical estimates are for reference only.',
+  },
+  {
     title: '天气、黄历与公开活动 / Weather, almanac, and public events',
     body: 'UAPI 按所选校区对应行政区提供天气与基础黄历，不读取 GPS；Timeless 可补充宜忌。Contest DDL 提供竞赛、会议、期刊专题、夏令营、预推免和黑客松，校内竞赛通知由服务器脚本从学校内部网站公开通知页提取整理。班车查询从 where-to-study.cn 读取后勤部公开通知的结构化结果，不发送账号、课表或位置。用户还可选择公开 HTTPS JSON 自定义日程源；请求不附带个人数据，客户端拒绝含凭据、回环/私网字面量或重定向的地址并限制响应大小。各类别均有独立开关，所有显示数据仅供参考。\n\nUAPI provides district-level campus weather and base almanac data without GPS; Timeless may add advice. Contest DDL provides competitions, conferences, journal special issues, summer camps, pre-admission events, and hackathons. School notices are extracted by a server-side script from public pages on the university’s internal website. Shuttle queries read structured public Logistics Department notices from where-to-study.cn and send no account, schedule, or location data. Users may also select a public HTTPS JSON custom feed. Requests contain no personal data; credential-bearing, loopback/private literal, redirecting, and oversized endpoints are rejected. Each category has its own switch, and displayed data is for reference only.',
   },
@@ -695,6 +701,9 @@ function previewCourseEdits() {
 
 function browserPreviewCommand(name, payload = {}) {
   const year = payload.year || new Date().getFullYear()
+  if (name === 'get_campus_service_hours' || name === 'get_classroom_forecast') {
+    return import('./campus-preview.js').then(({campusPreview}) => campusPreview(name, payload))
+  }
   if (name === 'get_metadata') {
     return {
       campuses: [{ id: '01', name: '西土城' }, { id: '04', name: '沙河' }],
@@ -1017,7 +1026,7 @@ function browserPreviewCommand(name, payload = {}) {
   if (name === 'clear_local_data') {
     browserPreviewCourseRules = []
     browserPreviewSavedSettings = null
-    return true
+    return {cleared: true, restart_required: false}
   }
   if (name === 'set_interface_language') {
     return true
@@ -1025,11 +1034,11 @@ function browserPreviewCommand(name, payload = {}) {
   return null
 }
 
-function PlannerSummary({ dayCoursesCount, freeSlotsCount, matchingRoomsCount, className = '', t }) {
+function PlannerSummary({ dayCoursesCount, freeSlotsCount, matchingRoomsCount, className = '', isForecast, t }) {
   return (
     <section className={`summary-band ${className}`.trim()}>
       <div>
-        <span>{t('当天课程')}</span>
+        <span>{t(isForecast ? '课程' : '当天课程')}</span>
         <strong>{dayCoursesCount}</strong>
       </div>
       <div>
@@ -1189,8 +1198,12 @@ const DEADLINE_TYPE_META = {
 }
 
 function deadlineClock(value, fallback = '时间待定') {
-  const match = String(value || '').match(/^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})/)
-  return match?.[1] || fallback
+  return deadlineMoment(value)?.clock ?? fallback
+}
+
+// Public events are grouped by the source's calendar day, so keep its wall clock too.
+function publicDeadlineClock(value, fallback = '时间待定') {
+  return String(value || '').match(/^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})/)?.[1] || fallback
 }
 
 function deadlineItemEnabled(item, enabledTypes) {
@@ -1282,7 +1295,7 @@ function AssignmentDeadlineCard({ date, response, loading, error, onRetry, t }) 
       ) : response?.items?.length ? (
         <div className="deadline-list">
           {response.items.map((item) => (
-            <article key={item.id} className="assignment">
+            <article key={courseActivityKey(item)} className="assignment">
               <div>
                 <strong>{item.title}</strong>
                 <span>{item.course_name || t('课程名称未标注')}{item.status ? ` · ${item.status}` : ''}</span>
@@ -1355,7 +1368,7 @@ function ContestDeadlineCard({
                   <strong>{item.name}</strong>
                   <span>{t(meta.label)}{item.organizer ? ` · ${item.organizer}` : ''}</span>
                 </div>
-                <time>{deadlineClock(item.primary_deadline, t('时间待定'))}</time>
+                <time>{publicDeadlineClock(item.primary_deadline, t('时间待定'))}</time>
               </>
             )
             return (
@@ -1431,7 +1444,7 @@ function FavoriteDeadlineManager({ items, onRemove, t }) {
                 <ItemIcon size={18} />
                 <div>
                   <strong>{item.name}</strong>
-                  <span>{datePart(item.primary_deadline)} {deadlineClock(item.primary_deadline)} · {t(meta.label)}</span>
+                  <span>{datePart(item.primary_deadline)} {publicDeadlineClock(item.primary_deadline)} · {t(meta.label)}</span>
                   {item.organizer ? <small>{item.organizer}</small> : null}
                 </div>
               </>
@@ -1636,10 +1649,14 @@ function App() {
   const courseEditBusyRef = useRef(false)
   const [classroomsCache, setClassroomsCache] = useState(null)
   const [classroomsCacheLoaded, setClassroomsCacheLoaded] = useState(false)
-  const [selectedSlots, setSelectedSlots] = useState([])
-  const [selectedBuildings, setSelectedBuildings] = useState([])
+  const [todaySlots, setTodaySlots] = useState([])
+  const [roomDateChoice, setRoomDateChoice] = useState('')
+  const [forecastSlots, setForecastSlots] = useState(null)
+  const [todayBuildings, setTodayBuildings] = useState([])
+  const [forecastBuildings, setForecastBuildings] = useState([])
   const [minSeats, setMinSeats] = useState(0)
-  const [usePersonalSchedule, setUsePersonalSchedule] = useState(true)
+  const [todayPersonalSchedule, setTodayPersonalSchedule] = useState(true)
+  const [forecastPersonalSchedule, setForecastPersonalSchedule] = useState(true)
   const [calendarPopover, setCalendarPopover] = useState(null)
   const [holidayDataByYear, setHolidayDataByYear] = useState(() => ({
     2026: {
@@ -1716,6 +1733,18 @@ function App() {
   const activePageRef = useRef(activePage)
   const almanacByDateRef = useRef(almanacByDate)
   const todayDate = shanghaiDateString(now)
+  const roomDate = roomDateChoice > todayDate && roomDateChoice <= addDays(todayDate, 7) ? roomDateChoice : todayDate
+  const isForecast = roomDate !== todayDate
+  const selectedBuildings = isForecast ? forecastBuildings : todayBuildings
+  const setSelectedBuildings = isForecast ? setForecastBuildings : setTodayBuildings
+  const usePersonalSchedule = isForecast ? forecastPersonalSchedule : todayPersonalSchedule
+  const setUsePersonalSchedule = isForecast ? setForecastPersonalSchedule : setTodayPersonalSchedule
+  function clearBuildingSelections() {
+    setTodayBuildings([])
+    setForecastBuildings([])
+  }
+  const queryCampus = metadata.campuses?.find(campus => campus.id === queryCampusId)?.name
+  const forecast = useRoomForecast(command, activePage === 'planner' ? queryCampus : null, roomDate, todayDate)
   const todayYear = todayDate.slice(0, 4)
   const builtInDeadlineSourcesActive = builtInDeadlineSourcesEnabled(settings)
   const loading = loadingTasks[loadingTasks.length - 1] || ''
@@ -1807,7 +1836,7 @@ function App() {
       if(value.assignments===null){setAssignmentsByDate({});return}
       setAssignmentsByDate(current=>Object.fromEntries(Object.keys(current).map(date=>[date,{
         date,source:'https://ucloud.bupt.edu.cn/uclass/',unavailable_reason:null,
-        items:value.assignments.filter(item=>String(item.deadline||'').slice(0,10)===date),
+        items:value.assignments.filter(item=>assignmentDay(item.deadline)===date),
       }])))
     })
   },[])
@@ -2166,6 +2195,31 @@ function App() {
   useEffect(() => {
     if (!hasTauriRuntime()) return undefined
 
+    // An update is just a signal. Re-read the account-scoped copy and ignore
+    // responses superseded by a newer tray update, account change or edit.
+    let request = 0
+    let disposed = false
+    const release = listen('schedule:updated', async ({payload}) => {
+      const scope = payload?.account_scope
+      if (disposed || !isValidAccountScope(scope)) return
+      const id = ++request
+      const owner = localDataClearRevision.current
+      const edit = courseEditRevisionRef.current
+      try {
+        const latest = await command('load_saved_schedule_for_scope', {account_scope: scope})
+        if (disposed || id !== request || owner !== localDataClearRevision.current ||
+            edit !== courseEditRevisionRef.current || !latest) return
+        setSchedule(latest)
+      } catch {
+        // A retired account's event must not clear the replacement schedule.
+      }
+    })
+    return () => { disposed = true; void release.then(unlisten => unlisten()) }
+  }, [])
+
+  useEffect(() => {
+    if (!hasTauriRuntime()) return undefined
+
     let unlistenFetched = null
     let unlistenError = null
 
@@ -2410,7 +2464,7 @@ function App() {
   }
   const supplementalEntriesFor = (dateString) => [
     ...(assignmentsByDate[dateString]?.items || []).map((item) => ({
-      key: `assignment-${item.id}-${item.deadline}`,
+      key: `assignment-${courseActivityKey(item)}`,
       type: 'assignment',
       label: item.title,
       subtitle: item.course_name || '',
@@ -2424,7 +2478,7 @@ function App() {
         type: 'school-notice',
         label: item.name,
         subtitle: item.organizer || '',
-        time: deadlineClock(item.primary_deadline, t('时间待定')),
+        time: publicDeadlineClock(item.primary_deadline, t('时间待定')),
         url: item.official_url || '',
         deadlineItem: item,
         favorite: isFavoriteDeadline(item),
@@ -2437,7 +2491,7 @@ function App() {
         deadlineType: item.event_type,
         label: item.name,
         subtitle: item.organizer || '',
-        time: deadlineClock(item.primary_deadline, t('时间待定')),
+        time: publicDeadlineClock(item.primary_deadline, t('时间待定')),
         url: item.official_url || '',
         deadlineItem: item,
         favorite: isFavoriteDeadline(item),
@@ -2458,12 +2512,12 @@ function App() {
         subtitle: [course.room, course.time_range].filter(Boolean).join(' · '), time: t('时间待定') })),
   ]
   const plannerWeekState = useMemo(
-    () => getWeekState(courses, activeTermStartDate, todayDate),
-    [courses, activeTermStartDate, todayDate],
+    () => getWeekState(courses, activeTermStartDate, roomDate),
+    [courses, activeTermStartDate, roomDate],
   )
   const classrooms = useMemo(
-    () => getCampusClassrooms(classroomsCache, queryCampusId),
-    [classroomsCache, queryCampusId],
+    () => classroomsCache?.target_date === todayDate ? getCampusClassrooms(classroomsCache, queryCampusId) : null,
+    [classroomsCache, queryCampusId, todayDate],
   )
   const calendarWeekState = useMemo(
     () => getWeekState(courses, activeTermStartDate, calendarDate),
@@ -2477,21 +2531,32 @@ function App() {
     () => slotMeta.map((slot) => slot.index).filter((slot) => !busySlots.includes(slot)),
     [busySlots, slotMeta],
   )
+  // Today and future dates have independent selections. Always remove newly
+  // busy periods before matching, even if the timetable finished loading late.
+  const selectedSlots = useMemo(() => (isForecast ? forecastSlots ?? freeSlots.slice(0, 1) : todaySlots)
+    .filter(slot => freeSlots.includes(slot)), [isForecast,forecastSlots,todaySlots,freeSlots])
+  const setSelectedSlots = isForecast ? setForecastSlots : setTodaySlots
   const buildings = useMemo(() => {
     const configuredBuildings = buildingsForCampus(queryCampusId)
+    if (isForecast) return [...new Set([...configuredBuildings,...(forecast.rooms || []).map(room=>room.building)])]
     if (configuredBuildings.length) return configuredBuildings
     const names = [...new Set((classrooms?.rooms || []).map((room) => room.building))]
     return names.sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
-  }, [classrooms, queryCampusId])
+  }, [classrooms, queryCampusId, isForecast, forecast.rooms])
+  const forecastRows = useMemo(() => (forecast.rooms || [])
+    .filter(room => !selectedBuildings.length || selectedBuildings.includes(room.building))
+    .filter(room => !room.size || room.size >= minSeats)
+    .sort((a,b)=>a.name.localeCompare(b.name,'zh-Hans-CN',{numeric:true})), [forecast.rooms,selectedBuildings,minSeats])
   const filteredRooms = useMemo(() => {
+    if (isForecast) return forecastRows.filter(room => forecastMatch(room,selectedSlots) === '空闲')
     return (classrooms?.rooms || [])
       .filter((room) => !selectedBuildings.length || selectedBuildings.includes(room.building))
       .filter((room) => !room.size || room.size >= minSeats)
       .filter((room) => selectedSlots.length > 0 && selectedSlots.every((slot) => room.available_slots.includes(slot)))
       .sort((a, b) => a.building.localeCompare(b.building, 'zh-Hans-CN') || a.room.localeCompare(b.room, 'zh-Hans-CN'))
-  }, [classrooms, minSeats, selectedBuildings, selectedSlots])
+  }, [classrooms, minSeats, selectedBuildings, selectedSlots, isForecast, forecastRows])
   const selectedRanges = slotsToRanges(selectedSlots, slotMeta)
-  const needsBuildingSelection = buildings.length > 0 && selectedBuildings.length === 0
+  const needsBuildingSelection = !isForecast && buildings.length > 0 && selectedBuildings.length === 0
   const needsSlotSelection = selectedBuildings.length > 0 && selectedSlots.length === 0
   const visibleCalendarDays = useMemo(() => {
     if (calendarView === 'day') return [calendarDate]
@@ -2747,7 +2812,7 @@ function App() {
       }
       setSettings(current => ({ ...nextSettings, qmplusEnabled: current.qmplusEnabled }))
       setMinSeats(Number(nextSettings.defaultMinSeats) || 0)
-      setSelectedBuildings([])
+      clearBuildingSelections()
       setSettingsSaved(true)
       if (nextSettings.automaticTermDetectionEnabled) {
         autoFetchedScheduleKey.current = ''
@@ -2823,11 +2888,9 @@ function App() {
   }
 
   function toggleSlot(slotIndex) {
-    setSelectedSlots((current) => (
-      current.includes(slotIndex)
-        ? current.filter((slot) => slot !== slotIndex)
-        : [...current, slotIndex].sort((a, b) => a - b)
-    ))
+    setSelectedSlots(selectedSlots.includes(slotIndex)
+      ? selectedSlots.filter(slot => slot !== slotIndex)
+      : [...selectedSlots, slotIndex].sort((a,b)=>a-b))
   }
 
   function toggleBuilding(building) {
@@ -2842,11 +2905,9 @@ function App() {
     const nextValue = !usePersonalSchedule
     setUsePersonalSchedule(nextValue)
     if (nextValue) {
-      setSelectedSlots((current) => current.filter((slot) => !plannerWeekState.busySlots.includes(slot)))
+      setSelectedSlots(selectedSlots.filter(slot => !plannerWeekState.busySlots.includes(slot)))
     } else {
-      setSelectedSlots((current) => (
-        [...new Set([...current, ...plannerWeekState.busySlots])].sort((a, b) => a - b)
-      ))
+      setSelectedSlots([...new Set([...selectedSlots, ...plannerWeekState.busySlots])].sort((a,b)=>a-b))
     }
   }
 
@@ -3478,7 +3539,7 @@ function App() {
       if (courseEditRevision !== courseEditRevisionRef.current) return
       setSchedule(data)
       setCalendarImportedPath('')
-      setUsePersonalSchedule(true)
+      setTodayPersonalSchedule(true)
       // Auto-apply the authoritative term info returned by the backend so
       // users never need to hand-enter the semester id or start date.
       const scheduleSettings = settingsWithScheduleTerm(settings, data)
@@ -3514,7 +3575,7 @@ function App() {
       }
       const nextState = getWeekState(data.courses, data.term_start_date, todayDate)
       const nextFreeSlots = slotMeta.map((slot) => slot.index).filter((slot) => !nextState.busySlots.includes(slot))
-      setSelectedSlots(nextFreeSlots)
+      setTodaySlots(nextFreeSlots)
       succeeded = true
     })
     return succeeded
@@ -3728,7 +3789,8 @@ function App() {
         if (accountDataRevision !== localDataClearRevision.current || assignmentCredentialRevision !== assignmentCredentialRevisionRef.current) return
         const itemsByDate = new Map()
         ;(data?.items || []).forEach((item) => {
-          const date = datePart(item.deadline)
+          const date = assignmentDay(item.deadline)
+          if (!date) return
           if (!itemsByDate.has(date)) itemsByDate.set(date, [])
           itemsByDate.get(date).push(item)
         })
@@ -3871,11 +3933,21 @@ function App() {
       setSettings(current => ({ ...current, qmplusEnabled: false }))
       autoFetchedScheduleKey.current = ''
       savedCredentialState.current = { account: '', hasSavedPassword: false }
+      let restartRequired = false
       try {
         await qmplusFeatureWork.current?.catch(() => {})
-        await command('clear_local_data')
+        const result = await command('clear_local_data')
+        if (result !== true && result?.cleared !== true) throw new Error(t('清除本地数据失败。'))
+        restartRequired = result?.restart_required === true
       } catch (clearError) {
-        savedCredentialState.current = previousSavedCredential
+        if (!clearError.accountScopeCleared) {
+          savedCredentialState.current = previousSavedCredential
+        } else {
+          // Cleanup may fail after the native account has already been revoked.
+          clearAccountScopedViewState()
+          setSettings(current => ({...current, account:'', password:'', teachingCloudPassword:'',
+            hasSavedPassword:false, hasSavedTeachingCloudPassword:false, clearTeachingCloudPassword:false}))
+        }
         throw clearError
       }
       setSettings({
@@ -3902,6 +3974,7 @@ function App() {
       setMinSeats(0)
       setSettingsSaved(false)
       setClearConfirmationOpen(false)
+      if (restartRequired) setError(current => [current, t('QMplus 网页会话需要清理，请重新启动应用。')].filter(Boolean).join(' '))
     })
   }
 
@@ -3925,9 +3998,12 @@ function App() {
     setCalendarDeadlineGroup(null)
     setAssignmentsErrorByDate({})
     setAssignmentsLoadingDate('')
-    setSelectedSlots([])
-    setSelectedBuildings([])
-    setUsePersonalSchedule(true)
+    setTodaySlots([])
+    setForecastSlots(null)
+    setRoomDateChoice('')
+    clearBuildingSelections()
+    setTodayPersonalSchedule(true)
+    setForecastPersonalSchedule(true)
     setCalendarImportedPath('')
     autoFetchedClassroomsDate.current = ''
   }
@@ -3981,7 +4057,8 @@ function App() {
       courseEditRevisionRef.current += 1
       setSchedule(response.schedule)
       setCourseDeletions(response.deletions || [])
-      setSelectedSlots([])
+      setTodaySlots([])
+      setForecastSlots(null)
       setCourseEditDialog(null)
     } catch (editError) {
       if (accountRevision === localDataClearRevision.current && account === courseAccount()) {
@@ -4097,7 +4174,7 @@ function App() {
             ) : activePage === 'planner' ? (
               <div className="status-pill">
                 <Clock3 size={16} />
-                <span>{todayDate}</span>
+                <span>{roomDate}</span>
               </div>
             ) : null}
           </header>
@@ -4152,6 +4229,8 @@ function App() {
                 <CalendarDays size={18} />
                 <h2>{t('查询条件')}</h2>
               </div>
+              <DateChoice today={todayDate} date={roomDate} days={7} language={uiLanguage} t={t}
+                label={t('查询日期')} onChange={value=>{setRoomDateChoice(value);setForecastSlots(null)}}/>
               <div className="campus-options" aria-label={t('查询校区')}>
                 {(metadata.campuses || []).map((campus) => (
                   <button
@@ -4160,7 +4239,7 @@ function App() {
                     className={queryCampusId === campus.id ? 'active' : ''}
                     onClick={() => {
                       setQueryCampusId(campus.id)
-                      setSelectedBuildings([])
+                      clearBuildingSelections()
                     }}
                   >
                     {campus.name}
@@ -4170,21 +4249,17 @@ function App() {
               <button
                 type="button"
                 className="planner-refresh-button"
-                onClick={loadClassrooms}
-                disabled={settingsSaving || !!loading}
+                onClick={isForecast ? forecast.retry : loadClassrooms}
+                disabled={isForecast ? forecast.loading : settingsSaving || !!loading}
               >
-                {loading === 'classrooms' ? <Loader2 className="spin" size={17} /> : <RefreshCw size={17} />}
-                {loading === 'classrooms' ? t('正在获取当天空教室…') : t('获取空教室信息')}
+                {(isForecast ? forecast.loading : loading === 'classrooms') ? <Loader2 className="spin" size={17} /> : <RefreshCw size={17} />}
+                {isForecast ? t('刷新') : loading === 'classrooms' ? t('正在获取当天空教室…') : t('获取空教室信息')}
               </button>
-              {classrooms?.provider ? (
-                <p className="planner-source-note">
-                  {t('数据源')}：{t(classrooms.provider === 'sjd' ? '移动教务实时接口' : classrooms.provider === 'jray_public' ? 'Jraaay 公共实时数据' : '微信教务实时接口')} · {classroomsCache?.target_date || todayDate}
-                </p>
-              ) : null}
             </section>
 
             <PlannerSummary
               className="planner-summary-desktop"
+              isForecast={isForecast}
               dayCoursesCount={plannerWeekState.dayCourses.length}
               freeSlotsCount={freeSlots.length}
               matchingRoomsCount={needsBuildingSelection || needsSlotSelection ? 0 : filteredRooms.length}
@@ -4249,7 +4324,7 @@ function App() {
                 })}
               </div>
               <p className="muted">
-                {formatUiCalendarWeek(todayDate, uiLanguage)} · {formatUiTeachingWeek(plannerWeekState.weekNumber, uiLanguage)} · {t('节次筛选')}:
+                {formatUiCalendarWeek(roomDate, uiLanguage)} · {formatUiTeachingWeek(plannerWeekState.weekNumber, uiLanguage)} · {t('节次筛选')}:
                 {selectedRanges.length ? selectedRanges.map((range) => range.label).join(' / ') : t('未选择')}
               </p>
             </section>
@@ -4257,13 +4332,13 @@ function App() {
             <section className="panel planner-courses-panel">
               <div className="panel-title">
                 <CalendarDays size={18} />
-                <h2>{t('当天课程')}</h2>
+                <h2>{isForecast ? roomDate+' · '+t('课程') : t('当天课程')}</h2>
               </div>
               <div className="course-list">
                 {plannerWeekState.dayCourses.length ? plannerWeekState.dayCourses.map((course) => (
                   <article key={course.id} className="course-row">
                     <div>
-                      <button type="button" className="course-edit-link" onClick={() => openCourseDetails(course, todayDate)}><strong><CourseName course={course} t={t} /></strong></button>
+                      <button type="button" className="course-edit-link" onClick={() => openCourseDetails(course, roomDate)}><strong><CourseName course={course} t={t} /></strong></button>
                       <span>{course.teacher || t('教师未标注')}</span>
                     </div>
                     <div>
@@ -4301,7 +4376,11 @@ function App() {
               <div className="panel-title">
                 <CheckCircle2 size={18} />
                 <h2>{t('空教室结果')}</h2>
+                {(isForecast ? forecast.rooms?.length > 0 : classrooms?.realtime) && <span className="room-origin" data-estimated={isForecast}>
+                  {t(isForecast ? '推测' : classrooms.provider === 'browser-preview' ? '示例数据' : '真实数据')}
+                </span>}
               </div>
+              {isForecast ? <ForecastResults key={roomDate+queryCampusId} forecast={forecast} rooms={forecastRows} selected={selectedSlots} slots={slotMeta} t={t}/> :
               <div className="room-list">
                 {needsBuildingSelection ? (
                   <div className="empty-state">{t('未选择教学楼')}</div>
@@ -4320,12 +4399,13 @@ function App() {
                     <div className="empty-state">{t('暂无匹配空教室')}</div>
                   )
                 )}
-              </div>
+              </div>}
             </section>
           </section>
 
           <PlannerSummary
             className="planner-summary-mobile"
+            isForecast={isForecast}
             dayCoursesCount={plannerWeekState.dayCourses.length}
             freeSlotsCount={freeSlots.length}
             matchingRoomsCount={needsBuildingSelection || needsSlotSelection ? 0 : filteredRooms.length}
@@ -5438,7 +5518,7 @@ function App() {
         <CourseManagementDialog title={uiFormat(uiLanguage,'发现 %1$d 项新作业',[newAssignmentCount])} busy={false} onClose={()=>courseDataOwner.current.dismissNewAssignments()} t={t}>
           <ul>{newAssignments.slice(0,8).map(item=><li key={`${item.source}:${item.course_id||''}:${item.id}`}>
             <strong>{item.title}</strong><p>{item.course_name} · {item.source==='qmplus'?'QMplus':'UCloud'}</p>
-            <p>{item.deadline||uiText(uiLanguage,'未公布','Not announced')}</p>
+            <p>{assignmentTime(item.deadline)||uiText(uiLanguage,'未公布','Not announced')}</p>
           </li>)}</ul>
           {newAssignmentCount>newAssignments.length ? <p className="course-edit-note">… +{newAssignmentCount-newAssignments.length}</p> : null}
           <button type="button" className="query-action-button" onClick={()=>{

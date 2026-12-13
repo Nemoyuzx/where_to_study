@@ -31,10 +31,6 @@
     "key": "使用移动网络改善数据获取",
     "file": "strings.xml"
   },
-  "classroom_source_format": {
-    "key": "数据源：移动教务实时接口 · %1$s",
-    "file": "strings.xml"
-  },
   "course_assignments_not_loaded": {
     "key": "尚未获取课程作业；可在作业查询中主动刷新。",
     "file": "strings.xml"

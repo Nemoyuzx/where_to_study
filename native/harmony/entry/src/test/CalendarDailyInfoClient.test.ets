@@ -13,6 +13,17 @@ import { customDeadlineFeedText } from './fixtures/custom-deadline-feed';
 
 export default function calendarDailyInfoClientTest() {
   describe('CalendarDailyInfoClientTest', () => {
+    it('favorite_custom_ids_keep_full_128_character_external_ids', 0, () => {
+      for (const length of [121, 122, 128, 129]) {
+        const index: Map<string, PublicDeadlineItem[]> = PublicDeadlineResponseParser.parseCustomIndex(
+          '{"version":1,"source":"Fixture","items":[{"id":"' + 'a'.repeat(length) +
+          '","name":"Fixture","event_type":"custom","primary_deadline":"2026-12-30T23:59:00+08:00"}]}');
+        const items: PublicDeadlineItem[] = index.get('2026-12-30') ?? [];
+        const decoded: PublicDeadlineItem[] = FavoriteDeadlineCodec.decode(FavoriteDeadlineCodec.encode(items));
+        expect(decoded.length).assertEqual(length <= 128 ? 1 : 0);
+        if (decoded.length > 0) { expect(decoded[0].id.length).assertEqual(length + 7); }
+      }
+    });
     it('almanac_parsers_keep_yi_ji_and_validate_date', 0, () => {
       const base: AlmanacInfo = AlmanacResponseParser.parseBase('{' +
         '"datetime":"2026-08-22 12:00:00","weekday_cn":"星期六",' +
