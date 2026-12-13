@@ -301,6 +301,7 @@
 "按 DDL 升序 · %lld 项" = "Prazos mais próximos primeiro · %lld itens";
 "按常规时段估算，以现场和学校通知为准。" = "Estimativa pelo horário habitual. Confira os avisos da universidade e do local.";
 "按运行时段、方向和星期展示学校公布的计划班次；实际运行以官方通知为准。" = "Mostra as partidas publicadas pela universidade por período de serviço, direção e dia da semana. Confirme a operação efetiva nos avisos oficiais.";
+"排除已过节次" = "Ignorar aulas passadas";
 "推测" = "Estimativa";
 "提醒 %d" = "Lembrete %d";
 "提醒 %d 提前分钟数" = "Minutos de antecedência do lembrete %d";

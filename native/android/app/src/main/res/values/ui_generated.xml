@@ -883,6 +883,7 @@
     <string name="ui_generated_fee09598ad7872">"正在读取后勤部最新通知与当前生效时刻表。"</string>
     <string name="ui_generated_ff89a1a38ca3a7">"自定义日程顶层必须是对象。"</string>
     <string name="ui_generated_ff93bd2c081d35">"在浏览器中打开教学云平台作业列表"</string>
+    <string name="ui_generated_f3827d8daa152f">"排除已过节次"</string>
     <string name="ui_generated_aa1259dcc001cc">"推测"</string>
     <string name="ui_generated_db1e8167606d54">"真实数据"</string>
     <string name="ui_generated_c0aa76aebce687">"占用"</string>

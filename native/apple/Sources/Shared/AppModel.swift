@@ -636,10 +636,14 @@ final class AppModel: ObservableObject {
     }
 
     var matchingRooms: [Classroom] {
-        guard !selectedBuildings.isEmpty, !selectedSlots.isEmpty else { return [] }
+        matchingRooms(during: selectedSlots)
+    }
+
+    func matchingRooms(during slots: Set<Int>) -> [Classroom] {
+        guard !selectedBuildings.isEmpty, !slots.isEmpty else { return [] }
         return campusRooms.filter { room in
             selectedBuildings.contains(room.building)
-                && selectedSlots.allSatisfy(room.availableSlots.contains)
+                && slots.allSatisfy(room.availableSlots.contains)
         }.sorted { ($0.building, $0.room) < ($1.building, $1.room) }
     }
 
@@ -661,8 +665,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func selectFreeSlots() {
-        selectedSlots = Set(slots.indices)
+    func selectFreeSlots(excluding excludedSlots: Set<Int> = []) {
+        selectedSlots = Set(slots.indices).subtracting(excludedSlots)
         if usePersonalSchedule { selectedSlots.subtract(personalBusySlots) }
     }
 

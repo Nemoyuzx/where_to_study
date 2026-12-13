@@ -17,7 +17,7 @@ import { ClassroomFetching } from '../main/ets/net/SjdClassroomClient';
 import { HolidayFetching } from '../main/ets/net/HolidayClient';
 import { CampusWeather, WeatherFetching } from '../main/ets/net/DailyInfoClient';
 import { AssignmentDeadlineFetching } from '../main/ets/net/UCloudAssignmentClient';
-import { CampusPublicClient, RoomForecast } from '../main/ets/net/CampusPublicClient';
+import { CampusPublicClient, CampusServiceHours, RoomForecast } from '../main/ets/net/CampusPublicClient';
 import { GradeFetching, ExamFetching } from '../main/ets/net/SjdGradeClient';
 import { CalendarImporting } from '../main/ets/calendar/CalendarImporter';
 import { CalendarImportResult } from '../main/ets/calendar/CalendarImportLogic';
@@ -195,13 +195,15 @@ export function testModel(preferences: RecordingFavoritePreferences,
   courseDTOStore: CourseDTOCacheStore = new CourseDTOCacheStore(),
   scheduleClient: ScheduleFetching = new FavoriteScheduleClient(),
   forecastFetch: (campus: string, date: string) => Promise<RoomForecast> = CampusPublicClient.forecast,
-  classroomToday: () => DateParts = StrictDates.todayParts): AppModel {
+  classroomToday: () => DateParts = StrictDates.todayParts,
+  classroomCurrentMinute: () => number = (): number => CampusServiceHours.currentMinute(Date.now())): AppModel {
   return new AppModel(AppRuntimeMode.live(), credentials, schedules,
     scheduleClient, new FavoriteClassrooms(), new FavoriteClassroomClient(),
     new FavoriteHolidays(), new FavoriteHolidayClient(), new FavoriteCalendarImporter(),
     scheduler, 'favorite-limit-tests', new FavoriteWeatherClient(),
     new FavoriteAssignmentClient(), preferences, new FavoriteCourseRemovals(),
-    new FavoriteGradeClient(), new FavoriteExamClient(), courseDTOStore, forecastFetch, classroomToday);
+    new FavoriteGradeClient(), new FavoriteExamClient(), courseDTOStore, forecastFetch, classroomToday,
+    classroomCurrentMinute);
 }
 
 export default function favoriteDeadlineLimitTest() {

@@ -147,18 +147,34 @@ export class CampusServiceHours {
   }
 }
 
-export class ForecastRoom {
-  readonly room: Classroom;
-  readonly unavailableSlots: number[];
-  constructor(room: Classroom, unavailableSlots: number[]) {
-    this.room = room;
-    this.unavailableSlots = unavailableSlots;
+export class ClassroomForecastCalendar {
+  private static readonly teachingWindows: string[][] = [
+    ['2026-09-21', '2027-01-03'], ['2027-03-01', '2027-06-20']
+  ];
+  // 仅用于教室预测。国务院公布的 2026、2027 年放假安排中落在教学窗口内的日期。
+  private static readonly holidays: string[][] = [
+    ['2026-09-25', '2026-09-27'], ['2026-10-01', '2026-10-07'],
+    ['2027-01-01', '2027-01-03'], ['2027-04-03', '2027-04-05'],
+    ['2027-05-01', '2027-05-05'], ['2027-06-09', '2027-06-09']
+  ];
+
+  static dates(today: DateParts, serverHolidays: Set<string> = new Set<string>()): string[] {
+    const first: string = StrictDates.formatDateParts(today);
+    const dates: string[] = [first];
+    const window: string[] | undefined = ClassroomForecastCalendar.teachingWindows.find(
+      (range: string[]): boolean => first >= range[0] && first <= range[1]);
+    if (window === undefined || ClassroomForecastCalendar.isHoliday(first, serverHolidays)) { return dates; }
+    for (let offset = 1; offset <= 7; offset++) {
+      const date: string = StrictDates.formatDateParts(StrictDates.addDays(today, offset));
+      if (date > window[1]) { break; }
+      if (!ClassroomForecastCalendar.isHoliday(date, serverHolidays)) { dates.push(date); }
+    }
+    return dates;
   }
 
-  state(slot: number): string {
-    if (this.room.availableSlots.includes(slot)) { return '空闲'; }
-    if (this.unavailableSlots.includes(slot)) { return '占用'; }
-    return '未知';
+  private static isHoliday(date: string, serverHolidays: Set<string>): boolean {
+    return serverHolidays.has(date) || ClassroomForecastCalendar.holidays.some(
+      (range: string[]): boolean => date >= range[0] && date <= range[1]);
   }
 }
 
@@ -166,8 +182,8 @@ export class RoomForecast {
   readonly campus: string;
   readonly date: string;
   readonly holiday: boolean;
-  readonly rooms: ForecastRoom[];
-  constructor(campus: string, date: string, holiday: boolean, rooms: ForecastRoom[]) {
+  readonly rooms: Classroom[];
+  constructor(campus: string, date: string, holiday: boolean, rooms: Classroom[]) {
     this.campus = campus;
     this.date = date;
     this.holiday = holiday;
@@ -179,12 +195,6 @@ export class CampusPublicClient {
   private static readonly host: string = 'where-to-study.cn';
   static readonly origin: string = 'https://where-to-study.cn';
   static readonly servicePage: string = 'https://where-to-study.cn/dining';
-  static readonly classroomPage: string = 'https://where-to-study.cn/classrooms';
-
-  static forecastDates(today: DateParts): string[] {
-    return Array.from({ length: 8 }, (_: Object, offset: number): string =>
-      StrictDates.formatDateParts(StrictDates.addDays(today, offset)));
-  }
 
   static async services(): Promise<CampusServicesSnapshot> {
     const body: string = await FixedPublicJsonTransport.fetch(
@@ -194,7 +204,7 @@ export class CampusPublicClient {
 
   static async forecast(campus: string, date: string): Promise<RoomForecast> {
     if ((campus !== '西土城' && campus !== '沙河') ||
-      !CampusPublicClient.forecastDates(StrictDates.todayParts()).slice(1).includes(date)) {
+      !ClassroomForecastCalendar.dates(StrictDates.todayParts()).slice(1).includes(date)) {
       throw new Error('空教室预测暂不可用');
     }
     const body: string = await FixedPublicJsonTransport.fetch(CampusPublicClient.origin +
@@ -276,7 +286,7 @@ export class CampusPublicClient {
       throw new Error('空教室预测暂不可用');
     }
     const holiday: boolean = JsonUtil.bool(root['is_holiday']);
-    const rooms: ForecastRoom[] = [];
+    const rooms: Classroom[] = [];
     const hasSamples: boolean = JsonUtil.array(root['sample_dates']).some((raw: Object): boolean => {
       const sample: string = JsonUtil.string(raw);
       return sample < date && StrictDates.parseDateString(sample) !== null;
@@ -293,12 +303,10 @@ export class CampusPublicClient {
         const predicted: number[] = CampusPublicClient.slots(row['predicted_slots']);
         const available: number[] = CampusPublicClient.slots(row['available_slots']);
         const unavailable: number[] = CampusPublicClient.slots(row['unavailable_slots']);
-        const occupied: number[] = predicted.filter((slot: number): boolean =>
-          unavailable.includes(slot) && !available.includes(slot));
         const free: number[] = predicted.filter((slot: number): boolean =>
           available.includes(slot) && !unavailable.includes(slot));
-        rooms.push(new ForecastRoom(new Classroom(id, building, room, building + ' ' + room,
-          JsonUtil.nullableNumber(row['size']), '', free, 'forecast'), occupied));
+        rooms.push(new Classroom(id, building, room, building + ' ' + room,
+          JsonUtil.nullableNumber(row['size']), '', free, 'forecast'));
       }
     }
     return new RoomForecast(campus, date, holiday, rooms);

@@ -4,9 +4,18 @@ use chrono::{Days, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use where_to_study_lib::campus_info::{self, CampusServiceHours, ClassroomForecast};
 use where_to_study_lib::config::{now_in_app_clock, today_in_app_tz, Campus, CAMPUSES, SLOT_TIMES};
+use where_to_study_lib::public_queries::first_remaining_classroom_slot;
 
 use crate::app::{App, QuerySection};
 use crate::{block_on, Message};
+
+pub const LAST_FORECAST_DAY: u64 = 7;
+
+pub fn forecast_day_available(today: NaiveDate, offset: u64) -> bool {
+    offset == 0
+        || (offset <= LAST_FORECAST_DAY
+            && campus_info::classroom_forecast_allowed(today, today + Days::new(offset)))
+}
 
 pub struct CampusQuery<T> {
     campus: usize,
@@ -16,6 +25,24 @@ pub struct CampusQuery<T> {
     pub error: Option<String>,
     sequence: u64,
     pending: Option<u64>,
+}
+
+impl CampusQuery<ClassroomForecast> {
+    fn adjust_forecast(&mut self, key: KeyCode, today: NaiveDate) -> bool {
+        let next = match key {
+            KeyCode::Char('[') => (0..self.day_offset)
+                .rev()
+                .find(|&offset| forecast_day_available(today, offset)),
+            KeyCode::Char(']') => ((self.day_offset + 1)..=LAST_FORECAST_DAY)
+                .find(|&offset| forecast_day_available(today, offset)),
+            _ => return self.adjust(key, LAST_FORECAST_DAY),
+        };
+        if let Some(next) = next {
+            self.day_offset = next;
+            self.invalidate();
+        }
+        true
+    }
 }
 
 impl<T> Default for CampusQuery<T> {
@@ -39,6 +66,10 @@ impl<T> CampusQuery<T> {
 
     pub fn date(&self) -> NaiveDate {
         self.date_from(today_in_app_tz())
+    }
+
+    pub fn day_offset(&self) -> u64 {
+        self.day_offset
     }
 
     fn date_from(&self, today: NaiveDate) -> NaiveDate {
@@ -110,11 +141,36 @@ pub struct CampusQueries {
     pub time: Option<String>,
     pub open_only: bool,
     pub slot: Option<u8>,
+    pub forecast_skip_past: bool,
     today: Option<NaiveDate>,
     last_service_minute: Option<NaiveDateTime>,
 }
 
 impl CampusQueries {
+    pub fn forecast_first_slot(&self, now: NaiveTime) -> usize {
+        if self.forecast_skip_past && self.forecast.day_offset == 0 {
+            first_remaining_classroom_slot(now)
+        } else {
+            0
+        }
+    }
+
+    pub fn forecast_selected_slot(&self, first_slot: usize) -> Option<u8> {
+        self.slot.filter(|&slot| usize::from(slot) >= first_slot)
+    }
+
+    fn cycle_forecast_slot(&mut self, forward: bool, now: NaiveTime) {
+        let first_slot = self.forecast_first_slot(now);
+        let remaining = SLOT_TIMES.len() - first_slot;
+        let selection = self
+            .forecast_selected_slot(first_slot)
+            .map_or(0, |slot| usize::from(slot) - first_slot + 1);
+        let step = if forward { 1 } else { remaining };
+        self.slot = ((selection + step) % (remaining + 1))
+            .checked_sub(1)
+            .map(|index| (first_slot + index) as u8);
+    }
+
     fn search_mut(&mut self, section: QuerySection) -> &mut String {
         match section {
             QuerySection::ServiceHours => &mut self.service.search,
@@ -137,6 +193,9 @@ impl CampusQueries {
             .is_some_and(|previous| previous != current)
         {
             self.service.invalidate();
+            if !forecast_day_available(current, self.forecast.day_offset) {
+                self.forecast.day_offset = 0;
+            }
             self.forecast.invalidate();
             self.last_service_minute = None;
         }
@@ -315,22 +374,21 @@ pub fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) {
             queries.open_only = !queries.open_only;
             app.query_scroll = 0;
         }
+        KeyCode::Char('p')
+            if !service && queries.forecast.day_offset == 0 && key.modifiers.is_empty() =>
+        {
+            queries.forecast_skip_past = !queries.forecast_skip_past;
+            app.query_scroll = 0;
+        }
         KeyCode::Char('t' | 'T') if !service => {
-            let count = SLOT_TIMES.len() as u8;
-            let value = queries.slot.map_or(0, |slot| slot + 1);
-            let step = if key.code == KeyCode::Char('t') {
-                1
-            } else {
-                count
-            };
-            queries.slot = ((value + step) % (count + 1)).checked_sub(1);
+            queries.cycle_forecast_slot(key.code == KeyCode::Char('t'), shanghai_minute().time());
             app.query_scroll = 0;
         }
         code => {
             let changed = if service {
                 queries.service.adjust(code, 6)
             } else {
-                queries.forecast.adjust(code, 7)
+                queries.forecast.adjust_forecast(code, today_in_app_tz())
             };
             if changed {
                 app.query_scroll = 0;
@@ -345,6 +403,58 @@ pub fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forecast_slot_cycle_skips_completed_periods_only_for_today() {
+        let during_second = NaiveTime::from_hms_opt(9, 0, 0).unwrap();
+        let after_all = NaiveTime::from_hms_opt(20, 55, 0).unwrap();
+        let mut queries = CampusQueries::default();
+        queries.cycle_forecast_slot(true, during_second);
+        assert_eq!(queries.slot, Some(0));
+
+        queries.forecast_skip_past = true;
+        assert_eq!(
+            queries.forecast_selected_slot(queries.forecast_first_slot(during_second)),
+            None
+        );
+        queries.cycle_forecast_slot(true, during_second);
+        assert_eq!(queries.slot, Some(1));
+        queries.cycle_forecast_slot(false, during_second);
+        assert_eq!(queries.slot, None);
+        queries.cycle_forecast_slot(false, after_all);
+        assert_eq!(queries.slot, None);
+
+        queries.forecast.day_offset = 1;
+        queries.cycle_forecast_slot(true, after_all);
+        assert_eq!(queries.slot, Some(0));
+        queries.forecast.day_offset = 0;
+        queries.forecast_skip_past = false;
+        assert_eq!(
+            queries.forecast_selected_slot(queries.forecast_first_slot(after_all)),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn forecast_weekday_selection_stops_at_the_teaching_window() {
+        let today = NaiveDate::from_ymd_opt(2027, 6, 18).unwrap();
+        let end_of_window = NaiveDate::from_ymd_opt(2027, 6, 20).unwrap();
+        let mut queries = CampusQueries::default();
+        queries.observe_day(today);
+        for _ in 0..7 {
+            queries.forecast.adjust_forecast(KeyCode::Char(']'), today);
+        }
+        assert_eq!(queries.forecast.date_from(today), end_of_window);
+        assert!(!forecast_day_available(today, 3));
+        assert!(forecast_day_available(end_of_window, 0));
+
+        queries.observe_day(end_of_window);
+        assert_eq!(queries.forecast.day_offset(), 0);
+        queries
+            .forecast
+            .adjust_forecast(KeyCode::Char(']'), end_of_window);
+        assert_eq!(queries.forecast.day_offset(), 0);
+    }
 
     #[test]
     fn midnight_invalidates_data_and_discards_the_previous_dates_in_flight_response() {

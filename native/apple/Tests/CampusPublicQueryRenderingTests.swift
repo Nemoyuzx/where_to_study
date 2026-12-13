@@ -44,8 +44,9 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         let window = mount(host, width: 1000, height: 860)
         defer { window.close() }
 
-        let before = try await renderedText(host, waitsFor: "Forecast unavailable", attachment: nil)
-        XCTAssertTrue(before.contains("Tomorrow"), before)
+        let forecastsWereOffered = RoomForecastQuery(campusID: "01", date: today, now: yesterday) != nil
+        _ = try await renderedText(host, waitsFor: forecastsWereOffered ? "Forecast unavailable" : "No local empty-room data",
+                                   attachment: nil)
         let requestsBeforeMidnight = await classroomClient.dates
         XCTAssertTrue(requestsBeforeMidnight.isEmpty)
 
@@ -131,6 +132,19 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         selection.date = "2026-12-16"
         let future = try await renderedText(host, waitsFor: "2026-12-16", attachment: "apple-service-hours-narrow-future")
         XCTAssertTrue(future.contains("10:00"), future)
+
+        window.setContentSize(CGSize(width: 1000, height: 650))
+        let wide = try await renderedText(host, waitsFor: "Arbor Hall", attachment: "apple-service-hours-wide-segments")
+        XCTAssertTrue(wide.contains("Service Hours"), wide)
+        XCTAssertTrue(wide.contains("Lunch"), wide)
+        let campuses = try XCTUnwrap(find(NSSegmentedControl.self, in: host, matching: { $0.segmentCount == 2 }))
+        let categories = try XCTUnwrap(find(NSSegmentedControl.self, in: host, matching: { $0.segmentCount == 3 }))
+        let campusFrame = campuses.convert(campuses.bounds, to: host)
+        let categoryFrame = categories.convert(categories.bounds, to: host)
+        XCTAssertGreaterThan(categoryFrame.minX, campusFrame.maxX)
+        XCTAssertEqual(categoryFrame.midY, campusFrame.midY, accuracy: 3)
+        XCTAssertEqual(campuses.label(forSegment: 0), "Xitucheng")
+        XCTAssertEqual(categories.label(forSegment: 0), "All")
     }
 
     func testPlannerRendersForecastLoadingEmptyErrorAndRejectsAnOlderDateResponse() async throws {
@@ -164,11 +178,16 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         for expected in ["Combined Search", "2026-12-18", "Atlas 501", "Period 2-14", "Available Rooms", "Friday Seminar", predictedSource] {
             XCTAssertTrue(forecast.localizedCaseInsensitiveContains(expected), "Missing \(expected): \(forecast)")
         }
-        for hidden in ["2026-12-14", "Sample dates", "past records", "Today's Courses", realSource] {
+        for hidden in ["2026-12-14", "Sample dates", "past records", "Today's Courses", realSource, "Free only", "Full-day availability"] {
             XCTAssertFalse(forecast.localizedCaseInsensitiveContains(hidden), "Unexpected \(hidden): \(forecast)")
         }
         let liveCache = try XCTUnwrap(fixture.model.classroomsCache)
-        selection.date = "2026-12-15"
+        let weekdays = try XCTUnwrap(find(NSSegmentedControl.self, in: host, matching: { $0.segmentCount == 8 }))
+        XCTAssertEqual((0..<weekdays.segmentCount).map { weekdays.label(forSegment: $0) },
+                       ["Today", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Mon"])
+        XCTAssertEqual(weekdays.selectedSegment, 4)
+        weekdays.selectedSegment = 1
+        XCTAssertTrue(weekdays.sendAction(weekdays.action, to: weekdays.target))
         for _ in 0..<30 where await !responses.started("2026-12-15") { try await Task.sleep(for: .milliseconds(30)) }
         let olderStarted = await responses.started("2026-12-15")
         XCTAssertTrue(olderStarted)
@@ -211,27 +230,68 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         XCTAssertFalse(stale.contains("Orchard 101"), stale)
     }
 
-    func testForecastTimetableRendersEachStateWithoutDisplayingItsEvidence() async throws {
+    func testPlannerUsesTodayWhenTeachingWeeksAreUnknownOrTheForecastReportsAHoliday() async throws {
         let fixture = try RenderingModel()
         defer { fixture.cleanUp() }
-        let room = RoomForecastSnapshot.Room(building: "Atlas", room: "501", size: 120,
-            availableSlots: [0], unavailableSlots: [1], predictedSlots: [0, 1, 2],
-            sampleCountBySlot: [4, 4, 4] + Array(repeating: 0, count: 11),
-            freeCountBySlot: [3, 1, 2] + Array(repeating: 0, count: 11))
-        let host = NSHostingView(rootView: ForecastRoomTimetable(room: room)
+        let responses = ForecastRenderingResponses()
+        fixture.model.selectedBuildings = ["教1"]
+        for (today, candidate, expectedSegments) in [("2028-12-14", "2028-12-15", false),
+                                                      ("2026-10-05", "2026-10-08", false),
+                                                      ("2026-12-14", "2026-12-19", true)] {
+            fixture.model.classroomsCache = liveClassrooms(date: today)
+            let date = try XCTUnwrap(StrictContractDateParser.date(from: today))
+            let selection = CampusQueryDateSelection(date: candidate)
+            let host = NSHostingView(rootView: PlannerView(client: .init(load: { try await responses.load($0) }),
+                                                         dateSelection: selection, clock: { date })
+                .environmentObject(fixture.model)
+                .environmentObject(DailyInfoStore())
+                .environment(\.locale, AppLanguage.english.locale))
+            let window = mount(host, width: 1000, height: 860)
+            let live = try await renderedText(host, waitsFor: "Orchard 101",
+                                              attachment: expectedSegments ? "apple-classrooms-forecast-holiday" : nil)
+            XCTAssertTrue(live.contains(today), live)
+            XCTAssertTrue(live.contains("Observed"), live)
+            XCTAssertFalse(live.contains("Estimated"), live)
+            let requested = await responses.started(candidate)
+            XCTAssertEqual(requested, expectedSegments)
+            if expectedSegments {
+                let weekdays = try XCTUnwrap(find(NSSegmentedControl.self, in: host, matching: { $0.segmentCount == 7 }))
+                XCTAssertFalse((0..<weekdays.segmentCount).contains { weekdays.label(forSegment: $0) == "Sat" })
+            } else {
+                XCTAssertNil(find(NSSegmentedControl.self, in: host, matching: { $0.segmentCount > 2 }))
+            }
+            window.close()
+        }
+    }
+
+    func testSkipPastPeriodsIsOnlyAvailableTodayAndKeepsFuturePeriodsSelectable() async throws {
+        let fixture = try RenderingModel()
+        defer { fixture.cleanUp() }
+        let clock = try XCTUnwrap(QMplusSnapshotPolicy.utcDate("2026-12-14T00:45:00Z"))
+        let selectedDay = CampusQueryDateSelection()
+        let responses = ForecastRenderingResponses()
+        fixture.model.classroomsCache = liveClassrooms(date: "2026-12-14")
+        fixture.model.selectedBuildings = ["教1"]
+        fixture.model.selectedSlots = [0, 1]
+        let host = NSHostingView(rootView: PlannerView(client: .init(load: { try await responses.load($0) }),
+                                                     dateSelection: selectedDay, clock: { clock })
             .environmentObject(fixture.model)
-            .environment(\.locale, AppLanguage.english.locale)
-            .padding(16)
-            .background(AppTheme.background))
-        let window = mount(host, width: 390, height: 420)
+            .environmentObject(DailyInfoStore())
+            .environment(\.locale, AppLanguage.english.locale))
+        let window = mount(host, width: 1000, height: 860)
         defer { window.close() }
-        let detail = try await renderedText(host, waitsFor: "Full-day availability", attachment: "apple-classroom-forecast-timetable")
-        for expected in ["08:00", "08:50", "09:50", "Free", "Occupied", "Unknown"] {
-            XCTAssertTrue(detail.localizedCaseInsensitiveContains(expected), "Missing \(expected): \(detail)")
-        }
-        for hidden in ["3/4", "1/4", "2/4", "samples", "observations"] {
-            XCTAssertFalse(detail.localizedCaseInsensitiveContains(hidden), "Unexpected \(hidden): \(detail)")
-        }
+        _ = try await renderedText(host, waitsFor: "Period 1-2", attachment: nil)
+
+        let skipLabel = AppLocalization.string("排除已过节次", language: .english)
+        try clickLabel(skipLabel, in: host, window: window)
+        let filtered = try await renderedText(host, waitsFor: "Period 2 08:50-09:35", attachment: "apple-classrooms-skip-past")
+        XCTAssertTrue(filtered.contains("Orchard 101"), filtered)
+        XCTAssertFalse(filtered.contains("Period 1-2"), filtered)
+
+        selectedDay.date = "2026-12-18"
+        let future = try await renderedText(host, waitsFor: "Period 1-2", attachment: nil)
+        XCTAssertTrue(future.contains("Atlas 501"), future)
+        XCTAssertFalse(future.contains(skipLabel), future)
     }
 
     private func liveClassrooms(date: String) -> ClassroomsCache {
@@ -252,24 +312,45 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         return window
     }
 
-    private func find<Control: NSView>(_ type: Control.Type, in view: NSView) -> Control? {
-        if let control = view as? Control { return control }
-        return view.subviews.lazy.compactMap { self.find(type, in: $0) }.first
+    private func find<Control: NSView>(_ type: Control.Type, in view: NSView,
+                                       matching: @escaping (Control) -> Bool = { _ in true }) -> Control? {
+        if let control = view as? Control, matching(control) { return control }
+        return view.subviews.lazy.compactMap { self.find(type, in: $0, matching: matching) }.first
+    }
+
+    private func clickLabel(_ label: String, in view: NSView, window: NSWindow) throws {
+        let frame = try XCTUnwrap(recognize(view).lines.first {
+            $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(label) == true
+        }?.boundingBox)
+        let heightFraction = view.isFlipped ? 1 - frame.midY : frame.midY
+        let center = NSPoint(x: frame.midX * view.bounds.width, y: heightFraction * view.bounds.height)
+        let point = view.convert(center, to: nil)
+        let kinds: [NSEvent.EventType] = [.leftMouseDown, .leftMouseUp]
+        for kind in kinds {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            NSApplication.shared.postEvent(event, atStart: false)
+        }
+    }
+
+    private func recognize(_ view: NSView) throws -> (bitmap: NSBitmapImageRep, lines: [VNRecognizedTextObservation]) {
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let image = try XCTUnwrap(bitmap.cgImage)
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["en-US"]
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        return (bitmap, request.results ?? [])
     }
 
     private func renderedText(_ view: NSView, waitsFor expected: String, attachment name: String?) async throws -> String {
         var text = ""
         for _ in 0..<16 {
             try await Task.sleep(for: .milliseconds(70))
-            view.layoutSubtreeIfNeeded()
-            let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            let image = try XCTUnwrap(bitmap.cgImage)
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.recognitionLanguages = ["en-US"]
-            try VNImageRequestHandler(cgImage: image).perform([request])
-            text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+            let (bitmap, lines) = try recognize(view)
+            text = lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
             if text.localizedCaseInsensitiveContains(expected) {
                 if let name {
                     let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
@@ -367,16 +448,19 @@ private actor ForecastRenderingResponses {
         let date = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "date" }?.value)
         requestedDates.insert(date)
         if date == "2026-12-17" { throw URLError(.notConnectedToInternet) }
+        if date == "2026-12-19" {
+            return Data(#"{"date":"2026-12-19","today":"2026-12-14","campus_name":"西土城","is_holiday":true,"observed_slots":[],"sample_dates":[],"rooms":[]}"#.utf8)
+        }
         if date == "2026-12-16" {
             return Data(#"{"date":"2026-12-16","today":"2026-12-14","campus_name":"西土城","is_holiday":false,"observed_slots":[],"sample_dates":[],"rooms":[]}"#.utf8)
         }
-        let building = date == "2026-12-15" ? "Obsolete" : "Atlas"
+        let room = date == "2026-12-15" ? "Obsolete 501" : "Atlas 501"
         if date == "2026-12-15", !olderReleased {
             await withCheckedContinuation { olderResponse = $0 }
         }
         return Data(#"""
         {"date":"\#(date)","today":"2026-12-14","campus_name":"西土城","is_holiday":false,"observed_slots":[],
-         "sample_dates":["2026-12-14"],"rooms":[{"building":"\#(building)","room":"501","size":120,
+         "sample_dates":["2026-12-14"],"rooms":[{"building":"教1","room":"\#(room)","size":120,
            "available_slots":[0,1,2,3,4,5,6,7,8,9,10,11,12,13],"unavailable_slots":[],"predicted_slots":[0,1,2,3,4,5,6,7,8,9,10,11,12,13],
            "sample_count_by_slot":[1,1,1,1,1,1,1,1,1,1,1,1,1,1],"free_count_by_slot":[1,1,1,1,1,1,1,1,1,1,1,1,1,1]}]}
         """#.utf8)

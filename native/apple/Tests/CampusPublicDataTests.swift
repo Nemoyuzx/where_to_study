@@ -6,6 +6,42 @@ import XCTest
 #endif
 
 final class CampusPublicDataTests: XCTestCase {
+    func testForecastRequiresPublishedTeachingWeeksAndExcludesStatutoryHolidaysAtBothEnds() throws {
+        func mayRequest(_ today: String, _ date: String, holidays: Set<String> = []) throws -> Bool {
+            let now = try XCTUnwrap(StrictContractDateParser.date(from: today))
+            return RoomForecastQuery(campusID: "01", date: date, now: now, additionalHolidays: holidays) != nil
+        }
+        XCTAssertTrue(try mayRequest("2026-09-21", "2026-09-24"))
+        XCTAssertTrue(try mayRequest("2026-12-14", "2026-12-21"))
+        XCTAssertTrue(try mayRequest("2027-03-01", "2027-03-02"))
+        XCTAssertTrue(try mayRequest("2027-06-18", "2027-06-20"))
+        for (today, date) in [
+            ("2026-09-20", "2026-09-21"), ("2026-09-24", "2026-09-25"), ("2026-09-27", "2026-09-28"),
+            ("2026-09-30", "2026-10-01"), ("2026-10-07", "2026-10-08"), ("2026-12-31", "2027-01-03"),
+            ("2027-01-03", "2027-01-04"), ("2027-01-04", "2027-01-05"), ("2027-02-28", "2027-03-01"),
+            ("2027-04-02", "2027-04-03"), ("2027-04-05", "2027-04-06"), ("2027-04-30", "2027-05-05"),
+            ("2027-05-05", "2027-05-06"), ("2027-06-08", "2027-06-09"), ("2027-06-09", "2027-06-10"),
+            ("2027-06-20", "2027-06-21"), ("2028-12-14", "2028-12-15")
+        ] {
+            XCTAssertFalse(try mayRequest(today, date), "\(today) → \(date)")
+        }
+        XCTAssertFalse(try mayRequest("2026-12-14", "2026-12-16", holidays: ["2026-12-14"]))
+        XCTAssertFalse(try mayRequest("2026-12-14", "2026-12-16", holidays: ["2026-12-16"]))
+    }
+
+    func testElapsedPeriodsUseBeijingEndTimesAndKeepTheCurrentPeriod() throws {
+        let slots = SlotMetadata.defaults
+        let during = try XCTUnwrap(QMplusSnapshotPolicy.utcDate("2026-12-14T00:44:59Z"))
+        let firstEnd = try XCTUnwrap(QMplusSnapshotPolicy.utcDate("2026-12-14T00:45:00Z"))
+        let duringSecond = try XCTUnwrap(QMplusSnapshotPolicy.utcDate("2026-12-14T01:20:00Z"))
+        XCTAssertEqual(PlannerPastPeriods.elapsed(in: slots, at: during), [])
+        XCTAssertEqual(PlannerPastPeriods.nextEnd(in: slots, after: during), firstEnd)
+        XCTAssertEqual(PlannerPastPeriods.elapsed(in: slots, at: firstEnd), [0])
+        XCTAssertEqual(PlannerPastPeriods.elapsed(in: slots, at: duringSecond), [0])
+        XCTAssertEqual(PlannerPastPeriods.nextEnd(in: slots, after: duringSecond),
+                       QMplusSnapshotPolicy.utcDate("2026-12-14T01:35:00Z"))
+    }
+
     func testServiceHoursKeepMealBreaksRecurringRulesAndUnknownEstimates() async throws {
         let data = Data(#"""
         {"checkedAt":"2026-12-13T16:00:00Z","serverTime":"2026-12-13T16:30:00Z","status":"healthy",

@@ -490,7 +490,8 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
         KeyCode::Char('o') if key.modifiers.is_empty() => clear_credentials(app, tx),
         KeyCode::Char(ch) if app.selected_tab_index == 2 && key.modifiers.is_empty() => {
             if let Some(slot) = slot_key_index(ch) {
-                toggle_slot(app, slot);
+                let first_slot = app.planner_first_slot();
+                toggle_slot(app, slot, first_slot);
             } else {
                 match ch {
                     'a' => {
@@ -501,6 +502,10 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
                     'c' => {
                         app.all_slots_selected = false;
                         app.selected_slots.clear();
+                        app.room_scroll = 0;
+                    }
+                    'p' => {
+                        app.planner_skip_past = !app.planner_skip_past;
                         app.room_scroll = 0;
                     }
                     _ => {}
@@ -973,7 +978,11 @@ fn shift_calendar_month(app: &mut App, tx: &mpsc::Sender<Message>, delta: i32) {
     }
 }
 
-fn toggle_slot(app: &mut App, slot: usize) {
+fn toggle_slot(app: &mut App, slot: usize, first_slot: usize) {
+    if slot < first_slot {
+        app.set_status("该节次已结束。".into());
+        return;
+    }
     app.all_slots_selected = false;
     if let Some(index) = app
         .selected_slots
@@ -1416,6 +1425,37 @@ mod tests {
     }
 
     #[test]
+    fn past_period_shortcut_toggles_today_classroom_filters() {
+        let (tx, _rx) = mpsc::channel();
+        let mut app = App::new(false);
+        switch_tab(&mut app, 2);
+        for expected in [true, false] {
+            assert!(!handle_key(&mut app, key(KeyCode::Char('p')), &tx));
+            assert_eq!(app.planner_skip_past, expected);
+        }
+
+        switch_tab(&mut app, 4);
+        app.query_section = QuerySection::Forecast;
+        for expected in [true, false] {
+            assert!(!handle_key(&mut app, key(KeyCode::Char('p')), &tx));
+            assert_eq!(app.campus_queries.forecast_skip_past, expected);
+        }
+    }
+
+    #[test]
+    fn planner_keeps_current_period_selectable_and_reenables_expired_periods() {
+        let mut app = App::new(false);
+        app.selected_slots.clear();
+        app.all_slots_selected = false;
+        toggle_slot(&mut app, 0, 1);
+        assert!(app.selected_slots.is_empty());
+        toggle_slot(&mut app, 1, 1);
+        assert_eq!(app.selected_slots, [1]);
+        toggle_slot(&mut app, 0, 0);
+        assert_eq!(app.selected_slots, [0, 1]);
+    }
+
+    #[test]
     fn month_shift_crosses_year_boundary() {
         let (tx, _rx) = mpsc::channel();
         let mut app = App::new(false);
@@ -1594,10 +1634,11 @@ mod tests {
         for _ in 0..8 {
             handle_key(&mut app, key(KeyCode::Char(']')), &tx);
         }
-        assert_eq!(
-            app.campus_queries.forecast.date(),
-            today + chrono::Days::new(7)
-        );
+        let last_visible_day = (0..=campus_query::LAST_FORECAST_DAY)
+            .rev()
+            .find(|&offset| campus_query::forecast_day_available(today, offset))
+            .unwrap();
+        assert_eq!(app.campus_queries.forecast.day_offset(), last_visible_day);
         handle_key(&mut app, key(KeyCode::Char('t')), &tx);
         assert_eq!(app.campus_queries.slot, Some(0));
         handle_key(&mut app, key(KeyCode::Char('/')), &tx);

@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
@@ -33,6 +34,11 @@ internal class CampusServiceQueryState {
 
     fun minute(now: Long): Int = chosenMinute ?: CampusPublicDay.clockMinutes(now)
 
+    fun availableCategory(categories: List<String>): String {
+        if (category !in categories) category = "全部"
+        return category
+    }
+
     fun useCurrentTime() {
         chosenDate = null
         chosenMinute = null
@@ -49,8 +55,8 @@ internal class CampusServiceHoursView(
 ) {
     private lateinit var content: LinearLayout
     private lateinit var results: LinearLayout
-    private lateinit var campusButton: TextView
-    private lateinit var categoryButton: TextView
+    private lateinit var campusTabs: LinearLayout
+    private lateinit var categoryTabs: LinearLayout
     private lateinit var dateButton: TextView
     private lateinit var timeButton: TextView
     private lateinit var nowButton: TextView
@@ -76,37 +82,10 @@ internal class CampusServiceHoursView(
 
     fun build(): LinearLayout {
         content = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(header())
         content.addView(surface(activity, showsBorder = false, compact = compact).apply {
-            campusButton = action("") {
-                val campuses = AppMetadata.campuses.map(CampusMetadata::name)
-                choose("校区", campuses, campus) { chosen ->
-                    state.campus = chosen
-                    render()
-                }
-            }
-            categoryButton = action("") {
-                choose("服务分类", categories(), state.category) { state.category = it; render() }
-            }
-            addView(equalRow(campusButton, categoryButton))
-            addView(EditText(activity).apply {
-                hint = activity.uiText("搜索地点")
-                contentDescription = hint
-                setSingleLine()
-                setText(state.search)
-                textSize = 15f
-                minHeight = activity.dp(48)
-                setThemeTextColor { Palette.text }
-                bindTheme("hintTextColor") { setHintTextColor(Palette.muted) }
-                UiText.preserveRawText(this)
-                addTextChangedListener(object : TextWatcher {
-                    override fun beforeTextChanged(value: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                    override fun afterTextChanged(value: Editable?) = Unit
-                    override fun onTextChanged(value: CharSequence?, start: Int, before: Int, count: Int) {
-                        state.search = value?.toString().orEmpty()
-                        render()
-                    }
-                })
-            })
+            setPadding(activity.dp(8), activity.dp(4), activity.dp(8), activity.dp(4))
+            addView(placeSearch())
             dateButton = action("") {
                 val dates = dates(repository.serviceTime())
                 choose("查询日期", dates, state.date(dates), { dateLabel(it, dates) }) {
@@ -124,25 +103,18 @@ internal class CampusServiceHoursView(
                     UiText.localizeDialog(it)
                 }
             }
-            if (compact) {
-                addView(dateButton)
-                addView(timeButton)
-            } else {
-                addView(equalRow(dateButton, timeButton))
-            }
             nowButton = action("当前时间") {
                 state.useCurrentTime()
                 render()
             }
             refreshButton = action("刷新") { reload(force = true) }
-            addView(equalRow(nowButton, refreshButton))
-            addView(Switch(activity).apply {
-                text = activity.uiText("仅看开放")
-                minHeight = activity.dp(48)
-                setThemeTextColor { Palette.text }
-                isChecked = state.onlyOpen
-                setOnCheckedChangeListener { _, checked -> state.onlyOpen = checked; render() }
-            })
+            addView(scrollRow(LinearLayout(activity).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                listOf(dateButton, timeButton, nowButton, refreshButton).forEachIndexed { index, button ->
+                    addView(button, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (index > 0) marginStart = activity.dp(4) })
+                }
+            }))
         })
         results = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         content.addView(results)
@@ -164,6 +136,95 @@ internal class CampusServiceHoursView(
         })
         render()
         return content
+    }
+
+    private fun header(): LinearLayout {
+        val title = sectionTitle(activity, "服务时间", R.drawable.ic_section_clock)
+        campusTabs = segmentGroup()
+        categoryTabs = segmentGroup()
+        val filters = scrollRow(LinearLayout(activity).apply {
+            gravity = if (compact) Gravity.START else Gravity.END
+            addView(campusTabs)
+            addView(categoryTabs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = activity.dp(6) })
+        }, fill = !compact)
+        return LinearLayout(activity).apply {
+            orientation = if (compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            val width = if (compact) ViewGroup.LayoutParams.MATCH_PARENT else 0
+            addView(filters, LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT, if (compact) 0f else 1f)
+                .apply { if (compact) topMargin = activity.dp(2) else marginStart = activity.dp(8) })
+        }
+    }
+
+    private fun placeSearch(): LinearLayout = LinearLayout(activity).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        addView(EditText(activity).apply {
+            hint = activity.uiText("搜索地点")
+            contentDescription = hint
+            setSingleLine()
+            setText(state.search)
+            textSize = 14f
+            minHeight = activity.dp(40)
+            setThemeTextColor { Palette.text }
+            bindTheme("hintTextColor") { setHintTextColor(Palette.muted) }
+            UiText.preserveRawText(this)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(value: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun afterTextChanged(value: Editable?) = Unit
+                override fun onTextChanged(value: CharSequence?, start: Int, before: Int, count: Int) {
+                    state.search = value?.toString().orEmpty()
+                    render()
+                }
+            })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = activity.dp(8) })
+        addView(Switch(activity).apply {
+            text = activity.uiText("仅看开放")
+            textSize = 13f
+            minHeight = activity.dp(40)
+            maxWidth = activity.dp(160)
+            switchPadding = activity.dp(6)
+            setThemeTextColor { Palette.text }
+            isChecked = state.onlyOpen
+            setOnCheckedChangeListener { _, checked -> state.onlyOpen = checked; render() }
+        })
+    }
+
+    private fun scrollRow(row: LinearLayout, fill: Boolean = false): HorizontalScrollView = HorizontalScrollView(activity).apply {
+        isFillViewport = fill
+        isHorizontalScrollBarEnabled = false
+        addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    private fun segmentGroup(): LinearLayout = LinearLayout(activity).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(activity.dp(2), activity.dp(1), activity.dp(2), activity.dp(1))
+        background = themedRoundedBackground(activity, { Palette.surfaceVariant }, radius = UiMetrics.controlRadiusDp)
+    }
+
+    private fun updateSegments(group: LinearLayout, options: List<String>, selected: String,
+        description: String, display: (String) -> String, onSelected: (String) -> Unit) {
+        if ((0 until group.childCount).map { group.getChildAt(it).tag } != options) {
+            group.removeAllViews()
+            options.forEach { option ->
+                group.addView(fixedTab(activity, display(option)) { onSelected(option) }.apply {
+                    tag = option
+                    textSize = 13f
+                    minHeight = activity.dp(40)
+                    isSingleLine = true
+                    setPadding(activity.dp(8), 0, activity.dp(8), 0)
+                    UiText.preserveRawText(this)
+                    contentDescription = listOf(activity.uiText(description), text).joinToString(" · ")
+                })
+            }
+        }
+        repeat(group.childCount) { index ->
+            val tab = group.getChildAt(index) as TextView
+            val isSelected = tab.tag == selected
+            tab.isSelected = isSelected
+            tab.setCompactSelectedStyle(activity, isSelected)
+        }
     }
 
     private fun reload(force: Boolean) {
@@ -196,14 +257,24 @@ internal class CampusServiceHoursView(
         val dates = dates(now)
         val date = state.date(dates)
         val minute = state.minute(now)
-        if (current.data != null && state.category !in categories()) state.category = "全部"
-        val activeCategory = state.category
-        campusButton.text = activity.uiText(campus)
-        categoryButton.text = categoryLabel(activeCategory)
-        categoryButton.contentDescription = activity.uiText("服务分类") + " · " + categoryButton.text
-        dateButton.text = listOf(activity.uiText("查询日期"), dateLabel(date, dates)).joinToString(" · ")
-        timeButton.text = listOf(activity.uiText("查询时间"), CampusPublicDay.clock(minute)).joinToString(" · ")
-        timeButton.contentDescription = listOf(timeButton.text, activity.uiText("北京时间")).joinToString(" · ")
+        val categories = categories()
+        val activeCategory = if (current.data == null) "全部" else state.availableCategory(categories)
+        updateSegments(campusTabs, AppMetadata.campuses.map(CampusMetadata::name), campus, "校区", activity::uiText) {
+            state.campus = it
+            render()
+        }
+        updateSegments(categoryTabs, categories, activeCategory, "服务分类", ::categoryLabel) {
+            state.category = it
+            render()
+        }
+        dateButton.text = when (dates.indexOf(date)) {
+            0 -> activity.uiText("今天")
+            1 -> activity.uiText("明天")
+            else -> date
+        }
+        dateButton.contentDescription = listOf(activity.uiText("查询日期"), dateLabel(date, dates)).joinToString(" · ")
+        timeButton.text = CampusPublicDay.clock(minute)
+        timeButton.contentDescription = listOf(activity.uiText("查询时间"), timeButton.text, activity.uiText("北京时间")).joinToString(" · ")
         nowButton.isEnabled = state.chosenDate != null || state.chosenMinute != null
         refreshButton.isEnabled = !current.loading
         results.removeAllViews()
@@ -216,15 +287,17 @@ internal class CampusServiceHoursView(
         val holidays = holidayRepository?.authoritativeSnapshot(year)
         val estimates = CampusServiceHours.select(data, campus, activeCategory, state.search, state.onlyOpen,
             date, minute, now) { day -> ShuttleBusLogic.isPublicHoliday(holidays, day) }
-        results.addView(status(activity.uiText("按常规时段估算，以现场和学校通知为准。")))
         data.notices.orEmpty().filter { it.applies(date, campus) }.forEach { notice ->
             results.addView(link(notice.title, notice.url))
         }
         if (estimates.isEmpty()) results.addView(status(activity.uiText("暂无匹配地点")))
         estimates.groupBy { it.service.category }.forEach { (name, services) ->
-            results.addView(label(categoryLabel(name), bold = true).apply { setPadding(0, activity.dp(12), 0, activity.dp(4)) })
+            if (activeCategory == "全部") {
+                results.addView(label(categoryLabel(name), bold = true).apply { setPadding(0, activity.dp(4), 0, activity.dp(2)) })
+            }
             services.forEach { results.addView(serviceCard(it, date, minute)) }
         }
+        results.addView(status(activity.uiText("按常规时段估算，以现场和学校通知为准。")))
         results.addView(surface(activity, showsBorder = false, compact = compact).apply {
             addView(label(activity.uiText("数据来源"), bold = true))
             data.source?.let { addView(link(activity.uiText("食堂"), it)) }
@@ -236,12 +309,11 @@ internal class CampusServiceHoursView(
     private fun serviceCard(estimate: ServiceEstimate, date: String, minute: Int): LinearLayout =
         surface(activity, showsBorder = false, compact = compact).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                .apply { bottomMargin = activity.dp(6) }
+                .apply { bottomMargin = activity.dp(4) }
+            setPadding(paddingLeft, activity.dp(6), paddingRight, activity.dp(6))
             val service = estimate.service
             val title = if (service.category == "食堂") "${service.place} · ${service.name}" else service.name
             addView(label(title, bold = true))
-            service.location?.let { addView(label(it)) }
-            if (service.weekdaysOnly) addView(label(activity.uiText("仅工作日")))
             val inside = estimate.periods.any { minute in it.start until it.end }
             val state = if (service.selfService && estimate.state == ServiceState.OPEN) {
                 if (inside) "常规营业" else "自助售卖"
@@ -251,12 +323,16 @@ internal class CampusServiceHoursView(
                 setThemeTextColor { if (estimate.state == ServiceState.OPEN) Palette.primaryText else Palette.muted }
             })
             if (estimate.periods.isNotEmpty()) {
-                addView(label(activity.uiText("常规时段")))
-                estimate.periods.forEach { period ->
+                val periods = estimate.periods.joinToString(" · ") { period ->
                     val times = CampusPublicDay.clock(period.start) + "–" + CampusPublicDay.clock(period.end)
-                    val meal = period.label?.let { activity.uiText(it) + " · " }.orEmpty()
-                    addView(label(meal + times))
+                    val meal = period.label?.let { activity.uiText(it) + " " }.orEmpty()
+                    meal + times
                 }
+                addView(label(periods).apply {
+                    textSize = 15f
+                    setThemeTextColor { Palette.text }
+                    contentDescription = listOf(activity.uiText("常规时段"), periods).joinToString(" · ")
+                })
             }
             estimate.next?.let { next ->
                 val day = if (date == next.date) "" else next.date + " · "
@@ -265,6 +341,8 @@ internal class CampusServiceHoursView(
                 } else if (next.opens) "开门" else "关门"
                 addView(label(day + CampusPublicDay.clock(next.minute) + " · " + activity.uiText(change)))
             }
+            service.location?.let { addView(label(it)) }
+            if (service.weekdaysOnly) addView(label(activity.uiText("仅工作日")))
             service.note?.let { addView(label(it)) }
             service.sourceLabel?.let { addView(link(it, service.sourceUrl)) }
         }
@@ -281,16 +359,10 @@ internal class CampusServiceHoursView(
     }
 
     private fun action(source: String, onClick: () -> Unit): TextView = fixedTab(activity, activity.uiText(source)) { onClick() }.apply {
-        minHeight = activity.dp(48)
-        isSingleLine = false
-        setPadding(activity.dp(8), activity.dp(5), activity.dp(8), activity.dp(5))
+        minHeight = activity.dp(40)
+        isSingleLine = true
+        setPadding(activity.dp(8), activity.dp(2), activity.dp(8), activity.dp(2))
         background = themedRoundedBackground(activity, { Palette.surfaceVariant }, radius = UiMetrics.controlRadiusDp)
-    }
-
-    private fun equalRow(first: View, second: View): LinearLayout = LinearLayout(activity).apply {
-        orientation = LinearLayout.HORIZONTAL
-        addView(first, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = activity.dp(8) })
-        addView(second, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     }
 
     private fun label(value: String, bold: Boolean = false): TextView = TextView(activity).apply {
@@ -299,13 +371,13 @@ internal class CampusServiceHoursView(
         textSize = if (bold) 16f else 14f
         setThemeTextColor { if (bold) Palette.text else Palette.muted }
         if (bold) setTypeface(typeface, Typeface.BOLD)
-        setPadding(0, 0, 0, activity.dp(4))
+        setPadding(0, 0, 0, activity.dp(2))
     }
 
     private fun link(title: String, url: String?): TextView = label(title).apply {
         val uri = url?.let(Uri::parse)?.takeIf { it.scheme == "https" && !it.host.isNullOrBlank() && it.userInfo == null }
         if (uri != null) {
-            minHeight = activity.dp(48)
+            minHeight = activity.dp(40)
             gravity = Gravity.CENTER_VERTICAL
             isFocusable = true
             setThemeTextColor { Palette.primaryText }
@@ -313,5 +385,5 @@ internal class CampusServiceHoursView(
         }
     }
 
-    private fun status(message: String): TextView = label(message).apply { setPadding(0, activity.dp(8), 0, activity.dp(8)) }
+    private fun status(message: String): TextView = label(message).apply { setPadding(0, activity.dp(4), 0, activity.dp(4)) }
 }

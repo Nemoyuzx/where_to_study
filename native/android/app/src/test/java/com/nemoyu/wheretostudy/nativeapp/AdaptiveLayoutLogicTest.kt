@@ -300,6 +300,55 @@ class AdaptiveLayoutLogicTest {
         assertTrue(state.effectiveSlotSelection(setOf(1, 2)).isEmpty())
     }
 
+    @Test fun endingPeriodIsExcludedAtTheShanghaiEndMinuteAndTheCurrentPeriodStaysAvailable() {
+        val beforeEnd = QmplusSnapshotCodec.parseUTCDate("2026-12-14T00:44:59.500Z")!!.time
+        val exactlyEnd = QmplusSnapshotCodec.parseUTCDate("2026-12-14T00:45:00Z")!!.time
+        assertEquals(emptySet<Int>(), PlannerPeriodClock.endedAt(CampusPublicDay.clockMinutes(beforeEnd)))
+        assertEquals(500L, PlannerPeriodClock.untilNextEnding(beforeEnd))
+        assertEquals(setOf(0), PlannerPeriodClock.endedAt(CampusPublicDay.clockMinutes(exactlyEnd)))
+        assertEquals(setOf(0), PlannerPeriodClock.endedAt(9 * 60 + 10))
+        assertEquals((0..13).toSet(), PlannerPeriodClock.endedAt(20 * 60 + 55))
+    }
+
+    @Test fun excludingPastPeriodsOnlyChangesTodayAndDisablingMakesThemSelectableAgain() {
+        val state = PlannerQueryState("01")
+        val minute = 9 * 60 + 10
+        val busy = setOf(2)
+        state.ensureSlotSelection(0..5, busy)
+        assertEquals(emptySet<Int>(), state.pastPeriods(true, minute))
+        assertEquals(setOf(0, 1, 3, 4, 5), state.selectedSlots)
+
+        state.changePastPeriodFilter(true, minute)
+        assertEquals(setOf(1, 3, 4, 5), state.selectedSlots)
+        assertEquals(setOf(0, 1, 3, 4, 5), state.slotsFor(showsToday = false))
+        assertEquals(emptySet<Int>(), state.pastPeriods(false, minute))
+        assertEquals(setOf(0, 1, 3, 4, 5), state.effectiveSlotSelection(busy, showsToday = false))
+
+        state.changePastPeriodFilter(false, minute)
+        state.ensureSlotSelection(0..5, busy)
+        assertEquals(emptySet<Int>(), state.pastPeriods(true, minute))
+        assertEquals(setOf(1, 3, 4, 5), state.selectedSlots)
+        state.selectedSlots += 0
+        assertTrue(0 in state.effectiveSlotSelection(busy))
+    }
+
+    @Test fun selectingFreeAndRefreshingNeverReintroduceEndedPeriodsWhileExclusionIsOn() {
+        val state = PlannerQueryState("01")
+        state.ensureSlotSelection(0..5, setOf(2))
+        state.changePastPeriodFilter(true, 8 * 60 + 45)
+        val ended = state.pastPeriods(showsToday = true, nowMinute = 9 * 60 + 35)
+        state.removePastPeriods(ended)
+        assertEquals(setOf(3, 4, 5), state.selectedSlots)
+        state.ensureSlotSelection(0..5, personalBusySlots = emptySet(), past = ended)
+        assertEquals(setOf(2, 3, 4, 5), state.selectedSlots)
+
+        state.markSlotSelectionEdited()
+        state.selectedSlots.clear()
+        state.selectFreeSlots(0..5, setOf(4), showsToday = true, past = ended)
+        assertEquals(setOf(2, 3, 5), state.selectedSlots)
+        assertEquals(setOf(0, 1, 3, 4, 5), state.slotsFor(showsToday = false))
+    }
+
     @Test
     fun compactYearCalendarAlwaysUsesTwoMonthColumns() {
         assertEquals(2, YearCalendarLogic.columns(320))

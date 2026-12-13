@@ -51,6 +51,13 @@ internal object CampusPublicDay {
         return (tomorrow.timeInMillis - now).coerceAtLeast(1L)
     }
 
+    fun weekdayLabel(day: String): String {
+        val weekday = requireNotNull(calendar(day)).get(Calendar.DAY_OF_WEEK)
+        return weekdayLabels[weekday - Calendar.SUNDAY]
+    }
+
+    private val weekdayLabels = listOf("周日", "周一", "周二", "周三", "周四", "周五", "周六")
+
     fun clockMinutes(now: Long): Int = Calendar.getInstance(shanghai, Locale.ROOT).run {
         timeInMillis = now
         get(Calendar.HOUR_OF_DAY) * 60 + get(Calendar.MINUTE)
@@ -59,40 +66,52 @@ internal object CampusPublicDay {
     fun clock(minute: Int): String = String.format(Locale.ROOT, "%02d:%02d", minute / 60, minute % 60)
 }
 
+internal object ClassroomForecastCalendar {
+    // BUPT's 2026–2027 academic calendar. These shared classroom windows
+    // exclude the cohort-specific start, examination weeks and practical weeks.
+    private val teachingWindows = listOf("2026-09-21".."2027-01-03", "2027-03-01".."2027-06-20")
+    private val publishedHolidays = listOf(
+        "2026-09-25".."2026-09-27",
+        "2026-10-01".."2026-10-07",
+        "2027-01-01".."2027-01-03",
+        "2027-04-03".."2027-04-05",
+        "2027-05-01".."2027-05-05",
+        "2027-06-09".."2027-06-09",
+    )
+
+    fun isTeachingDate(day: String): Boolean = teachingWindows.any { day in it }
+
+    fun forecastDays(today: String, isAdditionalHoliday: (String) -> Boolean = { false }): List<String> {
+        val window = teachingWindows.firstOrNull { today in it } ?: return emptyList()
+        fun holiday(day: String) = publishedHolidays.any { day in it } || isAdditionalHoliday(day)
+        if (holiday(today)) return emptyList()
+        return CampusPublicDay.nextDays(today, 7).filter { it in window && !holiday(it) }
+    }
+}
+
 internal data class ClassroomForecastRequest private constructor(val campus: CampusMetadata, val date: String, val today: String) {
     val url: String get() = "https://where-to-study.cn/api/classrooms/forecast?campus=" +
         URLEncoder.encode(campus.name, "UTF-8") + "&date=" + URLEncoder.encode(date, "UTF-8")
 
     companion object {
-        fun create(campusID: String, date: String, today: String): ClassroomForecastRequest? {
+        fun create(campusID: String, date: String, today: String, isHoliday: (String) -> Boolean = { false }): ClassroomForecastRequest? {
             val campus = AppMetadata.campuses.firstOrNull { it.id == campusID } ?: return null
-            return if (date in CampusPublicDay.nextDays(today, 7)) ClassroomForecastRequest(campus, date, today) else null
+            return if (date in ClassroomForecastCalendar.forecastDays(today, isHoliday)) ClassroomForecastRequest(campus, date, today) else null
         }
-    }
-}
-
-internal data class ClassroomForecastRoom(
-    val classroom: Classroom,
-    private val unavailable: Set<Int>,
-) {
-    fun availabilityLabel(slot: Int): String = when (slot) {
-        in classroom.availableSlots -> "空闲"
-        in unavailable -> "占用"
-        else -> "未知"
     }
 }
 
 internal data class ClassroomForecast(
     val holiday: Boolean,
     val hasData: Boolean,
-    val rooms: List<ClassroomForecastRoom>,
+    val rooms: List<Classroom>,
 ) {
     companion object {
         fun parse(root: JSONObject, request: ClassroomForecastRequest): ClassroomForecast {
             require(root.getString("today") == request.today && root.getString("date") == request.date &&
                 root.getString("campus_name") == request.campus.name)
+            if (root.getBoolean("is_holiday")) return ClassroomForecast(holiday = true, hasData = false, rooms = emptyList())
             require(root.isNull("observed_at") && root.getJSONArray("observed_slots").length() == 0)
-            val holiday = root.getBoolean("is_holiday")
             val sampleCount = root.getJSONArray("sample_dates").mapEntries { rows, index ->
                 rows.getString(index).also { require(CampusPublicDay.calendar(it) != null && it <= request.today) }
             }.toSet().size
@@ -110,16 +129,10 @@ internal data class ClassroomForecast(
                 val available = room.getJSONArray("available_slots").slots().filter {
                     it in predicted && free[it] > samples[it] - free[it]
                 }
-                val unavailable = room.getJSONArray("unavailable_slots").slots().filter {
-                    it in predicted && free[it] < samples[it] - free[it]
-                }.toSet()
                 val title = if (name.startsWith(building)) name else "$building $name"
-                ClassroomForecastRoom(
-                    Classroom("$building/$name", building, name, title, size, "", available, "forecast"),
-                    unavailable,
-                )
-            }.distinctBy { it.classroom.id }
-            return ClassroomForecast(holiday, !holiday && hasData, rooms)
+                Classroom("$building/$name", building, name, title, size, "", available, "forecast")
+            }.distinctBy(Classroom::id)
+            return ClassroomForecast(holiday = false, hasData, rooms)
         }
 
         private fun JSONArray.slots(): Set<Int> = mapEntries { rows, index ->
@@ -149,7 +162,6 @@ internal class CampusPublicQueries(
     companion object {
         const val SERVICES_URL = "https://where-to-study.cn/api/dining-hours"
         const val SERVICES_PAGE = "https://where-to-study.cn/dining"
-        const val FORECAST_PAGE = "https://where-to-study.cn/classrooms"
     }
 }
 
@@ -228,6 +240,9 @@ internal class CampusPublicQueryRepository(
     fun forecast(request: ClassroomForecastRequest): CampusQueryResult<ClassroomForecast> =
         forecasts[request]?.takeIf { request.today == date() } ?: CampusQueryResult()
 
+    fun forecastReportedHoliday(today: String, target: String): Boolean =
+        forecasts.any { (request, result) -> request.today == today && request.date == target && result.data?.holiday == true }
+
     fun serviceTime(): Long = serviceClock?.time(elapsedRealtime()) ?: System.currentTimeMillis()
 
     fun addObserver(owner: Any, observer: () -> Unit) { observers[owner] = observer }
@@ -258,7 +273,7 @@ internal class CampusPublicQueryRepository(
         if (request != null && request.today != today) return
         if (forecastFlight?.request != request) cancelForecast()
         forecasts.keys.removeAll { it.today != today }
-        if (request == null) return
+        if (request == null || forecastReportedHoliday(today, request.date)) return
         val previous = forecast(request)
         if (!previous.canLoad(force, elapsedRealtime())) return
         val revision = ++forecastRevision

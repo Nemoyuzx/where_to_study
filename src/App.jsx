@@ -128,8 +128,8 @@ import {
   yearCourseOpacity,
 } from './planner-domain.js'
 import QueryHub from './QueryHub.jsx'
-import {DateChoice, ForecastResults, useRoomForecast} from './CampusQueries.jsx'
-import {forecastMatch} from './campus-domain.js'
+import {ClassroomResults, ClassroomWeekdays, useRoomForecast} from './CampusQueries.jsx'
+import {classroomDays, forecastMatch, pastClassroomSlots} from './campus-domain.js'
 import CourseHub, { CalendarAssignmentCourseDetail } from './CourseHub.jsx'
 import ColorThemeSettings, { useColorTheme } from './ColorThemeSettings.jsx'
 import { colorThemeHeatmap, resolvedColorTheme } from './color-themes.js'
@@ -1650,6 +1650,7 @@ function App() {
   const [classroomsCache, setClassroomsCache] = useState(null)
   const [classroomsCacheLoaded, setClassroomsCacheLoaded] = useState(false)
   const [todaySlots, setTodaySlots] = useState([])
+  const [skipPast, setSkipPast] = useState(false)
   const [roomDateChoice, setRoomDateChoice] = useState('')
   const [forecastSlots, setForecastSlots] = useState(null)
   const [todayBuildings, setTodayBuildings] = useState([])
@@ -1733,7 +1734,17 @@ function App() {
   const activePageRef = useRef(activePage)
   const almanacByDateRef = useRef(almanacByDate)
   const todayDate = shanghaiDateString(now)
-  const roomDate = roomDateChoice > todayDate && roomDateChoice <= addDays(todayDate, 7) ? roomDateChoice : todayDate
+  const calendarHolidayItems = useMemo(
+    () => Object.values(holidayDataByYear).flatMap((data) => data.items || []),
+    [holidayDataByYear],
+  )
+  const [forecastHolidays,setForecastHolidays] = useState([])
+  const roomDays = useMemo(() => {
+    const holidays = new Set(calendarHolidayItems.filter(item=>item.type==='holiday').map(item=>item.date))
+    for (const date of forecastHolidays) holidays.add(date)
+    return classroomDays(todayDate,holidays)
+  }, [todayDate, calendarHolidayItems, forecastHolidays])
+  const roomDate = roomDays.includes(roomDateChoice) ? roomDateChoice : todayDate
   const isForecast = roomDate !== todayDate
   const selectedBuildings = isForecast ? forecastBuildings : todayBuildings
   const setSelectedBuildings = isForecast ? setForecastBuildings : setTodayBuildings
@@ -1745,6 +1756,10 @@ function App() {
   }
   const queryCampus = metadata.campuses?.find(campus => campus.id === queryCampusId)?.name
   const forecast = useRoomForecast(command, activePage === 'planner' ? queryCampus : null, roomDate, todayDate)
+  useEffect(() => {
+    if (forecast.report?.is_holiday) setForecastHolidays(dates => [...dates.filter(day => day>=todayDate && day!==roomDate),roomDate])
+    if (roomDateChoice && (!isForecast || forecast.report?.is_holiday)) setRoomDateChoice('')
+  }, [forecast.report, roomDate, roomDateChoice, isForecast, todayDate])
   const todayYear = todayDate.slice(0, 4)
   const builtInDeadlineSourcesActive = builtInDeadlineSourcesEnabled(settings)
   const loading = loadingTasks[loadingTasks.length - 1] || ''
@@ -2385,6 +2400,27 @@ function App() {
   }, [activePage, calendarDate, calendarView, todayDate])
 
   useEffect(() => {
+    if (activePage !== 'planner') return
+    let timer
+    function update() {
+      window.clearTimeout(timer)
+      const current = new Date()
+      setNow(current)
+      if (skipPast && !isForecast) {
+        timer = window.setTimeout(update, 60000 - current.getTime() % 60000)
+      }
+    }
+    update()
+    document.addEventListener('visibilitychange', update)
+    window.addEventListener('focus', update)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', update)
+      window.removeEventListener('focus', update)
+    }
+  }, [activePage, skipPast, isForecast])
+
+  useEffect(() => {
     if (!calendarPopover) return undefined
 
     const closePopover = (event) => {
@@ -2413,10 +2449,6 @@ function App() {
   const slotMeta = metadata.slots?.length ? metadata.slots : FALLBACK_SLOTS
   const courses = useMemo(() => (schedule ? schedule.courses : []), [schedule])
   const activeTermStartDate = schedule?.term_start_date || settings.termStartDate
-  const calendarHolidayItems = useMemo(
-    () => Object.values(holidayDataByYear).flatMap((data) => data.items || []),
-    [holidayDataByYear],
-  )
   const calendarDayMap = useMemo(
     () => buildCalendarDayMap(calendarHolidayItems),
     [calendarHolidayItems],
@@ -2527,9 +2559,14 @@ function App() {
     () => (usePersonalSchedule ? plannerWeekState.busySlots : []),
     [usePersonalSchedule, plannerWeekState.busySlots],
   )
+  const pastSlots = useMemo(() => pastClassroomSlots(slotMeta,now,skipPast,isForecast),
+    [slotMeta,now,skipPast,isForecast])
+  useEffect(() => {
+    if (todaySlots.some(slot => pastSlots.has(slot))) setTodaySlots(todaySlots.filter(slot => !pastSlots.has(slot)))
+  }, [todaySlots,pastSlots])
   const freeSlots = useMemo(
-    () => slotMeta.map((slot) => slot.index).filter((slot) => !busySlots.includes(slot)),
-    [busySlots, slotMeta],
+    () => slotMeta.map(slot => slot.index).filter(slot => !busySlots.includes(slot) && !pastSlots.has(slot)),
+    [busySlots, slotMeta, pastSlots],
   )
   // Today and future dates have independent selections. Always remove newly
   // busy periods before matching, even if the timetable finished loading late.
@@ -2543,21 +2580,19 @@ function App() {
     const names = [...new Set((classrooms?.rooms || []).map((room) => room.building))]
     return names.sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
   }, [classrooms, queryCampusId, isForecast, forecast.rooms])
-  const forecastRows = useMemo(() => (forecast.rooms || [])
-    .filter(room => !selectedBuildings.length || selectedBuildings.includes(room.building))
-    .filter(room => !room.size || room.size >= minSeats)
-    .sort((a,b)=>a.name.localeCompare(b.name,'zh-Hans-CN',{numeric:true})), [forecast.rooms,selectedBuildings,minSeats])
   const filteredRooms = useMemo(() => {
-    if (isForecast) return forecastRows.filter(room => forecastMatch(room,selectedSlots) === '空闲')
-    return (classrooms?.rooms || [])
-      .filter((room) => !selectedBuildings.length || selectedBuildings.includes(room.building))
-      .filter((room) => !room.size || room.size >= minSeats)
-      .filter((room) => selectedSlots.length > 0 && selectedSlots.every((slot) => room.available_slots.includes(slot)))
-      .sort((a, b) => a.building.localeCompare(b.building, 'zh-Hans-CN') || a.room.localeCompare(b.room, 'zh-Hans-CN'))
-  }, [classrooms, minSeats, selectedBuildings, selectedSlots, isForecast, forecastRows])
+    if (!selectedSlots.length) return []
+    const rows = isForecast ? forecast.rooms : classrooms?.rooms
+    return (rows || [])
+      .filter(room => !selectedBuildings.length || selectedBuildings.includes(room.building))
+      .filter(room => !room.size || room.size >= minSeats)
+      .filter(room => isForecast ? forecastMatch(room,selectedSlots) === '空闲'
+        : selectedSlots.every(slot => room.available_slots.includes(slot)))
+      .sort((a,b) => a.building.localeCompare(b.building,'zh-Hans-CN') || a.room.localeCompare(b.room,'zh-Hans-CN'))
+  }, [classrooms, minSeats, selectedBuildings, selectedSlots, isForecast, forecast.rooms])
   const selectedRanges = slotsToRanges(selectedSlots, slotMeta)
   const needsBuildingSelection = !isForecast && buildings.length > 0 && selectedBuildings.length === 0
-  const needsSlotSelection = selectedBuildings.length > 0 && selectedSlots.length === 0
+  const needsSlotSelection = selectedSlots.length === 0
   const visibleCalendarDays = useMemo(() => {
     if (calendarView === 'day') return [calendarDate]
     if (calendarView === 'week') {
@@ -4001,6 +4036,7 @@ function App() {
     setTodaySlots([])
     setForecastSlots(null)
     setRoomDateChoice('')
+    setSkipPast(false)
     clearBuildingSelections()
     setTodayPersonalSchedule(true)
     setForecastPersonalSchedule(true)
@@ -4229,8 +4265,8 @@ function App() {
                 <CalendarDays size={18} />
                 <h2>{t('查询条件')}</h2>
               </div>
-              <DateChoice today={todayDate} date={roomDate} days={7} language={uiLanguage} t={t}
-                label={t('查询日期')} onChange={value=>{setRoomDateChoice(value);setForecastSlots(null)}}/>
+              <ClassroomWeekdays days={roomDays} date={roomDate} language={uiLanguage} t={t}
+                onChange={value=>{if (value!==roomDate) {setRoomDateChoice(value);setForecastSlots(null)}}}/>
               <div className="campus-options" aria-label={t('查询校区')}>
                 {(metadata.campuses || []).map((campus) => (
                   <button
@@ -4302,20 +4338,25 @@ function App() {
                 >
                   {t('清空')}
                 </button>
+                {!isForecast && <button type="button" className="skip-past" aria-pressed={skipPast}
+                  onClick={() => setSkipPast(value => !value)}>
+                  {t('排除已过节次')}
+                </button>}
               </div>
               <div className="slot-grid">
                 {slotMeta.map((slot) => {
                   const personalCourseSlot = plannerWeekState.busySlots.includes(slot.index)
                   const busy = busySlots.includes(slot.index)
+                  const past = pastSlots.has(slot.index)
                   const selected = selectedSlots.includes(slot.index)
                   return (
                     <button
                       key={slot.index}
                       type="button"
-                      className={`slot-cell ${busy ? 'busy' : 'free'} ${selected ? 'selected' : ''}`}
-                      onClick={() => !busy && toggleSlot(slot.index)}
-                      disabled={busy}
-                      title={busy ? t('个人课表占用') : personalCourseSlot ? t('个人课程时间，已纳入筛选') : t('个人空闲，可筛选教室')}
+                      className={`slot-cell ${past ? 'past' : busy ? 'busy' : 'free'} ${selected ? 'selected' : ''}`}
+                      onClick={() => toggleSlot(slot.index)}
+                      disabled={past || busy}
+                      title={past ? t('排除已过节次') : busy ? t('个人课表占用') : personalCourseSlot ? t('个人课程时间，已纳入筛选') : t('个人空闲，可筛选教室')}
                     >
                       <span>{uiFormat(uiLanguage, '第 %1$s 节', [slot.label])}</span>
                       <small>{slot.start}-{slot.end}</small>
@@ -4324,7 +4365,7 @@ function App() {
                 })}
               </div>
               <p className="muted">
-                {formatUiCalendarWeek(roomDate, uiLanguage)} · {formatUiTeachingWeek(plannerWeekState.weekNumber, uiLanguage)} · {t('节次筛选')}:
+                {formatUiCalendarWeek(roomDate, uiLanguage)} · {(!isForecast || plannerWeekState.weekNumber > 0) && <>{formatUiTeachingWeek(plannerWeekState.weekNumber, uiLanguage)} · </>} {t('节次筛选')}:
                 {selectedRanges.length ? selectedRanges.map((range) => range.label).join(' / ') : t('未选择')}
               </p>
             </section>
@@ -4380,26 +4421,8 @@ function App() {
                   {t(isForecast ? '推测' : classrooms.provider === 'browser-preview' ? '示例数据' : '真实数据')}
                 </span>}
               </div>
-              {isForecast ? <ForecastResults key={roomDate+queryCampusId} forecast={forecast} rooms={forecastRows} selected={selectedSlots} slots={slotMeta} t={t}/> :
-              <div className="room-list">
-                {needsBuildingSelection ? (
-                  <div className="empty-state">{t('未选择教学楼')}</div>
-                ) : needsSlotSelection ? (
-                  <div className="empty-state">{t('未选择节次')}</div>
-                ) : (
-                  filteredRooms.length ? filteredRooms.slice(0, 80).map((room) => (
-                    <article key={room.id} className="room-card">
-                      <div>
-                        <strong>{displayBuildingName(room.name)}</strong>
-                        <span>{room.size ? `${room.size} ${t('座')}` : t('座位未知')}</span>
-                      </div>
-                      <p>{slotsToRanges(room.available_slots.filter((slot) => selectedSlots.includes(slot)), slotMeta).map((range) => range.label).join(' / ')}</p>
-                    </article>
-                  )) : (
-                    <div className="empty-state">{t('暂无匹配空教室')}</div>
-                  )
-                )}
-              </div>}
+              <ClassroomResults forecast={isForecast ? forecast : null} rooms={filteredRooms}
+                needsBuildingSelection={needsBuildingSelection} selected={selectedSlots} slots={slotMeta} t={t}/>
             </section>
           </section>
 

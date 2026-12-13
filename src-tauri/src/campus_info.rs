@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Datelike, Days, NaiveDate, NaiveTime, Utc};
@@ -26,8 +26,19 @@ const DINING_RETRY_TTL: Duration = Duration::from_secs(60);
 const SLOT_COUNT: usize = SLOT_TIMES.len();
 const INVALID_DINING: &str = "校园服务时间数据格式不正确。";
 const INVALID_FORECAST: &str = "教室展望数据与所选校区、日期或节次不一致。";
+const FORECAST_TEACHING_WEEKS_ONLY: &str = "空教室预测仅在同一学期的教学周内开放。";
 
 static HTTP: OnceLock<Result<Client, String>> = OnceLock::new();
+static FORECAST_CALENDAR: LazyLock<Option<ClassroomTeachingCalendar>> = LazyLock::new(|| {
+    Some(ClassroomTeachingCalendar {
+        windows: parse_date_ranges(include_str!(
+            "../../contracts/v1/classroom-teaching-windows.json"
+        ))?,
+        breaks: parse_date_ranges(include_str!(
+            "../../contracts/v1/classroom-teaching-breaks.json"
+        ))?,
+    })
+});
 static DINING_CACHE: Mutex<DiningCache> = Mutex::const_new(DiningCache {
     snapshot: None,
     attempted: None,
@@ -220,6 +231,11 @@ struct DiningCache {
     last_error: Option<String>,
 }
 
+struct ClassroomTeachingCalendar {
+    windows: Vec<(NaiveDate, NaiveDate)>,
+    breaks: Vec<(NaiveDate, NaiveDate)>,
+}
+
 impl DiningCache {
     fn needs_refresh(&self, requested_at: Instant, refresh: bool) -> bool {
         let ttl = if self.last_error.is_none() {
@@ -250,6 +266,17 @@ fn valid_link(value: &str, hosts: &[&str]) -> bool {
 fn parse_date(value: &str) -> Option<NaiveDate> {
     let parsed = NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()?;
     (value.len() == 10 && parsed.to_string() == value).then_some(parsed)
+}
+
+fn parse_date_ranges(source: &str) -> Option<Vec<(NaiveDate, NaiveDate)>> {
+    serde_json::from_str::<Vec<(&str, &str)>>(source)
+        .ok()?
+        .into_iter()
+        .map(|(start, end)| {
+            let (start, end) = (parse_date(start)?, parse_date(end)?);
+            (start <= end).then_some((start, end))
+        })
+        .collect()
 }
 
 fn parse_clock(value: &str) -> Option<NaiveTime> {
@@ -869,6 +896,22 @@ fn slot_set(slots: &[u8]) -> Option<HashSet<u8>> {
         .then_some(values)
 }
 
+/// Public forecast eligibility, independent of any personal timetable.
+pub fn classroom_forecast_allowed(today: NaiveDate, date: NaiveDate) -> bool {
+    let Some(calendar) = FORECAST_CALENDAR.as_ref() else {
+        return false;
+    };
+    (0..=7).contains(&date.signed_duration_since(today).num_days())
+        && calendar
+            .windows
+            .iter()
+            .any(|&(start, end)| start <= today && date <= end)
+        && !calendar
+            .breaks
+            .iter()
+            .any(|&(start, end)| (start..=end).contains(&today) || (start..=end).contains(&date))
+}
+
 impl ForecastRoom {
     fn valid(&self, observed: &HashSet<u8>, predicted: &HashSet<u8>, sample_total: usize) -> bool {
         let (Some(available), Some(unavailable), Some(room_forecast)) = (
@@ -902,6 +945,20 @@ impl ForecastRoom {
 }
 
 impl ClassroomForecast {
+    fn retain_observations(&mut self) {
+        let observed = &self.observed_slots;
+        self.sample_dates.clear();
+        self.rooms.retain_mut(|room| {
+            room.available_slots.retain(|slot| observed.contains(slot));
+            room.unavailable_slots
+                .retain(|slot| observed.contains(slot));
+            room.predicted_slots.clear();
+            room.sample_count_by_slot.fill(0);
+            room.free_count_by_slot.fill(0);
+            !room.available_slots.is_empty() || !room.unavailable_slots.is_empty()
+        });
+    }
+
     fn validated(self, campus: &str, date: NaiveDate, today: NaiveDate) -> Result<Self, String> {
         let Some(observed) = slot_set(&self.observed_slots) else {
             return Err(INVALID_FORECAST.into());
@@ -957,14 +1014,22 @@ pub async fn fetch_classroom_forecast(
     let campus = campus_name(campus)?;
     let today = Utc::now().with_timezone(&Shanghai).date_naive();
     let date = date_in_window(date, today, 7)?;
-    fetch_json::<ClassroomForecast>(
+    let forecast_allowed = classroom_forecast_allowed(today, date);
+    if date != today && !forecast_allowed {
+        return Err(FORECAST_TEACHING_WEEKS_ONLY.into());
+    }
+    let mut report = fetch_json::<ClassroomForecast>(
         FORECAST_URL,
         &[("campus", campus), ("date", &date.to_string())],
         1024 * 1024,
         "教室展望",
     )
     .await?
-    .validated(campus, date, today)
+    .validated(campus, date, today)?;
+    if !forecast_allowed || report.is_holiday {
+        report.retain_observations();
+    }
+    Ok(report)
 }
 
 #[cfg(test)]
@@ -1144,6 +1209,67 @@ mod tests {
         let mut errors = forecast();
         errors.sample_dates[1] = "2026-12-01".into();
         assert!(errors.validated("西土城", today, today).is_err());
+    }
+
+    #[test]
+    fn forecast_is_limited_to_the_same_public_teaching_window_and_excludes_holidays() {
+        let allowed = |today, date| {
+            classroom_forecast_allowed(parse_date(today).unwrap(), parse_date(date).unwrap())
+        };
+        assert!(!allowed("2026-09-20", "2026-09-21"));
+        assert!(allowed("2026-09-21", "2026-09-24"));
+        assert!(!allowed("2026-09-23", "2026-09-25"));
+        assert!(allowed("2026-09-24", "2026-09-28"));
+        assert!(!allowed("2026-10-03", "2026-10-08"));
+        assert!(allowed("2026-12-27", "2026-12-31"));
+        assert!(!allowed("2026-12-27", "2027-01-03"));
+        assert!(!allowed("2026-12-28", "2027-01-04"));
+        assert!(!allowed("2026-12-28", "2027-01-01"));
+        assert!(!allowed("2027-02-28", "2027-03-01"));
+        assert!(allowed("2027-03-01", "2027-03-08"));
+        assert!(!allowed("2027-04-01", "2027-04-04"));
+        assert!(!allowed("2027-04-05", "2027-04-06"));
+        assert!(allowed("2027-04-06", "2027-04-10"));
+        assert!(!allowed("2027-04-29", "2027-05-05"));
+        assert!(!allowed("2027-05-04", "2027-05-06"));
+        assert!(!allowed("2027-06-07", "2027-06-09"));
+        assert!(allowed("2027-06-07", "2027-06-10"));
+        assert!(!allowed("2027-03-01", "2027-03-09"));
+        assert!(!allowed("2027-03-08", "2027-03-07"));
+        assert!(allowed("2027-06-14", "2027-06-20"));
+        assert!(!allowed("2027-06-14", "2027-06-21"));
+        assert!(!allowed("2027-09-27", "2027-09-28"));
+    }
+
+    #[test]
+    fn suppressing_prediction_preserves_current_observations_and_drops_history_only_rooms() {
+        let mut report = forecast();
+        report.rooms[0].unavailable_slots.push(4);
+        report.observed_slots.push(4);
+        let room = &report.rooms[0];
+        report.rooms.push(ForecastRoom {
+            building: room.building.clone(),
+            room: "204".into(),
+            size: None,
+            available_slots: vec![2],
+            unavailable_slots: vec![3],
+            predicted_slots: room.predicted_slots.clone(),
+            sample_count_by_slot: room.sample_count_by_slot,
+            free_count_by_slot: room.free_count_by_slot,
+        });
+
+        report.retain_observations();
+
+        assert_eq!(report.observed_slots, [0, 4]);
+        assert_eq!(report.observed_at.as_deref(), Some("2026-12-13T16:30:00Z"));
+        assert!(report.sample_dates.is_empty());
+        assert_eq!(report.rooms.len(), 1);
+        let room = &report.rooms[0];
+        assert_eq!(room.available_slots, [0]);
+        assert_eq!(room.unavailable_slots, [4]);
+        assert!(room.predicted_slots.is_empty());
+        assert_eq!(room.sample_count_by_slot, [0; SLOT_COUNT]);
+        assert_eq!(room.free_count_by_slot, [0; SLOT_COUNT]);
     }
 
     #[test]

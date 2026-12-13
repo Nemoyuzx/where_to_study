@@ -883,6 +883,7 @@
     <string name="ui_generated_fee09598ad7872">"Reading the latest Logistics Department notice and currently active timetable."</string>
     <string name="ui_generated_ff89a1a38ca3a7">"The custom schedule root must be an object."</string>
     <string name="ui_generated_ff93bd2c081d35">"Open the Teaching Cloud Platform assignment list in your browser."</string>
+    <string name="ui_generated_f3827d8daa152f">"Skip past periods"</string>
     <string name="ui_generated_aa1259dcc001cc">"Estimated"</string>
     <string name="ui_generated_db1e8167606d54">"Observed"</string>
     <string name="ui_generated_c0aa76aebce687">"Occupied"</string>

@@ -289,6 +289,7 @@ export class AppLocalization {
     '正在获取当天空教室…': 'Fetching today\'s empty rooms…',
     '使用个人课表排除已有课程': 'Exclude Personal Schedule Conflicts',
     '选中空闲': 'Select Free Slots',
+    '排除已过节次': 'Skip past periods',
     '清空': 'Clear',
     '查询概览': 'Query Summary',
     '查询条件': 'Query Options',

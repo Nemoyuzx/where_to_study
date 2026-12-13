@@ -71,6 +71,24 @@ class CampusPublicQueriesTest {
         assertEquals(ServiceState.UNKNOWN, forecast(CampusServiceSnapshot.parse(dining()), date = "2026-10-01").state)
     }
 
+    @Test fun serviceCampusChangesRetainSearchAndTimeAndResetUnavailableCategory() {
+        val state = CampusServiceQueryState().apply {
+            campus = "西土城"
+            category = "生活场馆"
+            search = "自邮制造"
+            chosenDate = "2026-12-15"
+            chosenMinute = 15 * 60
+            onlyOpen = true
+        }
+        assertEquals("生活场馆", state.availableCategory(listOf("全部", "商铺", "生活场馆")))
+        state.campus = "沙河"
+        assertEquals("全部", state.availableCategory(listOf("全部", "商铺")))
+        assertEquals("自邮制造", state.search)
+        assertEquals("2026-12-15", state.chosenDate)
+        assertEquals(900, state.chosenMinute)
+        assertTrue(state.onlyOpen)
+    }
+
     @Test fun forecastRequestLimitsDatesAndMatchesReturnedCampusAndDay() {
         val seventh = ClassroomForecastRequest.create("01", "2026-12-21", today)!!
         assertEquals("where-to-study.cn", URI(seventh.url).host)
@@ -82,6 +100,36 @@ class CampusPublicQueriesTest {
         assertNull(ClassroomForecastRequest.create("unknown", "2026-12-15", today))
         val request = ClassroomForecastRequest.create("04", "2026-12-15", today)!!
         assertTrue(runCatching { ClassroomForecast.parse(forecastPayload(), request) }.isFailure)
+    }
+
+    @Test fun teachingWeekChoicesMoveForwardFromTodayWithEachWeekdayOnce() {
+        val dates = ClassroomForecastCalendar.forecastDays(today)
+        assertEquals(listOf("周二", "周三", "周四", "周五", "周六", "周日", "周一"), dates.map(CampusPublicDay::weekdayLabel))
+        assertEquals("2026-12-21", dates.last())
+        val saturday = ClassroomForecastCalendar.forecastDays("2026-12-19")
+        assertEquals(listOf("周日", "周一", "周二", "周三", "周四", "周五", "周六"), saturday.map(CampusPublicDay::weekdayLabel))
+    }
+
+    @Test fun forecastRequiresBothDatesInTheSamePublishedTeachingWindowAndExcludesHolidays() {
+        assertNull(ClassroomForecastRequest.create("01", "2026-09-21", "2026-09-20"))
+        assertNull(ClassroomForecastRequest.create("01", "2027-01-04", "2026-12-30"))
+        assertNull(ClassroomForecastRequest.create("01", "2027-03-01", "2027-02-28"))
+        assertNotNull(ClassroomForecastRequest.create("01", "2027-06-20", "2027-06-19"))
+        assertNull(ClassroomForecastRequest.create("01", "2027-06-21", "2027-06-20"))
+        assertNull(ClassroomForecastRequest.create("01", "2027-09-23", "2027-09-22"))
+        assertEquals(listOf("2026-09-28", "2026-09-29", "2026-09-30"),
+            ClassroomForecastCalendar.forecastDays("2026-09-24"))
+        assertEquals(emptyList<String>(), ClassroomForecastCalendar.forecastDays("2027-01-02"))
+        assertEquals(emptyList<String>(), ClassroomForecastCalendar.forecastDays("2027-04-04"))
+        assertEquals(listOf("2027-04-06", "2027-04-07", "2027-04-08", "2027-04-09"),
+            ClassroomForecastCalendar.forecastDays("2027-04-02"))
+        assertEquals(listOf("2027-04-30", "2027-05-06"), ClassroomForecastCalendar.forecastDays("2027-04-29"))
+        assertNull(ClassroomForecastRequest.create("01", "2027-06-09", "2027-06-08"))
+
+        val state = PlannerQueryState("01").apply { forecastDate = "2026-12-15" }
+        assertNull(state.forecastFor(today) { it == "2026-12-15" })
+        assertNull(state.forecastDate)
+        assertEquals(emptyList<String>(), ClassroomForecastCalendar.forecastDays(today) { it == today })
     }
 
     @Test fun forecastKeepsTiesUnknownAndRejectsInvalidObservationsWhilePreservingEmptyResponses() {
@@ -97,13 +145,16 @@ class CampusPublicQueriesTest {
         val data = ClassroomForecast.parse(fixture, request)
         assertTrue(data.hasData)
         val parsed = data.rooms.single()
-        assertEquals(listOf(0), parsed.classroom.availableSlots)
-        assertEquals("forecast", parsed.classroom.source)
-        assertEquals(listOf("空闲", "未知", "占用", "未知"), (0..3).map(parsed::availabilityLabel))
+        assertEquals(listOf(0), parsed.availableSlots)
+        assertEquals("forecast", parsed.source)
         assertFalse(ClassroomForecast.parse(forecastPayload(), request).hasData)
         assertTrue(ClassroomForecast.parse(forecastPayload().put("is_holiday", true), request).holiday)
         fixture.put("observed_slots", JSONArray(listOf(0)))
         assertTrue(runCatching { ClassroomForecast.parse(fixture, request) }.isFailure)
+        val holiday = ClassroomForecast.parse(fixture.put("is_holiday", true), request)
+        assertTrue(holiday.holiday)
+        assertFalse(holiday.hasData)
+        assertTrue(holiday.rooms.isEmpty())
     }
 
     @Test fun publicClientUsesOnlyConfiguredUrlsAndDaysDoNotFollowTheDeviceTimezone() {
@@ -275,6 +326,36 @@ class CampusPublicQueriesTest {
             forecastWork.runPending()
             assertTrue(repo.forecast(original).failed)
             assertSame(successful, repo.forecast(original).data)
+        } finally {
+            repo.close()
+        }
+    }
+
+    @Test fun serverHolidaySuppressesForecastForThatDateEvenAfterSwitchingCampus() {
+        val forecastWork = TestExecutor()
+        var requests = 0
+        val repo = CampusPublicQueryRepository(
+            client = CampusPublicQueries { requests++; forecastPayload().put("is_holiday", true) },
+            elapsedRealtime = { 50 },
+            date = { today },
+            dispatch = { it() },
+            forecastWorker = forecastWork,
+            serviceWorker = TestExecutor(),
+        )
+        try {
+            val original = ClassroomForecastRequest.create("01", "2026-12-15", today)!!
+            val another = ClassroomForecastRequest.create("04", "2026-12-15", today)!!
+            repo.loadForecast(original)
+            forecastWork.runPending()
+            assertTrue(repo.forecastReportedHoliday(today, original.date))
+            repo.loadForecast(null)
+            repo.loadForecast(another, force = true)
+            forecastWork.runPending()
+            assertEquals(1, requests)
+            assertNull(repo.forecast(another).data)
+            val planner = PlannerQueryState("04").apply { forecastDate = another.date }
+            assertNull(planner.forecastFor(today) { repo.forecastReportedHoliday(today, it) })
+            assertNull(planner.forecastDate)
         } finally {
             repo.close()
         }

@@ -289,7 +289,12 @@ class MainActivity : Activity() {
             calendarDailyInfoRepository.loadImportantEvents()
             shuttleBusRepository.load()
         }
-        plannerPage?.let { if (!it.refreshAtDayChange()) it.refreshTodayClassroomsIfNeeded() }
+        plannerPage?.let {
+            if (!it.refreshAtDayChange()) {
+                it.refreshPeriodClock()
+                it.refreshTodayClassroomsIfNeeded()
+            }
+        }
         activitySession.reconcileNotifications()
     }
 
@@ -777,6 +782,7 @@ class MainActivity : Activity() {
                 classroomRepository,
                 weatherRepository,
                 activitySession.publicQueries,
+                holidayRepository,
                 preferences,
                 currentLayoutSpec?.contentWidthDp ?: currentWindowWidthDp(),
                 currentLayoutSpec?.usesBottomNavigation == true,

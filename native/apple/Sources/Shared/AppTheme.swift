@@ -329,11 +329,12 @@ struct PageTitle: View {
 
 struct Surface<Content: View>: View {
     @Environment(\.appTheme) private var theme
+    var contentPadding: CGFloat = 16
     @ViewBuilder let content: Content
 
     var body: some View {
         content
-            .padding(16)
+            .padding(contentPadding)
             .foregroundStyle(theme.text)
             .background(theme.surface)
             .overlay(

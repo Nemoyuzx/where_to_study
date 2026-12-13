@@ -1,10 +1,11 @@
 use serde_json::json;
 use where_to_study_lib::campus_info::{self, ClassroomForecast, ServiceState};
-use where_to_study_lib::config::SLOT_TIMES;
+use where_to_study_lib::config::now_in_app_clock;
 use where_to_study_lib::error::{ServiceError, ServiceResult};
 use where_to_study_lib::public_queries::{
-    forecast_has_unknown, forecast_period_source, forecast_room_is_free, forecast_room_matches,
-    service_entry_matches, service_entry_periods,
+    first_remaining_classroom_slot, forecast_has_unknown, forecast_room_is_free,
+    forecast_room_matches, forecast_room_sources, service_entry_matches, service_entry_periods,
+    ForecastPeriodSource,
 };
 
 use crate::commands::{parse_slot_filter, print_json};
@@ -76,6 +77,7 @@ pub async fn classroom_forecast(
     date: Option<&str>,
     slots: Option<&str>,
     search: Option<&str>,
+    skip_past: bool,
     as_json: bool,
 ) -> ServiceResult<()> {
     let selected = slots
@@ -88,7 +90,13 @@ pub async fn classroom_forecast(
     let forecast = campus_info::fetch_classroom_forecast(campus, date)
         .await
         .map_err(ServiceError::new)?;
-    print_forecast(forecast, &selected, search, as_json)
+    let now = now_in_app_clock();
+    let first_slot = if skip_past && forecast.date == now.date_naive().to_string() {
+        first_remaining_classroom_slot(now.time())
+    } else {
+        0
+    };
+    print_forecast(forecast, &selected, search, as_json, first_slot)
 }
 
 fn print_forecast(
@@ -96,28 +104,43 @@ fn print_forecast(
     selected: &[u8],
     search: Option<&str>,
     as_json: bool,
+    first_slot: usize,
 ) -> ServiceResult<()> {
     let has_source_data = !forecast.rooms.is_empty();
+    let periods: Vec<_> = selected
+        .iter()
+        .copied()
+        .filter(|&slot| usize::from(slot) >= first_slot)
+        .collect();
+    let filtered_all_selected = !selected.is_empty() && periods.is_empty();
     forecast
         .rooms
         .retain(|room| forecast_room_matches(room, search.unwrap_or_default()));
-    let has_unknown = forecast_has_unknown(&forecast.rooms, selected);
+    let has_unknown =
+        !filtered_all_selected && forecast_has_unknown(&forecast.rooms, &periods, first_slot);
     forecast
         .rooms
-        .retain(|room| forecast_room_is_free(room, selected));
+        .retain(|room| !filtered_all_selected && forecast_room_is_free(room, &periods, first_slot));
+    forecast
+        .rooms
+        .sort_by(|left, right| (&left.building, &left.room).cmp(&(&right.building, &right.room)));
     if as_json {
         return print_json(&forecast_json(
             &forecast,
-            selected,
+            &periods,
             search,
             has_source_data,
             has_unknown,
+            first_slot,
         ));
     }
 
     println!("{} · {}（北京时间）", forecast.campus_name, forecast.date);
+    println!("匹配教室 {} 间", forecast.rooms.len());
     if forecast.rooms.is_empty() {
-        if has_unknown {
+        if filtered_all_selected {
+            println!("所选节次均已结束。");
+        } else if has_unknown {
             println!("暂无可确认空闲的教室。");
         } else if has_source_data {
             println!("暂无符合筛选条件的空教室。");
@@ -128,28 +151,22 @@ fn print_forecast(
     if has_unknown {
         println!("部分教室节次状态未知。");
     }
+    let mut current_building = "";
     for room in &forecast.rooms {
+        if room.building != current_building {
+            current_building = &room.building;
+            println!("  [{current_building}]");
+        }
         let size = room
             .size
             .filter(|size| *size > 0)
-            .map(|size| format!("{size} 座"))
-            .unwrap_or_else(|| "座位数未知".into());
-        println!("{} · {} · {}", room.building, room.room, size);
-        let shown = if selected.is_empty() {
-            &room.available_slots
-        } else {
-            selected
-        };
-        for &slot in shown {
-            let (start, end) = SLOT_TIMES[usize::from(slot)];
-            println!(
-                "  第 {} 节 {}–{} · 空闲 · {}",
-                slot + 1,
-                start,
-                end,
-                forecast_period_source(room, slot).label()
-            );
-        }
+            .map(|size| format!("{size}座"))
+            .unwrap_or_else(|| "座位未知".into());
+        let sources = forecast_room_sources(room, &periods, first_slot)
+            .map(ForecastPeriodSource::label)
+            .collect::<Vec<_>>()
+            .join(" / ");
+        println!("    {} · {size} · {sources}", room.room);
     }
     Ok(())
 }
@@ -160,33 +177,17 @@ fn forecast_json(
     search: Option<&str>,
     has_source_data: bool,
     has_unknown: bool,
+    first_slot: usize,
 ) -> serde_json::Value {
     let rooms: Vec<_> = forecast
         .rooms
         .iter()
         .map(|room| {
-            let shown = if selected.is_empty() {
-                &room.available_slots
-            } else {
-                selected
-            };
-            let periods: Vec<_> = shown
-                .iter()
-                .map(|&slot| {
-                    let (start, end) = SLOT_TIMES[usize::from(slot)];
-                    json!({
-                        "period": slot + 1,
-                        "start": start,
-                        "end": end,
-                        "source": forecast_period_source(room, slot),
-                    })
-                })
-                .collect();
             json!({
                 "building": room.building,
                 "room": room.room,
                 "size": room.size.filter(|size| *size > 0),
-                "available_periods": periods,
+                "sources": forecast_room_sources(room, selected, first_slot).collect::<Vec<_>>(),
             })
         })
         .collect();
@@ -210,7 +211,7 @@ mod tests {
     use where_to_study_lib::campus_info::ForecastRoom;
 
     #[test]
-    fn forecast_json_exposes_only_the_source_type_per_available_period() {
+    fn forecast_json_summarizes_sources_for_the_whole_room() {
         let forecast = ClassroomForecast {
             today: "2026-12-14".into(),
             date: "2026-12-14".into(),
@@ -231,7 +232,7 @@ mod tests {
                 free_count_by_slot: [0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             }],
         };
-        let result = forecast_json(&forecast, &[], Some("101"), true, true);
+        let result = forecast_json(&forecast, &[], Some("101"), true, true, 0);
         assert_eq!(
             result,
             json!({
@@ -240,19 +241,21 @@ mod tests {
                     "today": "2026-12-14", "date": "2026-12-14", "campus_name": "西土城",
                     "rooms": [{
                         "building": "教一", "room": "101", "size": 60,
-                        "available_periods": [
-                            {"period": 1, "start": "08:00", "end": "08:45", "source": "observed"},
-                            {"period": 2, "start": "08:50", "end": "09:35", "source": "estimated"},
-                        ]
+                        "sources": ["observed", "estimated"],
                     }]
                 }
             })
         );
-        let single_period = forecast_json(&forecast, &[1], None, true, false);
+        let single_period = forecast_json(&forecast, &[1], None, true, false, 0);
         assert_eq!(single_period["selected_periods"], json!([2]));
         assert_eq!(
-            single_period["result"]["rooms"][0]["available_periods"],
-            json!([{"period": 2, "start": "08:50", "end": "09:35", "source": "estimated"}])
+            single_period["result"]["rooms"][0]["sources"],
+            json!(["estimated"])
+        );
+        let after_first = forecast_json(&forecast, &[], None, true, false, 1);
+        assert_eq!(
+            after_first["result"]["rooms"][0]["sources"],
+            json!(["estimated"])
         );
     }
 }

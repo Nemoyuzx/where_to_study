@@ -1,5 +1,6 @@
 {
   "zh-Hans": {
+    "排除已过节次": "排除已过节次",
     "推测": "推测",
     "真实数据": "真实数据",
     "占用": "占用",
@@ -1623,6 +1624,7 @@
     "本次课程数据已读取，但本地缓存未更新。重启后可能显示此前缓存。": "本次课程数据已读取，但本地缓存未更新。重启后可能显示此前缓存。"
   },
   "en": {
+    "排除已过节次": "Skip past periods",
     "推测": "Estimated",
     "真实数据": "Observed",
     "占用": "Occupied",
@@ -3246,6 +3248,7 @@
     "本次课程数据已读取，但本地缓存未更新。重启后可能显示此前缓存。": "Course data was fetched, but the local cache was not updated. Earlier cached data may appear after restarting."
   },
   "zh-Hant": {
+    "排除已过节次": "排除已過節次",
     "推测": "推測",
     "真实数据": "真實資料",
     "占用": "使用中",
@@ -4869,6 +4872,7 @@
     "本次课程数据已读取，但本地缓存未更新。重启后可能显示此前缓存。": "本次課程資料已讀取，但本機快取未更新。重新啟動後可能顯示先前的快取。"
   },
   "ja": {
+    "排除已过节次": "終了した時限を除く",
     "推测": "予測",
     "真实数据": "実測データ",
     "占用": "使用中",
@@ -6492,6 +6496,7 @@
     "本次课程数据已读取，但本地缓存未更新。重启后可能显示此前缓存。": "コースデータを取得しましたが、ローカルキャッシュを更新できませんでした。再起動後は以前のキャッシュが表示される場合があります。"
   },
   "es": {
+    "排除已过节次": "Omitir clases pasadas",
     "推测": "Estimación",
     "真实数据": "Datos observados",
     "占用": "Ocupada",
@@ -8115,6 +8120,7 @@
     "本次课程数据已读取，但本地缓存未更新。重启后可能显示此前缓存。": "Se obtuvieron los datos de los cursos, pero no se actualizó la caché local. Al reiniciar podrían aparecer datos anteriores."
   },
   "pt": {
+    "排除已过节次": "Ignorar aulas passadas",
     "推测": "Estimativa",
     "真实数据": "Dados observados",
     "占用": "Ocupada",
@@ -9738,6 +9744,7 @@
     "本次课程数据已读取，但本地缓存未更新。重启后可能显示此前缓存。": "Os dados dos cursos foram obtidos, mas o cache local não foi atualizado. Dados anteriores podem aparecer após reiniciar."
   },
   "ar": {
+    "排除已过节次": "تخطّي الحصص المنتهية",
     "推测": "تقديري",
     "真实数据": "بيانات فعلية",
     "占用": "مشغولة",
@@ -11361,6 +11368,7 @@
     "本次课程数据已读取，但本地缓存未更新。重启后可能显示此前缓存。": "تم جلب بيانات المقررات، لكن لم تُحدَّث ذاكرة التخزين المؤقت المحلية. قد تظهر بيانات سابقة بعد إعادة التشغيل."
   },
   "ru": {
+    "排除已过节次": "Пропустить прошедшие пары",
     "推测": "Прогноз",
     "真实数据": "Фактические данные",
     "占用": "Занята",
@@ -12984,6 +12992,7 @@
     "本次课程数据已读取，但本地缓存未更新。重启后可能显示此前缓存。": "Данные курсов получены, но локальный кэш не обновлён. После перезапуска могут отображаться прежние данные."
   },
   "tr": {
+    "排除已过节次": "Geçmiş dersleri atla",
     "推测": "Tahmin",
     "真实数据": "Gözlem verisi",
     "占用": "Dolu",
@@ -14607,6 +14616,7 @@
     "本次课程数据已读取，但本地缓存未更新。重启后可能显示此前缓存。": "Ders verileri alındı, ancak yerel önbellek güncellenemedi. Yeniden başlatıldıktan sonra önceki veriler görünebilir."
   },
   "th": {
+    "排除已过节次": "ข้ามคาบที่จบแล้ว",
     "推测": "คาดการณ์",
     "真实数据": "ข้อมูลจริง",
     "占用": "มีผู้ใช้งาน",
@@ -16230,6 +16240,7 @@
     "本次课程数据已读取，但本地缓存未更新。重启后可能显示此前缓存。": "ดึงข้อมูลรายวิชาแล้ว แต่ไม่ได้อัปเดตแคชในเครื่อง หลังเริ่มแอปใหม่อาจแสดงข้อมูลจากแคชเดิม"
   },
   "ms": {
+    "排除已过节次": "Langkau waktu yang lalu",
     "推测": "Anggaran",
     "真实数据": "Data sebenar",
     "占用": "Digunakan",
@@ -17853,6 +17864,7 @@
     "本次课程数据已读取，但本地缓存未更新。重启后可能显示此前缓存。": "Data kursus telah diperoleh, tetapi cache setempat tidak dikemas kini. Data terdahulu mungkin dipaparkan selepas aplikasi dimulakan semula."
   },
   "vi": {
+    "排除已过节次": "Bỏ qua tiết đã kết thúc",
     "推测": "Dự đoán",
     "真实数据": "Dữ liệu thực tế",
     "占用": "Đang sử dụng",
@@ -19476,6 +19488,7 @@
     "本次课程数据已读取，但本地缓存未更新。重启后可能显示此前缓存。": "Đã tải dữ liệu môn học nhưng chưa cập nhật bộ nhớ đệm cục bộ. Dữ liệu cũ có thể xuất hiện sau khi khởi động lại."
   },
   "id": {
+    "排除已过节次": "Lewati jam yang telah usai",
     "推测": "Perkiraan",
     "真实数据": "Data aktual",
     "占用": "Terpakai",

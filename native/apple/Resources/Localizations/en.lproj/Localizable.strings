@@ -301,6 +301,7 @@
 "按 DDL 升序 · %lld 项" = "Deadline ascending · %lld items";
 "按常规时段估算，以现场和学校通知为准。" = "Based on regular hours. Check campus notices and signs on site.";
 "按运行时段、方向和星期展示学校公布的计划班次；实际运行以官方通知为准。" = "Published departures by operating period, direction, and weekday. Check the official notice for actual service.";
+"排除已过节次" = "Skip past periods";
 "推测" = "Estimated";
 "提醒 %d" = "Reminder %d";
 "提醒 %d 提前分钟数" = "Minutes before for reminder %d";

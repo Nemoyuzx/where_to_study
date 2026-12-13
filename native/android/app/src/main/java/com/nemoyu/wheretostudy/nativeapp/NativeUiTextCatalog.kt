@@ -1397,6 +1397,7 @@ internal object NativeUiTextCatalog {
         "小组件优先显示今日课程，剩余空间补充标有“明日”的课程，总数受课程上限限制。预览使用虚构示例，不会写入课表。" to R.string.widget_preview_description,
         "在桌面查看今天的课程、节次、教室、教师与上课状态。" to R.string.widget_today_course_description,
         "今日课程" to R.string.widget_today_course_name,
+        "排除已过节次" to R.string.ui_generated_f3827d8daa152f,
         "推测" to R.string.ui_generated_aa1259dcc001cc,
         "真实数据" to R.string.ui_generated_db1e8167606d54,
         "占用" to R.string.ui_generated_c0aa76aebce687,

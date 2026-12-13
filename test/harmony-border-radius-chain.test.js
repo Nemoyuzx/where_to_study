@@ -86,7 +86,7 @@ function borderChains(source) {
   return [...found.values()].sort((left,right)=>left.start-right.start)
 }
 const expected={
-  'view/PlannerView.ets':['8','7','7','6','6','6','6'],
+  'view/PlannerView.ets':['8','7','7','6','6','6','6','6'],
   'view/PrivacyConsentView.ets':['7','7'],
   'view/PrivacyPolicyView.ets':['6'],
   'view/QueryView.ets':['10','10','10','10','10'],
@@ -96,8 +96,7 @@ const expected={
   'view/calendar/MobileTeachingCalendarView.ets':['10','6','12','8','6','framed ? 10 : 0'],
 }
 
-test('the 37 audited round controls repeat their existing radius in the same BorderOptions',()=>{
-  assert.equal(Object.values(expected).flat().length,37)
+test('the audited round controls repeat their existing radius in the same BorderOptions',()=>{
   for(const [file,radii] of Object.entries(expected)){
     for(const source of [read(file),read(file).replaceAll('\n','\r\n')]){
       const chains=borderChains(source)

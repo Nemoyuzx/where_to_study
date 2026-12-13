@@ -1,11 +1,12 @@
 use chrono::{Datelike, NaiveDate};
 use where_to_study_lib::academic::{self, GradeRequest};
-use where_to_study_lib::config::today_in_app_tz;
+use where_to_study_lib::config::{now_in_app_clock, today_in_app_tz};
 use where_to_study_lib::course_deletions::{self, CourseDeletion};
 use where_to_study_lib::error::{ServiceError, ServiceResult};
 #[cfg(test)]
 use where_to_study_lib::models::Course;
 use where_to_study_lib::models::{ClassroomsRequest, ScheduleRequest, ScheduleResponse};
+use where_to_study_lib::public_queries::first_remaining_classroom_slot;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::credentials;
@@ -467,6 +468,7 @@ pub async fn classrooms(
     campus: String,
     buildings: Vec<String>,
     slots: Option<String>,
+    skip_past: bool,
     json: bool,
 ) -> ServiceResult<()> {
     let mut credentials = require_credentials()?;
@@ -490,19 +492,31 @@ pub async fn classrooms(
         .ok_or_else(|| ServiceError::new(format!("响应中未找到校区 {campus_id} 的数据。")))?;
 
     // Parse slot filter: "1-3,5" -> [1,2,3,5]
+    let now = now_in_app_clock();
+    let first_slot = if skip_past && now.date_naive() == target_date {
+        first_remaining_classroom_slot(now.time())
+    } else {
+        0
+    };
     let slot_filter: Option<Vec<usize>> = match slots {
         Some(text) if !text.trim().is_empty() => Some(parse_slot_filter(&text)?),
         _ => None,
-    };
+    }
+    .map(|mut slots| {
+        slots.retain(|&slot| slot >= first_slot);
+        slots
+    });
 
     let mut rooms: Vec<&where_to_study_lib::models::ClassroomStatus> = campus_data
         .rooms
         .iter()
         .filter(|room| buildings.is_empty() || buildings.iter().any(|b| room.building == b.trim()))
         .filter(|room| {
-            slot_filter
-                .as_ref()
-                .is_none_or(|slots| slots.iter().all(|slot| room.available_slots.contains(slot)))
+            if let Some(slots) = &slot_filter {
+                !slots.is_empty() && slots.iter().all(|slot| room.available_slots.contains(slot))
+            } else {
+                first_slot == 0 || room.available_slots.iter().any(|&slot| slot >= first_slot)
+            }
         })
         .collect();
     rooms.sort_by(|a, b| a.building.cmp(&b.building).then(a.room.cmp(&b.room)));
@@ -520,7 +534,7 @@ pub async fn classrooms(
                 "room": room.room,
                 "name": room.name,
                 "size": room.size,
-                "available_slots": room.available_slots,
+                "available_slots": room.available_slots.iter().filter(|&&slot| slot >= first_slot).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
         });
         println!(
@@ -530,7 +544,7 @@ pub async fn classrooms(
         );
         return Ok(());
     }
-    output::print_classrooms(campus_data, &rooms, slot_filter.as_deref())
+    output::print_classrooms(campus_data, &rooms, slot_filter.as_deref(), first_slot)
 }
 
 pub async fn holidays(year: Option<i32>, json: bool) -> ServiceResult<()> {

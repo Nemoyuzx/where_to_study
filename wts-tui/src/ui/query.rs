@@ -741,7 +741,7 @@ mod tests {
     }
 
     #[test]
-    fn campus_queries_render_reference_hours_period_sources_and_empty_states() {
+    fn campus_queries_render_reference_hours_room_sources_and_empty_states() {
         use where_to_study_lib::campus_info::{
             CampusServiceHours, ClassroomForecast, ForecastRoom, ServiceEntry, ServicePeriod,
             ServiceSource, ServiceState, ServiceStatus,
@@ -824,10 +824,17 @@ mod tests {
             }],
         });
         let text = rendered_text_at_size(&mut app, 60, 24);
-        assert!(text.contains("测试101"));
-        assert!(text.contains("第1节08:00–08:45（真实数据）"));
-        assert!(text.contains("第3节09:50–10:35（推测）"));
-        for hidden in ["08:36:41", "2026-12-08", "2/2", "历史样本", "平票"] {
+        assert!(text.contains("[教1]"));
+        assert!(text.contains("测试101·60座·真实数据/推测"));
+        for hidden in [
+            "08:00",
+            "09:50",
+            "08:36:41",
+            "2026-12-08",
+            "2/2",
+            "历史样本",
+            "平票",
+        ] {
             assert!(!text.contains(hidden), "{hidden}");
         }
         app.campus_queries.slot = Some(3);

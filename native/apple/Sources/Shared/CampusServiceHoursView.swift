@@ -65,27 +65,18 @@ struct CampusServiceHoursView: View {
 
     var body: some View {
         TimelineView(.everyMinute) { _ in
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text(model.localized("服务时间")).font(.title2.bold())
-                    Spacer()
-                    if loading { ProgressView().controlSize(.small) }
-                    Button { revision &+= 1 } label: {
-                        Label(model.localized("刷新"), systemImage: "arrow.clockwise")
-                    }
-                    .disabled(loading || model.isSampleMode)
-                    .accessibilityIdentifier("services.refresh")
-                }
+            let current = model.isSampleMode ? nil : snapshot
+            let campus = current?.campuses.first(where: { $0.campus == campusName })
+            VStack(alignment: .leading, spacing: 8) {
+                header(campus: campus)
                 if error || model.isSampleMode {
                     Text(model.localized("服务时间暂不可用"))
                         .foregroundStyle(theme.secondaryText)
                 }
-                if !model.isSampleMode, let snapshot, let serverDate = snapshot.serverDate, let receivedAt {
+                if let current, let campus, let serverDate = current.serverDate, let receivedAt {
                     let now = serverDate.addingTimeInterval(max(0, clock().timeIntervalSince(receivedAt)))
                     let day = dateSelection.day(around: now, through: 6)
-                    if let campus = snapshot.campuses.first(where: { $0.campus == campusName }) {
-                        serviceContent(snapshot, campus: campus, day: day, now: now)
-                    }
+                    serviceContent(current, campus: campus, day: day, now: now)
                 }
                 Link(model.localized("查看官网"), destination: CampusPublicDataClient.serviceHoursPage)
                     .buttonStyle(.bordered)
@@ -99,8 +90,85 @@ struct CampusServiceHoursView: View {
             } while !Task.isCancelled
         }
         .onAppear { campusName = model.selectedCampusName }
+        .onChange(of: campusName) { _ in category = "" }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("queries.services")
+    }
+
+    @ViewBuilder
+    private func header(campus: CampusServiceSnapshot.Campus?) -> some View {
+        let title = Text(model.localized("服务时间")).font(.title2.bold())
+        if let campus {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    title.fixedSize()
+                    Spacer(minLength: 4)
+                    headerFilters(campus: campus, controlSize: .small)
+                        .padding(.trailing, 4)
+                    refreshButton
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        title
+                        Spacer(minLength: 4)
+                        refreshButton
+                    }
+                    ScrollView(.horizontal, showsIndicators: true) {
+                        headerFilters(campus: campus, controlSize: .mini)
+                            .padding(.trailing, 8)
+                    }
+                }
+            }
+        } else {
+            HStack(spacing: 8) {
+                title
+                Spacer(minLength: 4)
+                refreshButton
+            }
+        }
+    }
+
+    private func categories(in campus: CampusServiceSnapshot.Campus) -> [String] {
+        Array(Set(campus.entries.map(\.category))).sorted()
+    }
+
+    private func activeCategory(in campus: CampusServiceSnapshot.Campus) -> String {
+        categories(in: campus).contains(category) ? category : ""
+    }
+
+    private func headerFilters(campus: CampusServiceSnapshot.Campus, controlSize: ControlSize) -> some View {
+        HStack(spacing: 6) {
+            Picker(model.localized("校区"), selection: $campusName) {
+                Text(model.localized("西土城")).tag("西土城")
+                Text(model.localized("沙河")).tag("沙河")
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .background(ThemeSegmentedSurface())
+            .accessibilityIdentifier("services.campus")
+            Picker(model.localized("分类"), selection: Binding(get: { activeCategory(in: campus) }, set: { category = $0 })) {
+                Text(model.localized("全部")).tag("")
+                ForEach(categories(in: campus), id: \.self) { Text(model.localized($0)).tag($0) }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .background(ThemeSegmentedSurface())
+            .accessibilityIdentifier("services.category")
+        }
+        .controlSize(controlSize)
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var refreshButton: some View {
+        Button { revision &+= 1 } label: {
+            if loading { ProgressView().controlSize(.small) }
+            else { Label(model.localized("刷新"), systemImage: "arrow.clockwise").labelStyle(.iconOnly) }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .disabled(loading || model.isSampleMode)
+        .accessibilityLabel(model.localized("刷新"))
+        .accessibilityIdentifier("services.refresh")
     }
 
     private struct ServiceLoadKey: Equatable {
@@ -127,8 +195,7 @@ struct CampusServiceHoursView: View {
                                 day: CampusQueryDay, now: Date) -> some View {
         let date = day.date
         let entries = campus.entries
-        let categories = Array(Set(entries.map(\.category))).sorted()
-        let selectedCategory = categories.contains(category) ? category : ""
+        let selectedCategory = activeCategory(in: campus)
         let components = Calendar.shanghai.dateComponents([.hour, .minute], from: now)
         let minute = selectedMinute ?? ((components.hour ?? 0) * 60 + (components.minute ?? 0))
         let holidays = Set(model.holidaysByYear.values.filter(HolidayDisplayLogic.isAuthoritativeRestDaySource)
@@ -140,34 +207,29 @@ struct CampusServiceHoursView: View {
             }
         let canFilter = matches.contains { $0.1.state != .pending }
         let visible = onlyOpen && canFilter ? matches.filter { $0.1.state == .open } : matches
-        Surface {
-            VStack(alignment: .leading, spacing: 12) {
-                Picker(model.localized("校区"), selection: $campusName) {
-                    Text(model.localized("西土城")).tag("西土城")
-                    Text(model.localized("沙河")).tag("沙河")
-                }
-                .pickerStyle(.segmented)
-                .background(ThemeSegmentedSurface())
-                .onChange(of: campusName) { _ in category = "" }
-
-                TextField(model.localized("搜索地点"), text: $search)
+        Surface(contentPadding: 10) {
+            VStack(alignment: .leading, spacing: 7) {
+                let searchField = TextField(model.localized("搜索地点"), text: $search)
                     .textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier("services.search")
-                Picker(model.localized("分类"), selection: Binding(get: { selectedCategory }, set: { category = $0 })) {
-                    Text(model.localized("全部")).tag("")
-                    ForEach(categories, id: \.self) { Text(model.localized($0)).tag($0) }
-                }.pickerStyle(.menu)
-                Picker(model.localized("查询日期"), selection: Binding(get: { day.id }, set: { dateSelection.date = $0 })) {
-                    ForEach(CampusQueryDay.options(around: now, through: 6)) { option in
-                        Text(option.label(language: model.appLanguage)).tag(option.id)
-                    }
-                }.pickerStyle(.menu)
-                ViewThatFits(in: .horizontal) {
-                    HStack { timePicker(date: date, minute: minute); nowButton(day: day) }
-                    VStack(alignment: .leading) { timePicker(date: date, minute: minute); nowButton(day: day) }
-                }
-                Toggle(model.localized("仅看开放"), isOn: Binding(get: { onlyOpen && canFilter }, set: { onlyOpen = $0 }))
+                let openFilter = Toggle(model.localized("仅看开放"),
+                    isOn: Binding(get: { onlyOpen && canFilter }, set: { onlyOpen = $0 }))
                     .disabled(!canFilter)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { searchField.frame(minWidth: 120); openFilter.fixedSize() }
+                    VStack(alignment: .leading, spacing: 5) { searchField; openFilter }
+                }
+                let dates = datePicker(day: day, now: now)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { dates; timePicker(date: date, minute: minute); nowButton(day: day) }.fixedSize()
+                    VStack(alignment: .leading, spacing: 5) {
+                        dates
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) { timePicker(date: date, minute: minute); nowButton(day: day) }.fixedSize()
+                            VStack(alignment: .leading, spacing: 5) { timePicker(date: date, minute: minute); nowButton(day: day) }
+                        }
+                    }
+                }
                 Text(model.localized("按常规时段估算，以现场和学校通知为准。"))
                     .font(.caption).foregroundStyle(theme.secondaryText)
             }
@@ -175,13 +237,13 @@ struct CampusServiceHoursView: View {
         if visible.isEmpty {
             Text(model.localized("暂无匹配地点")).foregroundStyle(theme.secondaryText)
         } else {
-            LazyVStack(alignment: .leading, spacing: 8) {
+            LazyVStack(alignment: .leading, spacing: 6) {
                 ForEach(visible, id: \.0.id) { row in
                     serviceRow(row.0, estimate: row.1, date: date)
                 }
             }
         }
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             if let link = CampusPublicDataClient.sourceLink(snapshot.source) {
                 Link(model.localized("数据来源"), destination: link)
             }
@@ -206,6 +268,14 @@ struct CampusServiceHoursView: View {
         }
     }
 
+    private func datePicker(day: CampusQueryDay, now: Date) -> some View {
+        Picker(model.localized("查询日期"), selection: Binding(get: { day.id }, set: { dateSelection.date = $0 })) {
+            ForEach(CampusQueryDay.options(around: now, through: 6)) { option in
+                Text(option.label(language: model.appLanguage)).tag(option.id)
+            }
+        }.pickerStyle(.menu)
+    }
+
     private func timePicker(date: Date, minute: Int) -> some View {
         DatePicker("\(model.localized("查询时间")) · \(model.localized("北京时间"))", selection: Binding(
             get: { Calendar.shanghai.startOfDay(for: date).addingTimeInterval(Double(minute) * 60) },
@@ -226,21 +296,20 @@ struct CampusServiceHoursView: View {
     }
 
     private func serviceRow(_ entry: CampusServiceSnapshot.Entry, estimate: CampusServiceHours.Estimate, date: Date) -> some View {
-        Surface {
-            VStack(alignment: .leading, spacing: 8) {
+        Surface(contentPadding: 10) {
+            VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(entry.title).font(.headline)
                     Spacer(minLength: 10)
                     Text(model.localized(estimate.selfService ? "自助售卖" : estimate.state.titleKey)).font(.callout.weight(.semibold))
                         .foregroundStyle(estimate.state == .open ? theme.primary : theme.secondaryText)
                 }
-                Text("\(model.localized(entry.category)) · \(entry.subtitle)").font(.subheadline).foregroundStyle(theme.secondaryText)
+                Text("\(model.localized(entry.category)) · \(entry.subtitle)").font(.caption).foregroundStyle(theme.secondaryText)
                 if entry.weekdaysOnly { Text(model.localized("仅工作日")).font(.caption) }
                 if !entry.periods.isEmpty {
-                    Text(model.localized("常规时段")).font(.subheadline.weight(.medium))
                     ForEach(Array(entry.periods.enumerated()), id: \.offset) { _, period in
                         Text([periodLabel(period), "\(period.start)–\(period.end)"].compactMap { $0 }.joined(separator: " · "))
-                            .font(.caption.monospacedDigit())
+                            .font(.callout.monospacedDigit())
                     }
                 }
                 if let next = estimate.next {

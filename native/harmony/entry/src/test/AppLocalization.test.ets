@@ -7,6 +7,15 @@ import { AppLocalizationCatalog } from '../main/ets/common/AppLocalizationCatalo
 
 export default function appLocalizationTest() {
   describe('AppLocalizationTest', () => {
+    it('classroom_past_period_filter_has_a_label_for_every_language', 0, () => {
+      const key: string = '排除已过节次';
+      expect(AppLocalization.text(key, AppLanguage.english, 'en-US')).assertEqual('Skip past periods');
+      for (const language of AppLanguageInfo.all) {
+        if (language === AppLanguage.system || language === AppLanguage.simplifiedChinese ||
+          language === AppLanguage.english) { continue; }
+        expect((AppLocalizationCatalog.text(key, language) ?? '').length > 0).assertTrue();
+      }
+    });
     it('campus_service_and_classroom_forecast_labels_are_available_for_every_language', 0, () => {
       const keys: string[] = ['服务时间', '查询日期', '查询时间', '当前时间', '搜索地点', '仅看开放',
         '按常规时段估算，以现场和学校通知为准。', '开放中', '未开放', '待确认', '常规时段', '仅供参考',

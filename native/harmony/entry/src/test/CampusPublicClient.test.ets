@@ -1,5 +1,6 @@
 import { describe, it, expect } from '@ohos/hypium';
-import { CampusPublicClient, CampusService, CampusServiceHours, CampusServicesSnapshot, RoomForecast } from
+import { CampusPublicClient, CampusService, CampusServiceHours, CampusServicesSnapshot, ClassroomForecastCalendar,
+  RoomForecast } from
   '../main/ets/net/CampusPublicClient';
 import { DateParts, StrictDates } from '../main/ets/common/StrictDates';
 import { ClassroomsCache, Course, ScheduleSnapshot } from '../main/ets/common/Models';
@@ -38,7 +39,7 @@ class ForecastResponse {
     this.campus = campus;
     this.date = date;
   }
-  respond(): void { this.finish(forecastFixture(this.campus, this.date)); }
+  respond(holiday: boolean = false): void { this.finish(forecastFixture(this.campus, this.date, holiday)); }
   reject(): void { this.fail(new Error('offline forecast fixture')); }
 }
 
@@ -181,16 +182,11 @@ export default function campusPublicClientTest() {
       }
     });
     it('forecast_dates_addresses_and_unknown_slots_respect_the_public_contract', 0, async () => {
-      const dates: string[] = CampusPublicClient.forecastDates(new DateParts(2026, 12, 28));
-      expect(dates.length).assertEqual(8);
-      expect(dates[0]).assertEqual('2026-12-28');
-      expect(dates[7]).assertEqual('2027-01-04');
+      const dates: string[] = ClassroomForecastCalendar.dates(new DateParts(2026, 12, 14));
+      expect(dates.join(',')).assertEqual(
+        '2026-12-14,2026-12-15,2026-12-16,2026-12-17,2026-12-18,2026-12-19,2026-12-20,2026-12-21');
       const future: RoomForecast = forecastFixture('西土城', '2026-12-15');
-      expect(future.rooms[0].room.availableSlots.join(',')).assertEqual('0');
-      expect(future.rooms[0].state(0)).assertEqual('空闲');
-      expect(future.rooms[0].state(1)).assertEqual('占用');
-      expect(future.rooms[0].state(2)).assertEqual('未知');
-      expect(future.rooms[0].state(3)).assertEqual('未知');
+      expect(future.rooms[0].availableSlots.join(',')).assertEqual('0');
       expect(forecastFixture('西土城', '2026-12-15', true).rooms.length).assertEqual(0);
       let rejected: boolean = false;
       try {
@@ -201,21 +197,94 @@ export default function campusPublicClientTest() {
         '"is_holiday":false,"observed_at":null,"observed_slots":[],"sample_dates":[],"rooms":[]}', '沙河', '2026-12-15');
       expect(empty.rooms.length).assertEqual(0);
     });
+    it('forecast_calendar_excludes_out_of_term_holidays_and_dates_outside_the_same_window', 0, () => {
+      expect(ClassroomForecastCalendar.dates(new DateParts(2026, 9, 20)).join(',')).assertEqual('2026-09-20');
+      expect(ClassroomForecastCalendar.dates(new DateParts(2026, 9, 21)).join(',')).assertEqual(
+        '2026-09-21,2026-09-22,2026-09-23,2026-09-24,2026-09-28');
+      expect(ClassroomForecastCalendar.dates(new DateParts(2026, 10, 1)).join(',')).assertEqual('2026-10-01');
+      expect(ClassroomForecastCalendar.dates(new DateParts(2026, 12, 28)).join(',')).assertEqual(
+        '2026-12-28,2026-12-29,2026-12-30,2026-12-31');
+      expect(ClassroomForecastCalendar.dates(new DateParts(2027, 4, 2)).join(',')).assertEqual(
+        '2027-04-02,2027-04-06,2027-04-07,2027-04-08,2027-04-09');
+      expect(ClassroomForecastCalendar.dates(new DateParts(2027, 5, 4)).join(',')).assertEqual('2027-05-04');
+      expect(ClassroomForecastCalendar.dates(new DateParts(2027, 6, 8)).includes('2027-06-09')).assertFalse();
+      expect(ClassroomForecastCalendar.dates(new DateParts(2027, 6, 19)).join(',')).assertEqual(
+        '2027-06-19,2027-06-20');
+      expect(ClassroomForecastCalendar.dates(new DateParts(2028, 4, 2)).join(',')).assertEqual('2028-04-02');
+    });
+    it('planner_skips_periods_at_the_end_minute_and_keeps_ongoing_periods', 0, async () => {
+      let minute: number = 8 * 60 + 44;
+      const model: AppModel = testModel(new RecordingFavoritePreferences('past-periods-boundary'),
+        undefined, undefined, undefined, undefined, undefined, undefined,
+        (): DateParts => new DateParts(2026, 12, 14), (): number => minute);
+      model.usePersonalSchedule = false;
+      model.selectedSlots = new Set<number>([0, 1, 2]);
+      expect(model.excludePastClassroomSlots).assertFalse();
+      model.setExcludePastClassroomSlots(true);
+      expect(model.selectedSlots.has(0)).assertTrue();
+
+      minute++;
+      model.synchronizePastClassroomSlots();
+      expect(model.isPastClassroomSlot(0)).assertTrue();
+      expect(model.selectedSlots.has(0)).assertFalse();
+      model.toggleSlot(0);
+      expect(model.selectedSlots.has(0)).assertFalse();
+
+      minute = 9 * 60;
+      model.selectFreeSlots();
+      expect(model.selectedSlots.has(0)).assertFalse();
+      expect(model.selectedSlots.has(1)).assertTrue();
+      minute = 9 * 60 + 35;
+      await model.refreshClassrooms();
+      expect(model.selectedSlots.has(1)).assertFalse();
+      expect(model.selectedSlots.has(2)).assertTrue();
+      model.setExcludePastClassroomSlots(false);
+      expect(model.isPastClassroomSlot(1)).assertFalse();
+      model.toggleSlot(1);
+      expect(model.selectedSlots.has(1)).assertTrue();
+    });
+    it('planner_keeps_the_past_period_filter_on_today_and_allows_every_future_period', 0, async () => {
+      let day: DateParts = new DateParts(2026, 12, 14);
+      let minute: number = 9 * 60 + 40;
+      const model: AppModel = testModel(new RecordingFavoritePreferences('past-periods-future'),
+        undefined, undefined, undefined, undefined, undefined, (campus: string, date: string): Promise<RoomForecast> =>
+          Promise.resolve(forecastFixture(campus, date)), (): DateParts => day, (): number => minute);
+      model.usePersonalSchedule = false;
+      model.setExcludePastClassroomSlots(true);
+      model.selectFreeSlots();
+      expect(model.selectedSlots.has(0)).assertFalse();
+      model.selectClassroomDate('2026-12-15');
+      expect(model.isPastClassroomSlot(0)).assertFalse();
+      expect(model.selectedSlots.has(0)).assertTrue();
+      model.toggleSlot(0);
+      expect(model.selectedSlots.has(0)).assertFalse();
+      model.selectFreeSlots();
+      expect(model.selectedSlots.size).assertEqual(model.slots.length);
+      model.selectClassroomDate('2026-12-14');
+      expect(model.selectedSlots.has(0)).assertFalse();
+      expect(model.isPastClassroomSlot(0)).assertTrue();
+      day = new DateParts(2026, 12, 15);
+      minute = 0;
+      model.synchronizeClassroomQueryDay();
+      expect(model.isPastClassroomSlot(0)).assertFalse();
+      expect(model.selectedSlots.has(0)).assertTrue();
+    });
     it('planner_keeps_today_cache_and_ignores_an_old_forecast_when_campus_changes', 0, async () => {
+      const today: DateParts = new DateParts(2026, 12, 14);
       const requests: ForecastResponse[] = [];
       const model: AppModel = testModel(new RecordingFavoritePreferences('campus-public-tests'),
         undefined, undefined, undefined, undefined, undefined, (campus: string, date: string): Promise<RoomForecast> => {
           const response: ForecastResponse = new ForecastResponse(campus, date);
           requests.push(response);
           return response.promise;
-        });
+        }, (): DateParts => today);
       const original: ClassroomsCache = ClassroomsCache.fromJson(JSON.parse(classroomsText) as Record<string, Object>);
       model.classroomsCache = original;
       model.queryCampusID = '01';
       model.selectedBuildings = new Set<string>(['教1']);
       model.selectedSlots = new Set<number>([0]);
-      const dates: string[] = CampusPublicClient.forecastDates(StrictDates.todayParts());
-      const tomorrow: DateParts = StrictDates.addDays(StrictDates.todayParts(), 1);
+      const dates: string[] = model.classroomDateOptions();
+      const tomorrow: DateParts = StrictDates.addDays(today, 1);
       const weekday: number = StrictDates.weekdayMonday1(tomorrow);
       const termStart: string = StrictDates.formatDateParts(StrictDates.addDays(tomorrow, 1 - weekday));
       model.schedule = new ScheduleSnapshot('fixture-term', termStart, '', [
@@ -232,6 +301,8 @@ export default function campusPublicClientTest() {
       requests[0].respond();
       await requests[0].promise;
       expect(model.classroomForecast?.campus).assertEqual('沙河');
+      expect(model.selectedBuildings.size).assertEqual(0);
+      model.toggleBuilding('教1');
       expect(model.matchingRooms().length).assertEqual(1);
       expect(model.personalBusySlots().has(2)).assertTrue();
       model.toggleSlot(2);
@@ -300,6 +371,33 @@ export default function campusPublicClientTest() {
       expect(model.classroomForecastDate).assertEqual('');
       expect(model.currentClassroomForecast()).assertNull();
       expect(model.campusRooms().length).assertEqual(0);
+    });
+    it('planner_skips_holiday_and_non_teaching_requests_and_returns_to_today_on_server_holiday', 0, async () => {
+      const requests: ForecastResponse[] = [];
+      let today: DateParts = new DateParts(2026, 12, 28);
+      const model: AppModel = testModel(new RecordingFavoritePreferences('forecast-teaching-window'),
+        undefined, undefined, undefined, undefined, undefined, (campus: string, date: string): Promise<RoomForecast> => {
+          const response: ForecastResponse = new ForecastResponse(campus, date);
+          requests.push(response);
+          return response.promise;
+        }, (): DateParts => today);
+      model.selectClassroomDate('2027-01-01');
+      model.selectClassroomDate('2027-01-04');
+      expect(requests.length).assertEqual(0);
+      model.selectClassroomDate('2026-12-29');
+      expect(requests.length).assertEqual(1);
+      requests[0].respond(true);
+      await requests[0].promise;
+      expect(model.classroomForecastDate).assertEqual('');
+      expect(model.currentClassroomForecast()).assertNull();
+      expect(model.classroomDateOptions().includes('2026-12-29')).assertFalse();
+      model.selectClassroomDate('2026-12-29');
+      expect(requests.length).assertEqual(1);
+      today = new DateParts(2027, 1, 4);
+      model.synchronizeClassroomQueryDay();
+      model.selectClassroomDate('2027-01-05');
+      expect(model.classroomDateOptions().join(',')).assertEqual('2027-01-04');
+      expect(requests.length).assertEqual(1);
     });
   });
 }

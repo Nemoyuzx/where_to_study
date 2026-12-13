@@ -124,6 +124,9 @@ enum Commands {
         /// 节次筛选，如 1-3,5（默认全部空闲节次）
         #[arg(long)]
         slots: Option<String>,
+        /// 排除今天北京时间已经结束的节次
+        #[arg(long)]
+        skip_past: bool,
         /// 以 JSON 输出
         #[arg(long)]
         json: bool,
@@ -149,22 +152,25 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// 查询指定日期的空教室，逐节标注推测或真实数据（无需登录）
+    /// 查询空教室（免登录，仅在同一学期的教学周内提供推测）
     #[command(visible_alias = "forecast")]
     ClassroomForecast {
         /// 校区：01 西土城 / 04 沙河
         #[arg(long, default_value = "01", value_parser = ["01", "04", "西土城", "沙河"])]
         campus: String,
-        /// 北京日期 YYYY-MM-DD（今天至未来第 7 天）
+        /// 北京日期 YYYY-MM-DD（默认今天，未来最多 7 天）
         #[arg(long)]
         date: Option<String>,
         /// 要求每个所选节次均显示空闲，例如 1-3,5
         #[arg(long)]
         slots: Option<String>,
+        /// 排除今天北京时间已经结束的节次
+        #[arg(long)]
+        skip_past: bool,
         /// 按教学楼或教室名搜索
         #[arg(long)]
         search: Option<String>,
-        /// 以 JSON 输出，每节的来源为 estimated 或 observed
+        /// 以 JSON 输出，教室的来源为 estimated 或 observed
         #[arg(long)]
         json: bool,
     },
@@ -249,8 +255,9 @@ async fn main() {
             campus,
             building,
             slots,
+            skip_past,
             json,
-        } => commands::classrooms(campus, building, slots, json).await,
+        } => commands::classrooms(campus, building, slots, skip_past, json).await,
         Commands::ServiceHours {
             campus,
             date,
@@ -274,6 +281,7 @@ async fn main() {
             date,
             slots,
             search,
+            skip_past,
             json,
         } => {
             campus::classroom_forecast(
@@ -281,6 +289,7 @@ async fn main() {
                 date.as_deref(),
                 slots.as_deref(),
                 search.as_deref(),
+                skip_past,
                 json,
             )
             .await
@@ -407,6 +416,34 @@ mod tests {
             Cli::try_parse_from(["where-to-study-cli", "classrooms", "--date", "2026-09-01",])
                 .is_err()
         );
+    }
+
+    #[test]
+    fn both_classroom_commands_accept_skip_past() {
+        assert!(matches!(
+            Cli::try_parse_from(["wts", "classrooms", "--skip-past"])
+                .unwrap()
+                .command,
+            Commands::Classrooms {
+                skip_past: true,
+                ..
+            }
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "wts",
+                "classroom-forecast",
+                "--date",
+                "2026-12-15",
+                "--skip-past"
+            ])
+            .unwrap()
+            .command,
+            Commands::ClassroomForecast {
+                skip_past: true,
+                ..
+            }
+        ));
     }
 
     #[test]

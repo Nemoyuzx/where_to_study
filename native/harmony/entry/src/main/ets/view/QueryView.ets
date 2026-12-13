@@ -350,13 +350,14 @@ export struct QueryView {
 
   build() {
     Column({ space: 0 }) {
-      Column({ space: 16 }) {
+      Column({ space: this.selectedTab() === QueryPageTab.services ? 6 : 16 }) {
         this.pageHeader()
         this.tabPicker()
       }
       .width('100%')
       .constraintSize({ maxWidth: ShuttleQueryLayout.maximumPageWidthVp })
-      .padding({ left: 16, right: 16, top: 16, bottom: 16 })
+      .padding({ left: 16, right: 16, top: this.selectedTab() === QueryPageTab.services ? 10 : 16,
+        bottom: this.selectedTab() === QueryPageTab.services ? 6 : 16 })
       .alignSelf(ItemAlign.Center)
       .alignItems(HorizontalAlign.Start)
       if (this.selectedTab() !== QueryPageTab.events) {

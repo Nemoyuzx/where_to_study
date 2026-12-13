@@ -1,7 +1,25 @@
-import { addDays, displayBuildingName } from './planner-domain.js'
+import {shanghaiClockMinutes} from './query-domain.js'
+import {addDays, displayBuildingName, parseTimeMinutes} from './planner-domain.js'
+import teachingWindows from '../contracts/v1/classroom-teaching-windows.json' with {type:'json'}
+import breaks from '../contracts/v1/classroom-teaching-breaks.json' with {type:'json'}
 
 export function campusDates(today, lastOffset) {
   return Array.from({length: lastOffset + 1}, (_, index) => addDays(today, index))
+}
+
+// Public classroom availability follows the campus calendar even when no
+// personal timetable has been loaded. Only today is available outside it.
+export function classroomDays(today, holidays = new Set()) {
+  const term = teachingWindows.find(([start,end]) => start <= today && today <= end)
+  const off = day => holidays.has(day) || breaks.some(([start,end]) => start <= day && day <= end)
+  if (!term || off(today)) return [today]
+  return campusDates(today,7).filter(day => day <= term[1] && !off(day))
+}
+
+export function pastClassroomSlots(slots, now, skipPast, isForecast) {
+  if (isForecast || !skipPast) return new Set()
+  const minutes = shanghaiClockMinutes(now)
+  return new Set(slots.filter(slot => parseTimeMinutes(slot.end) <= minutes).map(slot => slot.index))
 }
 
 // A label without evidence of a majority is unknown, even if the room exists.
@@ -23,7 +41,7 @@ export function forecastRooms(report, {today, date, campus}) {
       !Array.isArray(report.rooms) || !Array.isArray(report.observed_slots) || report.observed_slots.length) {
     throw new Error('空教室预测暂不可用')
   }
-  if (report.is_holiday || !report.sample_dates.length) return []
+  if (!classroomDays(today).includes(date) || report.is_holiday || !report.sample_dates.length) return []
   return report.rooms.map(room => ({
     ...room,
     id: JSON.stringify([date, campus, room.building, room.room]),

@@ -233,12 +233,14 @@ pub fn print_classrooms(
     campus: &ClassroomsResponse,
     rooms: &[&where_to_study_lib::models::ClassroomStatus],
     slot_filter: Option<&[usize]>,
+    first_slot: usize,
 ) -> ServiceResult<()> {
     println!(
         "{} · {} · {} · 数据源 {}",
         campus.campus_name, campus.target_date, campus.fetched_at, campus.provider
     );
     let filter_note = match slot_filter {
+        Some([]) => "（所选节次均已结束）".into(),
         Some(slots) => format!(
             "（筛选节次：{}）",
             slots
@@ -266,6 +268,7 @@ pub fn print_classrooms(
         let slots = room
             .available_slots
             .iter()
+            .filter(|&&slot| slot >= first_slot)
             .map(|slot| (slot + 1).to_string())
             .collect::<Vec<_>>()
             .join(",");

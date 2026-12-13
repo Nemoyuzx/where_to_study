@@ -7,8 +7,8 @@ import { DateParts, StrictDates } from '../common/StrictDates';
 import { CampusWeather, CampusWeatherDay } from '../net/DailyInfoClient';
 import { WeatherCardPolicy } from '../common/WeatherCardPolicy';
 import { CourseRemovalButton } from './CourseRemovalButton';
-import { CampusPublicClient } from '../net/CampusPublicClient';
-import { AppContext } from '../store/AppContext';
+import { LengthMetrics } from '@kit.ArkUI';
+import { AppContext, AppVisibility } from '../store/AppContext';
 
 export class PlannerLayoutMetrics {
   static readonly slotMinimumWidth: number = 104;
@@ -22,6 +22,7 @@ export class PlannerLayoutMetrics {
 @ComponentV2
 export struct PlannerView {
   @Consumer('appModel') model: AppModel = new AppModel();
+  @Local appVisibility: AppVisibility = AppContext.visibility;
   @Local contentWidth: number = 350;
   // 宽屏双列时左列（查询/节次/教学楼）实际宽度，用于节次/教学楼列数计算。
   @Local leftColumnWidth: number = 300;
@@ -34,8 +35,8 @@ export struct PlannerView {
   @Local weatherExpanded: boolean = WeatherCardPolicy.startsExpanded;
   @Local weatherBodyMeasuredHeight: number = 0;
   @Local weatherBodyRevealHeight: number = 0;
-  @Local expandedForecastRoom: string = '';
   private dayRefreshTimer: number = -1;
+  private mounted: boolean = false;
 
   @Monitor('model.schedule', 'model.usePersonalSchedule')
   onDerivedStateChange(monitor: IMonitor): void {
@@ -44,7 +45,6 @@ export struct PlannerView {
 
   @Monitor('model.classroomForecastDate', 'model.queryCampusID')
   onClassroomQueryChange(): void {
-    this.expandedForecastRoom = '';
     this.refreshDerivedState();
   }
 
@@ -62,6 +62,7 @@ export struct PlannerView {
   }
 
   aboutToAppear(): void {
+    this.mounted = true;
     this.updateForecastDate();
     this.refreshDerivedState();
     if (this.model.weatherEnabled) {
@@ -70,36 +71,45 @@ export struct PlannerView {
     this.getUIContext().animateTo({ duration: 180, curve: Curve.EaseOut }, () => {
       this.pageVisible = true;
     });
-    this.dayRefreshTimer = setInterval(() => {
-      const today: string = StrictDates.formatDateParts(StrictDates.todayParts());
-      if (today !== this.todayText) {
-        this.todayText = today;
-        this.updateForecastDate();
-        // 跨午夜后课程/空闲节次也要重算（BUG-024 修复）。
-        this.refreshDerivedState();
-      }
-    }, 60000);
+    this.scheduleClassroomClock();
   }
 
-  private dateKeys(): string[] {
-    const today: DateParts = StrictDates.parseDateString(this.todayText) ?? StrictDates.todayParts();
-    return CampusPublicClient.forecastDates(today);
+  @Monitor('appVisibility.foreground')
+  onForegroundChange(): void {
+    if (!this.mounted) { return; }
+    if (this.appVisibility.foreground) {
+      this.updateClassroomClock();
+      this.scheduleClassroomClock();
+    } else {
+      this.stopClassroomClock();
+    }
   }
 
-  private dateOptions(): SelectOption[] {
-    return this.dateKeys().map((date: string, index: number): SelectOption => {
-      return { value: this.dateOptionLabel(date, index) };
-    });
+  private updateClassroomClock(): void {
+    const today: string = StrictDates.formatDateParts(StrictDates.todayParts());
+    if (today !== this.todayText) {
+      this.updateForecastDate();
+      this.refreshDerivedState();
+    }
+    this.model.synchronizePastClassroomSlots();
   }
 
-  private dateOptionLabel(date: string, index: number): string {
-    if (index === 0) { return this.model.text('今天') + ' · ' + date; }
-    if (index === 1) { return this.model.text('明天') + ' · ' + date; }
-    return date;
+  private scheduleClassroomClock(): void {
+    if (!this.mounted || !this.appVisibility.foreground || this.dayRefreshTimer >= 0) { return; }
+    this.dayRefreshTimer = setTimeout((): void => {
+      this.dayRefreshTimer = -1;
+      if (!this.mounted || !this.appVisibility.foreground) { return; }
+      this.updateClassroomClock();
+      this.scheduleClassroomClock();
+    }, 60000 - Date.now() % 60000);
   }
 
-  private selectedDateOption(): number {
-    return Math.max(0, this.dateKeys().indexOf(this.model.classroomForecastDate));
+  private dateOptionLabel(date: string): string {
+    if (date === this.todayText) { return this.model.text('今天'); }
+    const day: DateParts | null = StrictDates.parseDateString(date);
+    if (day === null) { return this.model.text('今天'); }
+    const weekdays: string[] = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+    return this.model.text(weekdays[StrictDates.weekdayMonday1(day) - 1]);
   }
 
   private updateForecastDate(): void {
@@ -108,8 +118,13 @@ export struct PlannerView {
   }
 
   aboutToDisappear(): void {
+    this.mounted = false;
+    this.stopClassroomClock();
+  }
+
+  private stopClassroomClock(): void {
     if (this.dayRefreshTimer >= 0) {
-      clearInterval(this.dayRefreshTimer);
+      clearTimeout(this.dayRefreshTimer);
       this.dayRefreshTimer = -1;
     }
   }
@@ -313,7 +328,6 @@ export struct PlannerView {
       .onClick(() => {
         this.toggleWeather();
       })
-
       Column() {
         this.weatherDetailsBody()
       }
@@ -490,16 +504,7 @@ export struct PlannerView {
       this.campusSegment()
       Blank().height(6)
       if (!this.model.isSampleMode()) {
-        Text(this.model.text('其它日期空教室')).fontSize(13).fontColor(AppTheme.secondaryText())
-        Select(this.dateOptions())
-          .selected(this.selectedDateOption())
-          .value(this.dateOptionLabel(this.dateKeys()[this.selectedDateOption()], this.selectedDateOption()))
-          .width('100%').height(ControlMetrics.height)
-          .accessibilityText(this.model.text('查询日期'))
-          .id('planner.classrooms.date')
-          .onSelect((_index: number, value: string) => {
-            this.model.selectClassroomDate(value.slice(-10));
-          })
+        this.classroomDateStrip()
         Blank().height(6)
       }
       Button() {
@@ -524,20 +529,41 @@ export struct PlannerView {
         }
       })
 
-      if (this.model.classroomForecastDate.length > 0) {
-        Button(this.model.text('查看官网')).type(ButtonType.Normal).height(ControlMetrics.height)
-          .backgroundColor(AppTheme.surfaceVariant()).fontColor(AppTheme.primary())
-          .margin({ top: 6 })
-          .onClick(() => {
-            try { AppContext.get().openLink(CampusPublicClient.classroomPage); } catch (e) {}
-          })
-      }
     }
     .padding(this.surfacePadding())
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
     .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  classroomDateStrip() {
+    Scroll() {
+      Row({ space: 6 }) {
+        ForEach(this.model.classroomDateOptions(), (date: string) => {
+          Button(this.dateOptionLabel(date))
+            .type(ButtonType.Normal)
+            .height(ControlMetrics.height)
+            .padding({ left: 10, right: 10 })
+            .fontSize(13)
+            .borderRadius(8)
+            .fontColor(AppTheme.text())
+            .backgroundColor(date === (this.model.classroomForecastDate || this.todayText) ?
+              AppTheme.segmentedSelection() : Color.Transparent)
+            .accessibilitySelected(date === (this.model.classroomForecastDate || this.todayText))
+            .onClick(() => this.model.selectClassroomDate(date))
+        }, (date: string) => date)
+      }.padding(2)
+    }
+    .scrollable(ScrollDirection.Horizontal)
+    .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Fade, { alwaysEnabled: true })
+    .width('100%')
+    .borderRadius(8)
+    .backgroundColor(AppTheme.surfaceVariant())
+    .align(Alignment.Start)
+    .id('planner.classrooms.date')
   }
 
   @Builder
@@ -589,7 +615,7 @@ export struct PlannerView {
       .alignItems(VerticalAlign.Center)
       .margin({ top: 4, bottom: 4 })
 
-      Row({ space: 6 }) {
+      Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(4) } }) {
         Button(this.model.text('选中空闲'))
           .fontSize(13)
           .fontWeight(FontWeight.Regular)
@@ -614,7 +640,23 @@ export struct PlannerView {
           .onClick(() => {
             this.model.clearSelectedSlots();
           })
+        if (this.model.classroomForecastDate.length === 0) {
+          Button(this.model.text('排除已过节次'))
+            .fontSize(13)
+            .fontWeight(FontWeight.Regular)
+            .fontColor(this.model.excludePastClassroomSlots ? AppTheme.onPrimary() : AppTheme.text())
+            .height(32)
+            .padding({ left: 10, right: 10 })
+            .borderRadius(6)
+            .border({ radius: 6, width: 1,
+              color: this.model.excludePastClassroomSlots ? AppTheme.primaryFill() : AppTheme.border() })
+            .backgroundColor(this.model.excludePastClassroomSlots ? AppTheme.primaryFill() : AppTheme.surface())
+            .accessibilitySelected(this.model.excludePastClassroomSlots)
+            .id('planner.classrooms.skip-past-periods')
+            .onClick(() => this.model.setExcludePastClassroomSlots(!this.model.excludePastClassroomSlots))
+        }
       }
+      .width('100%')
       .margin({ bottom: 6 })
 
       Grid() {
@@ -660,6 +702,8 @@ export struct PlannerView {
       color: this.model.selectedSlots.has(slot.index) ? AppTheme.primaryFill() : AppTheme.border()
     })
     .animation({ duration: 160, curve: Curve.EaseOut })
+    .enabled(!this.model.isPastClassroomSlot(slot.index))
+    .opacity(this.model.isPastClassroomSlot(slot.index) ? 0.55 : 1)
     .onClick(() => {
       if (!this.busySlotsValue.has(slot.index)) {
         this.model.toggleSlot(slot.index);
@@ -796,9 +840,7 @@ export struct PlannerView {
           Text(this.model.text('正在显示此前查询结果。')).fontSize(12).fontColor(AppTheme.secondaryText())
         }
       }
-      if (this.model.classroomForecastDate.length > 0 && this.model.currentClassroomForecast()?.holiday) {
-        this.emptyMessage('法定节假日不提供预测')
-      } else if (this.model.classroomForecastDate.length > 0 && this.model.currentClassroomForecast() === null) {
+      if (this.model.classroomForecastDate.length > 0 && this.model.currentClassroomForecast() === null) {
         if (!this.model.classroomForecastLoading && !this.model.classroomForecastFailed) {
           this.emptyMessage('暂无预测数据')
         }
@@ -857,25 +899,6 @@ export struct PlannerView {
       Text(this.model.text(this.selectedRanges()))
         .fontSize(this.isCompact() ? 11 : 12)
         .fontColor(AppTheme.primary())
-      if (this.model.classroomForecastDate.length > 0) {
-        Button(this.model.text('教室全天安排'))
-          .type(ButtonType.Normal)
-          .height(ControlMetrics.height)
-          .fontColor(AppTheme.primary())
-          .backgroundColor(AppTheme.surfaceVariant())
-          .onClick(() => {
-            this.expandedForecastRoom = this.expandedForecastRoom === room.id ? '' : room.id;
-          })
-        if (this.expandedForecastRoom === room.id) {
-          ForEach(this.model.slots, (slot: SlotMetadata) => {
-            Row({ space: 8 }) {
-              Text(slot.start + '–' + slot.end).fontSize(12).fontColor(AppTheme.secondaryText()).layoutWeight(1)
-              Text(this.model.text(this.model.forecastRoom(room.id)?.state(slot.index) ?? '未知'))
-                .fontSize(12).fontColor(AppTheme.text())
-            }.width('100%').padding({ top: 2, bottom: 2 })
-          }, (slot: SlotMetadata) => slot.label)
-        }
-      }
     }
     .width('100%')
     .padding({ top: this.isCompact() ? 7 : 10, bottom: this.isCompact() ? 7 : 10 })

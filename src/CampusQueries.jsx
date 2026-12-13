@@ -1,22 +1,32 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
-import {Clock3, ExternalLink, Loader2, RefreshCw} from 'lucide-react'
+import {ChevronDown, Clock3, ExternalLink, Loader2, RefreshCw} from 'lucide-react'
 import {assignmentTime} from './course-domain.js'
-import {campusDates, forecastMatch, forecastRooms, forecastSlot, safeCampusLink, selectServices} from './campus-domain.js'
+import {campusDates, classroomDays, forecastRooms, safeCampusLink, selectServices} from './campus-domain.js'
 import {uiDateLocale} from './ui-languages.js'
 import {shanghaiClockMinutes} from './query-domain.js'
-import {slotsToRanges} from './planner-domain.js'
+import {displayBuildingName, slotsToRanges} from './planner-domain.js'
 
-export function DateChoice({today, date, onChange, days, label, language, t}) {
-  const formatter = new Intl.DateTimeFormat(uiDateLocale(language), {
-    timeZone: 'UTC', month: 'short', day: 'numeric', weekday: 'short',
-  })
+function ServiceSelect({label, value, onChange, children}) {
   return <label className="campus-field">{label}
-    <select value={date} onChange={e => onChange(e.target.value)}>
-      {campusDates(today, days).map((value, i) => <option key={value} value={value}>
-        {i < 2 ? t(i ? '明天' : '今天') + ' · ' : ''}{formatter.format(new Date(value + 'T00:00:00Z'))}
-      </option>)}
-    </select>
+    <span className="service-select">
+      <select value={value} onChange={e => onChange(e.target.value)}>{children}</select>
+      <ChevronDown aria-hidden="true" size={15}/>
+    </span>
   </label>
+}
+
+function DateChoice({today, date, onChange, days, label, language, t}) {
+  const base = {timeZone:'UTC', month:'numeric', day:'numeric'}
+  const formatter = new Intl.DateTimeFormat(uiDateLocale(language), {...base,weekday:'short'})
+  const shortDate = new Intl.DateTimeFormat(uiDateLocale(language), base)
+  return <ServiceSelect label={label} value={date} onChange={onChange}>
+    {campusDates(today, days).map((value, i) => {
+      const day = new Date(value + 'T00:00:00Z')
+      return <option key={value} value={value}>
+        {i < 2 ? t(i ? '明天' : '今天') + ' · ' + shortDate.format(day) : formatter.format(day)}
+      </option>
+    })}
+  </ServiceSelect>
 }
 
 function SourceLink({href, children}) {
@@ -93,31 +103,33 @@ export function ServiceHours({command, now, today, language, t}) {
     }).catch(() => { if (live) setResult({key,report:null}) })
     return () => { live = false }
   },[key,command,campus,date,clock,today,attempt,snapshotAge])
-  const {categories,places,groups,canFilterOpen} = useMemo(() => selectServices(report,
-    {category,place,search,onlyOpen}), [report,category,place,search,onlyOpen])
+  const filterData = result?.report?.campus === campus ? result.report : null
+  const {categories,places,groups,canFilterOpen} = useMemo(() => selectServices(filterData,
+    {category,place,search,onlyOpen}), [filterData,category,place,search,onlyOpen])
   const reset = () => { setPlace('');setCategory('');setSearch('');setOpen(false) }
   return <section className="query-events campus-services" id="campus-service-hours" role="tabpanel" aria-label={t('服务时间')}>
-    <header className="query-section-header">
-      <div><span>{t('北京时间')} · {clock}</span><h2>{t('服务时间')}</h2></div>
+    <header className="query-section-header service-header">
+      <div className="service-title"><span>{t('北京时间')} · {clock}</span><h2>{t('服务时间')}</h2></div>
+      <div className="campus-options service-campus" role="group" aria-label={t('校区')}>
+        {['西土城','沙河'].map(c=><button type="button" key={c} aria-pressed={c===campus} className={c===campus?'active':''}
+          onClick={()=>{if (c!==campus) {setCampus(c);setPlace('');setCategory('')}}}>{t(c)}</button>)}
+      </div>
+      <div className="campus-options service-categories" role="group" aria-label={t('分类')}>
+        {['',...categories].map(c=>{
+          const active=(categories.includes(category)?category:'')===c
+          return <button type="button" key={c} aria-pressed={active} className={active?'active':''}
+            onClick={()=>{if(!active){setCategory(c);setPlace('')}}}>{t(c || '全部')}</button>
+        })}
+      </div>
       <button type="button" disabled={!current} onClick={()=>retry(n=>n+1)} aria-label={t('刷新')}><RefreshCw size={17}/></button>
     </header>
     <div className="campus-filters">
-      <div className="campus-options" role="group" aria-label={t('校区')}>
-        {['西土城','沙河'].map(c=><button type="button" key={c} aria-pressed={c===campus} className={c===campus?'active':''}
-          onClick={()=>{setCampus(c);setPlace('');setCategory('')}}>{t(c)}</button>)}
-      </div>
       <DateChoice {...{today,date,language,t}} days={6} label={t('查询日期')} onChange={setDate}/>
       <label className="campus-field">{t('查询时间')}<input type="time" value={clock} onChange={e=>setTime(e.target.value)}/></label>
       <button className="campus-action" type="button" onClick={()=>{setTime('');setDate('')}}><Clock3 size={15}/>{t('当前时间')}</button>
-    </div>
-    <div className="campus-filters">
-      <label className="campus-field">{t('分类')}<select value={categories.includes(category)?category:''}
-        onChange={e=>{setCategory(e.target.value);setPlace('')}}>
-        <option value="">{t('全部')}</option>{categories.map(c=><option key={c} value={c}>{t(c)}</option>)}
-      </select></label>
-      <label className="campus-field">{t('地点')}<select value={places.includes(place)?place:''} onChange={e=>setPlace(e.target.value)}>
+      <ServiceSelect label={t('地点')} value={places.includes(place)?place:''} onChange={setPlace}>
         <option value="">{t('全部')}</option>{places.map(p=><option key={p} value={p}>{p}</option>)}
-      </select></label>
+      </ServiceSelect>
       <label className="campus-field">{t('搜索地点')}<input type="search" maxLength={100} value={search} onChange={e=>setSearch(e.target.value)}/></label>
       <label className="campus-toggle"><input type="checkbox" checked={onlyOpen && canFilterOpen} disabled={!canFilterOpen}
         onChange={e=>setOpen(e.target.checked)}/>{t('仅看开放')}</label>
@@ -151,7 +163,7 @@ export function ServiceHours({command, now, today, language, t}) {
 export function useRoomForecast(command, campus, date, today) {
   const [result, setResult] = useState(null)
   const [attempt, retry] = useState(0)
-  const key = campus && date > today ? JSON.stringify([campus,date,today,attempt]) : ''
+  const key = campus && date > today && classroomDays(today).includes(date) ? JSON.stringify([campus,date,today,attempt]) : ''
   useEffect(() => {
     if (!key) { setResult(null); return }
     let active = true
@@ -166,48 +178,37 @@ export function useRoomForecast(command, campus, date, today) {
   return {...current, loading: Boolean(key && !current), retry: () => retry(n => n + 1)}
 }
 
-export function ForecastResults({forecast, rooms, selected, slots, t}) {
-  const {report,loading,error,retry} = forecast
-  const [onlyFree,setOnlyFree] = useState(true)
-  if (loading) return <div className="query-loading" role="status"><Loader2 className="spin"/>{t('正在加载…')}</div>
-  if (error || !report) return <div className="query-error" role="alert">{t('空教室预测暂不可用')}
-    <button type="button" onClick={retry}>{t('重试')}</button></div>
-  if (report.is_holiday) return <p className="empty-state">{t('法定节假日不提供预测')}</p>
-  if (!forecast.rooms.length) return <p className="empty-state">{t('暂无预测数据')}</p>
-  const matches = rooms.filter(room => forecastMatch(room,selected) === '空闲')
-  const visible = onlyFree ? matches : rooms
-  const unknown = rooms.length && rooms.every(room => forecastMatch(room,selected) === '未知')
-  return <>
-    <div className="forecast-options">
-      <div>{t('匹配教室')} <bdi>{matches.length} / {rooms.length}</bdi></div>
-      <label className="campus-toggle"><input type="checkbox" checked={onlyFree}
-        onChange={e=>setOnlyFree(e.target.checked)}/>{t('只看空闲')}</label>
-    </div>
-    {!selected.length ? <div className="empty-state">{t('未选择节次')}</div> :
-      !visible.length ? <div className="empty-state">{t(unknown ? '暂无预测数据' : '没有符合条件的教室')}</div> :
-      <div className="forecast-list">{visible.map(room => {
-        const match = forecastMatch(room,selected)
-        const ranges = slotsToRanges(slots.map(slot => slot.index).filter(i => forecastSlot(room,i) === '空闲'),slots)
-        return <details key={room.id}>
-          <summary>
-            <strong>{room.name}</strong>
-            <span>{room.size ? `${room.size} ${t('座')}` : t('座位未知')}</span>
-            <span className="forecast-ranges" dir="ltr">{ranges.length ? ranges.map((range,index)=>
-              <bdi key={range.start}>{index ? ' / ' : ''}{range.label}</bdi>) : '—'}</span>
-            <b data-free={match==='空闲'}>{t(match)}</b>
-          </summary>
-          <div className="forecast-detail">
-            <div>{t('教室全天安排')}</div>
-            <ol>{slots.map(slot => {
-              const i = slot.index
-              const state = forecastSlot(room,i)
-              return <li key={i} className={selected.includes(i)?'picked':''}>
-                <bdi dir="ltr">{i+1} · {slot.start}–{slot.end}</bdi>
-                <b data-free={state==='空闲'}>{t(state)}</b>
-              </li>
-            })}</ol>
-          </div>
-        </details>
-      })}</div>}
-  </>
+export function ClassroomWeekdays({days,date,onChange,language,t}) {
+  if (days.length < 2) return null
+  const formatter = new Intl.DateTimeFormat(uiDateLocale(language), {weekday:'short', timeZone:'UTC'})
+  return <div className="campus-options classroom-weekdays" role="group" aria-label={t('查询日期')}>
+    {days.map((day,index) => <button type="button" key={day} aria-pressed={day===date}
+      className={day===date ? 'active' : ''} onClick={()=>onChange(day)}>
+      {index===0 ? t('今天') : formatter.format(new Date(day+'T00:00:00Z'))}
+    </button>)}
+  </div>
+}
+
+// The original result cards serve both sources. Only the requested periods
+// are relevant after filtering; no second room schedule is rendered.
+export function ClassroomResults({forecast,rooms,needsBuildingSelection,selected,slots,t}) {
+  if (forecast?.loading) return <div className="query-loading" role="status"><Loader2 className="spin"/>{t('正在加载…')}</div>
+  if (forecast?.error) return <div className="query-error" role="alert">{t('空教室预测暂不可用')}
+    <button type="button" onClick={forecast.retry}>{t('重试')}</button></div>
+  const empty = forecast && !forecast.rooms?.length ? '暂无预测数据'
+    : needsBuildingSelection ? '未选择教学楼'
+    : !selected.length ? '未选择节次'
+    : !rooms.length ? '暂无匹配空教室' : ''
+  const times = slotsToRanges(selected,slots).map(range=>range.label).join(' / ')
+  return <div className="room-list">
+    {empty ? <div className="empty-state">{t(empty)}</div> : rooms.slice(0,80).map(room=>(
+      <article key={room.id} className="room-card">
+        <div>
+          <strong>{displayBuildingName(room.name)}</strong>
+          <span>{room.size ? `${room.size} ${t('座')}` : t('座位未知')}</span>
+        </div>
+        <p>{times}</p>
+      </article>
+    ))}
+  </div>
 }

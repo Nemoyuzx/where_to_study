@@ -980,20 +980,33 @@ pub fn forecast_room_matches(room: &ForecastRoom, search: &str) -> bool {
     campus_query_matches(search, &[&room.building, &room.room])
 }
 
-pub fn forecast_room_is_free(room: &ForecastRoom, selected: &[u8]) -> bool {
-    !room.available_slots.is_empty()
+pub fn first_remaining_classroom_slot(now: NaiveTime) -> usize {
+    SLOT_TIMES
+        .iter()
+        .position(|&(_, end)| NaiveTime::parse_from_str(end, "%H:%M").is_ok_and(|end| end > now))
+        .unwrap_or(SLOT_TIMES.len())
+}
+
+pub fn forecast_room_is_free(room: &ForecastRoom, selected: &[u8], first_slot: usize) -> bool {
+    room.available_slots
+        .iter()
+        .any(|&slot| usize::from(slot) >= first_slot)
         && selected
             .iter()
-            .all(|slot| room.available_slots.contains(slot))
+            .all(|&slot| usize::from(slot) >= first_slot && room.available_slots.contains(&slot))
 }
 
 pub fn forecast_has_unknown<'a>(
     rooms: impl IntoIterator<Item = &'a ForecastRoom>,
     selected: &[u8],
+    first_slot: usize,
 ) -> bool {
     rooms.into_iter().any(|room| {
-        let unknown =
-            |slot| !room.available_slots.contains(&slot) && !room.unavailable_slots.contains(&slot);
+        let unknown = |slot| {
+            usize::from(slot) >= first_slot
+                && !room.available_slots.contains(&slot)
+                && !room.unavailable_slots.contains(&slot)
+        };
         if selected.is_empty() {
             (0..SLOT_TIMES.len() as u8).any(unknown)
         } else {
@@ -1024,6 +1037,35 @@ pub fn forecast_period_source(room: &ForecastRoom, slot: u8) -> ForecastPeriodSo
     } else {
         ForecastPeriodSource::Observed
     }
+}
+
+pub fn forecast_room_sources(
+    room: &ForecastRoom,
+    selected: &[u8],
+    first_slot: usize,
+) -> impl Iterator<Item = ForecastPeriodSource> {
+    let slots = if selected.is_empty() {
+        &room.available_slots
+    } else {
+        selected
+    };
+    let mut observed = false;
+    let mut estimated = false;
+    for &slot in slots
+        .iter()
+        .filter(|&&slot| usize::from(slot) >= first_slot)
+    {
+        match forecast_period_source(room, slot) {
+            ForecastPeriodSource::Observed => observed = true,
+            ForecastPeriodSource::Estimated => estimated = true,
+        }
+    }
+    [
+        observed.then_some(ForecastPeriodSource::Observed),
+        estimated.then_some(ForecastPeriodSource::Estimated),
+    ]
+    .into_iter()
+    .flatten()
 }
 
 pub fn service_entry_periods(entry: &ServiceEntry) -> String {
@@ -1426,13 +1468,17 @@ mod tests {
             sample_count_by_slot: [0, 0, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             free_count_by_slot: [0, 0, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         };
-        assert!(!forecast_has_unknown([&room], &[0, 1, 2]));
-        assert!(forecast_has_unknown([&room], &[3]));
-        assert!(forecast_has_unknown([&room], &[4]));
-        assert!(forecast_has_unknown([&room], &[]));
-        assert!(!forecast_has_unknown([], &[]));
-        assert!(!forecast_room_is_free(&room, &[0, 1]));
-        assert!(forecast_room_is_free(&room, &[0, 2]));
+        assert!(!forecast_has_unknown([&room], &[0, 1, 2], 0));
+        assert!(forecast_has_unknown([&room], &[3], 0));
+        assert!(forecast_has_unknown([&room], &[4], 0));
+        assert!(forecast_has_unknown([&room], &[], 0));
+        assert!(!forecast_has_unknown([], &[], 0));
+        assert!(!forecast_has_unknown([&room], &[], SLOT_TIMES.len()));
+        assert!(!forecast_room_is_free(&room, &[0, 1], 0));
+        assert!(forecast_room_is_free(&room, &[0, 2], 0));
+        assert!(!forecast_room_is_free(&room, &[0, 2], 1));
+        assert!(forecast_room_is_free(&room, &[2], 1));
+        assert!(!forecast_room_is_free(&room, &[], 3));
         assert_eq!(
             forecast_period_source(&room, 0),
             ForecastPeriodSource::Observed
@@ -1441,6 +1487,34 @@ mod tests {
             forecast_period_source(&room, 2),
             ForecastPeriodSource::Estimated
         );
+        assert_eq!(
+            forecast_room_sources(&room, &[], 0).collect::<Vec<_>>(),
+            [
+                ForecastPeriodSource::Observed,
+                ForecastPeriodSource::Estimated
+            ]
+        );
+        assert_eq!(
+            forecast_room_sources(&room, &[2], 0).collect::<Vec<_>>(),
+            [ForecastPeriodSource::Estimated]
+        );
+        assert_eq!(
+            forecast_room_sources(&room, &[], 1).collect::<Vec<_>>(),
+            [ForecastPeriodSource::Estimated]
+        );
+    }
+
+    #[test]
+    fn completed_classroom_slots_end_at_the_published_minute() {
+        let first = |hour, minute, second| {
+            first_remaining_classroom_slot(NaiveTime::from_hms_opt(hour, minute, second).unwrap())
+        };
+        assert_eq!(first(0, 0, 0), 0);
+        assert_eq!(first(8, 44, 59), 0);
+        assert_eq!(first(8, 45, 0), 1);
+        assert_eq!(first(8, 50, 0), 1);
+        assert_eq!(first(20, 54, 59), 13);
+        assert_eq!(first(20, 55, 0), SLOT_TIMES.len());
     }
 
     fn contest_fixture() -> Vec<u8> {

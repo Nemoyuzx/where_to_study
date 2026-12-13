@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import {readFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {buildSync} from 'esbuild'
 import {createElement} from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {campusDates,forecastMatch,forecastRooms,forecastSlot,safeCampusLink,selectServices} from '../src/campus-domain.js'
+import {campusDates,classroomDays,pastClassroomSlots,forecastMatch,forecastRooms,forecastSlot,safeCampusLink,selectServices} from '../src/campus-domain.js'
 
-const today = '2026-12-31', date = '2027-01-07', campus = '沙河'
+const today = '2026-12-14', date = '2026-12-21', campus = '沙河'
 const selection = {today, date, campus}
 const report = {
-  today,date,campus_name:campus,observed_slots:[],sample_dates:['2026-12-24','2026-12-17'],
+  today,date,campus_name:campus,observed_slots:[],sample_dates:['2026-12-14','2026-12-07'],
   rooms:[{room:'101', building:'未来学习大楼', size:55, predicted_slots:[0,1,2,3],
     available_slots:[0],unavailable_slots:[1],
     sample_count_by_slot:[2,2,2,0], free_count_by_slot:[2,0,1,0]}],
@@ -17,7 +18,7 @@ const report = {
 
 test('future queries exclude today, late responses, holidays and mixed live data across a year boundary',()=>{
   assert.equal(campusDates(today,7).at(-1),date)
-  assert.equal(campusDates(today,6).at(-1),'2027-01-06')
+  assert.equal(campusDates('2026-12-31',6).at(-1),'2027-01-06')
   for (const change of [{today:'2027-01-01'},{campus_name:'西土城'},{observed_slots:[1]},{date:'2027-01-06'}]) {
     assert.throws(()=>forecastRooms({...report,...change},selection))
   }
@@ -37,23 +38,79 @@ test('free requires every selected slot to be free, missing, tied or contradicto
   }
 })
 
-test('the rendered classroom list and expanded schedule do not publish historical dates or voting evidence',()=>{
+function loadComponents() {
   const js = buildSync({entryPoints:['src/CampusQueries.jsx'], bundle:true, platform:'node', format:'cjs',
     packages:'external', jsx:'automatic', write:false}).outputFiles[0].text
   const mod={exports:{}}
   new Function('require','module','exports',js)(createRequire(import.meta.url),mod,mod.exports)
+  return mod.exports
+}
+const {ClassroomResults,ClassroomWeekdays,ServiceHours}=loadComponents()
+const t=x=>x
+
+test('both sources share the original room cards and expose only the requested time, with no detail controls',()=>{
   const rooms=forecastRooms(report,selection)
-  const slots=Array.from({length:4},(_,index)=>({index,start:'08:00',end:'08:45'}))
-  const render=(overrides={})=>renderToStaticMarkup(createElement(mod.exports.ForecastResults,{
-    forecast:{report,rooms,...overrides}, rooms, selected:[0], slots,t:x=>x,
-  }))
-  const html=render()
-  for(const text of ['主楼-101','08:00','空闲','占用','未知']) assert.ok(html.includes(text))
-  assert.doesNotMatch(html,/2026-12|12-24|12-17|样本|依据|票数|sample_|free_count/)
+  const slots=[{index:0,start:'08:00',end:'08:45'},{index:1,start:'08:50',end:'09:35'}]
+  const render=forecast=>renderToStaticMarkup(createElement(ClassroomResults,{forecast,rooms,selected:[0],slots,t}))
+  const html=render({report,rooms})
+  assert.equal(html,render(null))
+  for(const text of ['主楼-101','08:00-08:45','55 座','room-card']) assert.ok(html.includes(text))
+  assert.doesNotMatch(html,/2026-12|08:50|样本|依据|票数|sample_|free_count|全天|只看空闲|<details|<button/)
   assert.match(render({rooms:[]}),/暂无预测数据/)
-  assert.match(render({report:{is_holiday:true}}),/法定节假日/)
   assert.match(render({error:true}),/重试/)
   assert.match(render({loading:true}),/正在加载/)
+})
+
+test('weekday strip has only the next occurrence of each day and disappears outside teaching weeks',()=>{
+  const render=day=>renderToStaticMarkup(createElement(ClassroomWeekdays,
+    {days:classroomDays(day),date:day,language:'zh-Hans',t}))
+  const html=render(today)
+  assert.deepEqual([...html.matchAll(/>(今天|周.)<\/button>/g)].map(m=>m[1]),['今天','周二','周三','周四','周五','周六','周日','周一'])
+  assert.doesNotMatch(html,/<select|2026|12月/)
+  assert.equal((html.match(/aria-pressed="true"/g)||[]).length,1)
+  for (const day of ['2026-09-20','2026-10-04','2026-12-31','2027-01-05','2027-02-28','2027-06-21','2027-09-20']) {
+    assert.equal(render(day),'')
+  }
+  assert.deepEqual(classroomDays('2027-06-18'),['2027-06-18','2027-06-19','2027-06-20'])
+  assert.deepEqual(classroomDays('2027-04-02').slice(0,2),['2027-04-02','2027-04-06'])
+  assert.equal(classroomDays('2027-03-01').length,8)
+  assert.equal(classroomDays('2027-06-08').includes('2027-06-09'),false)
+  assert.deepEqual(classroomDays(today,new Set([today])),[today])
+  assert.equal(classroomDays(today,new Set([date])).includes(date),false)
+  assert.deepEqual(forecastRooms({...report,today:'2027-01-05',date:'2027-01-06'},
+    {today:'2027-01-05',date:'2027-01-06',campus}),[])
+})
+
+test('campus clients share confirmed teaching windows and holiday exclusions',()=>{
+  const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8')
+  const windows=['windows','breaks'].flatMap(suffix=>
+    JSON.parse(read('contracts/v1/classroom-teaching-'+suffix+'.json')))
+  for (const path of ['native/apple/Sources/Shared/CampusPublicDataClient.swift',
+    'native/android/app/src/main/java/com/nemoyu/wheretostudy/nativeapp/CampusPublicQueries.kt',
+    'native/harmony/entry/src/main/ets/net/CampusPublicClient.ets']) {
+    const source=read(path)
+    for (const [first,last] of windows) assert.match(source,new RegExp(first+'[^0-9]{1,10}'+last),path+' '+first)
+  }
+})
+
+test('past-period selection uses Beijing end times, keeps ongoing periods and never affects a future query',()=>{
+  const slots=[{index:0,end:'08:45'},{index:1,end:'09:35'}]
+  const atEnd=new Date('2026-12-14T00:45:00Z')
+  assert.deepEqual([...pastClassroomSlots(slots,new Date(atEnd-1),true,false)],[])
+  assert.deepEqual([...pastClassroomSlots(slots,atEnd,true,false)],[0])
+  assert.deepEqual([...pastClassroomSlots(slots,atEnd,true,true)],[])
+  assert.deepEqual([...pastClassroomSlots(slots,atEnd,false,false)],[])
+  assert.deepEqual([...pastClassroomSlots(slots,new Date('2026-12-14T15:59:59Z'),true,false)],[0,1])
+  assert.deepEqual([...pastClassroomSlots(slots,new Date('2026-12-14T16:00:00Z'),true,false)],[])
+})
+
+test('service campus and category groups sit beside the heading, before the compact filter row',()=>{
+  const html=renderToStaticMarkup(createElement(ServiceHours,{today,now:new Date('2026-12-14T04:30:00Z'),language:'zh-Hans',t}))
+  const header=html.split('</header>')[0]
+  assert.match(header,/服务时间<\/h2>.*aria-label="校区".*aria-label="分类"/)
+  assert.equal((header.match(/role="group"/g)||[]).length,2)
+  assert.match(html,/12:30/)
+  assert.match(html,/<\/header><div class="campus-filters">.*查询日期.*查询时间.*搜索地点.*仅看开放/)
 })
 
 test('service lookup normalizes floor names, combines category and location, keeps pending hours visible',()=>{

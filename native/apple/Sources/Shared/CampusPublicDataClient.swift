@@ -7,7 +7,6 @@ struct CampusPublicDataClient: Sendable {
     private static let baseURL = URL(string: "https://\(host)")!
     private static let maximumBytes = 1_048_576
     static let serviceHoursPage = baseURL.appendingPathComponent("dining")
-    static let classroomsPage = baseURL.appendingPathComponent("classrooms")
 
     private let load: DataLoader
 
@@ -57,22 +56,40 @@ struct CampusPublicDataClient: Sendable {
     }
 }
 
+enum RoomForecastCalendar {
+    // The published BUPT teaching weeks shared by the supported campus groups.
+    private static let teachingWindows = ["2026-09-21"..."2027-01-03", "2027-03-01"..."2027-06-20"]
+    // State Council holiday schedules for 2026 and 2027. These overlaps with
+    // teaching weeks also apply when the device is offline.
+    private static let publicHolidays = ["2026-09-25"..."2026-09-27", "2026-10-01"..."2026-10-07",
+        "2027-01-01"..."2027-01-03", "2027-04-03"..."2027-04-05",
+        "2027-05-01"..."2027-05-05", "2027-06-09"..."2027-06-09"]
+
+    static func permitsForecast(from today: String, to date: String, additionalHolidays: Set<String> = []) -> Bool {
+        teachingWindows.contains { $0.contains(today) && $0.contains(date) }
+            && !publicHolidays.contains { $0.contains(today) || $0.contains(date) }
+            && !additionalHolidays.contains(today) && !additionalHolidays.contains(date)
+    }
+}
+
 struct RoomForecastQuery: Equatable, Hashable, Sendable {
     let campus: String
     let date: String
     let today: String
 
-    init?(campusID: String, date: String, now: Date = .now) {
+    init?(campusID: String, date: String, now: Date = .now, additionalHolidays: Set<String> = []) {
+        let today = StrictContractDateParser.string(from: now)
         guard let target = StrictContractDateParser.date(from: date),
               let offset = Calendar.shanghai.dateComponents([.day], from: Calendar.shanghai.startOfDay(for: now), to: target).day,
-              (1...7).contains(offset) else { return nil }
+              (1...7).contains(offset), RoomForecastCalendar.permitsForecast(from: today, to: date,
+                                                                             additionalHolidays: additionalHolidays) else { return nil }
         switch campusID {
         case "01": campus = "西土城"
         case "04": campus = "沙河"
         default: return nil
         }
         self.date = date
-        today = StrictContractDateParser.string(from: now)
+        self.today = today
     }
 }
 

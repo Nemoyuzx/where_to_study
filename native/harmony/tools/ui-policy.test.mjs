@@ -81,11 +81,42 @@ test('QM settings put the trailing disclosure and connection before credential o
   assert.match(qm, /if \(this\.qmPlusSession\.savedLoginAvailable \? this\.qmPlusSession\.autoFillEnabled : this\.session\.qmPlusSaveLoginSelected\) \{/);
   assert.match(qm, /DisclosureClip\(\{ expanded: this\.session\.qmplusDetailsExpanded \}\)/);
 });
-test('classroom results show provenance without showing historical evidence', () => {
+test('classroom results share room cards without detailed schedules or historical evidence', () => {
   const planner = read('PlannerView.ets');
   const results = planner.slice(planner.indexOf('  resultsSurface() {'), planner.indexOf('  summarySurface() {'));
   assert.match(results, /this\.model\.text\(this\.model\.classroomResultSource\(\)\)/);
-  assert.match(results, /slot\.start.*slot\.end/);
-  assert.match(results, /\?\? '未知'/);
+  assert.match(results, /this\.model\.matchingRooms\(\)/);
+  assert.match(results, /this\.classroomRow\(room\)/);
+  assert.doesNotMatch(results, /教室全天安排|forecastRoom\(|expandedForecastRoom|slot\.start.*slot\.end/);
   assert.doesNotMatch(planner, /sampleDates|sample_count|参考日期|历史预测，非实时数据。/);
+});
+test('classroom dates use a horizontally scrollable weekday strip', () => {
+  const planner = read('PlannerView.ets');
+  assert.match(planner, /'周一', '周二', '周三', '周四', '周五', '周六', '周日'/);
+  const strip = planner.slice(planner.indexOf('  classroomDateStrip() {'), planner.indexOf('  campusSegment() {'));
+  assert.match(strip, /ForEach\(this\.model\.classroomDateOptions\(\)/);
+  assert.match(strip, /\.scrollable\(ScrollDirection\.Horizontal\)/);
+  assert.doesNotMatch(planner, /\bSelect\(/);
+  assert.doesNotMatch(strip, /DatePickerDialog|\+' · '/);
+});
+test('past-period control sits with slot actions and only appears for today', () => {
+  const planner = read('PlannerView.ets');
+  const slots = planner.slice(planner.indexOf('  slotSurface() {'), planner.indexOf('  todayCoursesSurface() {'));
+  assert.match(slots, /FlexWrap\.Wrap/);
+  assert.match(slots, /'选中空闲'[\s\S]*'清空'[\s\S]*classroomForecastDate\.length === 0[\s\S]*'排除已过节次'/);
+  assert.match(slots, /\.accessibilitySelected\(this\.model\.excludePastClassroomSlots\)/);
+  assert.match(slots, /\.enabled\(!this\.model\.isPastClassroomSlot\(slot\.index\)\)/);
+});
+test('service hours keep separate campus and category strips together by the title', () => {
+  const source = read('CampusServicesView.ets');
+  const strips = source.slice(source.indexOf('  serviceFilters('), source.indexOf('  serviceHeader() {'));
+  const header = source.slice(source.indexOf('  serviceHeader() {'), source.indexOf('  serviceCard('));
+  assert.match(strips, /\.id\('services.campus-filter'\)/);
+  assert.match(strips, /\.id\('services.category-filter'\)/);
+  assert.match(strips, /\.scrollable\(ScrollDirection\.Horizontal\)/);
+  assert.match(header, /this\.model\.text\('服务时间'\)[\s\S]*this\.serviceFilters\(true\)/);
+  assert.match(header, /if \(this\.panelWidth < 600\) \{\s*this\.serviceFilters\(false\)/);
+  const page = source.slice(source.indexOf('  build() {'));
+  assert.match(page, /this\.serviceHeader\(\)[\s\S]*this\.chooseDate\(\)[\s\S]*TextInput\(/);
+  assert.match(page, /this\.serviceCard\(entry\)[\s\S]*this\.openOfficialPage\(\)/);
 });
