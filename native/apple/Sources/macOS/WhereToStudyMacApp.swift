@@ -31,7 +31,7 @@ struct WhereToStudyMacApp: App {
         }
 
         MenuBarExtra {
-            MacMenuBarView()
+            MacMenuBarView(courseSync: model.courseSync)
                 .environmentObject(model)
                 .environmentObject(model.navigation)
                 .environment(\.locale, model.appLanguage.locale)

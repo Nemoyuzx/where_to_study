@@ -660,8 +660,8 @@ struct MobileTeachingCalendarView: View {
         let cached = snapshotCache.timelineValues(for: key) { days.map(timelineDay) }
         let timelineDays = CourseDeadlineCalendarProjection.applying(to: cached, snapshot: qmplus.displaySnapshot,
             enabled: model.qmplusEnabled, showsOtherTerms: courseSession.showsOtherQMplusTerms,
-            assignments: CourseListEvidence.cachedAssignments(query: calendarDeadlines.assignmentQueryItems,
-                byDate: calendarDeadlines.assignmentsByDate))
+            assignments: CourseListEvidence.cachedAssignments(query: calendarDeadlines.displayAssignmentQueryItems,
+                byDate: calendarDeadlines.displayAssignmentsByDate))
         return VStack(spacing: 0) {
             selectedDateSummary
                 .contentShape(Rectangle())
@@ -1432,7 +1432,7 @@ struct MobileTeachingCalendarView: View {
         deadlineStore: CalendarDeadlineStore
     ) -> some View {
         let date = StrictContractDateParser.string(from: day)
-        let items = deadlineStore.assignmentsByDate[date] ?? []
+        let items = deadlineStore.displayAssignmentsByDate[date] ?? []
         return VStack(alignment: .leading, spacing: 10) {
             Label("课程作业 DDL", systemImage: "checklist")
                 .font(.caption.weight(.semibold))
@@ -2069,7 +2069,7 @@ struct MobileTeachingCalendarView: View {
     }
 
     private func assignmentItems(on date: Date) -> [AssignmentDeadlineItem] {
-        calendarDeadlines.assignmentsByDate[StrictContractDateParser.string(from: date)] ?? []
+        calendarDeadlines.displayAssignmentsByDate[StrictContractDateParser.string(from: date)] ?? []
     }
 
     private func presentCourseDeadline(_ event: CalendarAllDayEvent) -> Bool {
@@ -2311,7 +2311,7 @@ struct MobileTeachingCalendarView: View {
             holidays: years.flatMap { model.holidayItems(for: $0) },
             favorites: model.favoriteDeadlines,
             publicByDate: calendarDeadlines.publicByDate, customByDate: calendarDeadlines.customByDate,
-            assignmentsByDate: calendarDeadlines.assignmentsByDate,
+            assignmentsByDate: calendarDeadlines.displayAssignmentsByDate,
             visibility: MobileMonthSourceVisibility(
                 competitionEnabled: model.competitionDeadlinesEnabled,
                 schoolNoticeEnabled: model.schoolContestNoticesEnabled,
