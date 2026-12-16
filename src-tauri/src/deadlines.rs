@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -24,6 +24,8 @@ const MAX_CONTEST_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_ITEMS_PER_DAY: usize = 100;
 const MAX_CUSTOM_ITEMS: usize = 5_000;
 const MAX_CALENDAR_RANGE_DAYS: i64 = 370;
+const CUSTOM_CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
+const CUSTOM_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 const SOURCE_CACHE_TTL: Duration = Duration::from_secs(5 * 60);
 const USER_AGENT: &str = concat!("WhereToStudy/", env!("CARGO_PKG_VERSION"));
 
@@ -232,7 +234,7 @@ fn blocked_ipv4(address: Ipv4Addr) -> bool {
         || (first == 172 && (16..=31).contains(&second))
         || (first == 192 && second == 0)
         || (first == 192 && second == 168)
-        || (first == 192 && second == 0 && third == 2)
+        || (first == 192 && second == 88 && third == 99)
         || (first == 198 && (second == 18 || second == 19))
         || (first == 198 && second == 51 && third == 100)
         || (first == 203 && second == 0 && third == 113)
@@ -244,12 +246,11 @@ fn blocked_ipv6(address: Ipv6Addr) -> bool {
         return blocked_ipv4(mapped);
     }
     let segments = address.segments();
-    address.is_loopback()
-        || address.is_unspecified()
-        || address.is_unique_local()
-        || address.is_unicast_link_local()
-        || address.is_multicast()
-        || (segments[0] == 0x2001 && segments[1] == 0x0db8)
+    // Use global-unicast space and exclude protocol assignments, transition networks and documentation.
+    !(0x2000..=0x3fff).contains(&segments[0])
+        || (segments[0] == 0x2001 && (segments[1] <= 0x01ff || segments[1] == 0x0db8))
+        || segments[0] == 0x2002
+        || (segments[0] == 0x3fff && segments[1] <= 0x0fff)
 }
 
 fn blocked_literal_address(host: &str) -> bool {
@@ -347,16 +348,64 @@ async fn fetch_source(
     Ok(bytes)
 }
 
+fn public_dns_addresses(addresses: Vec<SocketAddr>) -> ServiceResult<Vec<SocketAddr>> {
+    if addresses.is_empty()
+        || addresses.iter().any(|address| match address.ip() {
+            IpAddr::V4(ip) => blocked_ipv4(ip),
+            IpAddr::V6(ip) => blocked_ipv6(ip),
+        })
+    {
+        return Err(ServiceError::new("自定义日程地址没有只解析到公开 IP。"));
+    }
+    Ok(addresses)
+}
+
+async fn resolve_custom_host(host: &str, port: u16) -> ServiceResult<Vec<SocketAddr>> {
+    let host = host.to_string();
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    // Keep blocking system DNS off the async executor. The deadline also stays
+    // effective when a command-line runtime shuts down during a stalled lookup.
+    std::thread::Builder::new()
+        .name("custom-calendar-dns".into())
+        .spawn(move || {
+            let result = (host.as_str(), port)
+                .to_socket_addrs()
+                .map(|addresses| addresses.collect::<Vec<_>>());
+            let _ = sender.send(result);
+        })
+        .map_err(|_| ServiceError::new("无法开始解析自定义日程地址。"))?;
+    let addresses = tokio::time::timeout(CUSTOM_CONNECT_TIMEOUT, receiver)
+        .await
+        .map_err(|_| ServiceError::new("解析自定义日程地址超时。"))?
+        .map_err(|_| ServiceError::new("无法解析自定义日程地址。"))?
+        .map_err(|_| ServiceError::new("无法解析自定义日程地址。"))?;
+    public_dns_addresses(addresses)
+}
+
 async fn fetch_custom_source(endpoint: &str) -> ServiceResult<Vec<u8>> {
     let url = validate_custom_feed_endpoint(endpoint)?;
-    let cache_key = url.as_str().to_string();
+    let cache_key = format!("custom:{url}");
     if let Some(bytes) = cached_source(&cache_key) {
         return Ok(bytes);
     }
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(8))
-        .timeout(Duration::from_secs(15))
-        .redirect(reqwest::redirect::Policy::none())
+    let started = Instant::now();
+    let host = url.host_str().expect("custom endpoint validates host");
+    let mut client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none());
+    if host.trim_matches(['[', ']']).parse::<IpAddr>().is_err() {
+        let addresses =
+            resolve_custom_host(host, url.port_or_known_default().unwrap_or(443)).await?;
+        // Pin validated addresses while keeping the original HTTPS URL for TLS and Host.
+        client = client.resolve_to_addrs(host, &addresses);
+    }
+    let remaining = CUSTOM_REQUEST_TIMEOUT.saturating_sub(started.elapsed());
+    if remaining.is_zero() {
+        return Err(ServiceError::new("获取自定义日程超时。"));
+    }
+    let client = client
+        .connect_timeout(CUSTOM_CONNECT_TIMEOUT.min(remaining))
+        .timeout(remaining)
         .build()
         .map_err(|error| ServiceError::new(format!("无法创建自定义日程请求：{error}")))?;
     let response = client
@@ -365,13 +414,15 @@ async fn fetch_custom_source(endpoint: &str) -> ServiceResult<Vec<u8>> {
         .header(reqwest::header::USER_AGENT, USER_AGENT)
         .send()
         .await
-        .map_err(|error| ServiceError::new(format!("无法获取自定义日程：{error}")))?;
+        .map_err(|error| {
+            ServiceError::new(format!("无法获取自定义日程：{}", error.without_url()))
+        })?;
     if response.status().is_redirection() {
         return Err(ServiceError::new("自定义日程接口返回了不受信任的重定向。"));
     }
-    let response = response
-        .error_for_status()
-        .map_err(|error| ServiceError::new(format!("自定义日程接口返回错误：{error}")))?;
+    let response = response.error_for_status().map_err(|error| {
+        ServiceError::new(format!("自定义日程接口返回错误：{}", error.without_url()))
+    })?;
     let bytes = read_limited(response, MAX_RESPONSE_BYTES).await?;
     cache_source(&cache_key, &bytes);
     Ok(bytes)
@@ -1247,10 +1298,10 @@ mod tests {
         assert_eq!(parsed[0].categories, ["校内竞赛通知"]);
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "requires the live public Contest DDL and school-notice services"]
-    fn live_important_event_query_contains_conferences_and_school_notices() {
-        let response = tauri::async_runtime::block_on(fetch_important_events()).unwrap();
+    async fn live_important_event_query_contains_conferences_and_school_notices() {
+        let response = fetch_important_events().await.unwrap();
         assert!(response
             .items
             .iter()
@@ -1362,6 +1413,32 @@ mod tests {
                 "unexpectedly accepted {rejected}"
             );
         }
+    }
+
+    #[test]
+    fn rejects_dns_results_that_include_local_or_transition_addresses() {
+        let addresses = |values: &[&str]| {
+            values
+                .iter()
+                .map(|value| value.parse::<SocketAddr>().unwrap())
+                .collect()
+        };
+        let public = ["1.1.1.1:443", "[2606:4700:4700::1111]:443"];
+        assert_eq!(public_dns_addresses(addresses(&public)).unwrap().len(), 2);
+        assert!(public_dns_addresses(Vec::new()).is_err());
+        for invalid in [
+            "127.0.0.1:443",
+            "10.10.0.1:443",
+            "169.254.169.254:443",
+            "[::ffff:10.0.0.1]:443",
+            "[64:ff9b::a00:1]:443",
+            "[2002:a00:1::1]:443",
+            "[2001:db8::1]:443",
+            "[fe80::1]:443",
+        ] {
+            assert!(public_dns_addresses(addresses(&[public[0], invalid])).is_err());
+        }
+        assert!(validate_custom_feed_endpoint("https://[::ffff:127.0.0.1]/feed").is_err());
     }
 
     #[test]

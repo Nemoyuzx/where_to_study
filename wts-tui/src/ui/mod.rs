@@ -20,6 +20,14 @@ use crate::app::{App, TAB_LABELS};
 use crate::theme::Theme;
 
 pub fn draw(frame: &mut Frame, app: &mut App, theme: &Theme) {
+    if let Some(panel) = &mut app.qm_panel {
+        panel.draw(frame, theme);
+        return;
+    }
+    if let Some(panel) = &mut app.daily_panel {
+        panel.draw(frame, theme);
+        return;
+    }
     let area = frame.area();
     if let Some(editor) = &app.theme_editor {
         theme_editor::draw(frame, area, editor, theme);
@@ -107,11 +115,10 @@ pub fn draw(frame: &mut Frame, app: &mut App, theme: &Theme) {
     {
         "←/→ 切换查询 · t 学期 · p 记录 · a 全部学期 · r 刷新 · ↑↓ 浏览 · s 账户设置"
     } else if app.selected_tab_index == 4
-        && matches!(
-            app.query_section,
-            crate::app::QuerySection::Exams | crate::app::QuerySection::Assignments
-        )
+        && app.query_section == crate::app::QuerySection::Assignments
     {
+        "r 刷新 · c 课程／作业 · a 自动 · n 已读 · b QMplus · ↑↓ 浏览"
+    } else if app.selected_tab_index == 4 && app.query_section == crate::app::QuerySection::Exams {
         "←/→ 切换查询 · r 刷新 · ↑↓ / PgUp PgDn 浏览 · s 账户设置 · Tab/1-6 切换页面"
     } else if app.selected_tab_index == 4 && app.query_section.is_campus() {
         "←/→ 切换查询 · r 查询 · ↑↓ 滚动 · Tab 切页 · q 退出"
@@ -120,7 +127,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, theme: &Theme) {
     } else if app.selected_tab_index == 2 {
         "Tab/Shift+Tab 或 Alt+1–6 切页 · r 刷新 · q 退出"
     } else {
-        "q 退出 · r 刷新 · l 保存账号 · o 退出登录 · m 管理课程 · Tab/1-6 切换页面"
+        "Tab 切页 · r 刷新 · w 天气/黄历 · b QMplus · m 管理课程 · q 退出"
     };
     let hint_bar = Paragraph::new(Span::styled(hint, theme.muted_text()));
     frame.render_widget(hint_bar, chunks[3]);
@@ -128,6 +135,12 @@ pub fn draw(frame: &mut Frame, app: &mut App, theme: &Theme) {
 
 fn status_line(app: &App) -> String {
     let mut parts: Vec<String> = Vec::new();
+    if app.cloud.unread_count() > 0 {
+        parts.push(format!(
+            "发现 {} 项新作业 · 查询「作业」查看",
+            app.cloud.unread_count()
+        ));
+    }
     if let Some(error) = &app.error_message {
         parts.push(format!("错误：{error}"));
     } else if let Some(status) = &app.status_message {
@@ -162,6 +175,57 @@ mod tests {
     use super::*;
     use crate::color_theme::{channels, contrast, ColorTheme};
     use ratatui::{backend::TestBackend, Terminal};
+
+    #[test]
+    fn teaching_cloud_deadlines_survive_failure_but_their_status_does_not() {
+        use where_to_study_lib::error::ServiceError;
+        use where_to_study_lib::models::AssignmentDeadlineItem;
+
+        let mut app = App::new(false);
+        let today = today_in_app_tz();
+        let assignment = AssignmentDeadlineItem {
+            course_id: Some("class".into()),
+            id: "deadline".into(),
+            title: "合成截止".into(),
+            course_name: Some("合成课程".into()),
+            deadline: format!("{today} 23:55:00"),
+            status: Some("已批改".into()),
+        };
+        app.cloud.catalogue = Some(crate::cloud_sync::sample_catalogue(vec![assignment]));
+        let render = |app: &mut App| {
+            let mut terminal = Terminal::new(TestBackend::new(100, 25)).unwrap();
+            terminal
+                .draw(|frame| draw(frame, app, &crate::theme::LIGHT))
+                .unwrap();
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>()
+                .replace(' ', "")
+        };
+        for page in [0, 1, 3] {
+            app.selected_tab_index = page;
+            let visible = render(&mut app);
+            assert!(visible.contains("合成截止"), "page {page}: {visible}");
+            assert!(visible.contains("已批改"), "page {page}: {visible}");
+            if page == 3 {
+                assert!(visible.contains("作1"));
+            }
+        }
+        app.cloud
+            .apply(Err(ServiceError::new("offline")), std::time::Instant::now());
+        for page in [0, 1, 3] {
+            app.selected_tab_index = page;
+            let failed = render(&mut app);
+            assert!(failed.contains("教学云更新失败"));
+            assert!(failed.contains("上次成功"));
+            assert!(failed.contains("合成截止"));
+            assert!(!failed.contains("已批改"));
+        }
+    }
 
     #[test]
     fn all_real_pages_render_themed_canvas_cards_navigation_and_borders() {

@@ -3,6 +3,7 @@ import { uiDateLocale } from './ui-languages.js'
 import {useEffect,useState,useRef,useId,useMemo} from 'react'
 import {useCourseData} from './use-course-data.js'
 import AnimatedDisclosure from './AnimatedDisclosure.jsx'
+import QmplusSnapshotExport, {qmplusExportTitle} from './QmplusSnapshotExport.jsx'
 import {BookOpen,CheckCircle2,CalendarClock,Clock3,RefreshCw,ExternalLink,ChevronDown,Info,Settings2,X} from 'lucide-react'
 import GradesPanel from './GradesPanel.jsx'
 import PrivateQueriesPanel from './PrivateQueriesPanel.jsx'
@@ -138,6 +139,7 @@ export default function CourseHub({command,language,hasAcademicAccount,onOpenAcc
   const cloudCourses=useMemo(()=>groupTeachingCloudCourses(courses||[]),[courses])
   const [tab,setTab]=useState('courses'),[error,setError]=useState('')
   const [selection,setSelection]=useState(null),[detailBusy,setDetailBusy]=useState(false),[detailError,setDetailError]=useState('')
+  const [snapshotExport,setSnapshotExport]=useState(false), snapshotExportId=useId()
   const owner=useRef(null)
   if(!owner.current)owner.current=new CourseRequestOwner()
   async function reload(force=false) {
@@ -149,6 +151,9 @@ export default function CourseHub({command,language,hasAcademicAccount,onOpenAcc
   useEffect(()=>{
     if(!qmplusEnabled&&selection?.source==='qmplus')closeDetail()
   },[qmplusEnabled])
+  useEffect(()=>{
+    if(!qmplusEnabled||!qm)setSnapshotExport(false)
+  },[qmplusEnabled,qm])
   useEffect(()=>{
     if(!hasAcademicAccount){owner.current.next('detail');setDetailBusy(false);setSelection(value=>value?.source==='ucloud'?null:value)}
   },[hasAcademicAccount])
@@ -184,7 +189,11 @@ export default function CourseHub({command,language,hasAcademicAccount,onOpenAcc
       <div className="course-list">{cloudCourses.map(course=><CourseRow key={course.presentation_key} course={course} items={cloudActivities(course)} language={language} source="ucloud" busy={detailBusy} error={detailError} onRefresh={refreshAssignments} onOpen={()=>open('ucloud',course)}/>)}</div>
       {courses?.length===0&&<p>{text('当前接口没有返回课程。', 'No current courses returned.')}</p>}
       {qmplusEnabled&&<>
-      <header className="query-section-header"><div><div className="qmplus-title"><h2>QMplus · {text('课程', 'Courses')}</h2><small>{text('仅适用国院','For the International School only')}</small></div>{qm&&<small>{qmCourses.length} {text('门', 'courses')}</small>}</div><div className="course-actions"><button onClick={()=>courseDataOwner?.syncQM(false).catch(()=>setError('无法打开 QMplus。'))}><ExternalLink size={16}/>{text('连接／同步', 'Connect / sync')}</button><button onClick={()=>courseDataOwner?.reloadQM().catch(()=>{})}><RefreshCw size={16}/>{text('读取同步结果', 'Load synchronized data')}</button></div></header>
+      <header className="query-section-header"><div><div className="qmplus-title"><h2>QMplus · {text('课程', 'Courses')}</h2><small>{text('仅适用国院','For the International School only')}</small></div>{qm&&<small>{qmCourses.length} {text('门', 'courses')}</small>}</div><div className="course-actions"><button onClick={()=>courseDataOwner?.syncQM(false).catch(()=>setError('无法打开 QMplus。'))}><ExternalLink size={16}/>{text('连接／同步', 'Connect / sync')}</button><button onClick={()=>courseDataOwner?.reloadQM().catch(()=>{})}><RefreshCw size={16}/>{text('读取同步结果', 'Load synchronized data')}</button>
+      {qm?.ok&&<button type="button" aria-expanded={snapshotExport} aria-controls={snapshotExportId} onClick={()=>setSnapshotExport(value=>!value)}>{qmplusExportTitle(language)}</button>}
+      </div></header>
+      {snapshotExport&&qm?.ok&&<QmplusSnapshotExport id={snapshotExportId} snapshot={qm}
+        currentSnapshot={()=>courseDataOwner?.getSnapshot().qm} language={language}/>}
       {qm?.cache_warning&&<p role="status">{text('本次课程数据已读取，但本地缓存未更新。重启后可能显示此前缓存。','Course data was loaded, but the local cache was not updated. A restart may show the previous cache.')}</p>}
       {qm?.partial&&<p role="status">{text('同步不完整，可能保留上次成功数据及其原同步时间。', 'Partial synchronization; previous data and its original timestamp may be retained.')}</p>}
       {!qm&&<p>{text('请在设置连接 QMplus，并在官方网页完成 SSO／MFA。', 'Connect QMplus in Settings and complete official SSO/MFA.')}</p>}

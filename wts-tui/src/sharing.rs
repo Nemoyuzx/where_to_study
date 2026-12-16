@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::path::Path;
 
@@ -11,24 +12,44 @@ use ratatui::Frame;
 use where_to_study_lib::config::today_in_app_tz;
 use where_to_study_lib::error::{ServiceError, ServiceResult};
 use where_to_study_lib::models::ScheduleResponse;
-use where_to_study_lib::schedule_share::{selectable_names, SharedTimetable};
+use where_to_study_lib::schedule_share::{selectable_names, SharedTimetable, MAX_SHARE_BYTES};
 use where_to_study_lib::shared_timetables::{
     courses_on, normalize_name, SharedSchedule, SharedTimetableStore,
 };
 
 use crate::{app::App, theme::Theme};
 
+const MAX_FIELD_BYTES: usize = 4096;
+
 enum Screen {
     Browse,
     ImportFile,
+    ImportText,
     ImportName(SharedTimetable),
     Preview {
         name: String,
         timetable: SharedTimetable,
     },
     Clear,
-    ExportCourse,
+    Remove(String),
+    ExportCourse(ExportChoices),
     ExportFile(SharedTimetable),
+}
+
+struct ExportChoices {
+    names: Vec<String>,
+    selected: BTreeSet<String>,
+    cursor: usize,
+}
+
+impl ExportChoices {
+    fn new(schedule: &ScheduleResponse) -> Self {
+        Self {
+            names: selectable_names(schedule),
+            selected: BTreeSet::new(),
+            cursor: 0,
+        }
+    }
 }
 
 enum Notice {
@@ -44,6 +65,7 @@ pub struct SharingPanel {
     input: String,
     notice: Option<Notice>,
     preview_drawn: bool,
+    input_limit_reached: bool,
 }
 
 impl SharingPanel {
@@ -59,6 +81,7 @@ impl SharingPanel {
             input: String::new(),
             notice: None,
             preview_drawn: false,
+            input_limit_reached: false,
         }
     }
 
@@ -67,42 +90,159 @@ impl SharingPanel {
             if matches!(self.screen, Screen::Browse) {
                 return false;
             }
-            self.screen = Screen::Browse;
-            self.input.clear();
-            self.notice = None;
-            self.scroll = 0;
+            self.switch_screen(Screen::Browse);
             return true;
         }
         match &self.screen {
-            Screen::Browse => self.browse_key(key, app),
-            Screen::Preview { .. } | Screen::Clear => {
-                if key.code == KeyCode::Char('y') && self.preview_drawn {
-                    self.submit(app);
-                } else if key.code == KeyCode::Down {
-                    self.scroll = self.scroll.saturating_add(1);
-                } else if key.code == KeyCode::Up {
-                    self.scroll = self.scroll.saturating_sub(1);
+            Screen::Browse if key.modifiers.is_empty() => self.browse_key(key, app),
+            Screen::Browse => {}
+            Screen::Preview { .. } | Screen::Clear | Screen::Remove(_) => {
+                if key.modifiers.is_empty() {
+                    match key.code {
+                        KeyCode::Char('y') if self.preview_drawn => self.submit(app),
+                        KeyCode::Down => self.scroll = self.scroll.saturating_add(1),
+                        KeyCode::Up => self.scroll = self.scroll.saturating_sub(1),
+                        _ => {}
+                    }
                 }
             }
+            Screen::ExportCourse(_) => self.export_key(key, app),
             _ => match key.code {
-                KeyCode::Enter => self.submit(app),
-                KeyCode::Down if matches!(self.screen, Screen::ExportCourse) => {
-                    self.scroll = self.scroll.saturating_add(1);
+                KeyCode::Char('u') if key.modifiers == KeyModifiers::CONTROL => {
+                    self.input.clear();
+                    self.input_limit_reached = false;
+                    self.notice = None;
                 }
-                KeyCode::Up if matches!(self.screen, Screen::ExportCourse) => {
-                    self.scroll = self.scroll.saturating_sub(1);
-                }
+                _ if !(key.modifiers - KeyModifiers::SHIFT).is_empty() => {}
+                KeyCode::Enter if !self.input_limit_reached => self.submit(app),
                 KeyCode::Backspace => {
                     self.input.pop();
+                    self.input_limit_reached = false;
+                    self.notice = None;
                 }
-                KeyCode::Char('u') if key.modifiers == KeyModifiers::CONTROL => self.input.clear(),
-                KeyCode::Char(c) if !c.is_control() && self.input.len() + c.len_utf8() <= 4096 => {
-                    self.input.push(c)
+                KeyCode::Char(c) if !c.is_control() => {
+                    if self.input.len() + c.len_utf8() <= self.input_limit() {
+                        self.input.push(c);
+                    } else {
+                        self.reject_input();
+                    }
                 }
                 _ => {}
             },
         }
         true
+    }
+
+    pub fn paste(&mut self, text: &str) {
+        if matches!(self.screen, Screen::Browse) && text.trim_start().starts_with("WTS1:") {
+            self.switch_screen(Screen::ImportText);
+        }
+        if matches!(self.screen, Screen::ImportText) {
+            // WTS1 uses a single line. Accept the file transport's trailing LF or CRLF.
+            let text = text
+                .strip_suffix("\r\n")
+                .or_else(|| text.strip_suffix('\n'))
+                .unwrap_or(text);
+            self.input.clear();
+            if text.len() > self.input_limit() {
+                self.reject_input();
+            } else if text
+                .chars()
+                .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+            {
+                self.notice = Some(Notice::Error("请粘贴一行 WTS1 分享文本。".into()));
+                self.input_limit_reached = true;
+            } else {
+                self.input.push_str(text);
+                self.input_limit_reached = false;
+                self.notice = None;
+            }
+        } else if matches!(
+            self.screen,
+            Screen::ImportFile | Screen::ImportName(_) | Screen::ExportFile(_)
+        ) {
+            if text.len() > self.input_limit().saturating_sub(self.input.len()) {
+                self.reject_input();
+            } else if text.chars().any(char::is_control) {
+                self.notice = Some(Notice::Error("输入中不能包含控制字符。".into()));
+                self.input_limit_reached = true;
+            } else {
+                self.input.push_str(text);
+                self.input_limit_reached = false;
+                self.notice = None;
+            }
+        }
+    }
+
+    fn input_limit(&self) -> usize {
+        if matches!(self.screen, Screen::ImportText) {
+            MAX_SHARE_BYTES
+        } else {
+            MAX_FIELD_BYTES
+        }
+    }
+
+    fn reject_input(&mut self) {
+        self.input_limit_reached = true;
+        self.notice = Some(Notice::Error(
+            if matches!(self.screen, Screen::ImportText) {
+                "共享文本超过 128 KiB。".into()
+            } else {
+                "输入过长。".into()
+            },
+        ));
+    }
+
+    fn switch_screen(&mut self, screen: Screen) {
+        self.screen = screen;
+        self.input.clear();
+        self.input_limit_reached = false;
+        self.notice = None;
+        self.preview_drawn = false;
+        self.scroll = 0;
+    }
+
+    fn export_key(&mut self, key: KeyEvent, app: &App) {
+        if !key.modifiers.is_empty() {
+            return;
+        }
+        let Screen::ExportCourse(choices) = &mut self.screen else {
+            return;
+        };
+        match key.code {
+            KeyCode::Up => choices.cursor = choices.cursor.saturating_sub(1),
+            KeyCode::Down => {
+                choices.cursor = (choices.cursor + 1).min(choices.names.len().saturating_sub(1))
+            }
+            KeyCode::Char(' ') => {
+                if let Some(name) = choices.names.get(choices.cursor) {
+                    if !choices.selected.remove(name) {
+                        choices.selected.insert(name.clone());
+                    }
+                    self.notice = None;
+                }
+            }
+            KeyCode::Enter if choices.selected.is_empty() => {
+                self.notice = Some(Notice::Error("请先选择课程，或按 a 分享整学期。".into()));
+            }
+            KeyCode::Enter | KeyCode::Char('a') => {
+                let names = if key.code == KeyCode::Enter {
+                    choices.selected.iter().cloned().collect()
+                } else {
+                    Vec::new()
+                };
+                match app
+                    .schedule
+                    .as_ref()
+                    .ok_or_else(|| ServiceError::new("没有本人课表。"))
+                    .and_then(|schedule| SharedTimetable::from_schedule(schedule, &names))
+                {
+                    Ok(timetable) => self.switch_screen(Screen::ExportFile(timetable)),
+                    Err(error) => self.notice = Some(Notice::Error(error.message)),
+                }
+            }
+            _ => {}
+        }
     }
 
     fn browse_key(&mut self, key: KeyEvent, app: &mut App) {
@@ -127,24 +267,22 @@ impl SharingPanel {
             }
             KeyCode::Char('j') => self.scroll = self.scroll.saturating_add(1),
             KeyCode::Char('k') => self.scroll = self.scroll.saturating_sub(1),
-            KeyCode::Char('i') => {
-                self.input.clear();
-                self.notice = None;
-                self.screen = Screen::ImportFile;
+            KeyCode::Char('i') => self.switch_screen(Screen::ImportFile),
+            KeyCode::Char('p') => self.switch_screen(Screen::ImportText),
+            KeyCode::Char('d') | KeyCode::Delete => {
+                if let Some(entry) = app.shared_timetables.get(self.selected) {
+                    self.switch_screen(Screen::Remove(entry.name.clone()));
+                }
             }
             KeyCode::Char('c') if !app.shared_timetables.is_empty() => {
-                self.preview_drawn = false;
-                self.notice = None;
-                self.screen = Screen::Clear;
-            }
-            KeyCode::Char('e') if app.schedule.is_some() => {
-                self.input.clear();
-                self.notice = None;
-                self.scroll = 0;
-                self.screen = Screen::ExportCourse;
+                self.switch_screen(Screen::Clear);
             }
             KeyCode::Char('e') => {
-                self.notice = Some(Notice::Error("先刷新本人课表，再离线导出。".into()));
+                if let Some(schedule) = &app.schedule {
+                    self.switch_screen(Screen::ExportCourse(ExportChoices::new(schedule)));
+                } else {
+                    self.notice = Some(Notice::Error("先刷新本人课表，再离线导出。".into()));
+                }
             }
             KeyCode::Char('r') => match SharedTimetableStore::open().and_then(|store| store.load())
             {
@@ -177,7 +315,8 @@ impl SharingPanel {
 
     fn submit(&mut self, app: &mut App) {
         let result: ServiceResult<Screen> = match &self.screen {
-            Screen::Browse => return,
+            Screen::Browse | Screen::ExportCourse(_) => return,
+            Screen::ImportText => SharedTimetable::decode(&self.input).map(Screen::ImportName),
             Screen::ImportFile => read_file(Path::new(self.input.trim())).map(Screen::ImportName),
             Screen::ImportName(timetable) => {
                 normalize_name(&self.input).map(|name| Screen::Preview {
@@ -199,36 +338,32 @@ impl SharingPanel {
                     self.selected = 0;
                     Screen::Browse
                 }),
-            Screen::ExportCourse => {
-                let names = if self.input.trim().is_empty() {
-                    Vec::new()
-                } else {
-                    vec![self.input.clone()]
-                };
-                app.schedule
-                    .as_ref()
-                    .ok_or_else(|| ServiceError::new("没有本人课表。"))
-                    .and_then(|schedule| SharedTimetable::from_schedule(schedule, &names))
-                    .map(Screen::ExportFile)
-            }
+            Screen::Remove(name) => SharedTimetableStore::open()
+                .and_then(|store| store.remove(name))
+                .map(|entries| {
+                    app.shared_timetables = entries;
+                    self.selected = self
+                        .selected
+                        .min(app.shared_timetables.len().saturating_sub(1));
+                    Screen::Browse
+                }),
             Screen::ExportFile(timetable) => timetable
                 .write_new(Path::new(self.input.trim()))
                 .map(|_| Screen::Browse),
         };
         match result {
             Ok(screen) => {
-                self.notice = match self.screen {
+                let notice = match self.screen {
                     Screen::Preview { .. } => {
                         Some(Notice::Success("已导入，按空格显示选中的课表。"))
                     }
                     Screen::Clear => Some(Notice::Success("已清除全部好友课表。")),
+                    Screen::Remove(_) => Some(Notice::Success("已删除选中的好友课表。")),
                     Screen::ExportFile(_) => Some(Notice::Success("已创建 WTS1 文本文件。")),
                     _ => None,
                 };
-                self.screen = screen;
-                self.input.clear();
-                self.preview_drawn = false;
-                self.scroll = 0;
+                self.switch_screen(screen);
+                self.notice = notice;
             }
             Err(error) => self.notice = Some(Notice::Error(error.message)),
         }
@@ -238,7 +373,7 @@ impl SharingPanel {
         &mut self,
         frame: &mut Frame,
         entries: &[SharedSchedule],
-        schedule: Option<&ScheduleResponse>,
+        _schedule: Option<&ScheduleResponse>,
         theme: &Theme,
     ) {
         let area = frame.area();
@@ -253,7 +388,7 @@ impl SharingPanel {
         let hints = key_hints(self.shortcuts(), inner.width, theme);
         let body_min = match self.screen {
             Screen::Browse => 4,
-            Screen::Preview { .. } => 3,
+            Screen::Preview { .. } | Screen::ExportCourse(_) => 3,
             _ => 2,
         };
         let notice = match &self.notice {
@@ -298,12 +433,13 @@ impl SharingPanel {
             Screen::Browse => self.draw_friends(frame, body, entries, theme),
             Screen::Clear => {
                 let question = format!("清除全部 {} 份本地好友课表？", entries.len());
-                let lines = wrap_text(&question, body.width, theme.danger_text());
-                self.preview_drawn = footer_height > 0
-                    && usize::from(body.height) >= lines.len()
-                    && body.width >= 14;
-                frame.render_widget(Paragraph::new(lines), body);
+                self.draw_confirmation(frame, body, footer_height, &question, theme);
             }
+            Screen::Remove(name) => {
+                let question = format!("删除好友课表「{name}」？");
+                self.draw_confirmation(frame, body, footer_height, &question, theme);
+            }
+            Screen::ExportCourse(choices) => draw_export_choices(frame, body, choices, theme),
             Screen::Preview { name, timetable } => {
                 let [heading, summary, courses] = Layout::vertical([
                     Constraint::Length(1),
@@ -326,10 +462,11 @@ impl SharingPanel {
                 let rows = timetable.courses().iter().map(|course| {
                     let (start, end) = course.time_range();
                     format!(
-                        "周{} {start}–{end} · {} · {} · 教学周 {:?}",
+                        "周{} {start}–{end} · {} · {} · {} · 教学周 {:?}",
                         course.weekday,
                         course.name,
                         course.room,
+                        course.teacher,
                         course.weeks()
                     )
                 });
@@ -338,45 +475,78 @@ impl SharingPanel {
             }
             screen => {
                 let (label, detail) = match screen {
-                    Screen::ImportFile => ("读取分享文件", "输入 WTS1 文本文件路径"),
-                    Screen::ImportName(_) => ("填写好友备注", "备注仅保存在本机"),
-                    Screen::ExportCourse => {
-                        ("选择本人课程", "留空分享本学期全部课程，或填写精确课程名")
-                    }
-                    Screen::ExportFile(_) => ("保存分享文件", "WTS1 文本为明文，已有文件不会覆盖"),
+                    Screen::ImportFile => ("读取分享文件", "输入 WTS1 文本文件路径".into()),
+                    Screen::ImportText => ("粘贴 WTS1 文本", "粘贴或输入一行分享文本".into()),
+                    Screen::ImportName(_) => ("填写好友备注", "备注仅保存在本机".into()),
+                    Screen::ExportFile(timetable) => (
+                        "保存分享文件",
+                        format!(
+                            "{} · {} 条排课 · 明文文件",
+                            timetable.start(),
+                            timetable.courses().len()
+                        ),
+                    ),
                     _ => unreachable!(),
                 };
-                let details = wrap_text(detail, body.width, theme.muted_text());
+                let details = wrap_text(&detail, body.width, theme.muted_text());
                 let detail_height = (details.len() as u16).min(body.height.saturating_sub(2));
-                let [heading, input, help, names] = Layout::vertical([
+                let [heading, input, help] = Layout::vertical([
                     Constraint::Length(1),
                     Constraint::Length(1),
                     Constraint::Length(detail_height),
-                    Constraint::Min(0),
                 ])
                 .areas(body);
                 frame.render_widget(Line::styled(label, theme.strong_text()), heading);
-                self.draw_input(frame, input, theme);
-                frame.render_widget(Paragraph::new(details), help);
-                if matches!(screen, Screen::ExportCourse) {
-                    if let Some(schedule) = schedule {
-                        draw_scrolling_lines(
-                            frame,
-                            names,
-                            selectable_names(schedule),
-                            &mut self.scroll,
-                        );
-                    }
+                if matches!(screen, Screen::ImportText) {
+                    frame.render_widget(
+                        Paragraph::new(Line::styled(
+                            format!("已输入 {} 字节", self.input.len()),
+                            theme.primary_text(),
+                        ))
+                        .block(theme.control_block()),
+                        input,
+                    );
+                } else {
+                    self.draw_input(frame, input, theme);
                 }
+                frame.render_widget(Paragraph::new(details), help);
             }
         }
     }
 
+    fn draw_confirmation(
+        &mut self,
+        frame: &mut Frame,
+        body: Rect,
+        footer_height: u16,
+        question: &str,
+        theme: &Theme,
+    ) {
+        let lines = wrap_text(question, body.width, theme.danger_text());
+        let visible = usize::from(body.height);
+        let last_page = lines.len().saturating_sub(visible);
+        self.scroll = self.scroll.min(last_page);
+        self.preview_drawn = footer_height > 0 && self.scroll == last_page && body.width >= 14;
+        frame.render_widget(
+            Paragraph::new(
+                lines
+                    .into_iter()
+                    .skip(self.scroll)
+                    .take(visible)
+                    .collect::<Vec<_>>(),
+            ),
+            body,
+        );
+    }
+
     fn mode_tabs(&self, width: u16, theme: &Theme) -> Line<'static> {
         let active = match self.screen {
-            Screen::ExportCourse | Screen::ExportFile(_) => 0,
-            Screen::ImportFile | Screen::ImportName(_) | Screen::Preview { .. } => 1,
-            Screen::Browse | Screen::Clear => 2,
+            Screen::ExportCourse(_) | Screen::ExportFile(_) => 0,
+            Screen::ImportFile
+            | Screen::ImportText
+            | Screen::ImportName(_)
+            | Screen::Preview { .. } => 1,
+            Screen::Browse | Screen::Clear | Screen::Remove(_) => 2,
         };
         let labels = if width >= 24 {
             [" 分享 ", " 导入 ", " 好友 "]
@@ -408,7 +578,9 @@ impl SharingPanel {
         match self.screen {
             Screen::Browse => &[
                 ("e", "分享"),
-                ("i", "导入"),
+                ("i", "导入文件"),
+                ("p", "粘贴文本"),
+                ("d", "删除一份"),
                 ("Esc", "返回"),
                 ("↑↓", "选好友"),
                 ("空格", "显隐"),
@@ -416,17 +588,21 @@ impl SharingPanel {
                 ("PgUp/PgDn", "切周"),
                 ("j/k", "滚动课程"),
                 ("r", "重读"),
-                ("c", "清除"),
+                ("c", "清除全部"),
             ],
-            Screen::Clear => &[("y", "确认清除"), ("Esc", "取消")],
+            Screen::Clear => &[("y", "确认清除"), ("Esc", "取消"), ("↑↓", "浏览")],
+            Screen::Remove(_) => &[("y", "确认删除"), ("Esc", "取消"), ("↑↓", "浏览")],
             Screen::Preview { .. } => &[("y", "确认导入"), ("Esc", "取消"), ("↑↓", "浏览")],
-            Screen::ImportFile => &[("Enter", "读取"), ("Esc", "返回"), ("Ctrl+U", "清空")],
+            Screen::ImportFile | Screen::ImportText => {
+                &[("Enter", "读取"), ("Esc", "返回"), ("Ctrl+U", "清空")]
+            }
             Screen::ImportName(_) => &[("Enter", "预览"), ("Esc", "返回"), ("Ctrl+U", "清空")],
-            Screen::ExportCourse => &[
-                ("Enter", "下一步"),
+            Screen::ExportCourse(_) => &[
+                ("Enter", "预览"),
+                ("a", "整学期"),
+                ("↑↓", "选择"),
+                ("空格", "勾选"),
                 ("Esc", "返回"),
-                ("↑↓", "浏览课程名"),
-                ("Ctrl+U", "清空"),
             ],
             Screen::ExportFile(_) => &[("Enter", "保存"), ("Esc", "返回"), ("Ctrl+U", "清空")],
         }
@@ -543,6 +719,84 @@ impl SharingPanel {
         frame.set_cursor_position((area.x + line.width() as u16, area.y));
         frame.render_widget(Paragraph::new(line).block(theme.control_block()), area);
     }
+}
+
+fn draw_export_choices(frame: &mut Frame, body: Rect, choices: &ExportChoices, theme: &Theme) {
+    let [heading, rows] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(body);
+    frame.render_widget(
+        Line::styled(
+            format!("选择本人课程 · 已选 {}", choices.selected.len()),
+            theme.strong_text(),
+        ),
+        heading,
+    );
+    if choices.names.is_empty() {
+        frame.render_widget(Line::styled("暂无可分享课程。", theme.muted_text()), rows);
+        return;
+    }
+    let visible = usize::from(rows.height);
+    let first = choices
+        .cursor
+        .saturating_sub(visible / 2)
+        .min(choices.names.len().saturating_sub(visible));
+    let lines = choices
+        .names
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(visible)
+        .map(|(index, name)| {
+            let focused = index == choices.cursor;
+            let checked = choices.selected.contains(name);
+            let marker = format!(
+                "{}{} ",
+                if focused { "▶ " } else { "  " },
+                if checked { "[x]" } else { "[ ]" }
+            );
+            let visible_name: String = name
+                .chars()
+                .filter(|c| !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}'))
+                .collect();
+            Line::from(vec![
+                Span::raw(marker.clone()),
+                Span::raw(truncate_text(
+                    &visible_name,
+                    rows.width.saturating_sub(Span::raw(marker).width() as u16),
+                )),
+            ])
+            .style(if focused {
+                theme.primary_selected().add_modifier(Modifier::BOLD)
+            } else if checked {
+                theme.primary_text()
+            } else {
+                Style::default()
+            })
+        })
+        .collect::<Vec<_>>();
+    frame.render_widget(Paragraph::new(lines), rows);
+}
+
+fn truncate_text(text: &str, width: u16) -> String {
+    if width == 0 {
+        return String::new();
+    }
+    let span = Span::raw(text);
+    let width = usize::from(width);
+    if span.width() <= width {
+        return text.to_string();
+    }
+    let mut value = String::new();
+    let mut remaining = width - 1;
+    for grapheme in span.styled_graphemes(Style::default()) {
+        let size = Span::raw(grapheme.symbol).width();
+        if size > remaining {
+            break;
+        }
+        value.push_str(grapheme.symbol);
+        remaining -= size;
+    }
+    value.push('…');
+    value
 }
 
 fn key_hints(keys: &[(&str, &str)], width: u16, theme: &Theme) -> Vec<Line<'static>> {
@@ -686,6 +940,136 @@ mod tests {
     }
 
     #[test]
+    fn explicit_export_choices_keep_exact_names_and_whole_semester_separate() {
+        use where_to_study_lib::models::Course;
+
+        let mut app = App::new(false);
+        let mut panel = SharingPanel::new(None);
+        let course = |name: &str| Course {
+            name: name.into(),
+            weekday: 1,
+            week_numbers: vec![1, 2],
+            ..Course::default()
+        };
+        app.schedule = Some(ScheduleResponse {
+            term_start_date: "2026-09-07".into(),
+            courses: vec![
+                course("Alpha"),
+                course("Alphabeta"),
+                course("Beta"),
+                Course {
+                    event_kind: Some("exam".into()),
+                    ..course("Aardvark")
+                },
+            ],
+            ..ScheduleResponse::default()
+        });
+
+        panel.key(key(KeyCode::Char('e')), &mut app);
+        panel.key(key(KeyCode::Enter), &mut app);
+        assert!(matches!(panel.screen, Screen::ExportCourse(_)));
+        panel.key(key(KeyCode::Char(' ')), &mut app);
+        panel.key(key(KeyCode::Down), &mut app);
+        panel.key(key(KeyCode::Down), &mut app);
+        panel.key(key(KeyCode::Char(' ')), &mut app);
+        let choices = rendered_text(&render(&mut panel, &app, 38, 12));
+        assert!(choices.contains("[x]Alpha"));
+        assert!(choices.contains("[]Alphabeta"));
+        assert!(choices.contains("[x]Beta"));
+        assert!(!choices.contains("Aardvark"));
+        panel.key(key(KeyCode::Enter), &mut app);
+        let Screen::ExportFile(timetable) = &panel.screen else {
+            panic!("expected selected export")
+        };
+        assert_eq!(
+            timetable
+                .courses()
+                .iter()
+                .map(|course| course.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Alpha", "Beta"]
+        );
+
+        panel.key(key(KeyCode::Esc), &mut app);
+        panel.key(key(KeyCode::Char('e')), &mut app);
+        panel.key(key(KeyCode::Char(' ')), &mut app);
+        panel.key(key(KeyCode::Enter), &mut app);
+        let Screen::ExportFile(timetable) = &panel.screen else {
+            panic!("expected single class export")
+        };
+        assert_eq!(timetable.courses().len(), 1);
+        assert_eq!(timetable.courses()[0].name, "Alpha");
+
+        panel.key(key(KeyCode::Esc), &mut app);
+        panel.key(key(KeyCode::Char('e')), &mut app);
+        panel.key(key(KeyCode::Char('a')), &mut app);
+        let Screen::ExportFile(timetable) = &panel.screen else {
+            panic!("expected whole semester export")
+        };
+        assert_eq!(timetable.courses().len(), 3);
+    }
+
+    #[test]
+    fn pasted_share_is_bounded_and_kept_out_of_the_display_until_preview() {
+        let mut app = App::new(false);
+        let mut panel = SharingPanel::new(None);
+        let body = FIXTURE.trim().strip_prefix("WTS1:").unwrap();
+        let mut document: serde_json::Value = serde_json::from_str(body).unwrap();
+        let rows = document["courses"].as_array_mut().unwrap();
+        let row = rows[0].clone();
+        rows.resize(64, row);
+        let payload = format!("WTS1:{document}\r\n");
+        assert!(payload.len() > MAX_FIELD_BYTES);
+
+        panel.paste(&format!("WTS1:{}", "多".repeat(MAX_SHARE_BYTES / 3 + 1)));
+        assert!(panel.input.is_empty());
+        assert!(panel.input_limit_reached);
+        panel.key(key(KeyCode::Enter), &mut app);
+        assert!(matches!(panel.screen, Screen::ImportText));
+        panel.paste(&payload);
+        let pending = rendered_text(&render(&mut panel, &app, 40, 10));
+        assert!(pending.contains("已输入"));
+        assert!(!pending.contains("数学"));
+        panel.key(key(KeyCode::Enter), &mut app);
+        assert!(matches!(panel.screen, Screen::ImportName(_)));
+        panel.paste("测试好友");
+        panel.key(key(KeyCode::Enter), &mut app);
+        assert!(matches!(panel.screen, Screen::Preview { .. }));
+        let preview = rendered_text(&render(&mut panel, &app, 44, 11));
+        assert!(preview.contains("默认隐藏"));
+        assert!(preview.contains("64条排课"));
+        panel.paste("y");
+        assert!(matches!(panel.screen, Screen::Preview { .. }));
+        assert!(app.shared_timetables.is_empty());
+    }
+
+    #[test]
+    fn single_delete_confirms_the_captured_friend_name_and_can_be_cancelled() {
+        let mut app = App::new(false);
+        let mut panel = SharingPanel::new(None);
+        app.shared_timetables = ["甲", "乙"]
+            .into_iter()
+            .map(|name| SharedSchedule {
+                name: name.into(),
+                enabled: false,
+                timetable: SharedTimetable::decode(FIXTURE).unwrap(),
+            })
+            .collect();
+        panel.key(key(KeyCode::Down), &mut app);
+        panel.key(key(KeyCode::Char('d')), &mut app);
+        panel.key(key(KeyCode::Char('y')), &mut app);
+        assert!(matches!(&panel.screen, Screen::Remove(name) if name == "乙"));
+        app.shared_timetables.reverse();
+        let question = rendered_text(&render(&mut panel, &app, 32, 10));
+        assert!(question.contains("删除好友课表「乙」？"));
+        assert!(question.contains("y确认删除"));
+        panel.paste("y");
+        panel.key(key(KeyCode::Esc), &mut app);
+        assert!(matches!(panel.screen, Screen::Browse));
+        assert_eq!(app.shared_timetables.len(), 2);
+    }
+
+    #[test]
     fn hidden_schedule_stays_in_the_list_without_overlaying_the_date() {
         let mut app = App::new(false);
         let mut panel = SharingPanel::new(None);
@@ -736,7 +1120,7 @@ mod tests {
 
         let home = check_mode(&mut panel, &app, "友");
         assert!(rendered_text(&home).contains("课表分享"));
-        assert!(rendered_text(&home).contains("e分享·i导入"));
+        assert!(rendered_text(&home).contains("e分享·i导入文件"));
         panel.key(key(KeyCode::Char('i')), &mut app);
         check_mode(&mut panel, &app, "导");
 

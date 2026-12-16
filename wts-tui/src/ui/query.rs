@@ -126,30 +126,81 @@ fn draw_private_list(
 }
 
 fn draw_assignments(frame: &mut Frame, chunks: &[Rect], app: &App, theme: &Theme) {
-    let lines = match &app.query_assignments {
-        None => vec![Line::from("尚未查询课程作业；按 r 获取教学云 DDL。")],
-        Some(items) if items.is_empty() => vec![Line::from("暂无课程作业 DDL")],
-        Some(items) => items
+    let title = if app.cloud.show_courses {
+        "本学期教学云课程"
+    } else {
+        "课程作业 DDL"
+    };
+    let lines = match &app.cloud.catalogue {
+        None => vec![Line::from("无已同步数据，按 r 获取。")],
+        Some(value) if app.cloud.show_courses => {
+            if value.courses.is_empty() {
+                vec![Line::from("本学期暂无教学云课程")]
+            } else {
+                value
+                    .courses
+                    .iter()
+                    .flat_map(|course| {
+                        [
+                            Line::styled(
+                                course.name.as_deref().unwrap_or("课程名称未标注"),
+                                theme.strong_text(),
+                            ),
+                            Line::from(if course.teacher_names.is_empty() {
+                                "教师未标注".to_owned()
+                            } else {
+                                course.teacher_names.join("、")
+                            }),
+                            Line::from(""),
+                        ]
+                    })
+                    .collect()
+            }
+        }
+        Some(value) if value.assignments.is_empty() => vec![Line::from("暂无课程作业 DDL")],
+        Some(value) => value
+            .assignments
             .iter()
             .flat_map(|item| {
+                let prefix = if app.cloud.is_unread(item) {
+                    "新 · "
+                } else {
+                    ""
+                };
                 [
-                    Line::from(Span::styled(item.title.as_str(), theme.strong_text())),
+                    Line::styled(format!("{prefix}{}", item.title), theme.strong_text()),
                     Line::from(format!(
                         "{} · {} · {}",
                         item.deadline,
                         item.course_name.as_deref().unwrap_or("课程未标注"),
-                        item.status.as_deref().unwrap_or("状态未标注")
+                        app.cloud.status(item)
                     )),
                     Line::from(""),
                 ]
             })
             .collect(),
     };
-    draw_private_list(frame, chunks, app, theme, PrivateQueryList {
-        title: "课程作业 DDL", lines,
-        error: app.assignment_error.as_deref(), has_cache: app.query_assignments.is_some(),
-        source: "来源：教学云 ucloud.bupt.edu.cn；使用已保存的教学云密码。\n按截止时间排序；查询标签切换只展示缓存，r 主动刷新。",
-    })
+    let mut source = if app.cloud.automatic_enabled() {
+        "北邮教学云 · a 关闭自动刷新".to_owned()
+    } else {
+        "北邮教学云 · a 开启自动刷新".to_owned()
+    };
+    if let Some(stamp) = app.cloud.last_success() {
+        source.push_str(&format!(" · 上次成功 {stamp}"));
+    }
+    draw_private_list(
+        frame,
+        chunks,
+        app,
+        theme,
+        PrivateQueryList {
+            title,
+            lines,
+            error: app.cloud.error.as_deref(),
+            has_cache: app.cloud.catalogue.is_some(),
+            source: &source,
+        },
+    )
 }
 
 fn draw_exams(frame: &mut Frame, chunks: &[Rect], app: &App, theme: &Theme) {
@@ -686,17 +737,28 @@ mod tests {
     }
 
     #[test]
-    fn assignment_query_renders_deadline_status_empty_and_cached_failure_at_narrow_widths() {
+    fn assignment_query_preserves_deadline_and_hides_failed_status_at_narrow_widths() {
         let mut app = App::new(false);
         app.query_section = QuerySection::Assignments;
-        app.query_assignments = Some(vec![where_to_study_lib::models::AssignmentDeadlineItem {
-            course_id: None,
-            id: "synthetic".into(),
-            title: "合成作业".into(),
-            course_name: Some("合成课程".into()),
-            deadline: "2026-09-20 18:00:00".into(),
-            status: Some("未提交".into()),
-        }]);
+        use crate::cloud_sync::sample_catalogue;
+        let mut catalogue =
+            sample_catalogue(vec![where_to_study_lib::models::AssignmentDeadlineItem {
+                course_id: None,
+                id: "synthetic".into(),
+                title: "合成作业".into(),
+                course_name: Some("合成课程".into()),
+                deadline: "2026-09-20 18:00:00".into(),
+                status: Some("未提交".into()),
+            }]);
+        catalogue
+            .courses
+            .push(where_to_study_lib::assignments::CourseRef {
+                id: "course".into(),
+                name: Some("教学云示例".into()),
+                teacher_names: vec!["示例老师".into()],
+                url: String::new(),
+            });
+        app.cloud.catalogue = Some(catalogue);
         for (width, height) in [(40, 22), (80, 24), (120, 32)] {
             let text = rendered_text_at_size(&mut app, width, height);
             assert!(text.contains("合成作业"));
@@ -704,9 +766,19 @@ mod tests {
             assert!(text.contains("2026-09-20"));
             assert!(text.contains("未提交"));
         }
-        app.assignment_error = Some("合成刷新失败".into());
-        assert!(rendered_text(&mut app).contains("正在显示此前结果"));
-        app.query_assignments = Some(vec![]);
+        app.cloud.show_courses = true;
+        assert!(rendered_text(&mut app).contains("教学云示例"));
+        app.cloud.show_courses = false;
+        app.cloud.apply(
+            Err(where_to_study_lib::error::ServiceError::new("offline")),
+            std::time::Instant::now(),
+        );
+        let failed = rendered_text(&mut app);
+        assert!(failed.contains("教学云更新失败"));
+        assert!(failed.contains("合成作业"));
+        assert!(failed.contains("状态待更新"));
+        assert!(!failed.contains("未提交"));
+        app.cloud.catalogue = Some(sample_catalogue(vec![]));
         assert!(rendered_text(&mut app).contains("暂无课程作业DDL"));
     }
 

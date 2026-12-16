@@ -6555,6 +6555,10 @@ input:disabled {
 .course-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; padding: 3px 7px; border-radius: 7px; background: var(--primary-surface-soft); color: var(--primary-text); overflow-wrap: anywhere; max-width: 100%; }
 .course-list-chevron { color: var(--text-muted); flex: 0 0 auto; }
 .query-section-header > .course-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.course-snapshot-export { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--surface-subtle); }
+.course-snapshot-export > p { margin: 0; }
+.course-snapshot-export > .course-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.course-snapshot-export > textarea { inline-size: 100%; box-sizing: border-box; resize: vertical; padding: 8px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--surface); color: var(--text-primary); font-family: ui-monospace, monospace; }
 .course-detail-dialog { width: min(640px, 100%); }
 .course-detail-body { display: grid; gap: 14px; overflow: auto; max-height: min(500px, calc(100dvh - 160px)); padding: 16px 20px 24px; }
 .course-detail-body .course-activity { display: grid; gap: 8px; }
