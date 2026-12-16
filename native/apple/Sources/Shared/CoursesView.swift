@@ -129,12 +129,24 @@ struct CoursesView: View {
         .task(id: loadKey) {
             switch session.selectedMode {
             case .currentCourses:
-                await teachingCloud.restoreCachedCourses(owner: loadKey.owner, sampleMode: model.isSampleMode)
-                await assignmentStore.restoreCachedAssignments(sampleMode: model.isSampleMode)
-                await assignmentStore.loadAssignmentQuery(sampleMode: model.isSampleMode)
-                await teachingCloud.load(owner: loadKey.owner, sampleMode: model.isSampleMode)
+                if model.isSampleMode {
+                    await assignmentStore.loadAssignmentQuery(sampleMode: true)
+                    await teachingCloud.load(owner: loadKey.owner, sampleMode: true)
+                } else {
+                    await TeachingCloudSyncDisplayRefresh.restore(
+                        teachingCloudFailed: TeachingCloudSyncDisplayRefresh.hidesUnconfirmedSubmissionStatus(model.courseSync.teachingCloudState),
+                        owner: loadKey.owner, courses: teachingCloud, deadlines: assignmentStore
+                    )
+                }
             case .assignments:
-                await assignmentStore.loadAssignmentQuery(sampleMode: model.isSampleMode)
+                if model.isSampleMode {
+                    await assignmentStore.loadAssignmentQuery(sampleMode: true)
+                } else {
+                    await TeachingCloudSyncDisplayRefresh.restore(
+                        teachingCloudFailed: TeachingCloudSyncDisplayRefresh.hidesUnconfirmedSubmissionStatus(model.courseSync.teachingCloudState),
+                        owner: loadKey.owner, courses: teachingCloud, deadlines: assignmentStore
+                    )
+                }
             case .grades:
                 await model.loadGrades(termID: model.gradeStore.selectedTerm, recordType: model.gradeStore.recordType)
             case .exams: break
@@ -159,10 +171,13 @@ struct CoursesView: View {
                     Spacer()
                     Button(model.localized("刷新")) {
                         Task {
+                            let owner = loadKey.owner
                             await assignmentStore.loadAssignmentQuery(sampleMode: model.isSampleMode, force: true)
-                            await teachingCloud.restoreCachedCourses(owner: loadKey.owner, sampleMode: model.isSampleMode)
-                            let coursesSucceeded = await teachingCloud.load(owner: loadKey.owner, sampleMode: model.isSampleMode, force: true)
-                            if !model.isSampleMode, coursesSucceeded, assignmentStore.assignmentQueryError.isEmpty,
+                            guard owner == loadKey.owner, !Task.isCancelled else { return }
+                            await teachingCloud.restoreCachedCourses(owner: owner, sampleMode: model.isSampleMode)
+                            let coursesSucceeded = await teachingCloud.load(owner: owner, sampleMode: model.isSampleMode, force: true)
+                            if !Task.isCancelled, owner == loadKey.owner, !model.isSampleMode,
+                               coursesSucceeded, assignmentStore.assignmentQueryError.isEmpty,
                                !assignmentStore.hidesUnconfirmedSubmissionStatus {
                                 let fetchedAt = assignmentStore.assignmentQueryFetchedAt
                                     .flatMap { QMplusSnapshotPolicy.utcDate($0) }

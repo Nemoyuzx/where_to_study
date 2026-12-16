@@ -274,10 +274,16 @@ extension AssignmentDeadlineFetching {
 
 enum CalendarDeadlineError: LocalizedError, Equatable, Sendable {
     case service(String)
+    case httpStatus(label: String, status: Int)
+    case authenticationRejected
+    case verificationRequired
 
     var errorDescription: String? {
         switch self {
         case let .service(message): message
+        case let .httpStatus(label, status): "\(label)返回 HTTP \(status)。"
+        case .authenticationRejected: "统一认证未返回有效票据；请检查账号密码。"
+        case .verificationRequired: "需要完成验证码校验，请在官方页面完成验证。"
         }
     }
 }
@@ -1414,6 +1420,7 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
             do {
                 allItems = try await awaitAssignmentFlight(account: account, flightID: flightID, waiterID: waiterID)
             } catch {
+                try Task.checkCancellation()
                 if !(error is CancellationError), inFlightFetches[account]?.id == flightID {
                     inFlightFetches.removeValue(forKey: account)
                 }
@@ -1756,14 +1763,15 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
             loginRequest.setValue(casLoginURL.absoluteString, forHTTPHeaderField: "Referer")
             loginRequest.setValue(HolidayUserAgent.value(), forHTTPHeaderField: "User-Agent")
             let (loginResultData, loginResultResponse) = try await session.data(for: loginRequest)
-            guard loginResultData.count <= maximumLoginBytes,
-                  let loginResultHTTP = loginResultResponse as? HTTPURLResponse,
-                  let location = loginResultHTTP.value(forHTTPHeaderField: "Location"),
+            let loginResultHTTP = try checkedHTTP(
+                loginResultResponse, data: loginResultData, maximumBytes: maximumLoginBytes,
+                label: "统一认证登录结果", expectedHost: "auth.bupt.edu.cn", acceptedStatuses: 200 ... 399
+            )
+            let loginRedirect = loginResultHTTP.value(forHTTPHeaderField: "Location")
+            guard let location = loginRedirect,
                   let ticket = ticket(from: location)
             else {
-                throw CalendarDeadlineError.service(
-                    "统一认证未返回有效票据；请检查账号密码，若官方页面要求验证码请先完成验证。"
-                )
+                throw loginFailure(redirect: loginRedirect, data: loginResultData)
             }
 
             let tokenURL = try trustedAPIURL(path: "/ykt-basics/oauth/token")
@@ -1887,9 +1895,22 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
               response.url?.host == expectedHost
         else {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            throw CalendarDeadlineError.service("\(label)返回 HTTP \(status)。")
+            throw CalendarDeadlineError.httpStatus(label: label, status: status)
         }
         return http
+    }
+
+    static func loginFailure(redirect: String?, data: Data) -> CalendarDeadlineError {
+        let path = redirect.flatMap(URLComponents.init(string:))?.path.lowercased() ?? ""
+        if path.split(separator: "/").contains(where: { ["mfa", "captcha", "otp"].contains($0) }) {
+            return .verificationRequired
+        }
+        if let html = String(data: data, encoding: .utf8),
+           html.range(of: #"<input\b(?=[^>]*\bname\s*=\s*["'](?:captcha|captchaResponse|otp|smsCode)["'])(?![^>]*\btype\s*=\s*["']hidden["'])[^>]*>"#,
+                      options: [.regularExpression, .caseInsensitive]) != nil {
+            return .verificationRequired
+        }
+        return .authenticationRejected
     }
 
     private static func applyAPIHeaders(to request: inout URLRequest, accessToken: String?) {

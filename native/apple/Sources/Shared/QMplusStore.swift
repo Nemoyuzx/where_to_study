@@ -927,25 +927,22 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
             FileHandle.standardError.write(Data("WTS_QM_SYNC completed=\(statusKey == "QMplus 同步完成") retained=\(isRetainingPreviousSnapshot) courses=\(snapshot?.courses.count ?? 0)\n".utf8))
         }
         #endif
-        let synced = statusKey == "QMplus 同步完成" && !isPartial
-        if synced {
+        let fetchedAt = snapshot.flatMap { QMplusSnapshotPolicy.utcDate($0.fetchedAt) }
+        let outcome: CourseSyncSourceOutcome
+        let shouldFinish = statusKey == "QMplus 同步完成" && !isPartial && fetchedAt != nil
+        if shouldFinish, let fetchedAt {
             onSynchronizationSucceeded?()
+            outcome = .synced(fetchedAt: fetchedAt)
+        } else {
+            outcome = .networkError(statusKey)
         }
         if isPassiveBackgroundSync {
-            if synced {
-                finishPassiveBackgroundSync(.synced(fetchedAt: .now))
-            } else {
-                finishPassiveBackgroundSync(.networkError(statusKey))
-            }
+            finishPassiveBackgroundSync(outcome)
             return
         }
-        if synced {
-            resolveActiveSync(.synced(fetchedAt: .now))
-        } else {
-            resolveActiveSync(.networkError(statusKey))
-        }
+        resolveActiveSync(outcome)
         if isQuietConnection {
-            if synced { endPresentation() }
+            if shouldFinish { endPresentation() }
             else { presentExistingConnection() }
         }
     }

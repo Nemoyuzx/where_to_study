@@ -296,8 +296,10 @@ struct RootView: View {
             let owner = "\(account)|\(revision)|false"
             let services = calendarServices.services(sampleMode: false)
             if model.hasSavedPassword {
-                await services.teachingCloudCourses.restoreCachedCourses(owner: owner, sampleMode: false)
-                await services.deadlines.restoreCachedAssignments(sampleMode: false)
+                await TeachingCloudSyncDisplayRefresh.restore(
+                    teachingCloudFailed: TeachingCloudSyncDisplayRefresh.hidesUnconfirmedSubmissionStatus(model.courseSync.teachingCloudState),
+                    owner: owner, courses: services.teachingCloudCourses, deadlines: services.deadlines
+                )
             }
             if model.qmplusEnabled {
                 await model.qmplus.prepareCachedSnapshot()
@@ -308,8 +310,10 @@ struct RootView: View {
             guard !Task.isCancelled, scenePhase == .active, !model.isSampleMode,
                   account == model.account, revision == model.assignmentCredentialRevision else { return }
             if model.hasSavedPassword {
-                await services.teachingCloudCourses.restoreCachedCourses(owner: owner, sampleMode: false)
-                await services.deadlines.restoreCachedAssignments(sampleMode: false)
+                await TeachingCloudSyncDisplayRefresh.restore(
+                    teachingCloudFailed: TeachingCloudSyncDisplayRefresh.hidesUnconfirmedSubmissionStatus(model.courseSync.teachingCloudState),
+                    owner: owner, courses: services.teachingCloudCourses, deadlines: services.deadlines
+                )
             }
         }
         .task(id: AssignmentDeadlinePrewarmID(
@@ -328,11 +332,12 @@ struct RootView: View {
                   !model.account.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   model.schedule != nil
             else { return }
-            let dates = TeachingCalendarLogic.datesInYear(
-                containing: teachingCalendarSession.selectedDate,
-                calendar: .shanghai
-            ).map { StrictContractDateParser.string(from: $0) }
-            await calendarDeadlines.loadAssignments(dates: dates, sampleMode: false)
+            let services = calendarServices.services(sampleMode: false)
+            let owner = "\(model.account)|\(model.assignmentCredentialRevision)|false"
+            await TeachingCloudSyncDisplayRefresh.restore(
+                teachingCloudFailed: TeachingCloudSyncDisplayRefresh.hidesUnconfirmedSubmissionStatus(model.courseSync.teachingCloudState),
+                owner: owner, courses: services.teachingCloudCourses, deadlines: calendarDeadlines
+            )
         }
         .task(id: Calendar.shanghai.component(
             .year,

@@ -8,6 +8,146 @@ import Combine
 
 @MainActor
 final class CourseSyncSchedulerTests: XCTestCase {
+
+    func testExpiredSchedulerWaiterCannotPublishALateAuthenticationFailure() async throws {
+        let scheduler = CourseSyncScheduler(defaults: makeIsolatedDefaults())
+        var resumeResponse: CheckedContinuation<Void, Never>?
+        var responseReturned = false
+        var alerts = 0
+        scheduler.configureHandlers(
+            syncTeachingCloud: { _ in
+                await withCheckedContinuation { resumeResponse = $0 }
+                responseReturned = true
+                return .requiresMFA("synthetic late authentication failure")
+            },
+            syncQMplus: { _ in .skipped },
+            collectDeadlines: { [] },
+            onMFARequired: { _, _ in alerts += 1 }
+        )
+
+        let task = Task { await scheduler.triggerSync(.iosBackgroundAppRefresh) }
+        for _ in 0..<20 where resumeResponse == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let release = try XCTUnwrap(resumeResponse)
+        task.cancel()
+        let succeeded = await task.value
+        XCTAssertFalse(succeeded)
+        release.resume()
+        for _ in 0..<20 where !responseReturned {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        XCTAssertTrue(responseReturned)
+        XCTAssertEqual(scheduler.teachingCloudState, .ready)
+        XCTAssertNil(scheduler.teachingCloudLastOutcome)
+        XCTAssertEqual(alerts, 0)
+    }
+
+    func testReviewMFAStillPausesAfterRestart() async {
+        let defaults = makeIsolatedDefaults()
+        let s = CourseSyncScheduler(defaults: defaults)
+        s.configureHandlers(syncTeachingCloud: { _ in .requiresMFA("challenge") }, syncQMplus: { _ in .skipped },
+                            collectDeadlines: { [] }, onMFARequired: { _, _ in })
+        _ = await s.triggerSync(.manual)
+        XCTAssertTrue(s.teachingCloudState.requiresMFA)
+        let next = CourseSyncScheduler(defaults: defaults)
+        var attempts = 0
+        next.configureHandlers(syncTeachingCloud: { _ in attempts += 1; return .skipped }, syncQMplus: { _ in .skipped },
+                               collectDeadlines: { [] }, onMFARequired: { _, _ in })
+        _ = await next.triggerSync(.appLaunch)
+        XCTAssertEqual(attempts, 0, "MFA requires explicit recovery, including after restart")
+    }
+
+    func testReviewAuthServerUnavailableShouldBackOff() {
+        for error in [
+            CalendarDeadlineError.httpStatus(label: "统一认证登录页", status: 503),
+            .service("统一认证登录页返回 HTTP 503。"),
+            .httpStatus(label: "教学云令牌接口", status: 429),
+        ] {
+            guard case .networkError = CourseSyncPolicy.classifyTeachingCloudError(error) else {
+                return XCTFail("An unavailable or throttled service should back off")
+            }
+        }
+        guard case .authExpired = CourseSyncPolicy.classifyTeachingCloudError(
+            CalendarDeadlineError.httpStatus(label: "教学云接口", status: 401)
+        ) else {
+            return XCTFail("An unauthorized response should pause authentication")
+        }
+        XCTAssertEqual(UCloudAssignmentClient.loginFailure(redirect: "/authserver/mfa/verify", data: Data()), .verificationRequired)
+        XCTAssertEqual(UCloudAssignmentClient.loginFailure(redirect: nil, data: Data(#"<input name="captcha" type="hidden">"#.utf8)), .authenticationRejected)
+    }
+
+    func testReviewBackgroundOptOutWhenForegroundTimerQueued() async {
+        let s = CourseSyncScheduler(defaults: makeIsolatedDefaults())
+        var attempts = 0
+        s.configureHandlers(syncTeachingCloud: { _ in attempts += 1; return .skipped }, syncQMplus: { _ in .skipped },
+                            collectDeadlines: { [] }, onMFARequired: { _, _ in })
+        s.updateConfiguration { $0.backgroundAutoRefreshEnabled = false }
+        s.handleForegroundStateChanged(isForeground: false)
+        _ = await s.triggerSync(.foregroundTimer)
+        XCTAssertEqual(attempts, 0, "A queued foreground timer must respect opt-out when the app has become inactive")
+    }
+
+    private func reviewQMFixture() throws -> Data {
+        let livePayload = try JSONSerialization.data(withJSONObject: [
+            "schema_version": 1,
+            "source": "qmplus",
+            "fetched_at": "2026-12-12T02:00:00.000Z",
+            "ok": true,
+            "partial": false,
+            "warnings": [],
+            "courses": [[
+                "id": "101",
+                "name": "EBU6304",
+                "short_name": "EBU6304",
+                "url": "https://qmplus.qmul.ac.uk/course/view.php?id=101",
+                "start_at": NSNull(),
+                "end_at": NSNull(),
+                "current_term_status": "current"
+            ]],
+            "activities": [[
+                "id": "1",
+                "course_id": "101",
+                "title": "Coursework 1",
+                "kind": "assignment",
+                "url": "https://qmplus.qmul.ac.uk/mod/assign/view.php?id=1",
+                "due_at": "2026-12-15T12:00:00.000Z",
+                "opens_at": NSNull(),
+                "closes_at": NSNull(),
+                "cutoff_at": NSNull(),
+                "time_limit_seconds": NSNull(),
+                "status": "No submissions have been made yet",
+                "detail_status": "available",
+                "raw_time_text": NSNull()
+            ]]
+        ])
+        return livePayload
+    }
+
+    func testReviewQMplusSourceTimeEndToEnd() async throws {
+        let store = QMplusStore(defaults: makeIsolatedDefaults(), allowsCredentialStorage: false,
+                                businessCache: CourseBusinessCacheStorage(directory: nil, enabled: false))
+        let s = CourseSyncScheduler(defaults: makeIsolatedDefaults())
+        let data = try reviewQMFixture()
+        store.onSynchronizationSucceeded = { [weak store, weak s] in
+            let date = store?.snapshot.flatMap { QMplusSnapshotPolicy.utcDate($0.fetchedAt) }
+            s?.recordExternalSyncSuccess(for: .qmplus, fetchedAt: date)
+        }
+        s.configureHandlers(syncTeachingCloud: { _ in .skipped }, syncQMplus: { trigger in
+            guard store.beginConnectionOwner(quiet: true), let id = store.beginSynchronization() else { return .skipped }
+            Task { @MainActor in store.receive(data, request: id) }
+            return await store.awaitSyncOutcomeForTesting(passiveBackground: trigger.isBackgroundExecution)
+        }, collectDeadlines: { [] }, onMFARequired: { _, _ in })
+        let original = try XCTUnwrap(QMplusSnapshotPolicy.utcDate("2026-12-12T02:00:00.000Z"))
+        #if os(macOS)
+        _ = await s.triggerSync(.backgroundTimer)
+        XCTAssertEqual(s.qmplusLastSuccessfulSyncAt, original, "Use snapshot timestamp across real completion callback")
+        #endif
+        _ = await s.triggerSync(.manual)
+        XCTAssertEqual(s.qmplusLastOutcome, .synced(fetchedAt: original))
+    }
+
     private func makeIsolatedDefaults(name: String = #function) -> UserDefaults {
         let suite = "com.nemoyu.wheretostudy.tests.coursesync.\(name).\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -1219,9 +1359,7 @@ final class CourseSyncSchedulerTests: XCTestCase {
             XCTFail("Expected CredentialStoreError.authorizationRequired to classify as authExpired, got \(classifiedKeychain)")
         }
 
-        let classifiedMFA = CourseSyncPolicy.classifyTeachingCloudError(
-            CalendarDeadlineError.service("需要完成验证码校验")
-        )
+        let classifiedMFA = CourseSyncPolicy.classifyTeachingCloudError(CalendarDeadlineError.verificationRequired)
         if case .requiresMFA = classifiedMFA {
             // Expected
         } else {

@@ -15,6 +15,7 @@ enum CourseAutoSyncSettings {
     static let teachingCloudLastSuccessfulSyncAtKey = "courseAutoSync.teachingCloudLastSuccessfulSyncAt"
     static let qmplusLastSuccessfulSyncAtKey = "courseAutoSync.qmplusLastSuccessfulSyncAt"
     static let teachingCloudAuthPausedKey = "courseAutoSync.teachingCloudAuthPaused"
+    static let teachingCloudMFAPausedKey = "courseAutoSync.teachingCloudMFAPaused"
 
     static let allowedBackgroundIntervals = [15, 30, 60]
     static let defaultBackgroundIntervalMinutes = 30
@@ -80,7 +81,14 @@ enum CourseAutoSyncSettings {
             defaults.set(true, forKey: teachingCloudAuthPausedKey)
         } else {
             defaults.removeObject(forKey: teachingCloudAuthPausedKey)
+            defaults.removeObject(forKey: teachingCloudMFAPausedKey)
         }
+    }
+
+    static func setTeachingCloudAuthPause(requiresMFA: Bool, defaults: UserDefaults) {
+        defaults.set(true, forKey: teachingCloudAuthPausedKey)
+        if requiresMFA { defaults.set(true, forKey: teachingCloudMFAPausedKey) }
+        else { defaults.removeObject(forKey: teachingCloudMFAPausedKey) }
     }
 
     private static func sourceTimestampKey(for source: CourseSyncSource) -> String {
@@ -115,6 +123,7 @@ enum CourseAutoSyncSettings {
         defaults.removeObject(forKey: teachingCloudLastSuccessfulSyncAtKey)
         defaults.removeObject(forKey: qmplusLastSuccessfulSyncAtKey)
         defaults.removeObject(forKey: teachingCloudAuthPausedKey)
+        defaults.removeObject(forKey: teachingCloudMFAPausedKey)
     }
 }
 
@@ -288,17 +297,17 @@ enum CourseSyncPolicy {
             return .authExpired(error.localizedDescription)
         }
         if let serviceError = error as? CalendarDeadlineError {
-            let text = serviceError.localizedDescription
-            if text.contains("验证码") || text.localizedCaseInsensitiveContains("mfa") {
-                return .requiresMFA(text)
+            let message = serviceError.localizedDescription
+            switch serviceError {
+            case .authenticationRejected:
+                return .authExpired(message)
+            case .verificationRequired:
+                return .requiresMFA(message)
+            case .httpStatus(_, 401), .httpStatus(_, 403):
+                return .authExpired(message)
+            case .service, .httpStatus:
+                return .networkError(message)
             }
-            if text.contains("统一认证") || text.contains("票据") || text.contains("密码")
-                || text.contains("令牌") || text.contains("401") || text.contains("403")
-                || text.contains("会话")
-            {
-                return .authExpired(text)
-            }
-            return .networkError(text)
         }
         let message = (error as? URLError)?.localizedDescription ?? error.localizedDescription
         return .networkError(message)
@@ -441,7 +450,13 @@ final class CourseSyncScheduler: ObservableObject {
         self.lastSuccessfulSyncAt = [teachingCloudLastSuccessfulSyncAt, qmplusLastSuccessfulSyncAt]
             .compactMap { $0 }
             .max() ?? CourseAutoSyncSettings.loadLastSuccessfulSyncAt(defaults: defaults)
-        if CourseAutoSyncSettings.isTeachingCloudAuthPaused(defaults: defaults) {
+        if defaults.bool(forKey: CourseAutoSyncSettings.teachingCloudMFAPausedKey) {
+            self.teachingCloudState = .pausedMFARequired(
+                since: nowProvider(),
+                message: "教学云需要完成验证，请在官方页面完成后手动刷新。"
+            )
+            self.didNotifyMFAForEpisode.insert(.teachingCloud)
+        } else if CourseAutoSyncSettings.isTeachingCloudAuthPaused(defaults: defaults) {
             self.teachingCloudState = .pausedAuthExpired(
                 since: nowProvider(),
                 message: "教学云登录状态已失效，后台同步已暂停。"
@@ -710,16 +725,18 @@ final class CourseSyncScheduler: ObservableObject {
         }
     }
 
-    @discardableResult
-    func triggerSync(_ trigger: CourseSyncTrigger) async -> Bool {
+    private func allowsExecution(_ trigger: CourseSyncTrigger) -> Bool {
         if isSystemSleeping { return false }
         if trigger.isEntryTrigger && (!configuration.refreshOnAppLaunch || !isAppForeground) {
-            rescheduleTimer()
             return false
         }
-        let requiresBackgroundPermission = trigger.isBackgroundExecution
-            || (!isAppForeground && (trigger == .networkReconnected || trigger == .systemWake))
-        if requiresBackgroundPermission && !configuration.backgroundAutoRefreshEnabled {
+        return trigger == .manual || configuration.backgroundAutoRefreshEnabled
+            || (isAppForeground && !trigger.isBackgroundExecution)
+    }
+
+    @discardableResult
+    func triggerSync(_ trigger: CourseSyncTrigger) async -> Bool {
+        guard !Task.isCancelled, allowsExecution(trigger) else {
             rescheduleTimer()
             return false
         }
@@ -866,6 +883,7 @@ final class CourseSyncScheduler: ObservableObject {
     }
 
     private func executeSync(trigger: CourseSyncTrigger, runGeneration: UInt64) async -> Bool {
+        guard !Task.isCancelled, allowsExecution(trigger), generation == runGeneration else { return false }
         let now = nowProvider()
         var anySynced = false
 
@@ -879,7 +897,7 @@ final class CourseSyncScheduler: ObservableObject {
         {
             let cloudGeneration = sourceGeneration(for: .teachingCloud)
             let outcome = await syncTeachingCloudHandler(trigger)
-            guard generation == runGeneration else { return false }
+            guard !Task.isCancelled, generation == runGeneration else { return false }
             if sourceGeneration(for: .teachingCloud) == cloudGeneration,
                applyOutcome(outcome, for: .teachingCloud, now: nowProvider())
             {
@@ -897,7 +915,7 @@ final class CourseSyncScheduler: ObservableObject {
         let allowQMplusForPlatform = trigger != .iosBackgroundAppRefresh
             && (isAppForeground || configuration.backgroundAutoRefreshEnabled || trigger == .manual)
         #endif
-        if allowQMplusForPlatform,
+        if allowQMplusForPlatform, allowsExecution(trigger),
            let syncQMplusHandler,
            CourseSyncPolicy.shouldRunSource(
                state: qmplusState,
@@ -912,7 +930,7 @@ final class CourseSyncScheduler: ObservableObject {
                 activeSyncRanQMplusPassively = true
             }
             let outcome = await syncQMplusHandler(trigger)
-            guard generation == runGeneration else { return false }
+            guard !Task.isCancelled, generation == runGeneration else { return false }
             if sourceGeneration(for: .qmplus) == qmplusGeneration {
                 if applyOutcome(outcome, for: .qmplus, now: nowProvider()) {
                     anySynced = true
@@ -933,7 +951,7 @@ final class CourseSyncScheduler: ObservableObject {
 
         if let collectDeadlinesHandler {
             let deadlines = await collectDeadlinesHandler()
-            guard generation == runGeneration else { return false }
+            guard !Task.isCancelled, generation == runGeneration else { return false }
             cachedDeadlines = deadlines
         }
         let finishedAt = nowProvider()
@@ -978,13 +996,13 @@ final class CourseSyncScheduler: ObservableObject {
         case let .authExpired(message):
             setState(.pausedAuthExpired(since: now, message: message), for: source)
             if source == .teachingCloud {
-                CourseAutoSyncSettings.setTeachingCloudAuthPaused(true, defaults: defaults)
+                CourseAutoSyncSettings.setTeachingCloudAuthPause(requiresMFA: false, defaults: defaults)
             }
             didSync = false
         case let .requiresMFA(message):
             setState(.pausedMFARequired(since: now, message: message), for: source)
             if source == .teachingCloud {
-                CourseAutoSyncSettings.setTeachingCloudAuthPaused(true, defaults: defaults)
+                CourseAutoSyncSettings.setTeachingCloudAuthPause(requiresMFA: true, defaults: defaults)
             }
             if didNotifyMFAForEpisode.insert(source).inserted {
                 onMFARequiredHandler?(source, message)

@@ -53,7 +53,7 @@ final class IOSBackgroundCourseSyncCoordinator {
             let work = Task { () -> Bool in
                 do {
                     let result = try await UCloudAssignmentClient.shared.fetchAssignmentResult(force: true)
-                    guard !result.partial && !result.retainingPrevious else { return false }
+                    guard !Task.isCancelled, !result.partial && !result.retainingPrevious else { return false }
                     if result.fromCache { return true }
                     let fetchedAt = QMplusSnapshotPolicy.utcDate(result.fetchedAt) ?? .now
                     CourseAutoSyncSettings.setTeachingCloudAuthPaused(false, defaults: .standard)
@@ -62,11 +62,12 @@ final class IOSBackgroundCourseSyncCoordinator {
                 } catch is CancellationError {
                     return false
                 } catch {
+                    guard !Task.isCancelled else { return false }
                     switch CourseSyncPolicy.classifyTeachingCloudError(error) {
                     case .authExpired:
-                        CourseAutoSyncSettings.setTeachingCloudAuthPaused(true, defaults: .standard)
+                        CourseAutoSyncSettings.setTeachingCloudAuthPause(requiresMFA: false, defaults: .standard)
                     case .requiresMFA:
-                        CourseAutoSyncSettings.setTeachingCloudAuthPaused(true, defaults: .standard)
+                        CourseAutoSyncSettings.setTeachingCloudAuthPause(requiresMFA: true, defaults: .standard)
                         CourseSyncSystemNotifier.postMFARequired(source: .teachingCloud, defaults: .standard)
                     case .synced, .cacheHit, .skipped, .networkError:
                         break
