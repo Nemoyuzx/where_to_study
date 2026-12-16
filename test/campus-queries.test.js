@@ -5,7 +5,7 @@ import {createRequire} from 'node:module'
 import {buildSync} from 'esbuild'
 import {createElement} from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {campusDates,classroomDays,pastClassroomSlots,forecastMatch,forecastRooms,forecastSlot,safeCampusLink,selectServices} from '../src/campus-domain.js'
+import {campusDates,classroomDays,pastClassroomSlots,forecastMatch,forecastRooms,forecastSlot,loadTodayClassrooms,safeCampusLink,selectServices} from '../src/campus-domain.js'
 
 const today = '2026-12-14', date = '2026-12-21', campus = '沙河'
 const selection = {today, date, campus}
@@ -47,6 +47,61 @@ function loadComponents() {
 }
 const {ClassroomResults,ClassroomWeekdays,ServiceHours}=loadComponents()
 const t=x=>x
+
+test('today starts from the same-campus cache or requests the desktop backend without credentials', async () => {
+  const campusId = '04'
+  const fresh = {
+    target_date: today,
+    fetched_at: `${today}T09:42:00+08:00`,
+    provider: 'sjd',
+    realtime: true,
+    campuses: [{campus_id: campusId, rooms: []}],
+  }
+  const request = ['fetch_classrooms', {campus_id: campusId, target_date: today}]
+  const cacheLoad = ['load_saved_classrooms']
+  for (const [saved, refresh, expected] of [
+    [fresh, false, [cacheLoad]],
+    [fresh, true, [request]],
+    [null, false, [cacheLoad, request]],
+    [new Error('cache unavailable'), false, [cacheLoad, request]],
+    [{...fresh, target_date: '2026-12-13'}, false, [cacheLoad, request]],
+    [{...fresh, campuses: [{campus_id: '01', rooms: []}]}, false, [cacheLoad, request]],
+  ]) {
+    const calls = []
+    const command = async (...args) => {
+      calls.push(args)
+      if (args[0] === 'fetch_classrooms') return fresh
+      if (saved instanceof Error) throw saved
+      return saved
+    }
+    assert.equal(await loadTodayClassrooms(command, {today,campusId,refresh}), fresh)
+    assert.deepEqual(calls, expected)
+  }
+  await assert.rejects(loadTodayClassrooms(async () => ({...fresh, target_date: date}),
+    {today,campusId,refresh:true}), /当天空教室获取失败/)
+})
+
+test('a classroom cache read retired by a date or account change cannot start a network request', async () => {
+  const controller = new AbortController()
+  const command = async name => {
+    assert.equal(name, 'load_saved_classrooms')
+    controller.abort()
+    return null
+  }
+  await assert.rejects(loadTodayClassrooms(command, {today,campusId:'04',signal:controller.signal}),
+    {name:'AbortError'})
+})
+
+test('today uses the planner’s loading and retry styles without a sign-in prompt', () => {
+  const render = todayStatus => renderToStaticMarkup(createElement(ClassroomResults, {
+    today:todayStatus, rooms:[], needsBuildingSelection:false, selected:[0],
+    slots:[{index:0,start:'08:00',end:'08:45'}], t,
+  }))
+  assert.match(render({loading:true}), /query-loading.*正在加载/)
+  assert.match(render({error:true}), /query-error.*当天空教室获取失败.*重试/)
+  assert.match(render({loading:true,classrooms:{rooms:[]}}), /暂无匹配空教室/)
+  assert.doesNotMatch(render({error:true}), /账号|密码|登录|预测/)
+})
 
 test('both sources share the original room cards and expose only the requested time, with no detail controls',()=>{
   const rooms=forecastRooms(report,selection)

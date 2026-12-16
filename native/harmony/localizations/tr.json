@@ -437,7 +437,7 @@
   "只在已核验的官方账号与密码表单填写，不会自动处理额外验证。": "Yalnızca doğrulanmış resmi hesap ve parola formları doldurulur. Ek doğrulamalar otomatik tamamlanmaz.",
   "只在已确认的微软官方登录页填写并提交一次账号和密码。MFA、验证码、账号选择、保持登录与风险确认仍须本人操作。未识别页面不会自动填写。": "Hesap ve parola adımları yalnızca tanınan resmi Microsoft giriş sayfasında birer kez doldurulup gönderilir. MFA, CAPTCHA, hesap seçimi, oturumun açık kalması ve risk onayları size aittir. Bilinmeyen sayfalar doldurulmaz.",
   "只移除所选日期、节次的这一次课程。": "Yalnızca seçilen tarih ve ders saatlerindeki bu dersi kaldır.",
-  "可以。在“设置 → 关于本应用”点击“浏览内置示例数据”，无需学号或密码即可查看示例课表与空教室。示例模式不会连接教务服务，也不会读写真实用户数据。": "Evet. Ayarlar → Hakkında bölümünde Demo Verilerini Görüntüle seçeneğiyle öğrenci numarası veya parola olmadan örnek programları ve boş sınıfları inceleyebilirsiniz. Demo modu akademik hizmetlere bağlanmaz veya gerçek kullanıcı verilerine erişmez.",
+  "当天空教室无需教务账号。在“设置 → 关于本应用”可浏览内置示例课表与空教室。示例模式不访问教务服务，也不读写真实用户数据。": "Bugün boş olan derslikleri görmek için akademik hesap gerekmez. Ayarlar → Uygulama Hakkında bölümünde hazır ders programı ve boş derslik örneklerini inceleyebilirsiniz. Demo modu akademik hizmetlere bağlanmaz ve gerçek kullanıcı verilerini okumaz veya yazmaz.",
   "可尝试清空搜索词或切换分类。": "Aramayı temizleyin veya başka kategori seçin.",
   "可选：保存 QMplus 登录信息": "İsteğe bağlı: QMplus giriş bilgilerini kaydet",
   "可选：在本机安全存储中保存独立 QMplus 账号和密码。默认关闭自动填写；验证码、MFA 和其它验证仍需你在官方窗口完成。": "İsteğe bağlı: Ayrı QMplus giriş bilgilerini bu cihazın güvenli deposunda saklayın. Otomatik doldurma varsayılan olarak kapalıdır; CAPTCHA, MFA ve diğer doğrulamalar resmi pencerede tamamlanır.",
@@ -1053,7 +1053,7 @@
   "桌面小组件": "Widget'lar",
   "欢迎使用 Where To Study": "Where To Study'ye hoş geldiniz",
   "欢迎使用 Where To Study。请在使用前阅读并同意隐私政策，了解教务账号、课表、系统日历、天气及公开活动数据的处理方式。": "Where To Study'ye hoş geldiniz. Kullanımdan önce akademik hesap, program, takvim, hava durumu ve açık etkinlik verilerinin nasıl işlendiğini anlamak için Gizlilik Politikasını okuyup kabul edin.",
-  "欢迎使用 Where To Study。请在继续前阅读并理解隐私政策。应用会在你保存账号或请求课表、空教室、作业时，通过 HTTPS 向北京邮电大学相关服务提交必要信息；保存有效账号后，还可能按已启用的设置自动刷新课表与当天空教室。课表、账号与偏好保存在本机。点击“同意并继续”表示你已阅读并同意隐私政策；拒绝后将退出应用且无法使用主功能。": "Where To Study'ye hoş geldiniz. Devam etmeden önce Gizlilik Politikasını okuyup anlayın. Hesap kaydettiğinizde veya program, sınıf ya da ödev istediğinizde uygulama gerekli bilgileri HTTPS üzerinden ilgili BUPT hizmetlerine gönderir. Geçerli giriş bilgileri kaydedildikten sonra açık ayarlar programı ve bugünün boş sınıflarını otomatik yenileyebilir. Program, giriş bilgileri ve tercihler bu cihazda kalır. Kabul et ve Devam Et'e dokunmak, politikayı okuduğunuzu ve kabul ettiğinizi belirtir. Reddederseniz uygulama kapanır ve ana özellikler kullanılamaz.",
+  "请在继续前阅读隐私政策。应用会处理你主动提供的账号信息，并可按设置刷新个人课表、当天空教室与公开数据。当天空教室可匿名查询，发往 where-to-study.cn 的请求不含账号或密码。课表、账号与偏好保存在本机。点击“同意并继续”表示已阅读并同意隐私政策。拒绝将退出应用，无法使用主功能。": "Devam etmeden önce Gizlilik Politikasını okuyun. Uygulama, verdiğiniz hesap bilgilerini işler ve ayarlarınıza göre kişisel ders programınızı, bugünün boş derslik bilgilerini ve herkese açık verileri güncelleyebilir. Bugünün boş dersliklerini anonim olarak sorgulayabilirsiniz. where-to-study.cn adresine gönderilen isteklerde hesap bilgisi veya parola bulunmaz. Ders programları, hesap bilgileri ve tercihler bu cihazda saklanır. “Kabul et ve devam et” seçeneğine dokunarak politikayı okuduğunuzu ve kabul ettiğinizi onaylarsınız. Reddederseniz uygulama kapanır ve temel özellikler kullanılamaz.",
   "正在保存…": "Kaydediliyor…",
   "正在切换界面语言": "Arayüz dili değiştiriliyor",
   "正在删除…": "Siliniyor…",
@@ -1600,7 +1600,7 @@
   "颜色越深表示当天课程越多": "Daha koyu hücreler daha fazla ders gösterir",
   "颜色越深表示当天课程越多，彩色边框表示作业与 DDL": "Daha koyu renkler daha çok ders, renkli kenarlar ödev ve son tarihleri gösterir",
   "首次": "İlk",
-  "首次使用前，请先阅读并同意《隐私政策》。应用会处理您主动提供的账号信息；保存有效账号后，还可能按已启用的设置自动刷新课表、空教室与公开数据。具体内容以完整政策为准。": "Uygulamayı kullanmadan önce Gizlilik Politikasını okuyup kabul edin. Uygulama verdiğiniz hesap bilgilerini işler. Geçerli giriş bilgileri kaydedilince açık ayarlar program, boş sınıf ve herkese açık verileri otomatik yenileyebilir. Ayrıntılar için tam politikaya bakın.",
+  "首次使用前，请先阅读并同意《隐私政策》。应用会处理您主动提供的账号信息，可按设置自动刷新个人课表、当天空教室与公开数据。具体内容以完整政策为准。": "İlk kullanımdan önce lütfen Gizlilik Politikasını okuyup kabul edin. Uygulama, paylaşmayı seçtiğiniz hesap bilgilerini işler ve ayarlarınıza göre kişisel ders programınızı, bugünün boş derslik bilgilerini ve herkese açık verileri otomatik olarak güncelleyebilir. Ayrıntılar için politikanın tamamına bakın.",
   "首次成绩": "İlk",
   "鸢尾紫": "Süsen moru",
   "黄历与宜忌": "Geleneksel takvim ve öneriler",
@@ -1666,5 +1666,6 @@
   "将重试": "Yeniden Denenecek",
   "已暂停": "Duraklatıldı",
   "统一调度教学云与 QMplus。开启后台刷新后，教学云优先复用有效会话，过期时可静默重登；遇到密码错误、验证码或 MFA 会自动暂停。": "Teaching Cloud ve QMplus eşitlemesini birlikte yönetir. Arka plan yenileme açıkken Teaching Cloud geçerli oturumu yeniden kullanır, süre dolunca sessizce yeniden giriş yapabilir ve parola hatası, CAPTCHA veya MFA durumunda otomatik duraklatılır.",
-  "统一调度教学云与 QMplus。后台刷新由 iOS 系统按电量与使用习惯安排，教学云会话过期时可静默重登；返回前台时会补刷 QMplus。": "Teaching Cloud ve QMplus eşitlemesini birlikte yönetir. iOS arka plan yenilemeyi dinamik planlar; Teaching Cloud süre dolunca sessizce yeniden giriş yapabilir, QMplus ön plana dönünce eşitlenir."
+  "统一调度教学云与 QMplus。后台刷新由 iOS 系统按电量与使用习惯安排，教学云会话过期时可静默重登；返回前台时会补刷 QMplus。": "Teaching Cloud ve QMplus eşitlemesini birlikte yönetir. iOS arka plan yenilemeyi dinamik planlar; Teaching Cloud süre dolunca sessizce yeniden giriş yapabilir, QMplus ön plana dönünce eşitlenir.",
+  "空教室暂时无法获取，请稍后重试。": "Boş derslik bilgileri geçici olarak alınamıyor. Lütfen biraz sonra tekrar deneyin."
 }

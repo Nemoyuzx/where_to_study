@@ -278,7 +278,6 @@
     <string name="ui_generated_48813f3525f784">"QMplus utiliza su propio inicio de sesión web oficial, independiente de tu cuenta académica de BUPT."</string>
     <string name="ui_generated_48d47851f1be4b">"En vigor ahora"</string>
     <string name="ui_generated_491d1ee2b32602">"Ver aulas libres"</string>
-    <string name="ui_generated_497c0865407161">"Sí. En Ajustes → Acerca de, pulsa Explorar datos de demostración para ver horarios y aulas de ejemplo sin número de estudiante ni contraseña. No se conecta a los servicios académicos ni accede a datos reales."</string>
     <string name="ui_generated_497c85690c4cc0">"No hay datos"</string>
     <string name="ui_generated_49ab7e556fc5de">"Curso de ejemplo (no real)"</string>
     <string name="ui_generated_4a1d67618c21f1">"Actualizando eventos importantes…"</string>
@@ -450,7 +449,6 @@
     <string name="ui_generated_7bcfb67b945ddf">"No se pudo leer la caché local de aulas: "</string>
     <string name="ui_generated_7bd9d53b62f054">"Asiento"</string>
     <string name="ui_generated_7bdd5ce1e298a9">"Volver a cargar"</string>
-    <string name="ui_generated_7bf7855df0efe1">"Antes de usar la app, lee y acepta la Política de privacidad. La app procesa los datos de cuenta que proporcionas. Tras guardar credenciales válidas, los ajustes activados también pueden actualizar automáticamente horarios, aulas y datos públicos. Consulta la política completa."</string>
     <string name="ui_generated_7c6024e432c5a2">" en adelante"</string>
     <string name="ui_generated_7c6660eda2ccf0">"Sincronización de QMplus completada"</string>
     <string name="ui_generated_7c89d82a741c35">"No se pudo obtener el almanaque."</string>
@@ -974,6 +972,7 @@
     <string name="ui_generated_c51e74da2b9b1b">"En macOS puedes seleccionar una red disponible o un punto de acceso personal en los ajustes del sistema. Esta aplicación no incluye un interruptor para forzar los datos móviles o el uso de dos redes a la vez."</string>
     <string name="ui_generated_a8cb7a7cb858cf">"El autocompletado de QMplus se ha detenido. Completa manualmente el inicio de sesión o la verificación en el sitio oficial."</string>
     <string name="ui_generated_8ff421866994b1">"El autocompletado de QMplus no está disponible. Inicia sesión manualmente."</string>
+    <string name="ui_generated_e93c67b4f0c533">"Puedes consultar las aulas libres de hoy sin una cuenta académica. En Ajustes → Acerca de la aplicación puedes explorar horarios y aulas de ejemplo. El modo de demostración no se conecta a los servicios académicos ni lee o escribe datos reales de usuarios."</string>
     <string name="ui_generated_3cf67584b60ed9">"Se ha enviado el paso de inicio de sesión oficial de QMplus. Esperando la confirmación de la página…"</string>
     <string name="ui_generated_d222d33eaa6802">"En un iPhone o iPad con conexión móvil puedes gestionar «Asistencia de conectividad» («Asistencia para Wi-Fi» en sistemas anteriores) en los ajustes del sistema. El uso de datos móviles cuando la señal Wi-Fi es débil depende del sistema, el modelo y las condiciones de la red."</string>
     <string name="ui_generated_f0b7ff331ab192">"No se han podido leer los datos del llavero. Se ha pausado la sincronización con el sistema académico y la plataforma docente en la nube. Vuelve a autorizar el acceso en Ajustes."</string>
@@ -984,6 +983,7 @@
     <string name="ui_generated_1a61edb546454e">"Abriendo el inicio de sesión SSO oficial de QMplus…"</string>
     <string name="ui_generated_a16987f886401d">"Asistencia de red del sistema"</string>
     <string name="ui_generated_6a84698a4758f2">"Volver a autorizar"</string>
+    <string name="ui_generated_2d3db33f2f2a98">"Antes de usar la aplicación, lee y acepta la Política de privacidad. La aplicación procesa los datos de cuenta que decidas proporcionar y puede actualizar automáticamente tu horario personal, las aulas libres de hoy y los datos públicos según tus ajustes. Consulta la política completa para obtener más información."</string>
     <string name="ui_generated_cf1c3b50baf4c5">"Solo en páginas oficiales de inicio de sesión verificadas se selecciona automáticamente la cuenta guardada que coincide exactamente y se completan el usuario y la contraseña, con un máximo de un intento por paso. Las cuentas que no coincidan, MFA, CAPTCHA, mantener la sesión y las confirmaciones de riesgos o condiciones requieren tu intervención."</string>
     <string name="ui_generated_fd4480c6c08ea3">"Desactivar «Activar QMplus» solo pausa la conexión y la sincronización; se conservan las credenciales guardadas, la sesión y la caché de cursos. Usa los controles correspondientes para desactivar el autocompletado, borrar credenciales o desconectar y borrar datos."</string>
     <string name="ui_generated_b5e960a8c37808">"Es necesario borrar la sesión web de QMplus. Reinicia la aplicación."</string>
@@ -1030,4 +1030,5 @@
     <string name="ui_generated_eb0c326b60ae89">"En pausa"</string>
     <string name="ui_generated_0d0405a120873b">"Coordina Teaching Cloud y QMplus. Con la actualización en segundo plano activa, Teaching Cloud reutiliza sesiones válidas y puede volver a iniciar sesión en silencio al expirar, pausando ante errores de credenciales, CAPTCHA o MFA."</string>
     <string name="ui_generated_261723696d0b69">"Coordina Teaching Cloud y QMplus. iOS programa la actualización en segundo plano dinámicamente; Teaching Cloud puede volver a iniciar sesión en silencio y QMplus se actualiza al volver a primer plano."</string>
+    <string name="ui_generated_c52c1943744f0a">"La disponibilidad de las aulas no se puede consultar por el momento. Inténtalo de nuevo en unos instantes."</string>
 </resources>

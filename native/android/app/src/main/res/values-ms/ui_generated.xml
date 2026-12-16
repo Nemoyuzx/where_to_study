@@ -278,7 +278,6 @@
     <string name="ui_generated_48813f3525f784">"QMplus menggunakan laman log masuk rasminya sendiri, berasingan daripada akaun akademik BUPT."</string>
     <string name="ui_generated_48d47851f1be4b">"Sedang beroperasi"</string>
     <string name="ui_generated_491d1ee2b32602">"Lihat bilik kosong"</string>
-    <string name="ui_generated_497c0865407161">"Boleh. Dalam Tetapan → Perihal Aplikasi, pilih Semak Data Demo untuk melihat contoh jadual dan bilik kosong tanpa nombor pelajar atau kata laluan. Mod demo tidak menyambung ke perkhidmatan akademik atau mengakses data pengguna sebenar."</string>
     <string name="ui_generated_497c85690c4cc0">"Belum ada data"</string>
     <string name="ui_generated_49ab7e556fc5de">"Kursus contoh (bukan kursus sebenar)"</string>
     <string name="ui_generated_4a1d67618c21f1">"Sedang mengemas kini acara penting…"</string>
@@ -450,7 +449,6 @@
     <string name="ui_generated_7bcfb67b945ddf">"Gagal membaca cache bilik kosong setempat: "</string>
     <string name="ui_generated_7bd9d53b62f054">"Tempat duduk"</string>
     <string name="ui_generated_7bdd5ce1e298a9">"Muat semula"</string>
-    <string name="ui_generated_7bf7855df0efe1">"Sebelum menggunakan aplikasi, baca dan setujui Dasar Privasi. Aplikasi memproses maklumat akaun yang anda berikan sendiri. Setelah kelayakan sah disimpan, tetapan yang aktif juga boleh memuat semula jadual, bilik kosong dan data awam secara automatik. Lihat dasar penuh untuk butirannya."</string>
     <string name="ui_generated_7c6024e432c5a2">" dan seterusnya"</string>
     <string name="ui_generated_7c6660eda2ccf0">"Penyegerakan QMplus selesai"</string>
     <string name="ui_generated_7c89d82a741c35">"Maklumat almanak tidak dapat dimuatkan."</string>
@@ -974,6 +972,7 @@
     <string name="ui_generated_c51e74da2b9b1b">"Pada macOS, pilih rangkaian yang tersedia atau Hotspot Peribadi dalam Tetapan Sistem. Aplikasi ini tidak menyediakan suis untuk memaksa data selular atau penggunaan dua rangkaian serentak."</string>
     <string name="ui_generated_a8cb7a7cb858cf">"Autolengkap QMplus telah dihentikan. Lengkapkan log masuk atau pengesahan secara manual di laman rasmi."</string>
     <string name="ui_generated_8ff421866994b1">"Komponen autolengkap QMplus tidak tersedia. Log masuk secara manual."</string>
+    <string name="ui_generated_e93c67b4f0c533">"Anda boleh menyemak bilik kuliah yang kosong hari ini tanpa akaun akademik. Dalam Tetapan → Perihal Aplikasi, anda boleh melihat contoh jadual dan bilik kuliah kosong yang disediakan. Mod demo tidak mengakses perkhidmatan akademik dan tidak membaca atau menulis data pengguna sebenar."</string>
     <string name="ui_generated_3cf67584b60ed9">"Langkah log masuk rasmi QMplus telah dihantar. Menunggu pengesahan halaman…"</string>
     <string name="ui_generated_d222d33eaa6802">"Pada iPhone atau iPad yang menyokong selular, urus Connectivity Assist (Wi-Fi Assist pada sistem lama) dalam Tetapan Sistem. Penggunaan data selular ketika Wi-Fi lemah bergantung pada sistem, peranti dan keadaan rangkaian."</string>
     <string name="ui_generated_f0b7ff331ab192">"Data Keychain tidak dapat dibaca. Penyegerakan dengan sistem akademik dan Teaching Cloud dihentikan sementara. Benarkan akses semula dalam Tetapan."</string>
@@ -984,6 +983,7 @@
     <string name="ui_generated_1a61edb546454e">"Sedang membuka halaman log masuk SSO rasmi QMplus…"</string>
     <string name="ui_generated_a16987f886401d">"Bantuan rangkaian sistem"</string>
     <string name="ui_generated_6a84698a4758f2">"Benarkan semula"</string>
+    <string name="ui_generated_2d3db33f2f2a98">"Sila baca dan setujui Dasar Privasi sebelum menggunakan aplikasi buat kali pertama. Aplikasi memproses maklumat akaun yang anda pilih untuk berikan dan boleh mengemas kini jadual peribadi, maklumat bilik kuliah kosong hari ini dan data awam secara automatik mengikut tetapan anda. Rujuk dasar lengkap untuk butirannya."</string>
     <string name="ui_generated_cf1c3b50baf4c5">"Hanya laman log masuk rasmi yang disahkan boleh memilih akaun yang sepadan tepat dengan akaun tersimpan dan mengisi nama pengguna serta kata laluan, dengan setiap langkah dicuba paling banyak sekali. Pemilihan akaun yang tidak sepadan, MFA, CAPTCHA, kekal log masuk serta pengesahan risiko dan terma masih perlu anda lakukan sendiri."</string>
     <string name="ui_generated_fd4480c6c08ea3">"Mematikan “Dayakan QMplus” hanya menjeda sambungan dan penyegerakan; maklumat log masuk tersimpan, sesi dan cache kursus dikekalkan. Gunakan kawalan berasingan untuk mematikan autofill, memadam maklumat log masuk atau memutuskan sambungan dan mengosongkan data."</string>
     <string name="ui_generated_b5e960a8c37808">"Sesi web QMplus perlu dipadam. Sila mulakan semula aplikasi."</string>
@@ -1030,4 +1030,5 @@
     <string name="ui_generated_eb0c326b60ae89">"Dijeda"</string>
     <string name="ui_generated_0d0405a120873b">"Menyelaras Teaching Cloud dan QMplus. Apabila muat semula latar belakang aktif, Teaching Cloud guna semula sesi sah dan boleh log masuk semula secara senyap apabila tamat tempoh, serta jeda automatik jika ralat kata laluan, CAPTCHA atau MFA."</string>
     <string name="ui_generated_261723696d0b69">"Menyelaras Teaching Cloud dan QMplus. iOS menjadualkan muat semula latar belakang secara dinamik; Teaching Cloud boleh log masuk semula secara senyap apabila sesi tamat, dan QMplus menyusul apabila kembali ke latar depan."</string>
+    <string name="ui_generated_c52c1943744f0a">"Maklumat bilik kuliah kosong tidak dapat diperoleh buat sementara waktu. Sila cuba lagi sebentar lagi."</string>
 </resources>

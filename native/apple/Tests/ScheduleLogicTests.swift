@@ -559,6 +559,104 @@ final class ScheduleLogicTests: XCTestCase {
         XCTAssertEqual(parsed, expected)
     }
 
+    func testClassroomResponseDistinguishesInvalidRowsFromNoFreeRooms() throws {
+        func read(_ rows: [[String: String]]) throws -> ClassroomsCache {
+            let data = try JSONSerialization.data(withJSONObject: ["code": 1, "data": rows] as [String: Any])
+            return try SJDClassroomParser.parse(payloads: ["01": data, "04": data],
+                                                 targetDate: "2026-12-16", fetchedAt: "2026-12-16T08:00:00+08:00")
+        }
+        XCTAssertThrowsError(try read([]))
+        XCTAssertThrowsError(try read([["NODENAME": "1"]]))
+        XCTAssertThrowsError(try read([["NODENAME": "1", "CLASSROOMS": "unreadable"]]))
+        let empty = try read((1...14).map { ["NODENAME": String($0), "CLASSROOMS": ""] })
+        XCTAssertTrue(empty.campuses.allSatisfy { $0.rooms.isEmpty })
+    }
+
+    func testPublicClassroomSnapshotPreservesBothCampusesWithPartialObservedSlots() throws {
+        let now = try Date.ISO8601FormatStyle().parse("2026-12-16T01:00:00Z")
+        let snapshot = try JSONDecoder().decode(PublicClassroomSnapshot.self, from: Data(publicClassroomJSON.utf8))
+        let result = try snapshot.classrooms(for: "2026-12-16", now: now)
+        XCTAssertEqual(result.targetDate, "2026-12-16")
+        XCTAssertEqual(result.fetchedAt, "2026-12-16T01:00:33+08:00")
+        XCTAssertTrue(result.realtime)
+        XCTAssertEqual(result.provider, "sjd")
+        XCTAssertEqual(result.campuses.map(\.campusID), ["01", "04"])
+        XCTAssertEqual(result.campuses.map(\.fetchedAt), [result.fetchedAt, result.fetchedAt])
+        XCTAssertEqual(result.campuses.flatMap(\.rooms).map(\.type), ["", ""])
+        XCTAssertEqual(result.campuses.flatMap(\.rooms).map(\.source), ["sjd", "sjd"])
+        XCTAssertEqual(result.campuses[1].rooms[0].availableSlots, [2, 3, 4, 5, 6, 7, 10, 11])
+    }
+
+    func testPublicClassroomSnapshotRejectsStaleAndInvalidObservations() throws {
+        let now = try Date.ISO8601FormatStyle().parse("2026-12-16T01:00:00Z")
+        let valid = try JSONDecoder().decode(PublicClassroomSnapshot.self, from: Data(publicClassroomJSON.utf8))
+        XCTAssertThrowsError(try valid.classrooms(for: "2026-12-17", now: now.addingTimeInterval(24 * 60 * 60)))
+        for (from, to) in [
+            ("2026-12-15T17:00:33.913Z", "2026-12-15T15:59:59.999Z"),
+            ("2026-12-15T17:00:33.913Z", "2026-12-16T02:00:00.000Z"),
+            ("2026-12-15T17:00:33.913Z", "2026-12-15T17:00:33.913Zjunk"),
+            (#""campus_id":"04""#, #""campus_id":"01""#),
+            (#""observed_slots":[2,3,4,5,6,7,8,10,11]"#, #""observed_slots":[]"#),
+            ("[2,3,4,5,6,7,8,10,11]", "[2,3,4,5,6,7,8,10,11,11]"),
+            ("[2,3,4,5,6,7,8,10,11]", "[2,3,4,5,6,7,8,10,11,14]"),
+            ("[2,3,4,5,6,7,10,11]", "[]"),
+            ("[2,3,4,5,6,7,10,11]", "[2,3,4,5,6,7,10,11,11]"),
+            ("[2,3,4,5,6,7,10,11]", "[2,3,4,5,6,7,10,11,13]"),
+            (#""realtime":true"#, #""realtime":false"#)
+        ] {
+            let wire = publicClassroomJSON.replacingOccurrences(of: from, with: to)
+            let snapshot = try JSONDecoder().decode(PublicClassroomSnapshot.self, from: Data(wire.utf8))
+            XCTAssertThrowsError(try snapshot.classrooms(for: "2026-12-16", now: now), "Accepted \(to)")
+        }
+    }
+
+    func testPublicClassroomSnapshotRejectsAnEmptyCampusRoomList() throws {
+        let now = try Date.ISO8601FormatStyle().parse("2026-12-16T01:00:00Z")
+        let raw = try JSONSerialization.jsonObject(with: Data(publicClassroomJSON.utf8))
+        var snapshot = try XCTUnwrap(raw as? [String: Any])
+        var campuses = try XCTUnwrap(snapshot["campuses"] as? [[String: Any]])
+        campuses[1]["rooms"] = [Any]()
+        snapshot["campuses"] = campuses
+        let data = try JSONSerialization.data(withJSONObject: snapshot)
+        let parsed = try JSONDecoder().decode(PublicClassroomSnapshot.self, from: data)
+        XCTAssertThrowsError(try parsed.classrooms(for: "2026-12-16", now: now))
+    }
+
+    func testPublicClassroomRequestUsesOnlyTheFixedAnonymousEndpoint() async throws {
+        let today = StrictContractDateParser.string(from: .now)
+        let data = Data(publicClassroomJSON
+            .replacingOccurrences(of: "2026-12-16", with: today)
+            .replacingOccurrences(of: "2026-12-15T17:00:33.913Z", with: SJDClassroomClient.timestamp())
+            .utf8)
+        let client = CampusPublicDataClient(load: { request in
+            XCTAssertEqual(request.url?.absoluteString, "https://where-to-study.cn/api/classrooms")
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertFalse(request.httpShouldHandleCookies)
+            XCTAssertNil(request.httpBody)
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+            XCTAssertNil(request.value(forHTTPHeaderField: "token"))
+            return data
+        })
+        let result = try await client.fetchTodayClassrooms(targetDate: today)
+        XCTAssertEqual(result.targetDate, today)
+    }
+
+    private var publicClassroomJSON: String {
+        #"""
+        {"cache_version":2,"target_date":"2026-12-16","fetched_at":"2026-12-15T17:00:33.913Z",
+         "realtime":true,"provider":"sjd","campuses":[
+          {"campus_id":"01","campus_name":"西土城","target_date":"2026-12-16","fetched_at":"2026-12-15T17:00:33.913Z",
+           "realtime":true,"provider":"sjd","observed_slots":[0,1,2,3,4,5,6,7,8,9,10,11,12,13],
+           "rooms":[{"id":"教2-201","building":"教2","room":"201","name":"教2-201","size":180,
+            "available_slots":[0,1,4,5,6,7,8,9,10,11,12,13],"source":"sjd"}]},
+          {"campus_id":"04","campus_name":"沙河","target_date":"2026-12-16","fetched_at":"2026-12-15T17:00:33.913Z",
+           "realtime":true,"provider":"sjd","observed_slots":[2,3,4,5,6,7,8,10,11],
+           "rooms":[{"id":"教学实验综合楼N-103","building":"教学实验综合楼N","room":"103","name":"教学实验综合楼N-103",
+            "size":230,"available_slots":[2,3,4,5,6,7,10,11],"source":"sjd"}]}]}
+        """#
+    }
+
     func testClassroomStoreRoundTripsSharedFixture() throws {
         let expected = try JSONDecoder().decode(
             ClassroomsCache.self,

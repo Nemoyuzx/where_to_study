@@ -23,6 +23,7 @@ use crossterm::terminal::{
 use file_credentials::Credentials;
 use ratatui::{backend::CrosstermBackend, Terminal};
 use theme::Theme;
+use where_to_study_lib::classrooms::{self, ClassroomOrigin};
 use where_to_study_lib::config::today_in_app_tz;
 use where_to_study_lib::error::{ServiceError, ServiceResult};
 use zeroize::{Zeroize, Zeroizing};
@@ -44,7 +45,10 @@ enum Message {
     },
     Classrooms {
         request_id: u64,
-        result: ServiceResult<where_to_study_lib::models::ClassroomsCacheResponse>,
+        result: ServiceResult<(
+            where_to_study_lib::models::ClassroomsCacheResponse,
+            ClassroomOrigin,
+        )>,
     },
     Holidays {
         year: i32,
@@ -303,11 +307,15 @@ fn run(
                         continue;
                     }
                     match result {
-                        Ok(cache) => {
+                        Ok((cache, origin)) => {
+                            let source = match origin {
+                                ClassroomOrigin::University => "移动教务",
+                                ClassroomOrigin::PublicSite => "Where To Study",
+                            };
                             app.classrooms = Some(cache);
                             app.available_buildings = app.building_names();
                             app.select_all_buildings();
-                            app.set_status("空教室已刷新".to_string());
+                            app.set_status(format!("空教室已刷新（{source}）"));
                         }
                         Err(error) => app.set_error(error.message),
                     }
@@ -844,7 +852,7 @@ fn academic_identity_matches(left: &Credentials, right: &Credentials) -> bool {
 }
 
 fn begin_credential_change(app: &mut App) {
-    where_to_study_lib::classrooms::clear_session();
+    classrooms::clear_session();
     where_to_study_lib::assignments::clear_cache();
     app.invalidate_data_requests();
     app.credentials_changing = true;
@@ -1209,30 +1217,24 @@ fn refresh_schedule(app: &mut App, tx: &mpsc::Sender<Message>) {
 }
 
 fn refresh_classrooms(app: &mut App, tx: &mpsc::Sender<Message>) {
-    let credentials = match require_credentials() {
-        Ok(credentials) => credentials,
-        Err(error) => {
-            app.set_error(error.message);
-            return;
-        }
-    };
+    if app.credentials_changing {
+        return;
+    }
+    let session_epoch = classrooms::session_epoch();
     let request_id = app.start_classrooms_request();
     let campus_id = app.campus_id.clone();
+    let target_date = today_in_app_tz();
     let tx = tx.clone();
     thread::spawn(move || {
-        let mut credentials = credentials;
-        let mut request = where_to_study_lib::models::ClassroomsRequest {
-            account: Some(std::mem::take(&mut credentials.account)),
-            password: Some(std::mem::take(&mut credentials.password)),
-            campus_id: Some(campus_id),
-            target_date: Some(today_in_app_tz().format("%Y-%m-%d").to_string()),
-        };
-        let result = block_on(where_to_study_lib::classrooms::fetch_all_classrooms(
+        let request = where_to_study_lib::credential_store::classrooms_request(
+            campus_id,
+            target_date,
+            file_credentials::load().unwrap_or_default(),
+        );
+        let result = block_on(classrooms::fetch_all_classrooms_with_origin_at(
+            session_epoch,
             &request,
         ));
-        if let Some(password) = request.password.as_mut() {
-            password.zeroize();
-        }
         let _ = tx.send(Message::Classrooms { request_id, result });
     });
 }

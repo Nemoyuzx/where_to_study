@@ -158,7 +158,6 @@
 "另有 %d 门课程" = "%d more courses";
 "只在已确认的微软官方登录页填写并提交一次账号和密码。MFA、验证码、账号选择、保持登录与风险确认仍须本人操作。未识别页面不会自动填写。" = "Each account/password step is filled and submitted once, only on a recognized official Microsoft sign-in page. MFA, CAPTCHA, account selection, staying signed in, and risk confirmations still require your action. Unknown pages are not filled.";
 "只看空闲" = "Free only";
-"可以。在“设置 → 关于本应用”点击“浏览内置示例数据”，无需学号或密码即可查看示例课表与空教室。示例模式不会连接教务服务，也不会读写真实用户数据。" = "Yes. In Settings → About, select Browse Demo Data to explore sample schedules and empty rooms without a student ID or password. Demo mode does not connect to academic services or access real user data.";
 "可尝试清空搜索词或切换分类。" = "Clear the search or choose another category.";
 "可能占用" = "Likely occupied";
 "可能空闲" = "Likely free";
@@ -290,6 +289,8 @@
 "当天没有已收录的活动截止事项" = "No recorded event deadlines for this day";
 "当天没有课程作业截止事项" = "No assignment deadlines for this day";
 "当天空教室已更新" = "Today's empty rooms are up to date";
+"当天空教室无需教务账号。在“设置 → 关于本应用”可浏览内置示例课表与空教室。示例模式不访问教务服务，也不读写真实用户数据。" = "You can check today’s classroom availability without an academic account. In Settings → About, you can browse built-in sample timetables and classrooms. Demo mode does not connect to academic services or read or write real user data.";
+"当天空教室获取失败" = "Unable to fetch classrooms for today";
 "当天课程" = "Today's Courses";
 "当日日程" = "Today's Schedule";
 "待交 %d" = "To submit %d";
@@ -758,7 +759,7 @@
 "颜色越深表示当天课程越多" = "Darker cells indicate more courses";
 "食堂" = "Dining halls";
 "食堂原表" = "Original dining schedule";
-"首次使用前，请先阅读并同意《隐私政策》。应用会处理您主动提供的账号信息；保存有效账号后，还可能按已启用的设置自动刷新课表、空教室与公开数据。具体内容以完整政策为准。" = "Before using the app, please read and agree to the Privacy Policy. The app processes account information you provide. After valid credentials are saved, enabled settings may also refresh schedules, empty classrooms, and public data automatically. See the full policy for details.";
+"首次使用前，请先阅读并同意《隐私政策》。应用会处理您主动提供的账号信息，可按设置自动刷新个人课表、当天空教室与公开数据。具体内容以完整政策为准。" = "Please read and agree to the Privacy Policy before using the app. The app processes the account information you choose to provide and may automatically refresh your personal timetable, today’s classroom availability, and public data according to your settings. See the full policy for details.";
 "首次成绩" = "First";
 "鸢尾紫" = "Iris Violet";
 "黄历与宜忌" = "Almanac and Advice";

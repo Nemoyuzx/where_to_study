@@ -3,6 +3,10 @@ export class AuthenticationExpiredError extends Error {
   constructor() { super('登录状态已过期，请刷新后重试。'); }
 }
 
+export class SessionInvalidatedError extends Error {
+  constructor() { super('账户状态已更改，请重新刷新。'); }
+}
+
 export class SessionLease<T> {
   readonly value: T;
   readonly expiresAt: number;
@@ -54,7 +58,7 @@ export class AuthenticatedSession<T> {
   }
 
   private requireCurrent(generation: number): void {
-    if (generation !== this.generation) { throw new Error('账户状态已更改，请重新刷新。'); }
+    if (generation !== this.generation) { throw new SessionInvalidatedError(); }
   }
 
   private async obtain(generation: number, login: () => Promise<SessionLease<T>>): Promise<SessionLease<T>> {

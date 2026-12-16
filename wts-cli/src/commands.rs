@@ -2,10 +2,11 @@ use chrono::{Datelike, NaiveDate};
 use where_to_study_lib::academic::{self, GradeRequest};
 use where_to_study_lib::config::{now_in_app_clock, today_in_app_tz};
 use where_to_study_lib::course_deletions::{self, CourseDeletion};
+use where_to_study_lib::credential_store::classrooms_request;
 use where_to_study_lib::error::{ServiceError, ServiceResult};
 #[cfg(test)]
 use where_to_study_lib::models::Course;
-use where_to_study_lib::models::{ClassroomsRequest, ScheduleRequest, ScheduleResponse};
+use where_to_study_lib::models::{ScheduleRequest, ScheduleResponse};
 use where_to_study_lib::public_queries::first_remaining_classroom_slot;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -471,19 +472,17 @@ pub async fn classrooms(
     skip_past: bool,
     json: bool,
 ) -> ServiceResult<()> {
-    let mut credentials = require_credentials()?;
     let target_date = today_in_app_tz();
     let campus_id = if campus.trim().is_empty() {
         "01".to_string()
     } else {
         campus.trim().to_string()
     };
-    let request = ClassroomsRequest {
-        account: Some(std::mem::take(&mut credentials.account)),
-        password: Some(std::mem::take(&mut credentials.password)),
-        campus_id: Some(campus_id.clone()),
-        target_date: Some(target_date.format("%Y-%m-%d").to_string()),
-    };
+    let request = classrooms_request(
+        campus_id.clone(),
+        target_date,
+        credentials::load().unwrap_or_default(),
+    );
     let cache = where_to_study_lib::classrooms::fetch_all_classrooms(&request).await?;
     let campus_data = cache
         .campuses

@@ -1472,7 +1472,7 @@ fn load_saved_classrooms_sync(
     generation: LocalDataGeneration,
 ) -> Result<Option<ClassroomsCacheResponse>, String> {
     LOCAL_DATA
-        .with_current_account(generation, || load_current_classrooms(&app))
+        .with_current(generation, || load_current_classrooms(&app, None))
         .map_err(LocalDataAccessError::message)
 }
 
@@ -1495,10 +1495,8 @@ fn load_saved_classrooms_for_scope_sync(
     generation: LocalDataGeneration,
 ) -> Result<Option<ClassroomsCacheResponse>, String> {
     LOCAL_DATA
-        .with_current_account(generation, || {
-            let current_scope = require_saved_account_scope()?;
-            validate_account_scope_match(&payload.account_scope, &current_scope)?;
-            classrooms_store::load(&app, &current_scope).map_err(|error| error.message)
+        .with_current(generation, || {
+            load_current_classrooms(&app, Some(&payload.account_scope))
         })
         .map_err(LocalDataAccessError::message)
 }
@@ -1712,47 +1710,102 @@ fn import_favorite_deadlines_to_calendar(
         .map_err(|error| error.message)
 }
 
+#[derive(serde::Deserialize)]
+struct TodayClassroomsRequest {
+    target_date: Option<String>,
+}
+
 #[tauri::command]
 async fn fetch_classrooms(
     app: tauri::AppHandle,
-    mut payload: ClassroomsRequest,
+    payload: TodayClassroomsRequest,
 ) -> Result<ClassroomsCacheResponse, String> {
+    fetch_today_classrooms(app, payload.target_date, false)
+        .await
+        .map_err(LocalDataAccessError::message)
+}
+
+// Only the saved academic pair can be used for SJD. Never read an old
+// keychain item after sign-out, or a draft supplied by the webview.
+fn classroom_credentials(app: &tauri::AppHandle) -> Option<credential_store::Credentials> {
+    if LOCAL_DATA.account_access_revoked()
+        || settings_store::account_access_revoked(app).unwrap_or(true)
+    {
+        return None;
+    }
+    load_saved_credentials_with_scope()
+        .ok()
+        .flatten()
+        .filter(|saved| !saved.account.trim().is_empty() && !saved.password.is_empty())
+}
+
+fn classroom_scope(saved: Option<&credential_store::Credentials>) -> &str {
+    saved.map_or(classrooms_store::PUBLIC_SCOPE, |saved| &saved.account_scope)
+}
+
+async fn fetch_today_classrooms(
+    app: tauri::AppHandle,
+    target_date: Option<String>,
+    notify: bool,
+) -> Result<ClassroomsCacheResponse, LocalDataAccessError> {
     let generation = LOCAL_DATA.begin();
-    let (account_scope, credential_revision, session_epoch) = LOCAL_DATA
-        .with_current_account(generation, || {
-            settings_store::apply_saved_credentials(&mut payload.account, &mut payload.password)
-                .map_err(|error| error.message)?;
-            let request_scope = request_account_scope(&payload.account)?;
-            let saved_scope = require_saved_account_scope()?;
-            validate_account_scope_match(&request_scope, &saved_scope)?;
+    let today = config::today_in_app_tz().to_string();
+    if target_date.as_ref().is_some_and(|date| date != &today) {
+        return Err(LocalDataAccessError::Operation(
+            "空教室接口仅支持查询今天的数据。".into(),
+        ));
+    }
+    let owner = app.clone();
+    let (request, scope, revision, epoch) = tauri::async_runtime::spawn_blocking(move || {
+        LOCAL_DATA.with_current(generation, || {
+            let saved = classroom_credentials(&owner);
+            let request = ClassroomsRequest {
+                account: saved.as_ref().map(|s| s.account.clone()),
+                password: saved.as_ref().map(|s| s.password.clone()),
+                campus_id: None,
+                target_date: Some(today),
+            };
             Ok((
-                request_scope,
+                request,
+                classroom_scope(saved.as_ref()).to_owned(),
                 academic_credential_revision(),
                 classrooms::session_epoch(),
             ))
         })
-        .map_err(LocalDataAccessError::message)?;
-    // The SJD classroom endpoint only serves "today" in the app timezone;
-    // reject other dates explicitly instead of silently overriding them.
-    let today = config::today_in_app_tz();
-    if payload
-        .target_date
-        .as_deref()
-        .is_some_and(|date| date != today.to_string().as_str())
-    {
-        return Err("空教室接口仅支持查询今天的数据。".to_string());
-    }
-    payload.target_date = Some(today.to_string());
-    let classrooms = classrooms::fetch_all_classrooms_at(session_epoch, &payload)
-        .await
-        .map_err(|error| error.message)?;
-    LOCAL_DATA
-        .with_current_account(generation, || {
-            ensure_academic_credential_revision(credential_revision)?;
-            classrooms_store::save(&app, &account_scope, &classrooms).map_err(|error| error.message)
+    })
+    .await
+    .map_err(|e| LocalDataAccessError::Operation(e.to_string()))??;
+
+    let result = classrooms::fetch_all_classrooms_at(epoch, &request).await;
+    drop(request);
+    // A public response uses the same generation fence as the authenticated
+    // request. Revocation itself permits a fresh, explicitly anonymous query.
+    tauri::async_runtime::spawn_blocking(move || {
+        LOCAL_DATA.with_current(generation, || {
+            ensure_academic_credential_revision(revision)?;
+            if epoch != classrooms::session_epoch()
+                || (scope != classrooms_store::PUBLIC_SCOPE && LOCAL_DATA.account_access_revoked())
+            {
+                return Err(STALE_LOCAL_DATA_MESSAGE.to_owned());
+            }
+            let snapshot = result.map_err(|error| error.message)?;
+            if snapshot.target_date != config::today_in_app_tz().to_string() {
+                return Err("空教室接口仅支持查询今天的数据。".to_owned());
+            }
+            classrooms_store::save(&app, &scope, &snapshot).map_err(|error| error.message)?;
+            if notify {
+                let _ = app.emit(
+                    "classrooms:auto-fetched",
+                    ClassroomsUpdatedEvent {
+                        account_scope: scope,
+                    },
+                );
+            }
+            Ok(snapshot)
         })
-        .map_err(LocalDataAccessError::message)?;
-    Ok(classrooms)
+    })
+    .await
+    .map_err(|e| LocalDataAccessError::Operation(e.to_string()))?
 }
 
 #[tauri::command]
@@ -2294,27 +2347,19 @@ mod saved_schedule_visibility_tests {
 
 fn load_current_classrooms(
     app: &tauri::AppHandle,
+    expected_scope: Option<&str>,
 ) -> Result<Option<ClassroomsCacheResponse>, String> {
-    let Some(account_scope) = saved_account_scope()? else {
-        return Ok(None);
-    };
-    classrooms_store::load(app, &account_scope).map_err(|error| error.message)
-}
-
-#[cfg(not(mobile))]
-fn classrooms_request_from_settings(settings: SavedSettings) -> ClassroomsRequest {
-    ClassroomsRequest {
-        account: non_empty_option(settings.account),
-        password: None,
-        campus_id: None,
-        target_date: Some(config::today_in_app_tz().to_string()),
+    let credentials = classroom_credentials(app);
+    let scope = classroom_scope(credentials.as_ref());
+    if let Some(expected) = expected_scope {
+        validate_account_scope_match(expected, scope)?;
     }
+    classrooms_store::load(app, scope).map_err(|error| error.message)
 }
 
 #[cfg(not(mobile))]
 #[derive(Debug, PartialEq, Eq)]
 enum ScheduledClassroomRefreshError {
-    MissingCredentials(String),
     Cancelled,
     Retryable(String),
 }
@@ -2332,7 +2377,7 @@ impl ScheduledClassroomRefreshError {
 
     fn message(&self) -> Option<&str> {
         match self {
-            Self::MissingCredentials(message) | Self::Retryable(message) => Some(message),
+            Self::Retryable(message) => Some(message),
             Self::Cancelled => None,
         }
     }
@@ -2340,7 +2385,7 @@ impl ScheduledClassroomRefreshError {
     fn task_outcome(&self) -> DesktopTaskOutcome {
         match self {
             Self::Retryable(_) => DesktopTaskOutcome::RetryableFailure,
-            Self::MissingCredentials(_) | Self::Cancelled => DesktopTaskOutcome::PermanentFailure,
+            Self::Cancelled => DesktopTaskOutcome::PermanentFailure,
         }
     }
 }
@@ -2349,42 +2394,9 @@ impl ScheduledClassroomRefreshError {
 async fn fetch_today_classrooms_from_saved_settings(
     app: tauri::AppHandle,
 ) -> Result<ClassroomsCacheResponse, ScheduledClassroomRefreshError> {
-    let generation = LOCAL_DATA.begin();
-    let (request, account_scope, credential_revision, session_epoch) = LOCAL_DATA
-        .with_current_account(generation, || {
-            let settings = settings_store::load(&app).map_err(|error| error.message)?;
-            let mut request = classrooms_request_from_settings(settings);
-            settings_store::apply_saved_credentials(&mut request.account, &mut request.password)
-                .map_err(|error| error.message)?;
-            let account_scope = request_account_scope(&request.account)?;
-            Ok((
-                request,
-                account_scope,
-                academic_credential_revision(),
-                classrooms::session_epoch(),
-            ))
-        })
-        .map_err(ScheduledClassroomRefreshError::from_local_data)?;
-    auth::resolve_credentials(&request.account, &request.password)
-        .map_err(|error| ScheduledClassroomRefreshError::MissingCredentials(error.message))?;
-    let classrooms = classrooms::fetch_all_classrooms_at(session_epoch, &request)
+    fetch_today_classrooms(app, None, true)
         .await
-        .map_err(|error| ScheduledClassroomRefreshError::Retryable(error.message))?;
-    LOCAL_DATA
-        .with_current_account(generation, || {
-            ensure_academic_credential_revision(credential_revision)?;
-            classrooms_store::save(&app, &account_scope, &classrooms)
-                .map_err(|error| error.message)?;
-            let _ = app.emit(
-                "classrooms:auto-fetched",
-                ClassroomsUpdatedEvent {
-                    account_scope: account_scope.clone(),
-                },
-            );
-            Ok(())
-        })
-        .map_err(ScheduledClassroomRefreshError::from_local_data)?;
-    Ok(classrooms)
+        .map_err(ScheduledClassroomRefreshError::from_local_data)
 }
 
 #[cfg(not(mobile))]
@@ -4087,7 +4099,7 @@ mod background_schedule_tests {
     }
 
     #[test]
-    fn missing_credentials_do_not_schedule_retries() {
+    fn cancelled_classroom_fetch_does_not_schedule_retries() {
         let mut state = DesktopScheduleState::after_startup(
             date_time(6, 0, 0),
             PersistedDesktopTaskDates {
@@ -4096,9 +4108,7 @@ mod background_schedule_tests {
             },
         );
         let task = DesktopScheduledTask::RefreshClassroomsAndTray;
-        let outcome =
-            ScheduledClassroomRefreshError::MissingCredentials("missing credentials".to_string())
-                .task_outcome();
+        let outcome = ScheduledClassroomRefreshError::Cancelled.task_outcome();
         assert_eq!(outcome, DesktopTaskOutcome::PermanentFailure);
 
         state.record_result(task, date_time(7, 0, 0).date(), date_time(7, 0, 0), outcome);

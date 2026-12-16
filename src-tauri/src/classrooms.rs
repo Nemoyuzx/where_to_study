@@ -56,7 +56,6 @@ where
         .await
 }
 
-use crate::auth::resolve_credentials;
 use crate::config::{
     campus_name, now_in_app_tz, today_in_app_tz, CAMPUSES, EMPTY_CLASSROOM_LOGIN_URL,
     EMPTY_CLASSROOM_TODAY_URL, SJD_LOGIN_PAGE_URL, SJD_ORIGIN, SJD_REST_CLASSROOM_PAGE_URL,
@@ -576,11 +575,12 @@ async fn fetch_realtime_classrooms(
         return Err(ServiceError::new(message));
     }
 
-    Ok(payload
+    payload
         .get("data")
         .and_then(Value::as_array)
+        .filter(|items| !items.is_empty() && items.iter().all(Value::is_object))
         .cloned()
-        .unwrap_or_default())
+        .ok_or_else(|| ServiceError::new("实时教室数据格式不正确。"))
 }
 
 fn service_date_from_payload(payload: &ClassroomsRequest) -> ServiceResult<NaiveDate> {
@@ -652,16 +652,241 @@ pub fn fetch_all_classrooms(
     fetch_all_classrooms_at(session_epoch(), payload)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClassroomOrigin {
+    University,
+    PublicSite,
+}
+
 pub async fn fetch_all_classrooms_at(
     epoch: SessionEpoch,
     payload: &ClassroomsRequest,
 ) -> ServiceResult<ClassroomsCacheResponse> {
-    let service_date = service_date_from_payload(payload)?;
-    let (user, secret) = resolve_credentials(&payload.account, &payload.password)?;
-    with_sjd_session_at(epoch, &user, &secret, |token| {
-        fetch_all_classrooms_with_token(service_date, token)
-    })
+    fetch_all_classrooms_with_origin_at(epoch, payload)
+        .await
+        .map(|(snapshot, _)| snapshot)
+}
+
+pub async fn fetch_all_classrooms_with_origin_at(
+    epoch: SessionEpoch,
+    payload: &ClassroomsRequest,
+) -> ServiceResult<(ClassroomsCacheResponse, ClassroomOrigin)> {
+    let date = service_date_from_payload(payload)?;
+    let credentials = payload
+        .account
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .zip(payload.password.as_deref().filter(|s| !s.is_empty()));
+    route_classrooms(
+        credentials,
+        || session_epoch() == epoch && today_in_app_tz() == date,
+        |(user, secret)| {
+            with_sjd_session_at(epoch, user, secret, |token| {
+                fetch_all_classrooms_with_token(date, token)
+            })
+        },
+        || fetch_public_classrooms(date),
+    )
     .await
+}
+
+async fn route_classrooms<'a, S, P>(
+    credentials: Option<(&'a str, &'a str)>,
+    is_current: impl Fn() -> bool,
+    school: impl FnOnce((&'a str, &'a str)) -> S,
+    public: impl FnOnce() -> P,
+) -> ServiceResult<(ClassroomsCacheResponse, ClassroomOrigin)>
+where
+    S: std::future::Future<Output = ServiceResult<ClassroomsCacheResponse>>,
+    P: std::future::Future<Output = ServiceResult<ClassroomsCacheResponse>>,
+{
+    let check = || {
+        if is_current() {
+            Ok(())
+        } else {
+            Err(ServiceError::new("账号或日期已变化，请重新查询。"))
+        }
+    };
+    check()?;
+    if let Some(pair) = credentials {
+        let result = school(pair).await;
+        check()?;
+        if let Ok(snapshot) = result {
+            return Ok((snapshot, ClassroomOrigin::University));
+        }
+    }
+    // The fallback has no credential argument and uses the separate public client.
+    let snapshot = public().await;
+    check()?;
+    snapshot.map(|value| (value, ClassroomOrigin::PublicSite))
+}
+
+const PUBLIC_CLASSROOM_URL: &str = "https://where-to-study.cn/api/classrooms";
+
+async fn fetch_public_classrooms(date: NaiveDate) -> ServiceResult<ClassroomsCacheResponse> {
+    let payload = crate::campus_info::fetch_json::<Value>(
+        PUBLIC_CLASSROOM_URL,
+        &[],
+        2 * 1024 * 1024,
+        "当天空教室",
+    )
+    .await
+    .map_err(ServiceError::new)?;
+    parse_public_classrooms(payload, date, chrono::Utc::now())
+}
+
+fn parse_public_classrooms(
+    raw: Value,
+    date: NaiveDate,
+    now: chrono::DateTime<chrono::Utc>,
+) -> ServiceResult<ClassroomsCacheResponse> {
+    use crate::config::SLOT_TIMES;
+    use chrono::{DateTime, SecondsFormat};
+    use chrono_tz::Asia::Shanghai;
+    use std::collections::HashSet;
+
+    let invalid = || ServiceError::new("当天空教室数据与校区、日期或节次不一致。");
+    let day = date.to_string();
+    let timestamp = |raw: &Value| {
+        let time = DateTime::parse_from_rfc3339(raw.get("fetched_at")?.as_str()?).ok()?;
+        let local = time.with_timezone(&Shanghai);
+        (raw.get("target_date")?.as_str()? == day
+            && raw.get("provider")?.as_str()? == "sjd"
+            && raw.get("realtime")?.as_bool()?
+            && local.date_naive() == date
+            && time <= now)
+            .then_some(local)
+    };
+    if raw.get("cache_version").and_then(Value::as_u64) != Some(CLASSROOMS_CACHE_VERSION.into()) {
+        return Err(invalid());
+    }
+    let observed_at = timestamp(&raw).ok_or_else(invalid)?;
+    let fetched_at = observed_at.to_rfc3339_opts(SecondsFormat::Secs, false);
+    let rows = raw
+        .get("campuses")
+        .and_then(Value::as_array)
+        .filter(|v| v.len() == CAMPUSES.len())
+        .ok_or_else(invalid)?;
+    let mut campuses = Vec::with_capacity(CAMPUSES.len());
+    let valid_text = |text: &str| {
+        !text.trim().is_empty() && text.len() <= 1024 && !text.chars().any(char::is_control)
+    };
+    for campus in CAMPUSES {
+        let row = rows
+            .iter()
+            .find(|v| v.get("campus_id").and_then(Value::as_str) == Some(campus.id))
+            .ok_or_else(invalid)?;
+        let time = timestamp(row).ok_or_else(invalid)?;
+        if row.get("campus_name").and_then(Value::as_str) != Some(campus.name)
+            || time != observed_at
+        {
+            return Err(invalid());
+        }
+        let mut observed = [false; SLOT_TIMES.len()];
+        for index in row
+            .get("observed_slots")
+            .and_then(Value::as_array)
+            .filter(|slots| !slots.is_empty() && slots.len() <= SLOT_TIMES.len())
+            .ok_or_else(invalid)?
+        {
+            let slot = index
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or_else(invalid)?;
+            let flag = observed.get_mut(slot).ok_or_else(invalid)?;
+            if *flag {
+                return Err(invalid());
+            }
+            *flag = true;
+        }
+        let values = row
+            .get("rooms")
+            .and_then(Value::as_array)
+            .filter(|rooms| !rooms.is_empty() && rooms.len() <= 1000)
+            .ok_or_else(invalid)?;
+        let mut ids = HashSet::new();
+        let mut rooms = Vec::with_capacity(values.len());
+        for value in values {
+            if value.get("source").and_then(Value::as_str) != Some("sjd")
+                || !value.get("available_slots").is_some_and(Value::is_array)
+            {
+                return Err(invalid());
+            }
+            let mut room: ClassroomStatus =
+                serde_json::from_value(value.clone()).map_err(|_| invalid())?;
+            let slots = &mut room.available_slots;
+            if ![&room.id, &room.building, &room.room, &room.name]
+                .iter()
+                .all(|s| valid_text(s))
+                || !ids.insert(room.id.clone())
+                || slots.is_empty()
+                || slots.len() > SLOT_TIMES.len()
+                || slots.iter().any(|&s| observed.get(s) != Some(&true))
+            {
+                return Err(invalid());
+            }
+            slots.sort_unstable();
+            if slots.windows(2).any(|pair| pair[0] == pair[1]) {
+                return Err(invalid());
+            }
+            room.r#type.clear();
+            rooms.push(room);
+        }
+        campuses.push(ClassroomsResponse {
+            campus_id: campus.id.into(),
+            campus_name: campus.name.into(),
+            target_date: day.clone(),
+            fetched_at: fetched_at.clone(),
+            realtime: true,
+            provider: "sjd".into(),
+            rooms,
+        });
+    }
+    Ok(ClassroomsCacheResponse {
+        cache_version: CLASSROOMS_CACHE_VERSION,
+        target_date: day,
+        fetched_at,
+        realtime: true,
+        provider: "sjd".into(),
+        campuses,
+    })
+}
+
+fn checked_school_campus(
+    campus_id: &str,
+    date: NaiveDate,
+    fetched_at: &str,
+    items: &[Value],
+) -> ServiceResult<ClassroomsResponse> {
+    let invalid = || ServiceError::new("实时教室数据格式不正确。");
+    let mut empty_slots = [false; crate::config::SLOT_TIMES.len()];
+    let mut has_labels = false;
+    for item in items {
+        let node = item
+            .get("NODENAME")
+            .or_else(|| item.get("nodeName"))
+            .or_else(|| item.get("nodename"));
+        let Some(slot) = node_name_to_slot(&value_string(node)) else {
+            continue;
+        };
+        let labels = item
+            .get("CLASSROOMS")
+            .or_else(|| item.get("classrooms"))
+            .or_else(|| item.get("Classrooms"))
+            .and_then(Value::as_str)
+            .ok_or_else(invalid)?;
+        if labels.trim().is_empty() {
+            empty_slots[slot] = true;
+        } else {
+            has_labels = true;
+        }
+    }
+    let response = classrooms_response_from_items(campus_id, date, fetched_at, items);
+    if response.rooms.is_empty() && (has_labels || empty_slots.contains(&false)) {
+        return Err(invalid());
+    }
+    Ok(response)
 }
 
 async fn fetch_all_classrooms_with_token(
@@ -680,9 +905,9 @@ async fn fetch_all_classrooms_with_token(
     let campuses = campus_items
         .into_iter()
         .map(|(campus_id, items)| {
-            classrooms_response_from_items(campus_id, service_date, &fetched_at, &items)
+            checked_school_campus(campus_id, service_date, &fetched_at, &items)
         })
-        .collect();
+        .collect::<ServiceResult<Vec<_>>>()?;
 
     Ok(ClassroomsCacheResponse {
         cache_version: CLASSROOMS_CACHE_VERSION,
@@ -702,6 +927,154 @@ mod tests {
         bytes.iter().map(|byte| format!("{byte:02x}")).collect()
     }
     use super::*;
+
+    #[test]
+    fn broken_school_rows_fall_back_but_explicit_empty_schedule_succeeds() {
+        let date = today_in_app_tz();
+        let empty: Vec<Value> = (1..=14)
+            .map(|n| serde_json::json!({"NODENAME":n, "CLASSROOMS":""}))
+            .collect();
+        let read = |items: &[Value]| checked_school_campus("01", date, &now_in_app_tz(), items);
+        assert!(read(&empty).unwrap().rooms.is_empty());
+        assert!(read(&empty[..12]).is_err());
+        assert!(read(&[serde_json::json!({"NODENAME":"1"})]).is_err());
+        assert!(read(&[serde_json::json!({"NODENAME":"1","CLASSROOMS":"invalid"})]).is_err());
+    }
+
+    fn public_fixture() -> Value {
+        let mut value: Value =
+            serde_json::from_str(include_str!("../../contracts/v1/fixtures/classrooms.json"))
+                .unwrap();
+        let measured = "2026-08-02T17:00:33.913Z";
+        value["fetched_at"] = measured.into();
+        for campus in value["campuses"].as_array_mut().unwrap() {
+            campus["fetched_at"] = measured.into();
+            campus["observed_slots"] = serde_json::json!((0..14).collect::<Vec<_>>());
+            for room in campus["rooms"].as_array_mut().unwrap() {
+                room.as_object_mut().unwrap().remove("type");
+            }
+        }
+        value
+    }
+
+    #[test]
+    fn public_classrooms_validate_each_campus_and_preserve_observation_time() {
+        let day = NaiveDate::from_ymd_opt(2026, 8, 3).unwrap();
+        let now = "2026-08-03T01:30:00Z".parse().unwrap();
+        let mut payload = public_fixture();
+        payload["campuses"].as_array_mut().unwrap().reverse();
+        let parsed = parse_public_classrooms(payload.clone(), day, now).unwrap();
+        assert_eq!(parsed.fetched_at, "2026-08-03T01:00:33+08:00");
+        assert_eq!(parsed.campuses[0].campus_id, "01");
+        assert!(parsed
+            .campuses
+            .iter()
+            .all(|c| c.fetched_at == parsed.fetched_at
+                && c.rooms.iter().all(|room| room.r#type.is_empty())));
+        for (path, invalid) in [
+            ("/target_date", serde_json::json!("2026-08-02")),
+            ("/fetched_at", serde_json::json!("2026-08-02T15:59:00Z")),
+            ("/fetched_at", serde_json::json!("2026-08-03T15:00:00Z")),
+            ("/provider", serde_json::json!("forecast")),
+            ("/campuses/0/campus_id", serde_json::json!("01")),
+            ("/campuses/1/rooms", serde_json::json!([])),
+            ("/campuses/1/observed_slots", serde_json::json!([0, 1])),
+            ("/campuses/1/observed_slots", serde_json::json!([0, 0, 14])),
+            (
+                "/campuses/1/rooms/0/available_slots",
+                serde_json::json!([14]),
+            ),
+            (
+                "/campuses/1/rooms/0/available_slots",
+                serde_json::json!([1, 1]),
+            ),
+        ] {
+            let mut copy = payload.clone();
+            *copy.pointer_mut(path).unwrap() = invalid;
+            assert!(parse_public_classrooms(copy, day, now).is_err(), "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn classroom_routes_are_exclusive_and_fallback_does_not_receive_the_school_error() {
+        use std::cell::RefCell;
+        let password = temporary_password();
+        for (signed_in, fail_school, fail_public, expected) in [
+            (false, false, false, vec!["public"]),
+            (true, false, false, vec!["school"]),
+            (true, true, false, vec!["school", "public"]),
+            (true, true, true, vec!["school", "public"]),
+        ] {
+            let calls = RefCell::new(Vec::new());
+            let snapshot = || serde_json::from_value(public_fixture()).unwrap();
+            let pair = ("fixture", password.as_str());
+            let routed = route_classrooms(
+                signed_in.then_some(pair),
+                || true,
+                |received| {
+                    assert_eq!(received, pair);
+                    calls.borrow_mut().push("school");
+                    std::future::ready(if fail_school {
+                        Err(ServiceError::new("private login error"))
+                    } else {
+                        Ok(snapshot())
+                    })
+                },
+                || async {
+                    calls.borrow_mut().push("public");
+                    if fail_public {
+                        Err(ServiceError::new("public error"))
+                    } else {
+                        Ok(snapshot())
+                    }
+                },
+            )
+            .await;
+            assert_eq!(*calls.borrow(), expected);
+            if fail_public {
+                assert_eq!(routed.unwrap_err().message, "public error");
+            } else {
+                assert_eq!(
+                    routed.unwrap().1,
+                    if signed_in && !fail_school {
+                        ClassroomOrigin::University
+                    } else {
+                        ClassroomOrigin::PublicSite
+                    }
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn revoked_requests_neither_fall_back_nor_publish_a_late_public_snapshot() {
+        use std::cell::Cell;
+        let active = Cell::new(true);
+        let password = temporary_password();
+        let old = route_classrooms(
+            Some(("fixture", &password)),
+            || active.get(),
+            |_| async {
+                active.set(false);
+                Err(ServiceError::expired())
+            },
+            || async { panic!("must not start fallback for a revoked request") },
+        )
+        .await;
+        assert!(old.is_err());
+        active.set(true);
+        let late = route_classrooms(
+            None,
+            || active.get(),
+            |_| async { panic!("guest must not log in") },
+            || async {
+                active.set(false);
+                Ok(serde_json::from_value(public_fixture()).unwrap())
+            },
+        )
+        .await;
+        assert!(late.is_err());
+    }
 
     #[test]
     fn sjd_http_500_expiry_requires_explicit_401_body_code() {

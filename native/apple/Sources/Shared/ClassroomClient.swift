@@ -80,14 +80,16 @@ enum SJDClassroomParser {
             }
             guard
                 let payload = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                SJDAPIClient.isSuccessful(payload)
+                SJDAPIClient.isSuccessful(payload),
+                let items = payload["data"] as? [[String: Any]],
+                !items.isEmpty
             else {
                 throw ClassroomClientError.service("\(campus.name)校区实时教室数据格式不正确。")
             }
-            return parseCampus(
+            return try parseCampus(
                 campusID: campus.id,
                 campusName: campus.name,
-                items: payload["data"] as? [Any] ?? [],
+                items: items,
                 targetDate: targetDate,
                 fetchedAt: fetchedAt
             )
@@ -108,12 +110,21 @@ enum SJDClassroomParser {
         items: [Any],
         targetDate: String,
         fetchedAt: String
-    ) -> CampusClassrooms {
+    ) throws -> CampusClassrooms {
         var roomMap: [String: RoomAccumulator] = [:]
+        var emptySlots: Set<Int> = []
+        var containsRoomLabels = false
         for case let item as [String: Any] in items {
             let nodeName = firstString(in: item, keys: ["NODENAME", "nodeName", "nodename"])
             guard let slot = nodeNameToSlot(nodeName) else { continue }
-            let classrooms = firstString(in: item, keys: ["CLASSROOMS", "classrooms", "Classrooms"])
+            guard let classrooms = (item["CLASSROOMS"] ?? item["classrooms"] ?? item["Classrooms"]) as? String else {
+                throw ClassroomClientError.service("实时教室数据格式不正确。")
+            }
+            if classrooms.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                emptySlots.insert(slot)
+                continue
+            }
+            containsRoomLabels = true
             for raw in classrooms.split(separator: ",").map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }) where !raw.isEmpty {
                 guard let parsed = parseClassroom(raw) else { continue }
                 let inferred = inferTeachingExperimentSide(
@@ -134,6 +145,9 @@ enum SJDClassroomParser {
                 accumulator.availableSlots.insert(slot)
                 roomMap[key] = accumulator
             }
+        }
+        guard !roomMap.isEmpty || (!containsRoomLabels && emptySlots.count == SlotMetadata.defaults.count) else {
+            throw ClassroomClientError.service("实时教室数据格式不正确。")
         }
         let rooms = roomMap.values.map { item in
             Classroom(
@@ -304,4 +318,81 @@ enum SJDClassroomParser {
         "教学实验综合楼S（综教）", "综教S", "综教S楼", "综教S座", "综教南", "综教南楼",
         "综教-S", "综教-S楼"
     ])
+}
+
+struct PublicClassroomSnapshot: Decodable {
+    private let cacheVersion: Int
+    private let targetDate: String
+    private let fetchedAt: String
+    private let realtime: Bool
+    private let provider: String
+    private let campuses: [Campus]
+
+    private enum CodingKeys: String, CodingKey {
+        case realtime, provider, campuses
+        case cacheVersion = "cache_version", targetDate = "target_date", fetchedAt = "fetched_at"
+    }
+
+    private struct Campus: Decodable {
+        let value: CampusClassrooms
+        let observedSlots: [Int]
+
+        private enum CodingKeys: String, CodingKey { case observedSlots = "observed_slots" }
+
+        init(from decoder: Decoder) throws {
+            value = try CampusClassrooms(from: decoder)
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            observedSlots = try fields.decode([Int].self, forKey: .observedSlots)
+        }
+    }
+
+    func classrooms(for expectedDate: String, now: Date) throws -> ClassroomsCache {
+        let expectedCampuses = ClassroomDefaults.campuses
+        guard cacheVersion == ClassroomDefaults.cacheVersion, targetDate == expectedDate,
+              targetDate == StrictContractDateParser.string(from: now), realtime, provider == "sjd",
+              let observedAt = Self.timestamp(fetchedAt), observedAt <= now.addingTimeInterval(120),
+              StrictContractDateParser.string(from: observedAt) == targetDate,
+              campuses.count == expectedCampuses.count, Set(campuses.map(\.value.campusID)) == Set(expectedCampuses.map(\.id))
+        else { throw URLError(.cannotParseResponse) }
+
+        let timestamp = SJDClassroomClient.timestamp(observedAt)
+        let validSlots = Set(SlotMetadata.defaults.indices)
+        let normalizedCampuses = try campuses.map { campus in
+            let value = campus.value
+            let observedSlots = Set(campus.observedSlots)
+            guard expectedCampuses.contains(where: { $0.id == value.campusID && $0.name == value.campusName }),
+                  value.targetDate == targetDate, value.realtime, value.provider == provider,
+                  Self.timestamp(value.fetchedAt) == observedAt,
+                  !observedSlots.isEmpty, observedSlots.count == campus.observedSlots.count,
+                  validSlots.isSuperset(of: observedSlots),
+                  (1...1_000).contains(value.rooms.count), Set(value.rooms.map(\.id)).count == value.rooms.count,
+                  value.rooms.allSatisfy({ room in
+                      room.source == provider && [room.id, room.name, room.room, room.building].allSatisfy(Self.isRoomText)
+                          && room.type.utf16.count <= 160 && (room.size ?? 0) >= 0
+                          && !room.availableSlots.isEmpty && Set(room.availableSlots).count == room.availableSlots.count
+                          && observedSlots.isSuperset(of: room.availableSlots)
+                  })
+            else { throw URLError(.cannotParseResponse) }
+
+            return CampusClassrooms(campusID: value.campusID, campusName: value.campusName,
+                targetDate: value.targetDate, fetchedAt: timestamp, realtime: value.realtime,
+                provider: value.provider, rooms: value.rooms)
+        }
+        return ClassroomsCache(cacheVersion: cacheVersion, targetDate: targetDate, fetchedAt: timestamp,
+            realtime: realtime, provider: provider, campuses: normalizedCampuses)
+    }
+
+    private static func timestamp(_ text: String) -> Date? {
+        let pattern = #"^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]{1,9})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])\z"#
+        guard text.range(of: pattern, options: .regularExpression) != nil,
+              StrictContractDateParser.date(from: String(text.prefix(10))) != nil
+        else { return nil }
+        return (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text))
+            ?? (try? Date.ISO8601FormatStyle(includingFractionalSeconds: false).parse(text))
+    }
+
+    private static func isRoomText(_ text: String) -> Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.utf16.count <= 160
+            && text.rangeOfCharacter(from: .controlCharacters) == nil
+    }
 }

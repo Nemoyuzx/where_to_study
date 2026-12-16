@@ -43,7 +43,7 @@ internal object NativeUiTextCatalog {
         "同意并继续" to R.string.privacy_consent_accept,
         "拒绝并退出" to R.string.privacy_consent_decline,
         "无法保存同意状态，暂不能进入应用。" to R.string.privacy_consent_save_failed,
-        "欢迎使用 Where To Study。请在继续前阅读并理解隐私政策。应用会在你保存账号或请求课表、空教室、作业时，通过 HTTPS 向北京邮电大学相关服务提交必要信息；保存有效账号后，还可能按已启用的设置自动刷新课表与当天空教室。课表、账号与偏好保存在本机。点击“同意并继续”表示你已阅读并同意隐私政策；拒绝后将退出应用且无法使用主功能。" to R.string.privacy_consent_summary,
+        "请在继续前阅读隐私政策。应用会处理你主动提供的账号信息，并可按设置刷新个人课表、当天空教室与公开数据。当天空教室可匿名查询，发往 where-to-study.cn 的请求不含账号或密码。课表、账号与偏好保存在本机。点击“同意并继续”表示已阅读并同意隐私政策。拒绝将退出应用，无法使用主功能。" to R.string.privacy_consent_summary,
         "隐私政策与个人信息保护" to R.string.privacy_consent_title,
         "无法打开完整隐私政策，请稍后重试。" to R.string.privacy_policy_open_failed,
         "Assignment · 作业" to R.string.qmplus_assignment,
@@ -788,7 +788,6 @@ internal object NativeUiTextCatalog {
         "QMplus 使用独立的官方网页登录，与北邮教务账号无关。" to R.string.ui_generated_48813f3525f784,
         "当前执行" to R.string.ui_generated_48d47851f1be4b,
         "查看空教室" to R.string.ui_generated_491d1ee2b32602,
-        "可以。在“设置 → 关于本应用”点击“浏览内置示例数据”，无需学号或密码即可查看示例课表与空教室。示例模式不会连接教务服务，也不会读写真实用户数据。" to R.string.ui_generated_497c0865407161,
         "暂无数据" to R.string.ui_generated_497c85690c4cc0,
         "示例课程（非真实课程）" to R.string.ui_generated_49ab7e556fc5de,
         "正在更新重要事件…" to R.string.ui_generated_4a1d67618c21f1,
@@ -960,7 +959,6 @@ internal object NativeUiTextCatalog {
         "本地空教室读取失败：" to R.string.ui_generated_7bcfb67b945ddf,
         "座位" to R.string.ui_generated_7bd9d53b62f054,
         "重新加载" to R.string.ui_generated_7bdd5ce1e298a9,
-        "首次使用前，请先阅读并同意《隐私政策》。应用会处理您主动提供的账号信息；保存有效账号后，还可能按已启用的设置自动刷新课表、空教室与公开数据。具体内容以完整政策为准。" to R.string.ui_generated_7bf7855df0efe1,
         " 起" to R.string.ui_generated_7c6024e432c5a2,
         "QMplus 同步完成" to R.string.ui_generated_7c6660eda2ccf0,
         "黄历获取失败。" to R.string.ui_generated_7c89d82a741c35,
@@ -1488,6 +1486,7 @@ internal object NativeUiTextCatalog {
         "macOS 可在系统设置中选择可用网络或个人热点。本应用不提供强制蜂窝网络或双通道开关。" to R.string.ui_generated_c51e74da2b9b1b,
         "QMplus 自动填写已停止，请在官方网页手动完成登录或验证。" to R.string.ui_generated_a8cb7a7cb858cf,
         "QMplus 自动填写组件不可用，请手动登录。" to R.string.ui_generated_8ff421866994b1,
+        "当天空教室无需教务账号。在“设置 → 关于本应用”可浏览内置示例课表与空教室。示例模式不访问教务服务，也不读写真实用户数据。" to R.string.ui_generated_e93c67b4f0c533,
         "已提交 QMplus 官方登录步骤，正在等待页面确认…" to R.string.ui_generated_3cf67584b60ed9,
         "支持蜂窝网络的 iPhone／iPad 可在系统设置管理“连接助理”（较旧系统为“Wi-Fi 助理”）。Wi-Fi 较弱时是否使用蜂窝数据由系统、机型及网络条件决定。" to R.string.ui_generated_d222d33eaa6802,
         "无法读取钥匙串，教务和教学云同步已暂停。请在设置中重新授权。" to R.string.ui_generated_f0b7ff331ab192,
@@ -1498,6 +1497,7 @@ internal object NativeUiTextCatalog {
         "正在打开 QMplus 官方 SSO 登录…" to R.string.ui_generated_1a61edb546454e,
         "系统网络辅助" to R.string.ui_generated_a16987f886401d,
         "重新授权" to R.string.ui_generated_6a84698a4758f2,
+        "首次使用前，请先阅读并同意《隐私政策》。应用会处理您主动提供的账号信息，可按设置自动刷新个人课表、当天空教室与公开数据。具体内容以完整政策为准。" to R.string.ui_generated_2d3db33f2f2a98,
         "仅在已核验的官方登录页自动选择精确匹配的已保存账号，并填写账号和密码，各步骤最多一次。未匹配的账号选择、MFA、验证码、保持登录、风险及协议确认仍须本人操作。" to R.string.ui_generated_cf1c3b50baf4c5,
         "关闭“启用 QMplus”只暂停连接和同步，保留登录资料、会话及课程缓存。关闭自动填写、删除登录资料或退出并清除数据，请使用对应操作。" to R.string.ui_generated_fd4480c6c08ea3,
         "QMplus 网页会话需要清理，请重新启动应用。" to R.string.ui_generated_b5e960a8c37808,
@@ -1544,6 +1544,7 @@ internal object NativeUiTextCatalog {
         "已暂停" to R.string.ui_generated_eb0c326b60ae89,
         "统一调度教学云与 QMplus。开启后台刷新后，教学云优先复用有效会话，过期时可静默重登；遇到密码错误、验证码或 MFA 会自动暂停。" to R.string.ui_generated_0d0405a120873b,
         "统一调度教学云与 QMplus。后台刷新由 iOS 系统按电量与使用习惯安排，教学云会话过期时可静默重登；返回前台时会补刷 QMplus。" to R.string.ui_generated_261723696d0b69,
+        "空教室暂时无法获取，请稍后重试。" to R.string.ui_generated_c52c1943744f0a,
     )
     fun resolve(context: Context, source: String): String? = resources[source]?.let(context::getString)
 }

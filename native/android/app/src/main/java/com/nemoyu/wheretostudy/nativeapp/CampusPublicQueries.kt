@@ -5,6 +5,7 @@ import android.os.Looper
 import android.os.SystemClock
 import java.io.ByteArrayOutputStream
 import java.io.InterruptedIOException
+import java.net.CookieHandler
 import java.net.URLEncoder
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -157,6 +158,15 @@ internal class CampusPublicQueries(
 ) {
     fun services(): CampusServiceSnapshot = CampusServiceSnapshot.parse(get(SERVICES_URL))
 
+    fun currentClassrooms(day: String, now: () -> Date = ::Date): ClassroomsCache {
+        return try {
+            PublicClassrooms.parse(get(PublicClassrooms.URL), day, now())
+        } catch (error: Exception) {
+            if (Thread.currentThread().isInterrupted) throw error
+            throw ClassroomClientException("当天空教室获取失败", retryable = true)
+        }
+    }
+
     fun forecast(request: ClassroomForecastRequest): ClassroomForecast = ClassroomForecast.parse(get(request.url), request)
 
     companion object {
@@ -166,8 +176,11 @@ internal class CampusPublicQueries(
 }
 
 private fun getCampusPublicJson(url: String): JSONObject {
+    // These public requests must never inherit an application-wide cookie jar.
+    check(CookieHandler.getDefault() == null)
     val started = System.nanoTime()
     val connection = URL(url).openConnection() as HttpsURLConnection
+    connection.requestMethod = "GET"
     connection.connectTimeout = 8_000
     connection.readTimeout = 8_000
     connection.instanceFollowRedirects = false

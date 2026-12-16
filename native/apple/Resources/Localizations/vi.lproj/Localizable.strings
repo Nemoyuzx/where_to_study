@@ -158,7 +158,6 @@
 "另有 %d 门课程" = "Thêm %d môn học";
 "只在已确认的微软官方登录页填写并提交一次账号和密码。MFA、验证码、账号选择、保持登录与风险确认仍须本人操作。未识别页面不会自动填写。" = "Chỉ trên trang đăng nhập Microsoft chính thức đã nhận diện, ứng dụng điền và gửi mỗi bước tài khoản hoặc mật khẩu một lần. MFA, CAPTCHA, chọn tài khoản, duy trì đăng nhập và xác nhận rủi ro vẫn do bạn tự thực hiện. Trang không nhận diện sẽ không được tự điền.";
 "只看空闲" = "Chỉ phòng trống";
-"可以。在“设置 → 关于本应用”点击“浏览内置示例数据”，无需学号或密码即可查看示例课表与空教室。示例模式不会连接教务服务，也不会读写真实用户数据。" = "Có. Trong Cài đặt → Giới thiệu ứng dụng, chọn Xem dữ liệu mẫu để xem thời khóa biểu và phòng học trống mẫu mà không cần mã sinh viên hay mật khẩu. Chế độ mẫu không kết nối dịch vụ học vụ và không đọc/ghi dữ liệu thật của người dùng.";
 "可尝试清空搜索词或切换分类。" = "Hãy thử xóa từ khóa tìm kiếm hoặc đổi danh mục.";
 "可能占用" = "Có thể đang dùng";
 "可能空闲" = "Có thể trống";
@@ -290,6 +289,8 @@
 "当天没有已收录的活动截止事项" = "Ngày này không có hạn chót sự kiện đã ghi nhận";
 "当天没有课程作业截止事项" = "Ngày này không có hạn nộp bài tập";
 "当天空教室已更新" = "Phòng học trống hôm nay đã được cập nhật";
+"当天空教室无需教务账号。在“设置 → 关于本应用”可浏览内置示例课表与空教室。示例模式不访问教务服务，也不读写真实用户数据。" = "Bạn có thể xem phòng học trống hôm nay mà không cần tài khoản đào tạo. Trong Cài đặt → Giới thiệu ứng dụng, bạn có thể xem thời khóa biểu và phòng học trống mẫu có sẵn. Chế độ dùng thử không kết nối với dịch vụ đào tạo và không đọc hay ghi dữ liệu người dùng thật.";
+"当天空教室获取失败" = "Không tải được phòng học trống hôm nay";
 "当天课程" = "Lớp hôm nay";
 "当日日程" = "Lịch hôm nay";
 "待交 %d" = "Chưa nộp %d";
@@ -758,7 +759,7 @@
 "颜色越深表示当天课程越多" = "Ô càng đậm màu thì càng có nhiều lớp";
 "食堂" = "Nhà ăn";
 "食堂原表" = "Lịch gốc của nhà ăn";
-"首次使用前，请先阅读并同意《隐私政策》。应用会处理您主动提供的账号信息；保存有效账号后，还可能按已启用的设置自动刷新课表、空教室与公开数据。具体内容以完整政策为准。" = "Trước khi dùng lần đầu, hãy đọc và đồng ý với Chính sách quyền riêng tư. Ứng dụng xử lý thông tin tài khoản bạn tự cung cấp; sau khi lưu thông tin đăng nhập hợp lệ, các cài đặt đã bật còn có thể tự làm mới thời khóa biểu, phòng học trống và dữ liệu công khai. Xem toàn bộ chính sách để biết chi tiết.";
+"首次使用前，请先阅读并同意《隐私政策》。应用会处理您主动提供的账号信息，可按设置自动刷新个人课表、当天空教室与公开数据。具体内容以完整政策为准。" = "Vui lòng đọc và đồng ý với Chính sách quyền riêng tư trước khi sử dụng lần đầu. Ứng dụng xử lý thông tin tài khoản bạn tự nguyện cung cấp và có thể tự động cập nhật thời khóa biểu cá nhân, thông tin phòng học trống hôm nay và dữ liệu công khai theo cài đặt của bạn. Xem chính sách đầy đủ để biết chi tiết.";
 "首次成绩" = "Điểm lần đầu";
 "鸢尾紫" = "Tím diên vĩ";
 "黄历与宜忌" = "Lịch vạn niên và việc nên/tránh";

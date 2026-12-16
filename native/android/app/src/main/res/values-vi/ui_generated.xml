@@ -278,7 +278,6 @@
     <string name="ui_generated_48813f3525f784">"QMplus sử dụng trang đăng nhập chính thức riêng, độc lập với tài khoản học vụ BUPT."</string>
     <string name="ui_generated_48d47851f1be4b">"Đang áp dụng"</string>
     <string name="ui_generated_491d1ee2b32602">"Xem phòng học trống"</string>
-    <string name="ui_generated_497c0865407161">"Có. Trong Cài đặt → Giới thiệu ứng dụng, chọn Xem dữ liệu mẫu để xem thời khóa biểu và phòng học trống mẫu mà không cần mã sinh viên hay mật khẩu. Chế độ mẫu không kết nối dịch vụ học vụ và không đọc/ghi dữ liệu thật của người dùng."</string>
     <string name="ui_generated_497c85690c4cc0">"Chưa có dữ liệu"</string>
     <string name="ui_generated_49ab7e556fc5de">"Môn học mẫu (không phải môn thật)"</string>
     <string name="ui_generated_4a1d67618c21f1">"Đang cập nhật sự kiện quan trọng…"</string>
@@ -450,7 +449,6 @@
     <string name="ui_generated_7bcfb67b945ddf">"Không đọc được bộ nhớ đệm phòng học trống trên máy: "</string>
     <string name="ui_generated_7bd9d53b62f054">"Chỗ ngồi"</string>
     <string name="ui_generated_7bdd5ce1e298a9">"Tải lại"</string>
-    <string name="ui_generated_7bf7855df0efe1">"Trước khi dùng lần đầu, hãy đọc và đồng ý với Chính sách quyền riêng tư. Ứng dụng xử lý thông tin tài khoản bạn tự cung cấp; sau khi lưu thông tin đăng nhập hợp lệ, các cài đặt đã bật còn có thể tự làm mới thời khóa biểu, phòng học trống và dữ liệu công khai. Xem toàn bộ chính sách để biết chi tiết."</string>
     <string name="ui_generated_7c6024e432c5a2">" trở đi"</string>
     <string name="ui_generated_7c6660eda2ccf0">"Đồng bộ QMplus hoàn tất"</string>
     <string name="ui_generated_7c89d82a741c35">"Không tải được lịch vạn niên."</string>
@@ -974,6 +972,7 @@
     <string name="ui_generated_c51e74da2b9b1b">"Trên macOS, hãy chọn mạng khả dụng hoặc Điểm truy cập cá nhân trong Cài đặt hệ thống. Ứng dụng này không có công tắc buộc dùng dữ liệu di động hoặc dùng đồng thời hai mạng."</string>
     <string name="ui_generated_a8cb7a7cb858cf">"Đã dừng tự điền QMplus. Hãy tự hoàn tất đăng nhập hoặc xác minh trên trang chính thức."</string>
     <string name="ui_generated_8ff421866994b1">"Thành phần tự điền QMplus không khả dụng. Hãy đăng nhập thủ công."</string>
+    <string name="ui_generated_e93c67b4f0c533">"Bạn có thể xem phòng học trống hôm nay mà không cần tài khoản đào tạo. Trong Cài đặt → Giới thiệu ứng dụng, bạn có thể xem thời khóa biểu và phòng học trống mẫu có sẵn. Chế độ dùng thử không kết nối với dịch vụ đào tạo và không đọc hay ghi dữ liệu người dùng thật."</string>
     <string name="ui_generated_3cf67584b60ed9">"Đã gửi bước đăng nhập chính thức của QMplus. Đang chờ trang xác nhận…"</string>
     <string name="ui_generated_d222d33eaa6802">"Trên iPhone hoặc iPad hỗ trợ di động, hãy quản lý Connectivity Assist (Wi-Fi Assist trên hệ thống cũ) trong Cài đặt hệ thống. Việc dùng dữ liệu di động khi Wi-Fi yếu phụ thuộc vào hệ thống, thiết bị và điều kiện mạng."</string>
     <string name="ui_generated_f0b7ff331ab192">"Không đọc được dữ liệu từ Keychain. Đồng bộ với hệ thống học vụ và nền tảng học tập đã tạm dừng. Hãy cấp lại quyền truy cập trong Cài đặt."</string>
@@ -984,6 +983,7 @@
     <string name="ui_generated_1a61edb546454e">"Đang mở trang đăng nhập SSO chính thức của QMplus…"</string>
     <string name="ui_generated_a16987f886401d">"Hỗ trợ mạng của hệ thống"</string>
     <string name="ui_generated_6a84698a4758f2">"Cấp lại quyền"</string>
+    <string name="ui_generated_2d3db33f2f2a98">"Vui lòng đọc và đồng ý với Chính sách quyền riêng tư trước khi sử dụng lần đầu. Ứng dụng xử lý thông tin tài khoản bạn tự nguyện cung cấp và có thể tự động cập nhật thời khóa biểu cá nhân, thông tin phòng học trống hôm nay và dữ liệu công khai theo cài đặt của bạn. Xem chính sách đầy đủ để biết chi tiết."</string>
     <string name="ui_generated_cf1c3b50baf4c5">"Chỉ trên trang đăng nhập chính thức đã được xác minh, ứng dụng mới tự chọn tài khoản khớp chính xác với tài khoản đã lưu và điền tên đăng nhập cùng mật khẩu, mỗi bước tối đa một lần. Việc chọn tài khoản không khớp, MFA, CAPTCHA, duy trì đăng nhập và xác nhận rủi ro hoặc điều khoản vẫn do bạn thực hiện."</string>
     <string name="ui_generated_fd4480c6c08ea3">"Tắt “Bật QMplus” chỉ tạm dừng kết nối và đồng bộ; thông tin đăng nhập đã lưu, phiên và bộ nhớ đệm khóa học vẫn được giữ lại. Hãy dùng các thao tác riêng để tắt tự điền, xóa thông tin đăng nhập hoặc ngắt kết nối và xóa dữ liệu."</string>
     <string name="ui_generated_b5e960a8c37808">"Cần xóa phiên web QMplus. Vui lòng khởi động lại ứng dụng."</string>
@@ -1030,4 +1030,5 @@
     <string name="ui_generated_eb0c326b60ae89">"Đã tạm dừng"</string>
     <string name="ui_generated_0d0405a120873b">"Điều phối Teaching Cloud và QMplus. Khi bật làm mới nền, Teaching Cloud ưu tiên dùng lại phiên hợp lệ và tự đăng nhập lại âm thầm khi hết hạn, tự tạm dừng nếu sai mật khẩu, gặp CAPTCHA hoặc MFA."</string>
     <string name="ui_generated_261723696d0b69">"Điều phối Teaching Cloud và QMplus. iOS tự lên lịch làm mới nền; Teaching Cloud có thể đăng nhập lại âm thầm khi hết hạn và QMplus sẽ đồng bộ bổ sung khi quay lại ứng dụng."</string>
+    <string name="ui_generated_c52c1943744f0a">"Tạm thời không thể lấy thông tin phòng học trống. Vui lòng thử lại sau ít phút."</string>
 </resources>

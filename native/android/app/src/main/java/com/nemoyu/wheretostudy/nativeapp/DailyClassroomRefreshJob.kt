@@ -216,6 +216,7 @@ class DailyClassroomRefreshJobService : JobService() {
             applicationContext,
             SecureCredentialStore(applicationContext),
             loadCachedData = false,
+            requiresSavedCredentials = true,
         )
         activeParameters = params
         repository = activeRepository

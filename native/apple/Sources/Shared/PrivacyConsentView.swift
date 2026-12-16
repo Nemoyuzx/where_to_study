@@ -77,7 +77,7 @@ struct PrivacyConsentGate: View {
                     Text(LocalizedStringKey(
                         state.hasDeclined
                             ? "您可以重新阅读隐私政策，并在同意后继续使用。"
-                            : "首次使用前，请先阅读并同意《隐私政策》。应用会处理您主动提供的账号信息；保存有效账号后，还可能按已启用的设置自动刷新课表、空教室与公开数据。具体内容以完整政策为准。"
+                            : "首次使用前，请先阅读并同意《隐私政策》。应用会处理您主动提供的账号信息，可按设置自动刷新个人课表、当天空教室与公开数据。具体内容以完整政策为准。"
                     ))
                     .font(.body)
                     .foregroundStyle(theme.secondaryText)

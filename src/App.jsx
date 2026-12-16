@@ -96,7 +96,6 @@ import {
   favoriteDeadlineKey,
   indexFavoriteDeadlinesByDate,
   expandedMonthGridMetrics,
-  getCampusClassrooms,
   getWeekState,
   hasCalendarItemType,
   isValidAccountScope,
@@ -107,7 +106,6 @@ import {
   suggestTermForDate,
   termMatchesCurrentPeriod,
   msUntilNextShanghaiMidnight,
-  normalizeClassroomsCache,
   normalizeError,
   normalizeFavoriteDeadlines,
   nonHourlyCourseBoundaryMinutes,
@@ -129,7 +127,7 @@ import {
   yearCourseOpacity,
 } from './planner-domain.js'
 import QueryHub from './QueryHub.jsx'
-import {ClassroomResults, ClassroomWeekdays, useRoomForecast} from './CampusQueries.jsx'
+import {ClassroomResults, ClassroomWeekdays, useRoomForecast, useTodayClassrooms} from './CampusQueries.jsx'
 import {classroomDays, forecastMatch, pastClassroomSlots} from './campus-domain.js'
 import CourseHub, { CalendarAssignmentCourseDetail } from './CourseHub.jsx'
 import ColorThemeSettings, { useColorTheme } from './ColorThemeSettings.jsx'
@@ -448,8 +446,6 @@ const EN_TEXT = Object.freeze({
   '云课堂作业截止': 'UCloud assignment deadlines',
   '竞赛与活动截止': 'Competition and event deadlines',
   '请先在设置中保存教务账号和密码。': 'Save your academic-system account and password in Settings first.',
-  '自动获取当天空教室失败。': 'Automatic loading of today’s empty classrooms failed.',
-  '空教室更新的账号作用域无效，已拒绝显示。': 'The empty-classroom result used an invalid account scope and was rejected.',
   '窗口已隐藏，应用仍在系统托盘运行。': 'The window is hidden; the app is still running in the system tray.',
 })
 
@@ -505,7 +501,7 @@ const PRIVACY_SECTIONS = [
   },
   {
     title: '账户与教务请求 / Account and academic requests',
-    body: '学号和密码保存在操作系统的受保护凭据存储中。保存有效凭据且开启自动学期检测后，启动时会自动刷新一次个人课表，用于校验学期号和第一周周一。你主动请求课表、当天教务空教室或作业时也会按对应用途通过 HTTPS 使用凭据。课表和当天教务空教室请求发送到 jwglweixin.bupt.edu.cn。平台允许时还可能自动刷新当天空教室。维护者无法读取凭据，设置接口也不会返回密码。\n\nCredentials stay in protected OS storage. With valid saved credentials and automatic term detection enabled, the app refreshes the personal schedule once at launch to verify the term identifier and first Monday. Credentials are also used over HTTPS for schedules, today’s academic classroom availability, or assignments you request. Schedule and current-day academic classroom requests go to jwglweixin.bupt.edu.cn. Supported platforms may refresh today’s classrooms automatically. The maintainer cannot read credentials, and settings APIs never return a password.',
+    body: '学号和密码保存在操作系统的受保护凭据存储中。保存有效凭据且开启自动学期检测后，启动时会自动刷新一次个人课表，用于校验学期号和第一周周一。你主动获取课表或作业时，应用会按对应用途通过 HTTPS 使用凭据。课表请求发送到 jwglweixin.bupt.edu.cn；已保存教务凭据时，当天空教室也优先查询该教务接口。平台允许时还可能自动刷新当天空教室。维护者无法读取凭据，设置接口也不会返回密码。\n\nCredentials stay in protected OS storage. With valid saved credentials and automatic term detection enabled, the app refreshes the personal schedule once at launch to verify the term identifier and first Monday. The app uses credentials over HTTPS for schedules or assignments you request. Schedule requests go to jwglweixin.bupt.edu.cn, which is also the first source for today’s classroom availability when academic credentials are saved. Supported platforms may refresh today’s classrooms automatically. The maintainer cannot read credentials, and settings APIs never return a password.',
   },
   {
     title: '本地数据 / Local data',
@@ -517,7 +513,7 @@ const PRIVACY_SECTIONS = [
   },
   {
     title: '校园公开查询 / Public campus queries',
-    body: '服务时间和空教室预测来自 where-to-study.cn。预测请求只包含校区和日期，个人课表仅在本机筛选，不随请求发送账号、密码或课表。营业状态与历史预测仅供参考。\n\nService hours and classroom forecasts come from where-to-study.cn. The forecast request contains only campus and date. Timetable filtering runs on this device. No account, password or personal schedule is sent with these requests. Opening status and historical estimates are for reference only.',
+    body: '未保存教务凭据，或当天教务空教室查询失败时，应用从 where-to-study.cn/api/classrooms 获取当天数据。服务时间和空教室预测也来自该网站。预测请求只包含校区和日期。公开请求不发送账号、密码或课表，个人课表仅在本机筛选。营业状态与历史预测仅供参考。\n\nWhen academic credentials are unavailable or the academic classroom request fails, the app retrieves today’s availability from where-to-study.cn/api/classrooms. Service hours and classroom forecasts also come from this website. Forecast requests contain only campus and date. Public requests send no account, password or schedule. Timetable filtering runs on this device. Opening status and historical estimates are for reference only.',
   },
   {
     title: '天气、黄历与公开活动 / Weather, almanac, and public events',
@@ -660,7 +656,7 @@ function browserPreviewSchedule(termId = '2026-2027-1', termStartDate = '2026-08
   }
 }
 
-function browserPreviewClassrooms(targetDate = localDateString()) {
+function browserPreviewClassrooms(targetDate = shanghaiDateString()) {
   const rooms = [
     ['教1-101', '教1', '101', 80, [0, 1, 2, 3, 4, 5, 6, 7]],
     ['教1-203', '教1', '203', 60, [0, 1, 4, 5, 8, 9, 10, 11]],
@@ -808,7 +804,7 @@ function browserPreviewCommand(name, payload = {}) {
     }
   }
   if (name === 'fetch_classrooms') {
-    return browserPreviewClassrooms(payload.target_date || localDateString())
+    return browserPreviewClassrooms(payload.target_date)
   }
   if (name === 'fetch_schedule') {
     const automaticTerm = payload.automatic_term_detection_enabled !== false
@@ -1653,8 +1649,6 @@ function App() {
   const [courseEditError, setCourseEditError] = useState('')
   const courseEditRevisionRef = useRef(0)
   const courseEditBusyRef = useRef(false)
-  const [classroomsCache, setClassroomsCache] = useState(null)
-  const [classroomsCacheLoaded, setClassroomsCacheLoaded] = useState(false)
   const [todaySlots, setTodaySlots] = useState([])
   const [skipPast, setSkipPast] = useState(false)
   const [roomDateChoice, setRoomDateChoice] = useState('')
@@ -1701,7 +1695,6 @@ function App() {
   const [assignmentsLoadingDate, setAssignmentsLoadingDate] = useState('')
   const [assignmentsErrorByDate, setAssignmentsErrorByDate] = useState({})
   const [calendarSupplementRevision, setCalendarSupplementRevision] = useState(0)
-  const autoFetchedClassroomsDate = useRef('')
   const autoFetchedScheduleKey = useRef('')
   const calendarPopoverRef = useRef(null)
   const calendarGestureRef = useRef(null)
@@ -1754,7 +1747,8 @@ function App() {
   const isForecast = roomDate !== todayDate
   const selectedBuildings = isForecast ? forecastBuildings : todayBuildings
   const setSelectedBuildings = isForecast ? setForecastBuildings : setTodayBuildings
-  const usePersonalSchedule = isForecast ? forecastPersonalSchedule : todayPersonalSchedule
+  const canUsePersonalSchedule = Boolean(schedule && (!hasTauriRuntime() || settings.hasSavedPassword))
+  const usePersonalSchedule = canUsePersonalSchedule && (isForecast ? forecastPersonalSchedule : todayPersonalSchedule)
   const setUsePersonalSchedule = isForecast ? setForecastPersonalSchedule : setTodayPersonalSchedule
   function clearBuildingSelections() {
     setTodayBuildings([])
@@ -1762,6 +1756,13 @@ function App() {
   }
   const queryCampus = metadata.campuses?.find(campus => campus.id === queryCampusId)?.name
   const forecast = useRoomForecast(command, activePage === 'planner' ? queryCampus : null, roomDate, todayDate)
+  const todayAvailability = useTodayClassrooms(command, {
+    campusId: queryCampusId,
+    today: todayDate,
+    enabled: settingsLoaded && !settingsSaving && !loadingTasks.includes('clear-local-data'),
+    listen: hasTauriRuntime() ? listen : null,
+  })
+  const classrooms = todayAvailability.classrooms
   useEffect(() => {
     if (forecast.report?.is_holiday) setForecastHolidays(dates => [...dates.filter(day => day>=todayDate && day!==roomDate),roomDate])
     if (roomDateChoice && (!isForecast || forecast.report?.is_holiday)) setRoomDateChoice('')
@@ -2239,48 +2240,6 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (!hasTauriRuntime()) return undefined
-
-    let unlistenFetched = null
-    let unlistenError = null
-
-    listen('classrooms:auto-fetched', (event) => {
-      const accountScope = event.payload?.account_scope
-      if (!isValidAccountScope(accountScope)) {
-        setClassroomsCache(null)
-        setError('空教室更新的账号作用域无效，已拒绝显示。')
-        return
-      }
-      const accountDataRevision = localDataClearRevision.current
-      command('load_saved_classrooms_for_scope', { account_scope: accountScope })
-        .then((data) => {
-          if (accountDataRevision !== localDataClearRevision.current) return
-          const nextCache = normalizeClassroomsCache(data)
-          if (nextCache) setClassroomsCache(nextCache)
-        })
-        .catch(() => {
-          if (accountDataRevision === localDataClearRevision.current) {
-            setClassroomsCache(null)
-          }
-        })
-    }).then((dispose) => {
-      unlistenFetched = dispose
-    })
-
-    listen('classrooms:auto-fetch-error', (event) => {
-      const message = typeof event.payload === 'string' ? event.payload : '自动获取当天空教室失败。'
-      setError(message)
-    }).then((dispose) => {
-      unlistenError = dispose
-    })
-
-    return () => {
-      if (unlistenFetched) unlistenFetched()
-      if (unlistenError) unlistenError()
-    }
-  }, [])
-
-  useEffect(() => {
     const timer = window.setTimeout(
       () => setNow(new Date()),
       msUntilNextShanghaiMidnight(),
@@ -2550,12 +2509,8 @@ function App() {
     return allDayEntriesByDate.get(dateString)
   }
   const plannerWeekState = useMemo(
-    () => scheduleLookup.stateFor(roomDate),
-    [scheduleLookup, roomDate],
-  )
-  const classrooms = useMemo(
-    () => classroomsCache?.target_date === todayDate ? getCampusClassrooms(classroomsCache, queryCampusId) : null,
-    [classroomsCache, queryCampusId, todayDate],
+    () => canUsePersonalSchedule ? scheduleLookup.stateFor(roomDate) : getWeekState([], settings.termStartDate, roomDate),
+    [canUsePersonalSchedule, scheduleLookup, settings.termStartDate, roomDate],
   )
   const calendarWeekState = useMemo(
     () => scheduleLookup.stateFor(calendarDate),
@@ -2669,32 +2624,6 @@ function App() {
   }, [calendarDate, calendarView, now, todayDate, visibleCalendarDays, timelineHours])
 
   useEffect(() => {
-    let cancelled = false
-    const accountDataRevision = localDataClearRevision.current
-
-    command('load_saved_classrooms')
-      .then((data) => {
-        if (cancelled || accountDataRevision !== localDataClearRevision.current) return
-        const nextCache = normalizeClassroomsCache(data)
-        if (nextCache && nextCache.target_date === todayDate) {
-          setClassroomsCache(nextCache)
-        }
-      })
-      .catch((loadError) => {
-        if (!cancelled && accountDataRevision === localDataClearRevision.current) {
-          setError(loadError.message)
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setClassroomsCacheLoaded(true)
-      })
-
-    return () => {
-      cancelled = true
-    }
-  }, [todayDate])
-
-  useEffect(() => {
     if (settingsSaving
       || !settingsLoaded
       || !settings.account.trim()
@@ -2722,23 +2651,6 @@ function App() {
     settingsSaving,
     todayDate,
   ])
-
-  useEffect(() => {
-    if (settingsSaving || !settingsLoaded || !classroomsCacheLoaded || autoFetchedClassroomsDate.current === todayDate) {
-      return
-    }
-    if (classroomsCache?.target_date === todayDate) {
-      autoFetchedClassroomsDate.current = todayDate
-      return
-    }
-    if (!settings.account.trim() || !settings.hasSavedPassword) return
-
-    autoFetchedClassroomsDate.current = todayDate
-    void loadClassrooms().then((succeeded) => {
-      // Allow a later retry when the fetch fails.
-      if (!succeeded) autoFetchedClassroomsDate.current = ''
-    })
-  }, [classroomsCache, classroomsCacheLoaded, settings.account, settings.hasSavedPassword, settingsLoaded, settingsSaving, todayDate])
 
   function updateSetting(field, value) {
     if(field==='uiLanguage'){languageTransition.request(value);return}
@@ -2842,6 +2754,8 @@ function App() {
       if (accountChanged) {
         localDataClearRevision.current += 1
         clearAccountScopedViewState()
+      } else if (settings.password || savedCredential.hasSavedPassword !== previousSavedCredential.hasSavedPassword) {
+        todayAvailability.reset()
       }
       if (credentialsMayChange || accountChanged) {
         resetAssignmentCredentialCache()
@@ -3626,25 +3540,6 @@ function App() {
     return succeeded
   }
 
-  async function loadClassrooms() {
-    if (settingsSaving) return false
-    let succeeded = false
-    await runTask('classrooms', async () => {
-      const accountDataRevision = localDataClearRevision.current
-      const data = await command('fetch_classrooms', requestBody(settings, {
-        campus_id: queryCampusId,
-        target_date: todayDate,
-      }))
-      if (accountDataRevision !== localDataClearRevision.current) return
-      const nextCache = normalizeClassroomsCache(data)
-      if (nextCache) {
-        setClassroomsCache(nextCache)
-        succeeded = true
-      }
-    })
-    return succeeded
-  }
-
   async function loadWeather(campusId = queryCampusId) {
     const revision = weatherRevisionRef.current + 1
     weatherRevisionRef.current = revision
@@ -4037,7 +3932,7 @@ function App() {
     requestedCalendarSupplementRanges.current.clear()
     setCalendarSupplementRevision((current) => current + 1)
     setSchedule(null)
-    setClassroomsCache(null)
+    todayAvailability.reset()
     setAssignmentsByDate({})
     setCalendarAssignmentDetail(null)
     setCalendarDeadlineGroup(null)
@@ -4051,7 +3946,6 @@ function App() {
     setTodayPersonalSchedule(true)
     setForecastPersonalSchedule(true)
     setCalendarImportedPath('')
-    autoFetchedClassroomsDate.current = ''
   }
 
   function resetAssignmentCredentialCache() {
@@ -4295,11 +4189,12 @@ function App() {
               <button
                 type="button"
                 className="planner-refresh-button"
-                onClick={isForecast ? forecast.retry : loadClassrooms}
-                disabled={isForecast ? forecast.loading : settingsSaving || !!loading}
+                onClick={isForecast ? forecast.retry : todayAvailability.retry}
+                disabled={isForecast ? forecast.loading : !settingsLoaded || settingsSaving
+                  || todayAvailability.loading || loadingTasks.includes('clear-local-data')}
               >
-                {(isForecast ? forecast.loading : loading === 'classrooms') ? <Loader2 className="spin" size={17} /> : <RefreshCw size={17} />}
-                {isForecast ? t('刷新') : loading === 'classrooms' ? t('正在获取当天空教室…') : t('获取空教室信息')}
+                {(isForecast ? forecast.loading : todayAvailability.loading) ? <Loader2 className="spin" size={17} /> : <RefreshCw size={17} />}
+                {isForecast ? t('刷新') : todayAvailability.loading ? t('正在获取当天空教室…') : t('获取空教室信息')}
               </button>
             </section>
 
@@ -4320,7 +4215,7 @@ function App() {
                 <Clock3 size={18} />
                 <h2>{t('节次筛选')}</h2>
               </div>
-              <div className="planner-switch-row">
+              {canUsePersonalSchedule && <div className="planner-switch-row">
                 <span>{t('使用个人课表排除已有课程')}</span>
                 <button
                   type="button"
@@ -4330,7 +4225,7 @@ function App() {
                   aria-label={t('使用个人课表排除已有课程')}
                   onClick={togglePersonalSchedule}
                 ><span aria-hidden="true" /></button>
-              </div>
+              </div>}
               <div className="mini-actions planner-slot-actions">
                 <button
                   type="button"
@@ -4366,7 +4261,7 @@ function App() {
                       className={`slot-cell ${past ? 'past' : busy ? 'busy' : 'free'} ${selected ? 'selected' : ''}`}
                       onClick={() => toggleSlot(slot.index)}
                       disabled={past || busy}
-                      title={past ? t('排除已过节次') : busy ? t('个人课表占用') : personalCourseSlot ? t('个人课程时间，已纳入筛选') : t('个人空闲，可筛选教室')}
+                      title={past ? t('排除已过节次') : busy ? t('个人课表占用') : personalCourseSlot ? t('个人课程时间，已纳入筛选') : canUsePersonalSchedule ? t('个人空闲，可筛选教室') : undefined}
                     >
                       <span>{uiFormat(uiLanguage, '第 %1$s 节', [slot.label])}</span>
                       <small>{slot.start}-{slot.end}</small>
@@ -4431,7 +4326,7 @@ function App() {
                   {t(isForecast ? '推测' : classrooms.provider === 'browser-preview' ? '示例数据' : '真实数据')}
                 </span>}
               </div>
-              <ClassroomResults forecast={isForecast ? forecast : null} rooms={filteredRooms}
+              <ClassroomResults forecast={isForecast ? forecast : null} today={isForecast ? null : todayAvailability} rooms={filteredRooms}
                 needsBuildingSelection={needsBuildingSelection} selected={selectedSlots} slots={slotMeta} t={t}/>
             </section>
           </section>

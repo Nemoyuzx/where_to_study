@@ -8,9 +8,9 @@ import { SJDAPIClient } from './SjdApi';
 import { SJDClassroomParser } from './parsers/SjdClassroomParser';
 
 export interface ClassroomFetching {
-  fetch(credentials: Credentials, targetDate: string): Promise<ClassroomsCache>;
+  fetch(credentials: Credentials | null, targetDate: string, isCurrent: () => boolean): Promise<ClassroomsCache>;
 }
-export class SJDClassroomClient implements ClassroomFetching {
+export class SJDClassroomClient {
   private readonly api: SJDAPIClient;
 
   constructor() {

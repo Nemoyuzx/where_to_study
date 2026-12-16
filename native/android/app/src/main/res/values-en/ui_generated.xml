@@ -278,7 +278,6 @@
     <string name="ui_generated_48813f3525f784">"QMplus uses its own official webpage sign-in, independently of your BUPT academic account."</string>
     <string name="ui_generated_48d47851f1be4b">"In Service"</string>
     <string name="ui_generated_491d1ee2b32602">"View Empty Rooms"</string>
-    <string name="ui_generated_497c0865407161">"Yes. In Settings → About, select Browse Demo Data to explore sample schedules and empty rooms without a student ID or password. Demo mode does not connect to academic services or access real user data."</string>
     <string name="ui_generated_497c85690c4cc0">"No data"</string>
     <string name="ui_generated_49ab7e556fc5de">"Sample course (not a real course)"</string>
     <string name="ui_generated_4a1d67618c21f1">"Updating important events…"</string>
@@ -450,7 +449,6 @@
     <string name="ui_generated_7bcfb67b945ddf">"Unable to read the local empty-room cache: "</string>
     <string name="ui_generated_7bd9d53b62f054">"Seat"</string>
     <string name="ui_generated_7bdd5ce1e298a9">"Reload"</string>
-    <string name="ui_generated_7bf7855df0efe1">"Before using the app, please read and agree to the Privacy Policy. The app processes account information you provide. After valid credentials are saved, enabled settings may also refresh schedules, empty classrooms, and public data automatically. See the full policy for details."</string>
     <string name="ui_generated_7c6024e432c5a2">" onward"</string>
     <string name="ui_generated_7c6660eda2ccf0">"QMplus sync completed"</string>
     <string name="ui_generated_7c89d82a741c35">"Unable to load the almanac."</string>
@@ -974,6 +972,7 @@
     <string name="ui_generated_c51e74da2b9b1b">"On macOS, choose an available network or Personal Hotspot in system settings. This app has no switch to force cellular data or dual-network use."</string>
     <string name="ui_generated_a8cb7a7cb858cf">"QMplus autofill has stopped. Complete sign-in or verification manually on the official website."</string>
     <string name="ui_generated_8ff421866994b1">"QMplus autofill is unavailable. Sign in manually."</string>
+    <string name="ui_generated_e93c67b4f0c533">"You can check today’s classroom availability without an academic account. In Settings → About, you can browse built-in sample timetables and classrooms. Demo mode does not connect to academic services or read or write real user data."</string>
     <string name="ui_generated_3cf67584b60ed9">"The official QMplus sign-in step was submitted. Waiting for page confirmation…"</string>
     <string name="ui_generated_d222d33eaa6802">"On a cellular-capable iPhone or iPad, manage Connectivity Assist (Wi-Fi Assist on older systems) in system settings. Cellular use when Wi-Fi is weak depends on the system, device and network conditions."</string>
     <string name="ui_generated_f0b7ff331ab192">"Unable to read the Keychain. Syncing with the academic system and Teaching Cloud is paused. Reauthorize access in Settings."</string>
@@ -984,6 +983,7 @@
     <string name="ui_generated_1a61edb546454e">"Opening official QMplus SSO sign-in…"</string>
     <string name="ui_generated_a16987f886401d">"System network assistance"</string>
     <string name="ui_generated_6a84698a4758f2">"Reauthorize"</string>
+    <string name="ui_generated_2d3db33f2f2a98">"Please read and agree to the Privacy Policy before using the app. The app processes the account information you choose to provide and may automatically refresh your personal timetable, today’s classroom availability, and public data according to your settings. See the full policy for details."</string>
     <string name="ui_generated_cf1c3b50baf4c5">"Only verified official sign-in pages may select the exact saved account and fill the username and password, with each step attempted at most once. Unmatched account choices, MFA, CAPTCHA, staying signed in, risk and terms confirmations still require your action."</string>
     <string name="ui_generated_fd4480c6c08ea3">"Turning off “Enable QMplus” only pauses connection and sync; saved credentials, the session and course cache are retained. Use the separate controls to turn off autofill, delete credentials, or disconnect and clear data."</string>
     <string name="ui_generated_b5e960a8c37808">"The QMplus web session needs to be cleared. Please restart the app."</string>
@@ -1030,4 +1030,5 @@
     <string name="ui_generated_eb0c326b60ae89">"Paused"</string>
     <string name="ui_generated_0d0405a120873b">"Coordinates Teaching Cloud and QMplus together. When background refresh is on, Teaching Cloud reuses valid sessions and can silently re-sign in on expiry, pausing automatically on credential errors, CAPTCHA, or MFA."</string>
     <string name="ui_generated_261723696d0b69">"Coordinates Teaching Cloud and QMplus together. iOS schedules background refresh dynamically; Teaching Cloud can silently re-sign in on expiry, and QMplus catches up upon returning to the foreground."</string>
+    <string name="ui_generated_c52c1943744f0a">"Classroom availability is temporarily unavailable. Try again shortly."</string>
 </resources>

@@ -278,7 +278,6 @@
     <string name="ui_generated_48813f3525f784">"QMplus 使用獨立的官方網頁登錄，與北郵教務賬號無關。"</string>
     <string name="ui_generated_48d47851f1be4b">"目前執行"</string>
     <string name="ui_generated_491d1ee2b32602">"查看空教室"</string>
-    <string name="ui_generated_497c0865407161">"可以。在“設定 → 關於本應用”點擊“瀏覽內置示例數據”，無需學號或密碼即可查看示例課表與空教室。示例模式不會連接教務服務，也不會讀寫真實用戶數據。"</string>
     <string name="ui_generated_497c85690c4cc0">"暫無資料"</string>
     <string name="ui_generated_49ab7e556fc5de">"示例課程（非真實課程）"</string>
     <string name="ui_generated_4a1d67618c21f1">"正在更新重要事件…"</string>
@@ -450,7 +449,6 @@
     <string name="ui_generated_7bcfb67b945ddf">"本地空教室讀取失敗："</string>
     <string name="ui_generated_7bd9d53b62f054">"座位"</string>
     <string name="ui_generated_7bdd5ce1e298a9">"重新加載"</string>
-    <string name="ui_generated_7bf7855df0efe1">"首次使用前，請先閱讀並同意《隱私政策》。應用會處理您主動提供的賬號資訊；儲存有效賬號後，還可能按已啓用的設定自動刷新課表、空教室與公開數據。具體內容以完整政策為準。"</string>
     <string name="ui_generated_7c6024e432c5a2">" 起"</string>
     <string name="ui_generated_7c6660eda2ccf0">"QMplus 同步完成"</string>
     <string name="ui_generated_7c89d82a741c35">"黃曆獲取失敗。"</string>
@@ -974,6 +972,7 @@
     <string name="ui_generated_c51e74da2b9b1b">"macOS 可在系統設定中選擇可用網路或個人熱點。本應用程式不提供強制使用行動網路或雙通道開關。"</string>
     <string name="ui_generated_a8cb7a7cb858cf">"QMplus 自動填寫已停止，請在官方網頁手動完成登入或驗證。"</string>
     <string name="ui_generated_8ff421866994b1">"QMplus 自動填寫元件無法使用，請手動登入。"</string>
+    <string name="ui_generated_e93c67b4f0c533">"查詢當天空教室無須教務帳號。你可以在「設定 → 關於本應用程式」瀏覽內建的範例課表與空教室。範例模式不會連線至教務服務，也不會讀取或寫入真實的使用者資料。"</string>
     <string name="ui_generated_3cf67584b60ed9">"已提交 QMplus 官方登入步驟，正在等待頁面確認…"</string>
     <string name="ui_generated_d222d33eaa6802">"支援行動網路的 iPhone／iPad 可在系統設定中管理「連線輔助」（較舊系統為「Wi-Fi 輔助」）。Wi-Fi 訊號較弱時是否使用行動數據，由系統、機型及網路條件決定。"</string>
     <string name="ui_generated_f0b7ff331ab192">"無法讀取鑰匙圈，教務和教學雲同步已暫停。請在設定中重新授權。"</string>
@@ -984,6 +983,7 @@
     <string name="ui_generated_1a61edb546454e">"正在開啟 QMplus 官方 SSO 登入…"</string>
     <string name="ui_generated_a16987f886401d">"系統網路輔助"</string>
     <string name="ui_generated_6a84698a4758f2">"重新授權"</string>
+    <string name="ui_generated_2d3db33f2f2a98">"首次使用前，請先閱讀並同意《隱私權政策》。應用程式會處理您主動提供的帳號資訊，並可依設定自動更新個人課表、當天空教室與公開資料。詳情請參閱完整政策。"</string>
     <string name="ui_generated_cf1c3b50baf4c5">"僅在已核驗的官方登入頁自動選擇與已儲存帳號精確相符的帳號，並填寫帳號與密碼，各步驟最多一次。未匹配的帳號選擇、MFA、驗證碼、保持登入、風險及協議確認仍須本人操作。"</string>
     <string name="ui_generated_fd4480c6c08ea3">"關閉「啟用 QMplus」只暫停連線與同步，保留登入資料、連線工作階段及課程快取。關閉自動填寫、刪除登入資料或登出並清除資料，請使用對應操作。"</string>
     <string name="ui_generated_b5e960a8c37808">"QMplus 網頁工作階段需要清理，請重新啟動應用程式。"</string>
@@ -1030,4 +1030,5 @@
     <string name="ui_generated_eb0c326b60ae89">"已暫停"</string>
     <string name="ui_generated_0d0405a120873b">"統一排程教學雲與 QMplus。開啟背景重新整理後，教學雲優先沿用有效工作階段，過期時可靜默重新登入；遇到密碼錯誤、驗證碼或 MFA 會自動暫停。"</string>
     <string name="ui_generated_261723696d0b69">"統一排程教學雲與 QMplus。背景重新整理交由 iOS 系統依電量與使用習慣安排，教學雲工作階段過期時可靜默重新登入；返回前景時會補刷 QMplus。"</string>
+    <string name="ui_generated_c52c1943744f0a">"暫時無法取得空教室資訊，請稍後再試。"</string>
 </resources>

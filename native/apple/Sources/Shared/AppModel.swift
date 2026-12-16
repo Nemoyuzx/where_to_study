@@ -295,6 +295,7 @@ final class AppModel: ObservableObject {
     private let scheduleClient: any ScheduleFetching
     private let classroomStore: any ClassroomStoring
     private let classroomClient: any ClassroomFetching
+    private let publicClassroomClient: any PublicClassroomFetching
     private let holidayStore: any HolidayStoring
     private let holidayClient: any HolidayFetching
     private let calendarImporter: any CalendarImporting
@@ -318,6 +319,7 @@ final class AppModel: ObservableObject {
     var calendarDataOwnerRevision: Int { localDataGeneration + courseDeletionRevision + assignmentCredentialRevision }
     private var scheduleRefreshToken = 0
     private var classroomRefreshToken = 0
+    private var classroomRefreshTask: Task<Void, Never>?
     private var calendarImportToken = 0
     private var dailyCourseNotificationRevision: UInt64 = 0
     private var courseNotificationTask: Task<Void, Never>?
@@ -345,6 +347,7 @@ final class AppModel: ObservableObject {
         gradeClient: any GradeFetching = SJDGradeClient(),
         classroomStore: any ClassroomStoring = FileClassroomStore(),
         classroomClient: any ClassroomFetching = SJDClassroomClient(),
+        publicClassroomClient: any PublicClassroomFetching = CampusPublicDataClient(),
         holidayStore: any HolidayStoring = FileHolidayStore(),
         holidayClient: any HolidayFetching = HolidayClient(),
         calendarImporter: any CalendarImporting = EventKitCalendarImporter(),
@@ -373,6 +376,7 @@ final class AppModel: ObservableObject {
         courseSync = CourseSyncScheduler(defaults: defaults, nowProvider: now)
         self.classroomStore = classroomStore
         self.classroomClient = classroomClient
+        self.publicClassroomClient = publicClassroomClient
         self.holidayStore = holidayStore
         self.holidayClient = holidayClient
         self.calendarImporter = calendarImporter
@@ -1760,7 +1764,7 @@ final class AppModel: ObservableObject {
     }
 
     func shouldRefreshClassroomsAutomatically(on date: String) -> Bool {
-        !isSampleMode && hasSavedPassword && !credentialAccessPaused && !isRefreshingClassrooms
+        !isSampleMode && !isRefreshingClassrooms
             && date == Self.todayString && classroomsCache?.targetDate != date && lastAutomaticClassroomRefreshDate != date
     }
 
@@ -1786,12 +1790,16 @@ final class AppModel: ObservableObject {
         }
         let targetDate = Self.todayString
         guard force || shouldRefreshClassroomsAutomatically(on: targetDate) else { return }
-        let credentials: Credentials
-        do {
-            credentials = try credentialsForRequest()
-        } catch {
-            classroomStatusMessage = error.localizedDescription
-            return
+        let credentials: Credentials?
+        if hasSavedPassword && !credentialAccessPaused {
+            do {
+                credentials = try credentialsForRequest()
+            } catch {
+                guard !Self.isClassroomCancellation(error) else { return }
+                credentials = nil
+            }
+        } else {
+            credentials = nil
         }
         if !force { lastAutomaticClassroomRefreshDate = targetDate }
         isRefreshingClassrooms = true
@@ -1800,32 +1808,48 @@ final class AppModel: ObservableObject {
         classroomStatusMessage = "正在获取当天空教室…"
         let generation = localDataGeneration
 
-        Task {
+        classroomRefreshTask = Task {
             defer {
-                if refreshToken == classroomRefreshToken { isRefreshingClassrooms = false }
+                if refreshToken == classroomRefreshToken {
+                    classroomRefreshTask = nil
+                    isRefreshingClassrooms = false
+                }
             }
-            guard generation == localDataGeneration, refreshToken == classroomRefreshToken else { return }
+            @MainActor
+            func isCurrent() -> Bool {
+                !Task.isCancelled && generation == localDataGeneration && refreshToken == classroomRefreshToken
+                    && targetDate == Self.todayString
+            }
+            guard isCurrent() else { return }
             do {
-                let fetched = try await classroomClient.fetch(
-                    credentials: credentials,
-                    targetDate: targetDate
-                )
-                guard generation == localDataGeneration, refreshToken == classroomRefreshToken,
-                      targetDate == Self.todayString, fetched.targetDate == targetDate else { return }
+                let fetched: ClassroomsCache
+                if let credentials {
+                    do {
+                        fetched = try await classroomClient.fetch(credentials: credentials, targetDate: targetDate)
+                    } catch {
+                        guard isCurrent(), !Self.isClassroomCancellation(error) else { return }
+                        fetched = try await publicClassroomClient.fetchTodayClassrooms(targetDate: targetDate)
+                    }
+                } else {
+                    fetched = try await publicClassroomClient.fetchTodayClassrooms(targetDate: targetDate)
+                }
+                guard isCurrent(), fetched.targetDate == targetDate else { return }
                 let saved = try await localDataPersistence.saveClassrooms(
                     fetched, to: classroomStore, generation: generation
                 )
-                guard saved, generation == localDataGeneration,
-                      refreshToken == classroomRefreshToken, targetDate == Self.todayString else { return }
+                guard saved, isCurrent() else { return }
                 classroomsCache = fetched
                 selectedBuildings.formIntersection(Set(campusBuildings))
                 classroomStatusMessage = "当天空教室已更新"
             } catch {
-                guard generation == localDataGeneration, refreshToken == classroomRefreshToken,
-                      targetDate == Self.todayString else { return }
-                classroomStatusMessage = error.localizedDescription
+                guard isCurrent(), !Self.isClassroomCancellation(error) else { return }
+                classroomStatusMessage = "当天空教室获取失败"
             }
         }
+    }
+
+    private static func isClassroomCancellation(_ error: Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
     func startDailyClassroomRefresh() {
@@ -2048,6 +2072,8 @@ final class AppModel: ObservableObject {
         initialLocalDataTask = nil
         scheduleRefreshToken &+= 1
         classroomRefreshToken &+= 1
+        classroomRefreshTask?.cancel()
+        classroomRefreshTask = nil
         lastAutomaticClassroomRefreshDate = nil
         isRefreshingSchedule = false
         isRefreshingClassrooms = false

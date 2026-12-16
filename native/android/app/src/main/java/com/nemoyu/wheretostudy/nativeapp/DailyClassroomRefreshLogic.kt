@@ -20,9 +20,9 @@ internal class PlannerClassroomRefreshGate(initialDay: String) {
     private var lastAttemptedDay = initialDay
 
     fun claim(day: String, showsToday: Boolean, allowsAutomaticRefresh: Boolean, usesSampleData: Boolean,
-        hasSavedCredentials: Boolean, cachedDay: String?): Boolean {
+        cachedDay: String?): Boolean {
         if (day <= lastAttemptedDay || !showsToday || !allowsAutomaticRefresh || usesSampleData ||
-            !hasSavedCredentials || cachedDay == day) return false
+            cachedDay == day) return false
         lastAttemptedDay = day
         return true
     }

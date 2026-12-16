@@ -1,6 +1,10 @@
 import Foundation
 
-struct CampusPublicDataClient: Sendable {
+protocol PublicClassroomFetching: Sendable {
+    func fetchTodayClassrooms(targetDate: String) async throws -> ClassroomsCache
+}
+
+struct CampusPublicDataClient: PublicClassroomFetching {
     typealias DataLoader = @Sendable (URLRequest) async throws -> Data
 
     private static let host = "where-to-study.cn"
@@ -20,6 +24,11 @@ struct CampusPublicDataClient: Sendable {
         return snapshot
     }
 
+    func fetchTodayClassrooms(targetDate: String) async throws -> ClassroomsCache {
+        let snapshot = try await fetch(PublicClassroomSnapshot.self, path: "api/classrooms")
+        return try snapshot.classrooms(for: targetDate, now: .now)
+    }
+
     func roomForecast(for query: RoomForecastQuery) async throws -> RoomForecastSnapshot {
         let snapshot = try await fetch(RoomForecastSnapshot.self, path: "api/classrooms/forecast", parameters: [
             URLQueryItem(name: "campus", value: query.campus), URLQueryItem(name: "date", value: query.date)
@@ -32,6 +41,7 @@ struct CampusPublicDataClient: Sendable {
         var url = URLComponents(url: Self.baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !parameters.isEmpty { url.queryItems = parameters }
         var request = URLRequest(url: url.url!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        request.httpMethod = "GET"
         request.httpShouldHandleCookies = false
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let data = try await load(request)
