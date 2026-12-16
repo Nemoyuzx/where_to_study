@@ -24,10 +24,10 @@ test('Tauri language changes keep the mounted page and do not own business fetch
   assert.doesNotMatch(app, /key=\{(?:uiLanguage|settings\.uiLanguage)\}/)
   const weather = app.slice(app.indexOf('if (!settings.weatherEnabled)'), app.indexOf('if (!settings.weatherEnabled)') + 470)
   assert.doesNotMatch(weather, /uiLanguage/)
-  const automaticScheduleStart = app.indexOf('if (settingsSaving\n      || !settingsLoaded')
-  const automaticScheduleEnd = app.indexOf('function updateSetting(', automaticScheduleStart)
-  assert.ok(automaticScheduleStart >= 0 && automaticScheduleEnd > automaticScheduleStart)
-  const automaticSchedule = app.slice(automaticScheduleStart, automaticScheduleEnd)
+  // Windows checks out JSX with CRLF. Match the complete effect, including
+  // its dependency list, without assuming a particular newline or indent.
+  const automaticSchedule = app.match(/useEffect\(\(\) => \{\s*if \(settingsSaving\s*\|\| !settingsLoaded\s*\|\| !settings\.account\.trim\(\)[\s\S]*?\},\s*\[[^\]]*\]\)/)?.[0]
+  assert.ok(automaticSchedule?.includes('void loadSchedule()'))
   assert.doesNotMatch(automaticSchedule, /uiLanguage/)
   const classroomRequest = app.match(/const todayAvailability = useTodayClassrooms\(command, \{[^}]+\}\)/)?.[0]
   assert.ok(classroomRequest)
