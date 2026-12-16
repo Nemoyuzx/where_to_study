@@ -19,6 +19,17 @@ pub struct SharedSchedule {
     pub timetable: SharedTimetable,
 }
 
+pub enum ConfirmedDeletion {
+    Applied(Vec<SharedSchedule>),
+    Changed(Vec<SharedSchedule>),
+}
+
+fn same_entry(left: &SharedSchedule, right: &SharedSchedule) -> bool {
+    left.name == right.name
+        && left.enabled == right.enabled
+        && left.timetable.matches(&right.timetable)
+}
+
 #[derive(Debug, Serialize)]
 pub struct SharedOccurrence<'a> {
     pub source: &'a str,
@@ -167,6 +178,45 @@ impl SharedTimetableStore {
         Ok(())
     }
 
+    /// Remove the same entry the interactive preview presented, under the write lock.
+    pub fn remove_confirmed(&self, expected: &SharedSchedule) -> ServiceResult<ConfirmedDeletion> {
+        self.delete_if_current(|entries| {
+            let Some(index) = entries.iter().position(|entry| same_entry(entry, expected)) else {
+                return false;
+            };
+            entries.remove(index);
+            true
+        })
+    }
+
+    /// Clear only if the full previewed set still matches the saved entries.
+    pub fn clear_confirmed(&self, expected: &[SharedSchedule]) -> ServiceResult<ConfirmedDeletion> {
+        self.delete_if_current(|entries| {
+            if entries.len() != expected.len()
+                || !entries
+                    .iter()
+                    .all(|entry| expected.iter().any(|before| same_entry(entry, before)))
+            {
+                return false;
+            }
+            entries.clear();
+            true
+        })
+    }
+
+    fn delete_if_current(
+        &self,
+        confirm: impl FnOnce(&mut Vec<SharedSchedule>) -> bool,
+    ) -> ServiceResult<ConfirmedDeletion> {
+        let _lock = self.lock()?;
+        let mut entries = self.load()?;
+        if confirm(&mut entries) {
+            self.persist(entries).map(ConfirmedDeletion::Applied)
+        } else {
+            Ok(ConfirmedDeletion::Changed(entries))
+        }
+    }
+
     fn lock(&self) -> ServiceResult<File> {
         let parent = self
             .path
@@ -199,6 +249,10 @@ impl SharedTimetableStore {
         let _lock = self.lock()?;
         let mut entries = self.load()?;
         operation(&mut entries)?;
+        self.persist(entries)
+    }
+
+    fn persist(&self, entries: Vec<SharedSchedule>) -> ServiceResult<Vec<SharedSchedule>> {
         if entries.is_empty() {
             if check_regular_file(&self.path).map_err(io_error)? {
                 fs::remove_file(&self.path).map_err(io_error)?;
@@ -321,6 +375,45 @@ mod tests {
         store.clear().unwrap();
         assert!(store.load().unwrap().is_empty());
         assert!(!store.path.exists());
+    }
+
+    #[test]
+    fn confirmed_deletions_do_not_remove_new_entries_or_same_name_replacements() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = SharedTimetableStore {
+            path: temp.path().join("friends.json"),
+        };
+        let timetable =
+            |date: &str| SharedTimetable::decode(&FIXTURE.replace("2026-09-07", date)).unwrap();
+        let preview = store.add("小林", timetable("2026-09-07")).unwrap();
+        store.add("小张", timetable("2026-09-14")).unwrap();
+
+        let ConfirmedDeletion::Changed(actual) = store.clear_confirmed(&preview).unwrap() else {
+            panic!("the new entry was not in the clear preview");
+        };
+        assert_eq!(actual.len(), 2);
+        assert_eq!(store.load().unwrap().len(), 2);
+
+        store.remove("小林").unwrap();
+        let actual = store.add("小林", timetable("2026-09-21")).unwrap();
+        assert!(matches!(
+            store.remove_confirmed(&preview[0]).unwrap(),
+            ConfirmedDeletion::Changed(ref current) if current.len() == 2,
+        ));
+        let replacement = actual.iter().find(|entry| entry.name == "小林").unwrap();
+        let held = store.lock().unwrap();
+        assert!(store.remove_confirmed(replacement).is_err());
+        drop(held);
+        assert!(matches!(
+            store.remove_confirmed(replacement).unwrap(),
+            ConfirmedDeletion::Applied(ref entries) if entries.len() == 1,
+        ));
+        let latest = store.load().unwrap();
+        assert!(matches!(
+            store.clear_confirmed(&latest).unwrap(),
+            ConfirmedDeletion::Applied(ref entries) if entries.is_empty(),
+        ));
+        assert!(store.load().unwrap().is_empty());
     }
 
     #[cfg(unix)]

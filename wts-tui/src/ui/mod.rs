@@ -20,10 +20,6 @@ use crate::app::{App, TAB_LABELS};
 use crate::theme::Theme;
 
 pub fn draw(frame: &mut Frame, app: &mut App, theme: &Theme) {
-    if let Some(panel) = &mut app.qm_panel {
-        panel.draw(frame, theme);
-        return;
-    }
     if let Some(panel) = &mut app.daily_panel {
         panel.draw(frame, theme);
         return;
@@ -117,7 +113,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, theme: &Theme) {
     } else if app.selected_tab_index == 4
         && app.query_section == crate::app::QuerySection::Assignments
     {
-        "r 刷新 · c 课程／作业 · a 自动 · n 已读 · b QMplus · ↑↓ 浏览"
+        "r 刷新 · c 课程／作业 · a 自动 · n 已读 · ↑↓ 浏览"
     } else if app.selected_tab_index == 4 && app.query_section == crate::app::QuerySection::Exams {
         "←/→ 切换查询 · r 刷新 · ↑↓ / PgUp PgDn 浏览 · s 账户设置 · Tab/1-6 切换页面"
     } else if app.selected_tab_index == 4 && app.query_section.is_campus() {
@@ -127,7 +123,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, theme: &Theme) {
     } else if app.selected_tab_index == 2 {
         "Tab/Shift+Tab 或 Alt+1–6 切页 · r 刷新 · q 退出"
     } else {
-        "Tab 切页 · r 刷新 · w 天气/黄历 · b QMplus · m 管理课程 · q 退出"
+        "Tab 切页 · r 刷新 · w 天气/黄历 · m 管理课程 · q 退出"
     };
     let hint_bar = Paragraph::new(Span::styled(hint, theme.muted_text()));
     frame.render_widget(hint_bar, chunks[3]);

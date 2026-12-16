@@ -1,21 +1,31 @@
 use std::collections::BTreeSet;
+use std::hash::{BuildHasher, RandomState};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime};
 use where_to_study_lib::assignments::CloudCatalogue;
 use where_to_study_lib::config::now_in_app_clock;
+use where_to_study_lib::credential_store::Credentials;
 use where_to_study_lib::error::ServiceResult;
 use where_to_study_lib::models::AssignmentDeadlineItem;
+use where_to_study_lib::scoped_cache::new_account_scope;
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(15 * 60);
 const URGENT_REFRESH_INTERVAL: Duration = Duration::from_secs(10 * 60);
-type AssignmentKey = (Option<String>, String);
+type AssignmentKey = (String, Option<String>);
+
+struct Owner {
+    fingerprint: u64,
+    cache_scope: String,
+}
 
 #[derive(Default)]
 pub struct CloudSync {
     pub catalogue: Option<CloudCatalogue>,
     pub error: Option<String>,
     pub show_courses: bool,
+    owner: Option<Owner>,
+    signatures: RandomState,
     next_refresh: Option<Instant>,
     auth_blocked: bool,
     automatic_disabled: bool,
@@ -27,11 +37,51 @@ impl CloudSync {
     pub fn due(&self, now: Instant) -> bool {
         self.automatic_enabled()
             && !self.auth_blocked
+            && self.has_requested()
             && self.next_refresh.is_some_and(|next| now >= next)
     }
 
     pub fn has_requested(&self) -> bool {
-        self.next_refresh.is_some()
+        self.owner.is_some()
+    }
+
+    fn fingerprint(&self, credentials: &Credentials) -> u64 {
+        // The keyed hasher and matching tag live only inside this TUI process.
+        self.signatures.hash_one((
+            &credentials.account,
+            &credentials.account_scope,
+            &credentials.password,
+            &credentials.teaching_cloud_password,
+        ))
+    }
+
+    pub fn authorize_request(
+        &mut self,
+        credentials: &Credentials,
+        explicit: bool,
+    ) -> ServiceResult<Option<(String, bool)>> {
+        if let Some(owner) = &self.owner {
+            if owner.fingerprint == self.fingerprint(credentials) {
+                return Ok(Some((owner.cache_scope.clone(), false)));
+            }
+            self.revoke_credentials();
+        }
+        if !explicit {
+            return Ok(None);
+        }
+        // A consent has its own in-process scope even for legacy saved login
+        // files with a missing scope. Never join a previous owner's fetch.
+        let cache_scope = new_account_scope()?;
+        self.owner = Some(Owner {
+            fingerprint: self.fingerprint(credentials),
+            cache_scope: cache_scope.clone(),
+        });
+        Ok(Some((cache_scope, true)))
+    }
+
+    pub fn revoke_credentials(&mut self) {
+        self.clear_owner();
+        self.error = Some("教学云凭据已改变或不可读取，请在作业页按 r 重新获取。".into());
     }
 
     pub fn automatic_enabled(&self) -> bool {
@@ -61,11 +111,21 @@ impl CloudSync {
                     .iter()
                     .map(assignment_key)
                     .collect::<BTreeSet<_>>();
-                self.unread.retain(|key| current.contains(key));
-                if let Some(previous) = &self.seen {
-                    self.unread.extend(current.difference(previous).cloned());
+                if let Some(seen) = &mut self.seen {
+                    let additions: Vec<_> = current
+                        .difference(seen)
+                        .filter(|key| {
+                            assignment_alias(seen, &current, key)
+                                .is_none_or(|previous| self.unread.contains(previous))
+                        })
+                        .cloned()
+                        .collect();
+                    self.unread.retain(|key| current.contains(key));
+                    self.unread.extend(additions);
+                    seen.extend(current);
+                } else {
+                    self.seen = Some(current);
                 }
-                self.seen = Some(current);
                 if has_urgent_assignment(&value.assignments, now_in_app_clock().naive_local()) {
                     self.next_refresh = Some(now + URGENT_REFRESH_INTERVAL);
                 }
@@ -188,7 +248,27 @@ fn assignment_date(item: &AssignmentDeadlineItem) -> Option<NaiveDate> {
 }
 
 fn assignment_key(item: &AssignmentDeadlineItem) -> AssignmentKey {
-    (item.course_id.clone(), item.id.clone())
+    (item.id.clone(), item.course_id.clone())
+}
+
+fn assignment_alias<'a>(
+    seen: &'a BTreeSet<AssignmentKey>,
+    current: &BTreeSet<AssignmentKey>,
+    key: &AssignmentKey,
+) -> Option<&'a AssignmentKey> {
+    fn single_match<'a>(keys: &'a BTreeSet<AssignmentKey>, id: &str) -> Option<&'a AssignmentKey> {
+        let mut matches = keys
+            .range((id.to_owned(), None)..)
+            .take_while(|(candidate, _)| candidate == id);
+        let first = matches.next()?;
+        matches.next().is_none().then_some(first)
+    }
+
+    // The homepage feed sometimes omits the class ID. Treat that as the
+    // same assignment only when exactly one class can own it.
+    single_match(current, &key.0)?;
+    let previous = single_match(seen, &key.0)?;
+    (previous.1.is_none() || key.1.is_none()).then_some(previous)
 }
 
 #[cfg(test)]
@@ -218,11 +298,79 @@ mod tests {
         }
     }
 
+    fn credentials(account: &str, academic: &str, cloud: &str) -> Credentials {
+        Credentials {
+            account: account.into(),
+            password: academic.into(),
+            teaching_cloud_password: Some(cloud.into()),
+            account_scope: String::new(),
+        }
+    }
+
+    #[test]
+    fn background_requires_same_consent_and_each_owner_gets_a_private_cache_scope() {
+        let mut sync = CloudSync::default();
+        let academic = new_account_scope().unwrap();
+        let replacement = new_account_scope().unwrap();
+        let first = credentials("test-A", &academic, &new_account_scope().unwrap());
+        let changed = credentials("test-A", &academic, &replacement);
+        let other = credentials("test-B", &academic, &replacement);
+        assert_eq!(sync.authorize_request(&first, false).unwrap(), None);
+        let (first_scope, rotated) = sync.authorize_request(&first, true).unwrap().unwrap();
+        assert!(rotated);
+        assert_eq!(
+            sync.authorize_request(&first, false).unwrap(),
+            Some((first_scope.clone(), false)),
+        );
+        sync.apply(Ok(sample_catalogue(vec![assignment("A")])), Instant::now());
+        assert_eq!(sync.authorize_request(&changed, false).unwrap(), None);
+        assert!(sync.catalogue.is_none());
+        assert!(!sync.has_requested());
+        let (changed_scope, rotated) = sync.authorize_request(&changed, true).unwrap().unwrap();
+        assert!(rotated);
+        assert_ne!(changed_scope, first_scope);
+        assert_eq!(sync.authorize_request(&other, false).unwrap(), None);
+        let (other_scope, _) = sync.authorize_request(&other, true).unwrap().unwrap();
+        assert_ne!(other_scope, changed_scope);
+    }
+
+    #[test]
+    fn already_seen_assignments_do_not_realert_after_disappearing_or_gaining_class_id() {
+        let mut sync = CloudSync::default();
+        let now = Instant::now();
+        let mut homepage = assignment("A");
+        homepage.course_id = None;
+        sync.apply(Ok(sample_catalogue(vec![homepage])), now);
+        sync.apply(Ok(sample_catalogue(vec![])), now);
+        sync.apply(Ok(sample_catalogue(vec![assignment("A")])), now);
+        assert_eq!(sync.unread_count(), 0);
+
+        sync.apply(
+            Ok(sample_catalogue(vec![assignment("A"), assignment("B")])),
+            now,
+        );
+        assert_eq!(sync.unread_count(), 1);
+        assert!(sync.is_unread(&assignment("B")));
+        sync.mark_read();
+        sync.apply(Ok(sample_catalogue(vec![assignment("A")])), now);
+        sync.apply(
+            Ok(sample_catalogue(vec![assignment("A"), assignment("B")])),
+            now,
+        );
+        assert_eq!(sync.unread_count(), 0);
+    }
+
     #[test]
     fn sync_preserves_deadlines_hides_old_status_and_pauses_on_auth() {
         let mut sync = CloudSync::default();
         let t = Instant::now();
         assert!(!sync.due(t));
+        let login = credentials(
+            "test-school",
+            &new_account_scope().unwrap(),
+            &new_account_scope().unwrap(),
+        );
+        sync.authorize_request(&login, true).unwrap().unwrap();
         sync.apply(Ok(sample_catalogue(vec![assignment("A")])), t);
         assert!(!sync.due(t + REFRESH_INTERVAL - Duration::from_secs(1)));
         assert!(sync.due(t + REFRESH_INTERVAL));

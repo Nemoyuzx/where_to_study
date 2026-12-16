@@ -14,7 +14,7 @@ use where_to_study_lib::error::{ServiceError, ServiceResult};
 use where_to_study_lib::models::ScheduleResponse;
 use where_to_study_lib::schedule_share::{selectable_names, SharedTimetable, MAX_SHARE_BYTES};
 use where_to_study_lib::shared_timetables::{
-    courses_on, normalize_name, SharedSchedule, SharedTimetableStore,
+    courses_on, normalize_name, ConfirmedDeletion, SharedSchedule, SharedTimetableStore,
 };
 
 use crate::{app::App, theme::Theme};
@@ -30,8 +30,8 @@ enum Screen {
         name: String,
         timetable: SharedTimetable,
     },
-    Clear,
-    Remove(String),
+    Clear(Vec<SharedSchedule>),
+    Remove(SharedSchedule),
     ExportCourse(ExportChoices),
     ExportFile(SharedTimetable),
 }
@@ -96,7 +96,7 @@ impl SharingPanel {
         match &self.screen {
             Screen::Browse if key.modifiers.is_empty() => self.browse_key(key, app),
             Screen::Browse => {}
-            Screen::Preview { .. } | Screen::Clear | Screen::Remove(_) => {
+            Screen::Preview { .. } | Screen::Clear(_) | Screen::Remove(_) => {
                 if key.modifiers.is_empty() {
                     match key.code {
                         KeyCode::Char('y') if self.preview_drawn => self.submit(app),
@@ -271,11 +271,11 @@ impl SharingPanel {
             KeyCode::Char('p') => self.switch_screen(Screen::ImportText),
             KeyCode::Char('d') | KeyCode::Delete => {
                 if let Some(entry) = app.shared_timetables.get(self.selected) {
-                    self.switch_screen(Screen::Remove(entry.name.clone()));
+                    self.switch_screen(Screen::Remove(entry.clone()));
                 }
             }
             KeyCode::Char('c') if !app.shared_timetables.is_empty() => {
-                self.switch_screen(Screen::Clear);
+                self.switch_screen(Screen::Clear(app.shared_timetables.clone()));
             }
             KeyCode::Char('e') => {
                 if let Some(schedule) = &app.schedule {
@@ -331,22 +331,16 @@ impl SharingPanel {
                     self.selected = app.shared_timetables.len().saturating_sub(1);
                     Screen::Browse
                 }),
-            Screen::Clear => SharedTimetableStore::open()
-                .and_then(|store| store.clear())
-                .map(|()| {
-                    app.shared_timetables.clear();
-                    self.selected = 0;
-                    Screen::Browse
-                }),
-            Screen::Remove(name) => SharedTimetableStore::open()
-                .and_then(|store| store.remove(name))
-                .map(|entries| {
-                    app.shared_timetables = entries;
-                    self.selected = self
-                        .selected
-                        .min(app.shared_timetables.len().saturating_sub(1));
-                    Screen::Browse
-                }),
+            Screen::Clear(expected) => {
+                let result =
+                    SharedTimetableStore::open().and_then(|store| store.clear_confirmed(expected));
+                return self.complete_deletion(app, result, "已清除全部好友课表。");
+            }
+            Screen::Remove(expected) => {
+                let result =
+                    SharedTimetableStore::open().and_then(|store| store.remove_confirmed(expected));
+                return self.complete_deletion(app, result, "已删除选中的好友课表。");
+            }
             Screen::ExportFile(timetable) => timetable
                 .write_new(Path::new(self.input.trim()))
                 .map(|_| Screen::Browse),
@@ -357,8 +351,6 @@ impl SharingPanel {
                     Screen::Preview { .. } => {
                         Some(Notice::Success("已导入，按空格显示选中的课表。"))
                     }
-                    Screen::Clear => Some(Notice::Success("已清除全部好友课表。")),
-                    Screen::Remove(_) => Some(Notice::Success("已删除选中的好友课表。")),
                     Screen::ExportFile(_) => Some(Notice::Success("已创建 WTS1 文本文件。")),
                     _ => None,
                 };
@@ -367,6 +359,31 @@ impl SharingPanel {
             }
             Err(error) => self.notice = Some(Notice::Error(error.message)),
         }
+    }
+
+    fn complete_deletion(
+        &mut self,
+        app: &mut App,
+        result: ServiceResult<ConfirmedDeletion>,
+        success: &'static str,
+    ) {
+        let (entries, notice) = match result {
+            Ok(ConfirmedDeletion::Applied(entries)) => (entries, Notice::Success(success)),
+            Ok(ConfirmedDeletion::Changed(entries)) => (
+                entries,
+                Notice::Error("好友课表已在其他终端变更，请重新选择并确认。".into()),
+            ),
+            Err(error) => {
+                self.notice = Some(Notice::Error(error.message));
+                return;
+            }
+        };
+        app.shared_timetables = entries;
+        self.selected = self
+            .selected
+            .min(app.shared_timetables.len().saturating_sub(1));
+        self.switch_screen(Screen::Browse);
+        self.notice = Some(notice);
     }
 
     pub fn draw(
@@ -431,13 +448,17 @@ impl SharingPanel {
         }
         match &self.screen {
             Screen::Browse => self.draw_friends(frame, body, entries, theme),
-            Screen::Clear => {
-                let question = format!("清除全部 {} 份本地好友课表？", entries.len());
-                self.draw_confirmation(frame, body, footer_height, &question, theme);
+            Screen::Clear(expected) => {
+                let mut lines = vec![format!("清除全部 {} 份本地好友课表？", expected.len())];
+                lines.extend(expected.iter().map(deletion_summary));
+                self.draw_confirmation(frame, body, footer_height, &lines, theme);
             }
-            Screen::Remove(name) => {
-                let question = format!("删除好友课表「{name}」？");
-                self.draw_confirmation(frame, body, footer_height, &question, theme);
+            Screen::Remove(expected) => {
+                let lines = [
+                    format!("删除好友课表「{}」？", expected.name),
+                    deletion_summary(expected),
+                ];
+                self.draw_confirmation(frame, body, footer_height, &lines, theme);
             }
             Screen::ExportCourse(choices) => draw_export_choices(frame, body, choices, theme),
             Screen::Preview { name, timetable } => {
@@ -519,10 +540,13 @@ impl SharingPanel {
         frame: &mut Frame,
         body: Rect,
         footer_height: u16,
-        question: &str,
+        summary: &[String],
         theme: &Theme,
     ) {
-        let lines = wrap_text(question, body.width, theme.danger_text());
+        let lines: Vec<_> = summary
+            .iter()
+            .flat_map(|line| wrap_text(line, body.width, theme.danger_text()))
+            .collect();
         let visible = usize::from(body.height);
         let last_page = lines.len().saturating_sub(visible);
         self.scroll = self.scroll.min(last_page);
@@ -546,7 +570,7 @@ impl SharingPanel {
             | Screen::ImportText
             | Screen::ImportName(_)
             | Screen::Preview { .. } => 1,
-            Screen::Browse | Screen::Clear | Screen::Remove(_) => 2,
+            Screen::Browse | Screen::Clear(_) | Screen::Remove(_) => 2,
         };
         let labels = if width >= 24 {
             [" 分享 ", " 导入 ", " 好友 "]
@@ -590,7 +614,7 @@ impl SharingPanel {
                 ("r", "重读"),
                 ("c", "清除全部"),
             ],
-            Screen::Clear => &[("y", "确认清除"), ("Esc", "取消"), ("↑↓", "浏览")],
+            Screen::Clear(_) => &[("y", "确认清除"), ("Esc", "取消"), ("↑↓", "浏览")],
             Screen::Remove(_) => &[("y", "确认删除"), ("Esc", "取消"), ("↑↓", "浏览")],
             Screen::Preview { .. } => &[("y", "确认导入"), ("Esc", "取消"), ("↑↓", "浏览")],
             Screen::ImportFile | Screen::ImportText => {
@@ -719,6 +743,16 @@ impl SharingPanel {
         frame.set_cursor_position((area.x + line.width() as u16, area.y));
         frame.render_widget(Paragraph::new(line).block(theme.control_block()), area);
     }
+}
+
+fn deletion_summary(entry: &SharedSchedule) -> String {
+    let state = if entry.enabled { "显示" } else { "隐藏" };
+    format!(
+        "{} · {} · {} 条排课 · {state}",
+        entry.name,
+        entry.timetable.start(),
+        entry.timetable.courses().len(),
+    )
 }
 
 fn draw_export_choices(frame: &mut Frame, body: Rect, choices: &ExportChoices, theme: &Theme) {
@@ -1058,7 +1092,7 @@ mod tests {
         panel.key(key(KeyCode::Down), &mut app);
         panel.key(key(KeyCode::Char('d')), &mut app);
         panel.key(key(KeyCode::Char('y')), &mut app);
-        assert!(matches!(&panel.screen, Screen::Remove(name) if name == "乙"));
+        assert!(matches!(&panel.screen, Screen::Remove(entry) if entry.name == "乙"));
         app.shared_timetables.reverse();
         let question = rendered_text(&render(&mut panel, &app, 32, 10));
         assert!(question.contains("删除好友课表「乙」？"));
@@ -1177,6 +1211,11 @@ mod tests {
         let clear = rendered_text(&render(&mut panel, &app, 26, 8));
         assert!(clear.contains("清除全部8份本地好友课表？"));
         assert!(clear.contains("y确认清除·Esc取消"));
+        assert!(!panel.preview_drawn);
+        for _ in 0..30 {
+            panel.key(key(KeyCode::Down), &mut app);
+        }
+        render(&mut panel, &app, 26, 8);
         assert!(panel.preview_drawn);
     }
 

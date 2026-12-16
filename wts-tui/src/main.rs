@@ -6,7 +6,6 @@ mod course_manager;
 mod custom_calendar;
 mod daily_panel;
 mod file_credentials;
-mod qm_panel;
 mod sharing;
 mod theme;
 mod ui;
@@ -98,7 +97,7 @@ enum Message {
     },
     Assignments {
         request_id: u64,
-        result: ServiceResult<where_to_study_lib::assignments::CloudCatalogue>,
+        result: Option<ServiceResult<where_to_study_lib::assignments::CloudCatalogue>>,
     },
     CredentialsSaved(Result<(String, String, bool), String>),
     CredentialsCleared(Result<(), String>),
@@ -410,7 +409,8 @@ fn run(
                 Message::CredentialsSaved(result) => match result {
                     Ok((account, scope, has_cloud_password)) => {
                         app.credentials_changing = false;
-                        if app.saved_account.trim() != account.trim() {
+                        if app.saved_account.trim() != account.trim() || app.account_scope != scope
+                        {
                             app.clear_account_data();
                         }
                         app.invalidate_data_requests();
@@ -453,7 +453,11 @@ fn run(
                     app.finish_exam_request(request_id, result);
                 }
                 Message::Assignments { request_id, result } => {
-                    app.finish_assignment_request(request_id, result);
+                    if let Some(result) = result {
+                        app.finish_assignment_request(request_id, result);
+                    } else if app.revoke_assignment_request(request_id) {
+                        where_to_study_lib::assignments::clear_cache();
+                    }
                 }
             }
         }
@@ -496,12 +500,6 @@ fn handle_paste(app: &mut App, text: &str, tx: &mpsc::Sender<Message>) -> bool {
 }
 
 fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool {
-    if let Some(panel) = &mut app.qm_panel {
-        if !panel.key(key) {
-            app.qm_panel = None;
-        }
-        return false;
-    }
     if let Some(panel) = &mut app.daily_panel {
         if !panel.key(key) {
             app.daily_panel = None;
@@ -552,10 +550,6 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
     }
 
     match key.code {
-        KeyCode::Char('b') if key.modifiers.is_empty() => {
-            app.qm_panel = Some(qm_panel::QmPanel::load());
-            return false;
-        }
         KeyCode::Char('w') if key.modifiers.is_empty() => {
             app.daily_panel = Some(daily_panel::DailyPanel::open(&app.campus_id));
             return false;
@@ -948,36 +942,57 @@ fn refresh_exams(app: &mut App, tx: &mpsc::Sender<Message>) {
 }
 
 fn refresh_assignments(app: &mut App, tx: &mpsc::Sender<Message>, authorize_owner: bool) {
-    let revision = where_to_study_lib::assignments::credential_revision();
+    use where_to_study_lib::assignments;
+
+    let had_owner = app.cloud.has_requested();
     let Some(credentials) = private_query_credentials(app, QuerySection::Assignments) else {
+        if had_owner && !app.cloud.has_requested() {
+            assignments::clear_cache();
+        }
         return;
     };
-    // Reloading a different saved account clears the old owner's refresh policy.
-    if !authorize_owner && !app.cloud.has_requested() {
-        return;
+    let (cache_scope, new_owner) = match app.cloud.authorize_request(&credentials, authorize_owner)
+    {
+        Ok(Some(scope)) => scope,
+        Ok(None) => {
+            if had_owner {
+                assignments::clear_cache();
+            }
+            return;
+        }
+        Err(error) => {
+            app.cloud.error = Some(error.message);
+            return;
+        }
+    };
+    if new_owner {
+        assignments::clear_cache();
     }
+    let revision = assignments::credential_revision();
     let request_id = app.start_assignment_request();
     let tx = tx.clone();
     thread::spawn(move || {
-        let result = block_on(async {
-            let catalogue = where_to_study_lib::assignments::fetch_catalogue(
+        let result = if assignment_credentials_unchanged(&credentials) {
+            let result = block_on(assignments::fetch_catalogue(
                 &credentials.account,
                 credentials.assignment_password(),
-                &credentials.account_scope,
+                &cache_scope,
                 revision,
                 true,
-            )
-            .await?;
-            let current = require_credentials()?;
-            if !academic_identity_matches(&current, &credentials)
-                || current.teaching_cloud_password != credentials.teaching_cloud_password
-            {
-                return Err(ServiceError::new("查询期间凭据已改变，请重新查询。"));
-            }
-            Ok(catalogue)
-        });
+            ));
+            assignment_credentials_unchanged(&credentials).then_some(result)
+        } else {
+            None
+        };
         let _ = tx.send(Message::Assignments { request_id, result });
     });
+}
+
+fn assignment_credentials_unchanged(expected: &Credentials) -> bool {
+    require_credentials().is_ok_and(|current| {
+        academic_identity_matches(&current, expected)
+            && current.teaching_cloud_password == expected.teaching_cloud_password
+    })
 }
 
 fn academic_credentials_unchanged(expected: &Credentials) -> ServiceResult<()> {
