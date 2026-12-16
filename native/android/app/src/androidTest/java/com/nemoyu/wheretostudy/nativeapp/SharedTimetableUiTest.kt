@@ -18,6 +18,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import java.io.File
 import java.util.Calendar
+import java.util.UUID
 import java.util.regex.Pattern
 import org.junit.Assert.*
 import org.junit.Test
@@ -50,19 +51,31 @@ class SharedTimetableUiTest {
                 visible("Preview shared timetable")
                 val name = device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5_000)
                 assertNotNull(name)
+                name.click()
+                val keyboardDeadline = android.os.SystemClock.elapsedRealtime() + 5_000
+                while (!keyboardIsShown() && android.os.SystemClock.elapsedRealtime() < keyboardDeadline) {
+                    android.os.SystemClock.sleep(100)
+                }
+                assertTrue("The editor should open the keyboard", keyboardIsShown())
+                if (device.hasObject(By.text("Keyboard font size updated"))) click("OK")
+                visible("Save on this device")
+                screenshot("import-preview-keyboard")
+                device.pressBack()
                 name.text = "Study partner"
                 visible("Study partner")
                 screenshot("import-preview")
                 click("Save on this device")
+                visible("Show in calendar")
                 assertEquals("Study partner", library.snapshot().single().name)
                 assertFalse(library.snapshot().single().visible)
                 assertTrue(runCatching { library.add("Duplicate", packet) }.exceptionOrNull() is DuplicateSharedTimetable)
-                openCalendarSharing(scenario)
-                click("Manage shared timetables")
+                visible("Study partner")
+                screenshot("friends")
                 click("View timetable")
                 assertTrue(device.wait(Until.hasObject(By.textContains("Synthetic seminar")), 5_000))
-                click("OK")
+                device.pressBack()
                 click("Show in calendar")
+                assertTrue(device.wait(Until.hasObject(selector("Show in calendar").checked(true)), 5_000))
                 assertTrue(library.snapshot().single().visible)
                 device.pressBack()
 
@@ -83,9 +96,16 @@ class SharedTimetableUiTest {
                 screenshot("shared-month-overlay")
 
                 openCalendarSharing(scenario)
-                click("Manage shared timetables")
+                click("Friends")
                 click("Show in calendar")
+                assertTrue(device.wait(Until.hasObject(selector("Show in calendar").checked(false)), 5_000))
                 assertFalse(library.snapshot().single().visible)
+                click("Remove timetable")
+                visible("Remove this timetable?")
+                screenshot("delete-confirmation")
+                click("Cancel")
+                visible("Show in calendar")
+                assertEquals(1, library.snapshot().size)
                 click("Remove timetable")
                 click("Remove")
                 val deadline = android.os.SystemClock.elapsedRealtime() + 5_000
@@ -108,7 +128,7 @@ class SharedTimetableUiTest {
         val bitmap = SharedTimetableQr.bitmap(SharedTimetableCodec.encode(packet))
         val resolver = context.contentResolver
         val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "wts-fixture-timetable-qr.png")
+            put(MediaStore.Images.Media.DISPLAY_NAME, "wts-fixture-timetable-qr-${UUID.randomUUID()}.png")
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
         }))
         try {
@@ -153,17 +173,50 @@ class SharedTimetableUiTest {
                 }
                 assertTrue(ready)
                 openCalendarSharing(scenario)
-                click("Share selected courses")
-                click("Alpha seminar")
-                click("Continue")
+                visible("Full semester")
+                assertTrue(device.findObject(selector("Share")).isSelected)
+                screenshot("share")
+                click("Import")
+                visible("Paste from clipboard")
+                screenshot("import")
+                click("Share")
+                click("Select courses")
+                visible("0 of 2 selected")
+                assertFalse(device.findObject(selector("Preview share")).isEnabled)
+                click("Select all")
+                visible("2 of 2 selected")
+                click("Clear selection")
+                visible("0 of 2 selected")
+                val alpha = requireNotNull(device.wait(Until.findObject(By.textStartsWith("Alpha seminar")), 5_000))
+                alpha.click()
+                visible("1 of 2 selected")
+                assertTrue(device.findObject(By.textStartsWith("Alpha seminar")).isChecked)
+                screenshot("selected-courses")
+                click("Preview share")
+                visible("Review what you’re sharing")
+                screenshot("share-preview")
                 click("Copy text")
                 val payload = awaitClipboard(scenario)
                 val shared = SharedTimetableCodec.decode(payload)
                 assertEquals(listOf("Alpha seminar"), shared.courses.map(SharedTimetableCourse::name))
                 assertFalse(payload.contains("private-synthetic-id"))
+                device.pressBack()
+                visible("1 of 2 selected")
+                click("Import")
+                click("Paste from clipboard")
+                click("Preview")
+                visible("Preview shared timetable")
+                assertTrue(device.wait(Until.hasObject(By.textContains("Alpha seminar")), 5_000))
+                assertFalse(device.hasObject(By.textContains("Beta seminar")))
+                device.pressBack()
+                click("Preview")
+                visible("Preview shared timetable")
                 scenario.onActivity { it.getSystemService(ClipboardManager::class.java).clearPrimaryClip() }
-                openCalendarSharing(scenario)
-                click("Share semester")
+                device.pressBack()
+                click("Share")
+                click("Full semester")
+                visible("2 of 2 selected")
+                click("Preview share")
                 click("Show QR code")
                 visible("Timetable QR code")
                 screenshot("share-qr")
@@ -179,7 +232,7 @@ class SharedTimetableUiTest {
             activity.findViewById<View>(R.id.navigation_calendar).performClick()
             activity.findViewById<View>(R.id.calendar_overflow_button).performClick()
         }
-        click("Share timetables")
+        click("Schedule sharing")
     }
 
     private fun selector(text: String) = By.text(Pattern.compile(Pattern.quote(text), Pattern.CASE_INSENSITIVE))
@@ -192,16 +245,17 @@ class SharedTimetableUiTest {
         while (android.os.SystemClock.elapsedRealtime() < deadline) {
             var payload: String? = null
             scenario.onActivity { activity ->
-                if (activity.window.decorView.hasWindowFocus()) {
-                    payload = activity.getSystemService(ClipboardManager::class.java)
-                        ?.primaryClip?.getItemAt(0)?.text?.toString()
-                }
+                payload = activity.getSystemService(ClipboardManager::class.java)
+                    ?.primaryClip?.getItemAt(0)?.text?.toString()
             }
             payload?.let { return it }
             android.os.SystemClock.sleep(100)
         }
-        error("App clipboard never became readable after dismissing the share picker")
+        error("App clipboard never became readable from the share preview")
     }
+
+    private fun keyboardIsShown() =
+        "mInputShown=true" in device.executeShellCommand("dumpsys input_method")
 
     private fun click(text: String) { visible(text); device.findObject(selector(text)).click() }
 

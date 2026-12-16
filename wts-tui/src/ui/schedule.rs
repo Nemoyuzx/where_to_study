@@ -11,11 +11,10 @@ use crate::theme::Theme;
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let Some(_) = &app.schedule else {
-        let msg = Paragraph::new(
-            "尚未获取课表。请在设置页登录并刷新，或按 r 获取。按 s 查看本地好友课表。",
-        )
-        .block(theme.card_block().borders(Borders::ALL).title("周课表"))
-        .style(theme.muted_text());
+        let msg =
+            Paragraph::new("尚未获取课表。请在设置页登录并刷新，或按 r 获取。按 s 打开课表分享。")
+                .block(theme.card_block().borders(Borders::ALL).title("周课表"))
+                .style(theme.muted_text());
         frame.render_widget(msg, area);
         return;
     };
@@ -93,7 +92,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     ];
     let table =
         Table::new(rows, widths).block(theme.card_block().borders(Borders::ALL).title(format!(
-            "本周课程 · 公历第 {} 周 · {} · s 好友课表",
+            "本周课程 · 公历第 {} 周 · {} · s 课表分享",
             today.iso_week().week(),
             week.map_or_else(|| "教学周范围外".into(), |week| format!("教学第 {week} 周"))
         )));

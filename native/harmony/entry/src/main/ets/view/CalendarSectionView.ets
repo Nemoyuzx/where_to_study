@@ -1,7 +1,6 @@
 // 教学日历一级页面，对应 iOS 端 AdaptiveTeachingCalendarView：
 // 内容宽度不足 868vp 或半折叠时使用 MobileTeachingCalendarView；
 // 横屏平板达到七个 96vp 日期列的几何宽度后使用 ExpandedTeachingCalendarView。
-import { AppLanguage } from '../common/AppLocalization';
 import { AppModel } from '../model/AppModel';
 import { AdaptiveLayoutPolicy } from '../common/DeviceState';
 import { MobileTeachingCalendarView } from './calendar/MobileTeachingCalendarView';
@@ -12,6 +11,7 @@ import { CalendarViewportPreloadController } from './calendar/CalendarViewportPr
 import { DateParts } from '../common/StrictDates';
 import { AppTheme } from '../common/AppTheme';
 import { QMPlusSession } from './QMPlusSession';
+import { scheduleSharingTitle } from './ScheduleSharingView';
 
 @ComponentV2
 export struct CalendarSectionView {
@@ -64,10 +64,10 @@ export struct CalendarSectionView {
         Text(this.model.text(this.model.examStatusMessage()))
           .fontSize(12).fontColor(AppTheme.secondaryText()).layoutWeight(1)
           .id('calendar.exam.status')
-        Button(this.model.resolvedLanguage() === AppLanguage.english ? 'Share / Import' : '分享与导入')
-          .fontSize(13).fontColor(AppTheme.primary()).backgroundColor(AppTheme.surfaceVariant())
-          .type(ButtonType.Normal).borderRadius(8)
-          .padding({ left: 9, right: 9, top: 4, bottom: 4 })
+        Button(scheduleSharingTitle(this.model.resolvedLanguage()))
+          .fontSize(13).fontWeight(FontWeight.Medium).fontColor(AppTheme.primary()).backgroundColor(AppTheme.surfaceVariant())
+          .type(ButtonType.Normal).stateEffect(true).borderRadius(11)
+          .padding({ left: 12, right: 12, top: 4, bottom: 4 })
           .constraintSize({ minHeight: 32, maxWidth: '48%' })
           .labelStyle({ maxLines: 2 })
           .id('calendar.share')

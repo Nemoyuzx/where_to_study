@@ -271,9 +271,6 @@ fn run(
         if redraw.take(chrono::Utc::now().timestamp(), showing_event_deadlines) {
             let theme = current_theme(app);
             terminal.draw(|frame| ui::draw(frame, app, &theme))?;
-            if let Some(panel) = app.sharing_panel.as_mut() {
-                panel.did_draw();
-            }
         }
         if event::poll(Duration::from_millis(120))? {
             loop {

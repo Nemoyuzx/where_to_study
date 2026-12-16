@@ -1,4 +1,4 @@
-import { LengthMetrics } from '@kit.ArkUI';
+import { KeyboardAvoidMode, LengthMetrics } from '@kit.ArkUI';
 import { AppLanguage } from '../common/AppLocalization';
 import { AppTheme } from '../common/AppTheme';
 import { Course, ScheduleSnapshot, SlotMetadata } from '../common/Models';
@@ -12,6 +12,12 @@ import { SharedScheduleRecord, SharedScheduleStore } from '../store/SharedSchedu
 import { ScheduleShareSystem } from './ShareSystem';
 
 enum SharePage { outgoing = 'export', incoming = 'import', saved = 'saved' }
+
+export function scheduleSharingTitle(language: AppLanguage): string {
+  if (language === AppLanguage.simplifiedChinese) { return '课表分享'; }
+  if (language === AppLanguage.traditionalChinese) { return '課表分享'; }
+  return 'Schedule sharing';
+}
 
 class ShareCourseChoice {
   readonly key: string;
@@ -31,9 +37,12 @@ export struct ScheduleSharingView {
   @Consumer('appModel') model: AppModel = new AppModel();
   @Require @Param store: SharedScheduleStore;
   @Param keyboardVisible: boolean = false;
+  @Param keyboardInset: number = 0;
+  private previousKeyboardMode: KeyboardAvoidMode | null = null;
   @Event onClose: () => void = () => {};
   @Local page: SharePage = SharePage.outgoing;
   @Local allCourses: boolean = true;
+  @Local showAllShareCourses: boolean = false;
   @Local choices: ShareCourseChoice[] = [];
   @Local skippedEntries: number = 0;
   @Local selectedKeys: string[] = [];
@@ -44,21 +53,30 @@ export struct ScheduleSharingView {
   @Local preview: ScheduleShareDocument | null = null;
   @Local draftName: string = '';
   @Local previewLimit: number = 36;
+  @Local sharePreviewLimit: number = 4;
   @Local openedID: string = '';
+  @Local pendingDeleteID: string = '';
   @Local week: number = 1;
   @Local busy: boolean = false;
   @Local status: string = '';
   @Local statusIsError: boolean = false;
-  @Local visibilityRevision: number = 0;
+  @Local scrollHeight: number = 0;
   private readonly scroller: Scroller = new Scroller();
   private readonly weekdays: number[] = [1, 2, 3, 4, 5, 6, 7];
   private readonly pages: SharePage[] = [SharePage.outgoing, SharePage.incoming, SharePage.saved];
   private readonly demoSchedule: ScheduleSnapshot = SampleData.schedule();
   private generatedSchedule: ScheduleSnapshot | null = null;
   private active: boolean = false;
+  private scrollBottom: number = 0;
+  private qrRevealPending: boolean = false;
 
   aboutToAppear(): void {
     this.active = true;
+    // RESIZE also pans the page to the original field position when the
+    // compact editor replaces the full form. Apply the measured inset once.
+    const context = this.getUIContext();
+    this.previousKeyboardMode = context.getKeyboardAvoidMode();
+    context.setKeyboardAvoidMode(KeyboardAvoidMode.NONE);
     this.updateChoices();
     if (this.choices.length === 0 && !this.model.isSampleMode()) { this.page = SharePage.incoming; }
     if (!this.model.isSampleMode()) {
@@ -70,6 +88,10 @@ export struct ScheduleSharingView {
 
   aboutToDisappear(): void {
     this.active = false;
+    if (this.previousKeyboardMode !== null) {
+      this.getUIContext().setKeyboardAvoidMode(this.previousKeyboardMode);
+      this.previousKeyboardMode = null;
+    }
   }
 
   @Monitor('model.schedule', 'model.runtimeMode')
@@ -81,6 +103,7 @@ export struct ScheduleSharingView {
       this.preview = null;
       this.draftName = '';
       this.openedID = '';
+      this.pendingDeleteID = '';
       this.clearStatus();
     }
   }
@@ -113,6 +136,7 @@ export struct ScheduleSharingView {
     this.choices = Array.from(grouped.values());
     this.skippedEntries = skipped;
     this.selectedKeys = [];
+    this.showAllShareCourses = false;
     this.resetPayload();
   }
 
@@ -126,6 +150,8 @@ export struct ScheduleSharingView {
     this.exportedCourses = [];
     this.generatedSchedule = null;
     this.showingQR = false;
+    this.qrRevealPending = false;
+    this.sharePreviewLimit = 4;
   }
 
   private hasPayload(): boolean {
@@ -138,6 +164,9 @@ export struct ScheduleSharingView {
 
   private changePage(page: SharePage): void {
     if (this.busy || this.page === page) { return; }
+    if (this.keyboardVisible) { this.getUIContext().getFocusController().clearFocus(); }
+    this.pendingDeleteID = '';
+    this.qrRevealPending = false;
     this.page = page;
     this.clearStatus();
     this.top();
@@ -153,6 +182,19 @@ export struct ScheduleSharingView {
     this.selectedKeys = selected ? this.selectedKeys.concat(key) :
       this.selectedKeys.filter((value: string): boolean => value !== key);
     this.clearStatus();
+  }
+
+  private revealQRCode(area: Area): void {
+    const bottom: number = Number(area.globalPosition.y) + Number(area.height);
+    if (!this.active || !this.qrRevealPending || !this.showingQR || this.scrollBottom <= 0 ||
+      !Number.isFinite(bottom) || Number(area.height) <= 0) { return; }
+    this.qrRevealPending = false;
+    const overflow: number = bottom + 8 - this.scrollBottom;
+    if (overflow <= 0) { return; }
+    try {
+      const offset: number = this.scroller.currentOffset().yOffset;
+      this.scroller.scrollTo({ xOffset: 0, yOffset: offset + overflow, animation: false });
+    } catch (e) {}
   }
 
   private generateShare(): void {
@@ -200,6 +242,7 @@ export struct ScheduleSharingView {
   }
 
   private acceptInput(raw: string): void {
+    if (this.keyboardVisible) { this.getUIContext().getFocusController().clearFocus(); }
     this.clearStatus();
     this.preview = null;
     try {
@@ -230,6 +273,7 @@ export struct ScheduleSharingView {
   private async savePreview(): Promise<void> {
     const document: ScheduleShareDocument | null = this.preview;
     if (this.busy || this.model.isSampleMode() || document === null) { return; }
+    if (this.keyboardVisible) { this.getUIContext().getFocusController().clearFocus(); }
     const name: string = this.draftName.trim() || this.localized('好友课表', 'Friend’s schedule');
     if (!ScheduleShareCodec.isValidField(name)) {
       this.statusIsError = true;
@@ -266,32 +310,19 @@ export struct ScheduleSharingView {
     try {
       await this.store.setEnabled(id, visible);
     } catch (error) {
-      if (this.active) {
-        this.visibilityRevision++;
-        this.showError(error as Error);
-      }
+      if (this.active) { this.showError(error as Error); }
     } finally {
       this.busy = false;
     }
   }
 
-  private confirmDelete(record: SharedScheduleRecord): void {
-    if (this.busy || this.model.isSampleMode()) { return; }
-    this.getUIContext().showAlertDialog({
-      title: this.localized('删除这份好友课表？', 'Delete this friend’s schedule?'),
-      message: record.title,
-      primaryButton: { value: this.localized('取消', 'Cancel'), action: () => {} },
-      secondaryButton: { value: this.localized('删除', 'Delete'), fontColor: AppTheme.danger(),
-        action: () => { void this.deleteRecord(record.id); } }
-    });
-  }
-
   private async deleteRecord(id: string): Promise<void> {
-    if (this.busy || !this.active || this.model.isSampleMode()) { return; }
+    if (this.busy || !this.active || this.model.isSampleMode() || this.pendingDeleteID !== id) { return; }
     this.clearStatus();
     this.busy = true;
     try {
       await this.store.remove(id);
+      this.pendingDeleteID = '';
       if (this.active && this.openedID === id) {
         this.openedID = '';
         this.top();
@@ -333,6 +364,7 @@ export struct ScheduleSharingView {
 
   private openRecord(record: SharedScheduleRecord): void {
     this.clearStatus();
+    this.pendingDeleteID = '';
     this.openedID = record.id;
     const start: DateParts | null = StrictDates.parseDateString(record.document.termStartDate);
     const current: number = start === null ? 1 : ScheduleLogic.weekNumber(StrictDates.todayParts(), start);
@@ -358,12 +390,8 @@ export struct ScheduleSharingView {
       .sort((a: ScheduleShareCourse, b: ScheduleShareCourse): number => a.startSlot - b.startSlot || a.name.localeCompare(b.name));
   }
 
-  private weekCaption(document: ScheduleShareDocument): string {
-    const start: DateParts | null = StrictDates.parseDateString(document.termStartDate);
-    const weekName: string = this.localized('第 {week} 周', 'Week {week}').replace('{week}', this.week.toString());
-    if (start === null) { return weekName; }
-    const first: DateParts = StrictDates.addDays(start, (this.week - 1) * 7);
-    return weekName + '\n' + StrictDates.formatDateParts(first) + ' – ' + StrictDates.formatDateParts(StrictDates.addDays(first, 6));
+  private weekCaption(): string {
+    return this.localized('第 {week} 周', 'Week {week}').replace('{week}', this.week.toString());
   }
 
   private weekdayText(weekday: number): string {
@@ -374,7 +402,20 @@ export struct ScheduleSharingView {
   private tabTitle(page: SharePage): string {
     if (page === SharePage.outgoing) { return this.localized('分享', 'Share'); }
     if (page === SharePage.incoming) { return this.localized('导入', 'Import'); }
-    return this.localized('好友课表', 'Friends');
+    return this.localized('好友', 'Friends');
+  }
+
+  private selectionCount(): string {
+    const count: number = this.allCourses ? this.choices.length : this.selectedKeys.length;
+    return this.localized('已选 {count} 门课程', count === 1 ? '{count} class selected' : '{count} classes selected')
+      .replace('{count}', count.toString());
+  }
+
+  private weekDates(document: ScheduleShareDocument): string {
+    const start: DateParts | null = StrictDates.parseDateString(document.termStartDate);
+    if (start === null) { return ''; }
+    const first: DateParts = StrictDates.addDays(start, (this.week - 1) * 7);
+    return StrictDates.formatDateParts(first) + ' – ' + StrictDates.formatDateParts(StrictDates.addDays(first, 6));
   }
 
   private entryCount(count: number): string {
@@ -392,17 +433,18 @@ export struct ScheduleSharingView {
 
   build() {
     Column() {
-      if (this.keyboardVisible) {
-        Blank().height(28)
-      } else {
-        this.header()
-      }
+      if (!this.keyboardVisible) { this.header() }
 
       Scroll(this.scroller) {
         Column({ space: 12 }) {
           if (this.status.length > 0) {
-            Text(this.status).fontSize(14).fontColor(this.statusIsError ? AppTheme.danger() : AppTheme.primary())
-              .width('100%').id('schedule-sharing.status')
+            Row({ space: 8 }) {
+              SymbolGlyph($r('sys.symbol.info_circle')).fontSize(16)
+                .fontColor([this.statusIsError ? AppTheme.danger() : AppTheme.primary()])
+                .accessibilityLevel('no')
+              Text(this.status).fontSize(14).fontColor(this.statusIsError ? AppTheme.danger() : AppTheme.primary())
+                .layoutWeight(1).accessibilityText(this.status).id('schedule-sharing.status')
+            }.width('100%').padding(12).borderRadius(14).backgroundColor(AppTheme.surface())
           }
           if (this.page === SharePage.outgoing || this.model.isSampleMode()) {
             this.outgoing()
@@ -415,63 +457,101 @@ export struct ScheduleSharingView {
             this.saved()
           }
         }
-        .width('100%').constraintSize({ maxWidth: 840 })
-        .padding({ left: 16, right: 16, bottom: 24 }).alignItems(HorizontalAlign.Start)
+        .width('100%').constraintSize({ maxWidth: 720 })
+        .padding({ left: 16, right: 16, top: this.keyboardVisible ? 12 : 0, bottom: this.keyboardVisible ? 8 : 24 }).alignItems(HorizontalAlign.Start)
       }.width('100%').layoutWeight(1).align(Alignment.Top)
-        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
-    }.width('100%').height('100%').backgroundColor(AppTheme.background()).id('schedule-sharing')
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true }).id('schedule-sharing.scroll')
+        .onAreaChange((_oldArea: Area, area: Area) => {
+          this.scrollHeight = Number(area.height);
+          this.scrollBottom = Number(area.globalPosition.y) + this.scrollHeight;
+        })
+    }.width('100%').height('100%').justifyContent(FlexAlign.Start)
+      .padding({ bottom: this.keyboardInset }).clip(true)
+      .backgroundColor(AppTheme.background()).id('schedule-sharing')
   }
 
   @Builder
   header() {
-    Column({ space: 6 }) {
-      Row({ space: 10 }) {
-        Text(this.localized('课表分享', 'Schedule sharing'))
-          .fontSize(23).fontWeight(FontWeight.Bold).fontColor(AppTheme.text()).layoutWeight(1)
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        Text(scheduleSharingTitle(this.model.resolvedLanguage()))
+          .fontSize(20).fontWeight(FontWeight.Bold).fontColor(AppTheme.text()).layoutWeight(1)
         Button() {
-          SymbolGlyph($r('sys.symbol.xmark')).fontSize(19).fontColor([AppTheme.text()])
+          SymbolGlyph($r('sys.symbol.xmark')).fontSize(16).fontColor([AppTheme.secondaryText()])
+            .accessibilityLevel('no')
         }
-        .type(ButtonType.Normal).width(44).height(44).padding(8)
-        .backgroundColor(AppTheme.surfaceVariant()).borderRadius(10)
+        .type(ButtonType.Normal).stateEffect(true).width(44).height(44).padding(0)
+        .backgroundColor(AppTheme.surfaceVariant()).borderRadius(12)
         .accessibilityText(this.localized('关闭课表分享', 'Close schedule sharing'))
-        .id('schedule-sharing.close').onClick(() => this.onClose())
+        .id('schedule-sharing.close').onClick(() => {
+          if (this.keyboardVisible) { this.getUIContext().getFocusController().clearFocus(); }
+          this.onClose();
+        })
       }.width('100%')
       if (!this.model.isSampleMode()) {
         Row({ space: 4 }) {
           ForEach(this.pages, (page: SharePage) => {
-            Button(this.tabTitle(page))
-              .type(ButtonType.Normal).layoutWeight(1).constraintSize({ minHeight: 44 })
-              .padding({ left: 4, right: 4, top: 5, bottom: 5 }).borderRadius(8)
-              .fontSize(14).fontColor(this.page === page ? AppTheme.primary() : AppTheme.text())
-              .backgroundColor(this.page === page ? AppTheme.surface() : Color.Transparent)
-              .enabled(!this.busy)
-              .accessibilitySelected(this.page === page).id('schedule-sharing.tab.' + page)
-              .onClick(() => this.changePage(page))
+            this.segment(this.tabTitle(page), 'tab.' + page, () => this.page === page,
+              () => this.changePage(page))
           }, (page: SharePage) => page)
-        }.width('100%').padding(3).borderRadius(10).backgroundColor(AppTheme.surfaceVariant())
+        }.width('100%').padding(4).borderRadius(14).backgroundColor(AppTheme.surfaceVariant())
       }
     }
-    .width('100%').constraintSize({ maxWidth: 840 })
-    .padding({ left: 16, right: 16, top: 8, bottom: 10 })
+    .width('100%').constraintSize({ maxWidth: 720 })
+    .padding({ left: 16, right: 16, top: 4, bottom: 12 })
+  }
+
+  @Builder
+  segment(label: string, id: string, isSelected: () => boolean, onClick: () => void) {
+    Button() {
+      Text(label).fontSize(14).fontWeight(isSelected() ? FontWeight.Bold : FontWeight.Medium)
+        .fontColor(isSelected() ? AppTheme.primary() : AppTheme.secondaryText()).textAlign(TextAlign.Center)
+    }
+    .type(ButtonType.Normal).stateEffect(true).layoutWeight(1).constraintSize({ minHeight: 44 })
+    .padding({ left: 4, right: 4, top: 4, bottom: 4 })
+    .backgroundColor(isSelected() ? AppTheme.surface() : Color.Transparent)
+    .border({ width: 1, color: isSelected() ? AppTheme.border() : Color.Transparent, radius: 10 })
+    .enabled(!this.busy).accessibilityText(label).accessibilitySelected(isSelected())
+    .id('schedule-sharing.' + id).onClick(onClick)
   }
 
   @Builder
   action(label: string, id: string, onClick: () => void, enabled: () => boolean = () => true,
-    primary: boolean = false, danger: boolean = false) {
+    primary: boolean = false, danger: boolean = false, fullWidth: boolean = false) {
     Button() {
-      Text(label).fontSize(14).fontWeight(primary ? FontWeight.Medium : FontWeight.Regular)
+      Text(label).fontSize(14).fontWeight(primary || danger ? FontWeight.Bold : FontWeight.Medium)
         .fontColor(primary ? AppTheme.onPrimary() : danger ? AppTheme.danger() : AppTheme.primary())
         .textAlign(TextAlign.Center)
     }
-    .type(ButtonType.Normal).constraintSize({ minHeight: 44 }).borderRadius(8)
-    .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+    .type(ButtonType.Normal).stateEffect(true).constraintSize({ minHeight: 44, maxWidth: '100%' }).borderRadius(11)
+    .width(fullWidth ? '100%' : undefined)
+    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
     .backgroundColor(primary ? AppTheme.primaryFill() : AppTheme.surfaceVariant())
     .accessibilityText(label).enabled(enabled() && !this.busy).id('schedule-sharing.' + id).onClick(onClick)
   }
 
   @Builder
-  subtitle(text: string) {
-    Text(text).fontSize(14).fontColor(AppTheme.secondaryText()).width('100%')
+  selectionAction(label: string, id: string, onClick: () => void, enabled: () => boolean) {
+    Button() {
+      Text(label).fontSize(13).fontColor(AppTheme.primary()).fontWeight(FontWeight.Medium)
+    }.type(ButtonType.Normal).stateEffect(true).backgroundColor(Color.Transparent).borderRadius(8)
+      .padding({ left: 6, right: 6, top: 4, bottom: 4 }).constraintSize({ minHeight: 44 })
+      .enabled(enabled() && !this.busy).accessibilityText(label).id('schedule-sharing.' + id).onClick(onClick)
+  }
+
+  @Builder
+  heading(label: string) {
+    Text(label).fontSize(17).fontWeight(FontWeight.Bold).fontColor(AppTheme.text()).width('100%')
+  }
+
+  @Builder
+  subtitle(label: string) {
+    Text(label).fontSize(14).fontColor(AppTheme.secondaryText()).width('100%')
+  }
+
+  @Builder
+  rowDivider() {
+    Divider().color(AppTheme.border()).margin({ left: 12, right: 12 })
   }
 
   @Builder
@@ -479,84 +559,131 @@ export struct ScheduleSharingView {
     if (this.hasPayload()) {
       this.outgoingActions()
     } else if (this.choices.length === 0) {
-      this.subtitle(this.localized('暂无可分享的普通课程。获取课表后可回来分享，也可直接导入好友课表。',
-        'There are no regular classes to share. Load your schedule to share it, or import a friend’s schedule now.'))
+      Column({ space: 10 }) {
+        this.subtitle(this.localized('暂无可分享的普通课程。获取课表后可回来分享，也可直接导入好友课表。',
+          'There are no regular classes to share. Load your schedule to share it, or import a friend’s schedule now.'))
+        this.action(this.localized('导入好友课表', 'Import a friend’s schedule'), 'open-import',
+          () => this.changePage(SharePage.incoming), () => true, true, false, true)
+      }.width('100%').padding(12).borderRadius(14).backgroundColor(AppTheme.surface()).alignItems(HorizontalAlign.Start)
     } else {
-      this.subtitle(this.model.isSampleMode() ? this.localized('示例模式只分享内置示例课表。',
-        'Sample mode shares the built-in sample schedule only.') : this.localized(
-        '分享内容包含所选课程的名称、教师、上课地点和时间。',
-        'Your share includes the selected class names, instructors, locations, and times.'))
-      if (this.skippedEntries > 0) {
-        this.subtitle(this.localized('{count} 条普通课程安排超出分享格式限制。',
-          '{count} regular class entries exceed the sharing format limits.').replace('{count}', this.skippedEntries.toString()))
-      }
-      Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(6) } }) {
-        this.scopeButton(true, this.localized('整学期', 'Full semester'), 'full')
-        this.scopeButton(false, this.localized('选择课程', 'Choose classes'), 'partial')
-      }.width('100%')
-      if (!this.allCourses) {
-        Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(6) } }) {
-          this.action(this.localized('全选', 'Select all'), 'select-all', () => {
-            this.selectedKeys = this.choices.map((choice: ShareCourseChoice): string => choice.key);
-            this.clearStatus();
-          }, () => this.selectedKeys.length < this.choices.length)
-          this.action(this.localized('取消全选', 'Clear selection'), 'clear-selection', () => {
-            this.selectedKeys = [];
-            this.clearStatus();
-          }, () => this.selectedKeys.length > 0)
+      Column({ space: 8 }) {
+        this.heading(this.localized('分享范围', 'Share scope'))
+        this.subtitle(this.model.isSampleMode() ? this.localized('示例模式只分享内置示例课表。',
+          'Sample mode shares the built-in sample schedule only.') : this.localized(
+          '分享所选课程的名称、教师、上课地点和时间。',
+          'Share the selected class names, instructors, locations, and times.'))
+        Row({ space: 4 }) {
+          this.segment(this.localized('整学期', 'Full semester'), 'scope.full', () => this.allCourses,
+            () => this.setAllCourses(true))
+          this.segment(this.localized('选择课程', 'Choose classes'), 'scope.partial', () => !this.allCourses,
+            () => this.setAllCourses(false))
+        }.width('100%').padding(4).borderRadius(12).backgroundColor(AppTheme.surfaceVariant())
+        Row({ space: 4 }) {
+          Text(this.selectionCount()).fontSize(14).fontWeight(FontWeight.Medium).fontColor(AppTheme.primary())
+            .layoutWeight(1).id('schedule-sharing.selection-count')
+          if (!this.allCourses) {
+            this.selectionAction(this.localized('全选', 'Select all'), 'select-all', () => {
+              this.selectedKeys = this.choices.map((choice: ShareCourseChoice): string => choice.key);
+              this.clearStatus();
+            }, () => this.selectedKeys.length < this.choices.length)
+            this.selectionAction(this.localized('清空', 'Clear'), 'clear-selection', () => {
+              this.selectedKeys = [];
+              this.clearStatus();
+            }, () => this.selectedKeys.length > 0)
+          }
         }.width('100%')
-        ForEach(this.choices, (choice: ShareCourseChoice, index: number) => {
-          this.choiceRow(choice, index)
-        }, (choice: ShareCourseChoice): string => choice.key)
+        if (this.skippedEntries > 0) {
+          this.subtitle(this.localized('{count} 条普通课程安排超出分享格式限制。',
+            '{count} regular class entries exceed the sharing format limits.').replace('{count}', this.skippedEntries.toString()))
+        }
+      }.width('100%').padding(12).borderRadius(14).backgroundColor(AppTheme.surface()).alignItems(HorizontalAlign.Start)
+      if (this.allCourses) {
+        Column() {
+          ForEach(this.showAllShareCourses ? this.choices : this.choices.slice(0, 3),
+            (choice: ShareCourseChoice, index: number) => {
+              if (index > 0) { this.rowDivider() }
+              Column() { this.choiceLabel(choice) }
+                .width('100%').padding(12).alignItems(HorizontalAlign.Start)
+            }, (choice: ShareCourseChoice): string => choice.key + ':' + choice.courses.length.toString())
+          if (this.choices.length > 3) {
+            this.rowDivider()
+            if (this.showAllShareCourses) {
+              this.selectionAction(this.localized('收起课程', 'Show fewer classes'), 'fewer-choices',
+                () => { this.showAllShareCourses = false; }, () => true)
+            } else {
+              this.selectionAction(this.localized('显示全部课程', 'Show all classes'), 'more-choices',
+                () => { this.showAllShareCourses = true; }, () => true)
+            }
+          }
+        }.width('100%').borderRadius(14).backgroundColor(AppTheme.surface()).clip(true)
+      } else {
+        Column() {
+          ForEach(this.choices, (choice: ShareCourseChoice, index: number) => {
+            if (index > 0) { this.rowDivider() }
+            this.choiceRow(choice, index)
+          }, (choice: ShareCourseChoice, index: number): string =>
+            choice.key + ':' + choice.courses.length.toString() + ':' + index.toString())
+        }.width('100%').borderRadius(14).backgroundColor(AppTheme.surface()).clip(true)
       }
-      this.action(this.localized('生成分享内容', 'Generate share'), 'generate', () => this.generateShare(),
-        () => this.allCourses || this.selectedKeys.length > 0, true)
+      this.action(this.localized('预览分享', 'Preview share'), 'generate', () => this.generateShare(),
+        () => this.allCourses || this.selectedKeys.length > 0, true, false, true)
     }
   }
 
   @Builder
-  scopeButton(all: boolean, label: string, id: string) {
-    Button(label).type(ButtonType.Normal).constraintSize({ minHeight: 44 }).borderRadius(8)
-      .fontSize(14).padding({ left: 12, right: 12, top: 6, bottom: 6 })
-      .backgroundColor(this.allCourses === all ? AppTheme.primaryFill() : AppTheme.surfaceVariant())
-      .fontColor(this.allCourses === all ? AppTheme.onPrimary() : AppTheme.text())
-      .accessibilitySelected(this.allCourses === all).id('schedule-sharing.scope.' + id)
-      .onClick(() => this.setAllCourses(all))
+  choiceLabel(choice: ShareCourseChoice) {
+    Column({ space: 2 }) {
+      Text(choice.name).fontSize(15).fontWeight(FontWeight.Medium).fontColor(AppTheme.text()).width('100%')
+      this.subtitle((choice.teacher.length > 0 ? choice.teacher + ' · ' : '') + this.entryCount(choice.courses.length))
+    }.width('100%').alignItems(HorizontalAlign.Start)
   }
 
   @Builder
   choiceRow(choice: ShareCourseChoice, index: number) {
     Button() {
       Row({ space: 12 }) {
-        SymbolGlyph(this.selectedKeys.includes(choice.key) ? $r('sys.symbol.checkmark_circle') : $r('sys.symbol.circle'))
-          .fontSize(21).fontColor([this.selectedKeys.includes(choice.key) ? AppTheme.primary() : AppTheme.secondaryText()])
-          .accessibilityLevel('no')
-        Column({ space: 2 }) {
-          Text(choice.name).fontSize(15).fontWeight(FontWeight.Medium).fontColor(AppTheme.text()).width('100%')
-          this.subtitle((choice.teacher.length > 0 ? choice.teacher + ' · ' : '') + this.entryCount(choice.courses.length))
-        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        Stack() {
+          if (this.selectedKeys.includes(choice.key)) {
+            SymbolGlyph($r('sys.symbol.checkmark')).fontSize(14).fontColor([AppTheme.onPrimary()])
+          }
+        }.width(22).height(22).border({
+          width: 1.5, color: this.selectedKeys.includes(choice.key) ? AppTheme.primaryFill() : AppTheme.secondaryText(), radius: 6
+        }).backgroundColor(this.selectedKeys.includes(choice.key) ? AppTheme.primaryFill() : Color.Transparent)
+          .accessibilityLevel('no-hide-descendants')
+        Column() { this.choiceLabel(choice) }.layoutWeight(1)
       }.width('100%')
-    }.type(ButtonType.Normal).width('100%').constraintSize({ minHeight: 44 }).padding(10).borderRadius(8)
-      .backgroundColor(AppTheme.surface())
-      .accessibilityText(choice.name + (choice.teacher.length > 0 ? ' · ' + choice.teacher : ''))
+    }.type(ButtonType.Normal).stateEffect(true).width('100%').constraintSize({ minHeight: 44 }).padding(12)
+      .backgroundColor(Color.Transparent).borderRadius(0)
+      .accessibilityText(choice.name + ' · ' + (choice.teacher.length > 0 ? choice.teacher + ' · ' : '') +
+        this.entryCount(choice.courses.length))
+      .accessibilityRole(AccessibilityRoleType.CHECKBOX).accessibilityChecked(this.selectedKeys.includes(choice.key))
       .accessibilitySelected(this.selectedKeys.includes(choice.key)).id('schedule-sharing.course.' + index.toString())
       .onClick(() => this.setSelected(choice.key, !this.selectedKeys.includes(choice.key)))
   }
 
   @Builder
   outgoingActions() {
-    Text(this.localized('分享预览', 'Share preview')).fontSize(19).fontWeight(FontWeight.Bold).fontColor(AppTheme.text())
-    this.subtitle((this.model.isSampleMode() ? this.localized('内置示例课表', 'Built-in sample schedule') :
-      this.localized('个人课表', 'Personal schedule')) + ' · ' + this.entryCount(this.exportedCourses.length))
-    this.subtitle(this.localized('第一周开始：', 'First week begins: ') + (this.generatedSchedule?.termStartDate ?? ''))
+    Column({ space: 8 }) {
+      this.heading(this.localized('分享预览', 'Share preview'))
+      this.subtitle((this.model.isSampleMode() ? this.localized('内置示例课表', 'Built-in sample schedule') :
+        this.localized('个人课表', 'Personal schedule')) + ' · ' + this.entryCount(this.exportedCourses.length))
+      this.subtitle(this.localized('第一周开始：', 'First week begins: ') + (this.generatedSchedule?.termStartDate ?? ''))
+    }.width('100%').padding(12).borderRadius(14).backgroundColor(AppTheme.surface()).alignItems(HorizontalAlign.Start)
+    this.courseList(() => this.exportedCourses.slice(0, 1), true)
     Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) } }) {
       this.action(this.localized('复制文本', 'Copy text'), 'copy', () => { void this.sendShare(false); }, () => true, true)
       this.action(this.localized('华为分享', 'System share'), 'system-share', () => { void this.sendShare(true); })
       if (ScheduleShareSystem.canShowQRCode(this.payload)) {
         if (this.showingQR) {
-          this.action(this.localized('收起二维码', 'Hide QR code'), 'show-qr', () => { this.showingQR = false; })
+          this.action(this.localized('收起二维码', 'Hide QR code'), 'show-qr', () => {
+            this.qrRevealPending = false;
+            this.showingQR = false;
+          })
         } else {
-          this.action(this.localized('显示二维码', 'Show QR code'), 'show-qr', () => { this.showingQR = true; })
+          this.action(this.localized('显示二维码', 'Show QR code'), 'show-qr', () => {
+            this.qrRevealPending = true;
+            this.showingQR = true;
+          })
         }
       }
     }.width('100%')
@@ -565,8 +692,10 @@ export struct ScheduleSharingView {
         QRCode(this.payload).width('100%').aspectRatio(1).color(Color.Black).backgroundColor(Color.White)
           .accessibilityText(this.localized('课表分享二维码', 'Schedule share QR code'))
           .id('schedule-sharing.qr')
-      }.width('100%').constraintSize({ maxWidth: 256 }).padding(12).backgroundColor(Color.White)
-        .borderRadius(8).alignSelf(ItemAlign.Center)
+      }.width('100%').constraintSize({ maxWidth: this.scrollHeight > 16 ? Math.min(256, this.scrollHeight - 16) : 256 })
+        .padding(12).backgroundColor(Color.White)
+        .borderRadius(14).alignSelf(ItemAlign.Center)
+        .onAreaChange((_oldArea: Area, area: Area) => this.revealQRCode(area))
     } else if (!ScheduleShareSystem.canShowQRCode(this.payload)) {
       this.subtitle(this.localized('文字太长，无法显示二维码。请复制文本、使用华为分享，或减少课程。',
         'This share is too long for a QR code. Copy the text, use system share, or choose fewer classes.'))
@@ -576,69 +705,98 @@ export struct ScheduleSharingView {
       this.clearStatus();
       this.top();
     })
-    ForEach(this.exportedCourses.slice(0, 4), (course: ScheduleShareCourse) => { this.importedCourse(course, true) })
-    if (this.exportedCourses.length > 4) {
-      this.subtitle(this.localized('另有 {count} 条安排包含在分享中。', '{count} more entries are included in this share.')
-        .replace('{count}', (this.exportedCourses.length - 4).toString()))
+    if (this.exportedCourses.length > 1) {
+      this.courseList(() => this.exportedCourses.slice(1, this.sharePreviewLimit), true)
+    }
+    if (this.exportedCourses.length > this.sharePreviewLimit) {
+      this.action(this.localized('显示更多课程', 'Show more classes'), 'more-share', () => { this.sharePreviewLimit += 36; })
     }
   }
 
   @Builder
   incoming() {
-    Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) } }) {
-      PasteButton({ icon: PasteIconStyle.LINES, text: PasteDescription.PASTE, buttonType: ButtonType.Normal })
-        .height(44).borderRadius(8).backgroundColor(AppTheme.surfaceVariant()).fontColor(AppTheme.primary())
-        .id('schedule-sharing.paste').enabled(!this.busy)
-        .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
-          if (result === PasteButtonOnClickResult.SUCCESS) { void this.readSystemInput(false); }
-          else { this.showErrorCode(ScheduleShareErrorCode.systemUnavailable); }
-        })
-      if (ScheduleShareSystem.canScanCode()) {
-        this.action(this.localized('扫描二维码', 'Scan QR code'), 'scan', () => { void this.readSystemInput(true); })
+    Column({ space: 8 }) {
+      if (!this.keyboardVisible) {
+        this.heading(this.localized('导入课表', 'Import schedule'))
+        Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) } }) {
+          PasteButton({ icon: PasteIconStyle.LINES, text: PasteDescription.PASTE, buttonType: ButtonType.Normal })
+            .height(44).borderRadius(11).backgroundColor(AppTheme.surfaceVariant()).fontColor(AppTheme.primary())
+            .iconColor(AppTheme.primary()).id('schedule-sharing.paste').enabled(!this.busy)
+            .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
+              if (result === PasteButtonOnClickResult.SUCCESS) { void this.readSystemInput(false); }
+              else { this.showErrorCode(ScheduleShareErrorCode.systemUnavailable); }
+            })
+          if (ScheduleShareSystem.canScanCode()) {
+            this.action(this.localized('扫描二维码', 'Scan QR code'), 'scan', () => { void this.readSystemInput(true); })
+          }
+        }.width('100%')
       }
-    }.width('100%')
-    TextArea({ text: this.rawInput, placeholder: this.localized('粘贴课表分享文本', 'Paste schedule share text') })
-      .height(88).width('100%').fontSize(14).padding(10).borderRadius(8).backgroundColor(AppTheme.inputSurface())
-      .fontColor(AppTheme.text()).maxLength(ScheduleShareCodec.maximumTextLength + 1)
-      .accessibilityText(this.localized('课表分享文本', 'Schedule share text')).id('schedule-sharing.manual-input')
-      .enterKeyType(EnterKeyType.Done)
-      .onSubmit(() => this.getUIContext().getFocusController().clearFocus())
-      .onChange((text: string) => { this.rawInput = text; this.clearStatus(); })
-    this.action(this.localized('预览课表', 'Preview schedule'), 'preview', () => this.acceptInput(this.rawInput),
-      () => this.rawInput.trim().length > 0, true)
+      TextArea({ text: this.rawInput, placeholder: this.localized('粘贴课表分享文本', 'Paste schedule share text') })
+        .height(this.keyboardVisible ? Math.max(48, Math.min(88, this.scrollHeight - 96)) : 88)
+        .width('100%').fontSize(14).padding(12)
+        .backgroundColor(AppTheme.inputSurface()).border({ width: 1, color: AppTheme.border(), radius: 11 })
+        .fontColor(AppTheme.text()).placeholderColor(AppTheme.secondaryText())
+        .maxLength(ScheduleShareCodec.maximumTextLength + 1)
+        .accessibilityText(this.localized('课表分享文本', 'Schedule share text')).id('schedule-sharing.manual-input')
+        .enterKeyType(EnterKeyType.Done)
+        .onSubmit(() => this.getUIContext().getFocusController().clearFocus())
+        .onChange((text: string) => { this.rawInput = text; this.clearStatus(); })
+      this.action(this.localized('预览课表', 'Preview schedule'), 'preview', () => this.acceptInput(this.rawInput),
+        () => this.rawInput.trim().length > 0, true, false, true)
+    }.width('100%').padding(12).borderRadius(14).backgroundColor(AppTheme.surface()).alignItems(HorizontalAlign.Start)
   }
 
   @Builder
   incomingPreview(document: ScheduleShareDocument) {
-    Text(this.localized('导入预览', 'Import preview')).fontSize(19).fontWeight(FontWeight.Bold).fontColor(AppTheme.text())
-    this.subtitle(this.localized('第一周开始：', 'First week begins: ') + document.termStartDate + ' · ' +
-      this.entryCount(document.courses.length))
-    TextInput({ text: this.draftName, placeholder: this.localized('好友课表名称', 'Friend schedule name') })
-      .width('100%').height(44).fontSize(14).backgroundColor(AppTheme.inputSurface()).fontColor(AppTheme.text())
-      .maxLength(SharedScheduleStore.maximumTitleLength)
-      .accessibilityText(this.localized('好友课表名称', 'Friend schedule name')).id('schedule-sharing.name')
-      .enterKeyType(EnterKeyType.Done)
-      .onSubmit(() => this.getUIContext().getFocusController().clearFocus())
-      .onChange((text: string) => { this.draftName = text; this.clearStatus(); })
-    Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) } }) {
-      this.action(this.localized('保存好友课表', 'Save friend’s schedule'), 'save', () => { void this.savePreview(); }, () => true, true)
-      this.action(this.localized('取消导入', 'Cancel import'), 'cancel-import', () => {
-        this.preview = null;
-        this.draftName = '';
-        this.clearStatus();
-        this.top();
-      })
-    }.width('100%')
-    ForEach(document.courses.slice(0, this.previewLimit), (course: ScheduleShareCourse) => { this.importedCourse(course, true) })
-    if (this.previewLimit < document.courses.length) {
-      this.action(this.localized('显示更多课程', 'Show more classes'), 'more-preview', () => { this.previewLimit += 36; })
+    Column({ space: 8 }) {
+      if (!this.keyboardVisible) {
+        this.heading(this.localized('导入预览', 'Import preview'))
+        this.subtitle(this.localized('第一周开始：', 'First week begins: ') + document.termStartDate + ' · ' +
+          this.entryCount(document.courses.length))
+      }
+      Text(this.localized('好友课表名称', 'Friend schedule name')).fontSize(14).fontWeight(FontWeight.Medium)
+        .fontColor(AppTheme.text()).accessibilityLevel('no')
+      TextInput({ text: this.draftName, placeholder: this.localized('好友课表', 'Friend’s schedule') })
+        .width('100%').constraintSize({ minHeight: 44 }).fontSize(14).padding(12)
+        .backgroundColor(AppTheme.inputSurface()).border({ width: 1, color: AppTheme.border(), radius: 11 })
+        .fontColor(AppTheme.text()).placeholderColor(AppTheme.secondaryText()).maxLength(SharedScheduleStore.maximumTitleLength)
+        .accessibilityText(this.localized('好友课表名称', 'Friend schedule name')).id('schedule-sharing.name')
+        .enterKeyType(EnterKeyType.Done)
+        .onSubmit(() => this.getUIContext().getFocusController().clearFocus())
+        .onChange((text: string) => { this.draftName = text; this.clearStatus(); })
+      Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) } }) {
+        this.action(this.localized('保存好友课表', 'Save friend’s schedule'), 'save', () => { void this.savePreview(); }, () => true, true)
+        this.action(this.localized('取消导入', 'Cancel import'), 'cancel-import', () => {
+          if (this.keyboardVisible) { this.getUIContext().getFocusController().clearFocus(); }
+          this.preview = null;
+          this.draftName = '';
+          this.clearStatus();
+          this.top();
+        })
+      }.width('100%')
+    }.width('100%').padding(12).borderRadius(14).backgroundColor(AppTheme.surface()).alignItems(HorizontalAlign.Start)
+    if (!this.keyboardVisible) {
+      this.courseList(() => document.courses.slice(0, this.previewLimit), true)
+      if (this.previewLimit < document.courses.length) {
+        this.action(this.localized('显示更多课程', 'Show more classes'), 'more-preview', () => { this.previewLimit += 36; })
+      }
     }
+  }
+
+  @Builder
+  courseList(courses: () => ScheduleShareCourse[], showWeeks: boolean) {
+    Column() {
+      ForEach(courses(), (course: ScheduleShareCourse, index: number) => {
+        if (index > 0) { this.rowDivider() }
+        this.importedCourse(course, showWeeks)
+      })
+    }.width('100%').borderRadius(14).backgroundColor(AppTheme.surface()).clip(true)
   }
 
   @Builder
   importedCourse(course: ScheduleShareCourse, showWeeks: boolean) {
     Column({ space: 4 }) {
-      Text(course.name).fontSize(16).fontWeight(FontWeight.Medium).fontColor(AppTheme.text()).width('100%')
+      Text(course.name).fontSize(15).fontWeight(FontWeight.Medium).fontColor(AppTheme.text()).width('100%')
       this.subtitle(this.coursePeriod(course))
       if (course.teacher.length > 0 || course.room.length > 0) {
         this.subtitle([course.teacher, course.room].filter((value: string): boolean => value.length > 0).join(' · '))
@@ -646,7 +804,7 @@ export struct ScheduleSharingView {
       if (showWeeks) {
         this.subtitle(this.localized('上课周：', 'Teaching weeks: ') + course.weekNumbers.join(', '))
       }
-    }.width('100%').padding(10).borderRadius(8).backgroundColor(AppTheme.surface()).alignItems(HorizontalAlign.Start)
+    }.width('100%').padding(12).alignItems(HorizontalAlign.Start)
   }
 
   @Builder
@@ -655,75 +813,111 @@ export struct ScheduleSharingView {
       LoadingProgress().width(28).height(28).color(AppTheme.primary())
         .accessibilityText(this.localized('正在读取好友课表', 'Loading friend schedules'))
     } else if (this.store.records.length === 0) {
-      this.subtitle(this.localized('还没有保存好友课表。', 'No friend schedules saved yet.'))
-      this.action(this.localized('导入好友课表', 'Import a friend’s schedule'), 'open-import',
-        () => this.changePage(SharePage.incoming), () => true, true)
+      Column({ space: 8 }) {
+        this.subtitle(this.localized('还没有保存好友课表。', 'No friend schedules saved yet.'))
+        this.action(this.localized('导入好友课表', 'Import a friend’s schedule'), 'open-import',
+          () => this.changePage(SharePage.incoming), () => true, true, false, true)
+      }.width('100%').padding(12).borderRadius(14).backgroundColor(AppTheme.surface()).alignItems(HorizontalAlign.Start)
     } else {
-      ForEach(this.store.records, (record: SharedScheduleRecord) => { this.savedRow(record) },
-        (record: SharedScheduleRecord): string => record.id)
+      Column() {
+        ForEach(this.store.records, (record: SharedScheduleRecord, index: number) => {
+          if (index > 0) { this.rowDivider() }
+          this.savedRow(record)
+        }, (record: SharedScheduleRecord, index: number): string => record.id + ':' + index.toString())
+      }.width('100%').borderRadius(14).backgroundColor(AppTheme.surface()).clip(true)
     }
   }
 
   @Builder
   savedRow(record: SharedScheduleRecord) {
-    Column({ space: 6 }) {
+    Column() {
       Button() {
         Row({ space: 8 }) {
           Column({ space: 3 }) {
-            Text(record.title).fontSize(17).fontWeight(FontWeight.Bold).fontColor(AppTheme.text()).width('100%')
+            this.heading(record.title)
             this.subtitle(record.document.termStartDate + ' · ' + this.entryCount(record.document.courses.length))
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(16).fontColor([AppTheme.secondaryText()])
             .accessibilityLevel('no')
         }.width('100%')
-      }.type(ButtonType.Normal).width('100%').constraintSize({ minHeight: 44 }).padding(0)
-        .backgroundColor(Color.Transparent).accessibilityText(record.title)
-        .id('schedule-sharing.saved.' + record.id).onClick(() => this.openRecord(record))
-      this.visibilityToggle(record)
-    }.width('100%').padding(12).borderRadius(8).backgroundColor(AppTheme.surface()).alignItems(HorizontalAlign.Start)
+      }.type(ButtonType.Normal).stateEffect(true).width('100%').constraintSize({ minHeight: 44 }).padding(12)
+        .backgroundColor(Color.Transparent).borderRadius(0).accessibilityText(record.title)
+        .enabled(!this.busy).id('schedule-sharing.saved.' + record.id).onClick(() => this.openRecord(record))
+      this.visibilityToggle(record.id, record.title)
+    }.width('100%').alignItems(HorizontalAlign.Start)
   }
 
   @Builder
-  visibilityToggle(record: SharedScheduleRecord) {
-    ForEach([this.visibilityRevision], () => {
-      Row({ space: 10 }) {
+  visibilityToggle(id: string, title: string) {
+    Button() {
+      Row({ space: 8 }) {
         Text(this.localized('在日历中显示', 'Show in calendar')).fontSize(14).fontColor(AppTheme.text()).layoutWeight(1)
-        Toggle({ type: ToggleType.Switch, isOn: this.overlayVisible(record.id) }).height(26).width(46)
-          .responseRegion({ x: 0, y: -8, width: 46, height: 42 }).selectedColor(AppTheme.primaryFill()).enabled(!this.busy)
-          .accessibilityText(this.localized('在日历中显示', 'Show in calendar') + ' · ' + record.title)
-          .id('schedule-sharing.visible.' + record.id).onChange((value: boolean) => { void this.setVisible(record.id, value); })
-      }.width('100%').constraintSize({ minHeight: 42 })
-    }, (revision: number): string => revision.toString())
+        Row() {
+          Circle().width(16).height(16)
+            .fill(this.overlayVisible(id) ? AppTheme.onPrimary() : AppTheme.secondaryText())
+        }
+        .justifyContent(this.overlayVisible(id) ? FlexAlign.End : FlexAlign.Start)
+        .width(42).height(24).padding({ left: 4, right: 4 }).borderRadius(12)
+        .backgroundColor(this.overlayVisible(id) ? AppTheme.primaryFill() : AppTheme.surfaceVariant())
+        .accessibilityLevel('no-hide-descendants')
+      }.width('100%')
+    }.type(ButtonType.Normal).stateEffect(true).width('100%').constraintSize({ minHeight: 44 }).borderRadius(0)
+      .backgroundColor(Color.Transparent).padding({ left: 12, right: 12 }).enabled(!this.busy)
+      .accessibilityText(this.localized('在日历中显示', 'Show in calendar') + ' · ' + title)
+      .accessibilityRole(AccessibilityRoleType.SWITCH).accessibilityChecked(this.overlayVisible(id))
+      .id('schedule-sharing.visible.' + id).onClick(() => { void this.setVisible(id, !this.overlayVisible(id)); })
   }
 
   @Builder
   friendSchedule(record: SharedScheduleRecord) {
-    Row({ space: 8 }) {
-      this.action(this.localized('返回列表', 'Back to list'), 'back-to-list', () => {
-        this.openedID = '';
-        this.clearStatus();
-        this.top();
-      })
-      Text(record.title).fontSize(18).fontWeight(FontWeight.Bold).fontColor(AppTheme.text()).layoutWeight(1)
-    }.width('100%')
-    Column() { this.visibilityToggle(record) }
-      .width('100%').padding({ left: 12, right: 12 }).borderRadius(8).backgroundColor(AppTheme.surface())
-    Row({ space: 8 }) {
-      this.action(this.localized('上周', 'Previous'), 'previous-week', () => { this.week--; }, () => this.week > 1)
-      Text(this.weekCaption(record.document)).fontSize(14).fontColor(AppTheme.text())
-        .textAlign(TextAlign.Center).layoutWeight(1)
-      this.action(this.localized('下周', 'Next'), 'next-week', () => { this.week++; }, () => this.week < this.lastWeek(record.document))
-    }.width('100%')
+    this.action(this.localized('返回列表', 'Back to list'), 'back-to-list', () => {
+      this.openedID = '';
+      this.pendingDeleteID = '';
+      this.clearStatus();
+      this.top();
+    })
+    Column() {
+      Text(record.title).fontSize(19).fontWeight(FontWeight.Bold).fontColor(AppTheme.text())
+        .width('100%').padding({ left: 12, right: 12, top: 12, bottom: 8 })
+      this.rowDivider()
+      this.visibilityToggle(record.id, record.title)
+    }.width('100%').borderRadius(14).backgroundColor(AppTheme.surface()).clip(true)
+    Column({ space: 4 }) {
+      Row({ space: 8 }) {
+        this.action(this.localized('上周', 'Previous'), 'previous-week', () => { this.week--; }, () => this.week > 1)
+        Text(this.weekCaption()).fontSize(15).fontWeight(FontWeight.Bold).fontColor(AppTheme.text())
+          .textAlign(TextAlign.Center).layoutWeight(1)
+        this.action(this.localized('下周', 'Next'), 'next-week', () => { this.week++; },
+          () => this.week < this.lastWeek(record.document))
+      }.width('100%')
+      Text(this.weekDates(record.document)).fontSize(13).fontColor(AppTheme.secondaryText()).textAlign(TextAlign.Center)
+        .width('100%')
+    }.width('100%').padding(12).borderRadius(14).backgroundColor(AppTheme.surface())
     if (!record.document.courses.some((course: ScheduleShareCourse): boolean => course.weekNumbers.includes(this.week))) {
       this.subtitle(this.localized('这周没有课程。', 'No classes this week.'))
     }
     ForEach(this.weekdays, (weekday: number) => {
       if (this.coursesForDay(record.document, weekday).length > 0) {
-        Text(this.weekdayText(weekday)).fontSize(16).fontWeight(FontWeight.Bold).fontColor(AppTheme.primary())
-        ForEach(this.coursesForDay(record.document, weekday), (course: ScheduleShareCourse) => { this.importedCourse(course, false) })
+        Column({ space: 8 }) {
+          Text(this.weekdayText(weekday)).fontSize(15).fontWeight(FontWeight.Bold).fontColor(AppTheme.primary())
+          this.courseList(() => this.coursesForDay(record.document, weekday), false)
+        }.width('100%').alignItems(HorizontalAlign.Start)
       }
     }, (weekday: number): string => weekday.toString())
-    this.action(this.localized('删除好友课表', 'Delete friend’s schedule'), 'delete',
-      () => this.confirmDelete(record), () => true, false, true)
+    if (this.pendingDeleteID === record.id) {
+      Column({ space: 8 }) {
+        this.heading(this.localized('删除这份好友课表？', 'Delete this friend’s schedule?'))
+        this.subtitle(record.title)
+        Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) } }) {
+          this.action(this.localized('取消', 'Cancel'), 'delete-cancel', () => { this.pendingDeleteID = ''; })
+          this.action(this.localized('删除', 'Delete'), 'delete-confirm',
+            () => { void this.deleteRecord(record.id); }, () => true, false, true)
+        }.width('100%')
+      }.width('100%').padding(12).borderRadius(14).backgroundColor(AppTheme.surface()).alignItems(HorizontalAlign.Start)
+    } else {
+      this.action(this.localized('删除好友课表', 'Delete friend’s schedule'), 'delete', () => {
+        this.pendingDeleteID = record.id;
+      }, () => true, false, true)
+    }
   }
 }

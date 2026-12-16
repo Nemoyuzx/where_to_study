@@ -1419,7 +1419,7 @@ struct TeachingCalendarView: View {
             }
             HStack(spacing: 8) {
                 Button { showingScheduleSharing = true } label: {
-                    Label(ScheduleSharingCopy.text(model.appLanguage, "课表分享", "Share Schedule"), systemImage: "square.and.arrow.up")
+                    Label(ScheduleSharingCopy.text(model.appLanguage, "课表分享", "Schedule sharing"), systemImage: "square.and.arrow.up")
                 }
                 .accessibilityIdentifier("calendar.share-schedule")
                 Button {

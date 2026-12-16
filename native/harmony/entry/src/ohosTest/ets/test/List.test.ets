@@ -5,6 +5,7 @@ import sjdNetworkDeviceTest from './SjdNetworkDevice.test';
 import jsonFileDeviceTest from './JsonFileDevice.test';
 import widgetSyncDeviceTest from './WidgetSyncDevice.test';
 import settingsPresentationDeviceTest from './SettingsPresentationDevice.test';
+import scheduleSharingPresentationDeviceTest from './ScheduleSharingPresentationDevice.test';
 
 export default function testsuite() {
   primaryNavigationSmokeTest();
@@ -13,4 +14,5 @@ export default function testsuite() {
   jsonFileDeviceTest();
   widgetSyncDeviceTest();
   settingsPresentationDeviceTest();
+  scheduleSharingPresentationDeviceTest();
 }

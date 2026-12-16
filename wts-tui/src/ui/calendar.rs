@@ -23,7 +23,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         .split(area);
 
     let title = Paragraph::new(format!(
-        "{}年{}月 · ←→ 切换月份 · 空格 回到今天 · s 好友课表",
+        "{}年{}月 · ←→ 切换月份 · 空格 回到今天 · s 课表分享",
         year,
         month_index + 1
     ))

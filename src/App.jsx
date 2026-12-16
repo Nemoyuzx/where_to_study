@@ -4517,7 +4517,7 @@ function App() {
                 </div>
                 <div className="calendar-data-actions">
                   <button type="button" disabled={settingsSaving} onClick={()=>{setCalendarPopover(null);setSharingOpen(true)}}>
-                    <Share2 size={16}/>{uiLanguage.startsWith('zh') ? '分享与导入' : 'Share / Import'}
+                    <Share2 size={16} aria-hidden="true"/>{uiLanguage.startsWith('zh') ? '课表分享' : 'Schedule sharing'}
                     {sharedCount > 0 && <span className="shared-count">{sharedCount}</span>}
                   </button>
                   <button type="button" onClick={loadSchedule} disabled={!settingsLoaded || settingsSaving || !!loading}>

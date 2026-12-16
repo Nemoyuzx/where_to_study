@@ -18,10 +18,28 @@ final class ScheduleSharingUITests: XCTestCase {
         XCTAssertTrue(calendarTab.waitForExistence(timeout: 8))
         calendarTab.tap()
         openSharing(in: app)
-        XCTAssertTrue(app.descendants(matching: .any)["schedule-sharing.send-text"].firstMatch.waitForExistence(timeout: 5))
-        let receive = app.segmentedControls["schedule-sharing.mode"].buttons["Receive"]
-        XCTAssertTrue(receive.exists)
-        receive.tap()
+        let shareText = app.buttons["schedule-sharing.send-text"].firstMatch
+        XCTAssertTrue(shareText.waitForExistence(timeout: 5))
+        attach("apple-ios-share-entire-term", app: app)
+
+        app.buttons["schedule-sharing.scope.select-courses"].tap()
+        XCTAssertFalse(shareText.exists)
+        let firstCourse = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "schedule-sharing.course.")).firstMatch
+        reveal(firstCourse, in: app)
+        XCTAssertTrue(firstCourse.isHittable)
+        firstCourse.tap()
+        XCTAssertTrue(shareText.waitForExistence(timeout: 5))
+        XCTAssertTrue(firstCourse.isSelected)
+        attach("apple-ios-share-selected-courses", app: app)
+        let qr = app.buttons["schedule-sharing.generate-qr"]
+        XCTAssertTrue(qr.isHittable)
+        qr.tap()
+        let qrImage = app.images["schedule-sharing.qr-image"].firstMatch
+        XCTAssertTrue(qrImage.waitForExistence(timeout: 5))
+        reveal(qrImage, in: app)
+        attach("apple-ios-share-qr", app: app)
+        app.buttons["schedule-sharing.mode.import"].tap()
+        attach("apple-ios-import-form", app: app)
 
         let editor = app.textViews["schedule-sharing.import-text"].firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
@@ -35,20 +53,24 @@ final class ScheduleSharingUITests: XCTestCase {
         let preview = app.staticTexts["schedule-sharing.import-preview"].firstMatch
         reveal(preview, in: app)
         XCTAssertTrue(preview.exists)
-        XCTAssertTrue(app.staticTexts["Overlap exercise"].firstMatch.exists)
-        XCTAssertFalse(app.buttons["schedule-sharing.saved-detail"].exists, "Preview must not save a timetable")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Overlap exercise")).firstMatch.exists)
         attach("apple-ios-shared-schedule-preview", app: app)
+        app.buttons["schedule-sharing.mode.friends"].tap()
+        XCTAssertTrue(app.staticTexts["No shared schedules yet"].exists, "Preview must not save a timetable")
+        app.buttons["schedule-sharing.mode.import"].tap()
 
         let save = app.buttons["schedule-sharing.save-import"].firstMatch
         reveal(save, in: app)
         XCTAssertTrue(save.isHittable)
         save.tap()
         let overlay = app.switches["schedule-sharing.show-overlay"].firstMatch
+        XCTAssertTrue(overlay.waitForExistence(timeout: 5), app.debugDescription)
         reveal(overlay, in: app)
         XCTAssertTrue(overlay.isHittable)
         XCTAssertEqual(overlay.value as? String, "0")
         overlay.tap()
         XCTAssertEqual(overlay.value as? String, "1")
+        attach("apple-ios-friend-schedules", app: app)
         app.buttons["schedule-sharing.done"].firstMatch.tap()
 
         let personal = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "09:50-12:15，数据挖掘，")).firstMatch
@@ -65,7 +87,7 @@ final class ScheduleSharingUITests: XCTestCase {
         attach("apple-ios-shared-schedule-overlap", app: app)
 
         openSharing(in: app)
-        app.segmentedControls["schedule-sharing.mode"].buttons["Receive"].tap()
+        app.buttons["schedule-sharing.mode.friends"].tap()
         let disableOverlay = app.switches["schedule-sharing.show-overlay"].firstMatch
         reveal(disableOverlay, in: app)
         XCTAssertEqual(disableOverlay.value as? String, "1")
@@ -73,13 +95,57 @@ final class ScheduleSharingUITests: XCTestCase {
         app.buttons["schedule-sharing.done"].firstMatch.tap()
         XCTAssertTrue(personal.waitForExistence(timeout: 5))
         XCTAssertFalse(received.exists)
+
+        openSharing(in: app)
+        app.buttons["schedule-sharing.mode.friends"].tap()
+        app.buttons["schedule-sharing.saved-detail"].tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Overlap exercise")).firstMatch.exists)
+        app.buttons["schedule-sharing.back"].tap()
+        app.buttons["schedule-sharing.request-delete"].tap()
+        XCTAssertTrue(app.buttons["schedule-sharing.saved-detail"].exists)
+        attach("apple-ios-delete-confirmation", app: app)
+        app.buttons["schedule-sharing.cancel-delete"].tap()
+        XCTAssertTrue(app.buttons["schedule-sharing.saved-detail"].exists)
+        app.buttons["schedule-sharing.request-delete"].tap()
+        app.buttons["schedule-sharing.confirm-delete"].tap()
+        XCTAssertTrue(app.staticTexts["No shared schedules yet"].exists)
+    }
+
+    func testTabletSharePanelKeepsAllTabsAndControlsReachable() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad schedule sharing")
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-test-schedule-sharing"]
+        app.launchEnvironment["WHERE_TO_STUDY_UI_LANGUAGE"] = "zh-Hans"
+        app.launch()
+        defer { app.terminate() }
+
+        let calendar = app.buttons["navigation.calendar"].firstMatch
+        XCTAssertTrue(calendar.waitForExistence(timeout: 8))
+        calendar.tap()
+        let entry = app.buttons["calendar.share-schedule"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        entry.tap()
+        let share = app.buttons["schedule-sharing.mode.share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        XCTAssertTrue(share.isSelected)
+        XCTAssertTrue(app.buttons["schedule-sharing.send-text"].isHittable)
+        attach("apple-ipad-share", app: app)
+        app.buttons["schedule-sharing.mode.import"].tap()
+        XCTAssertTrue(app.textViews["schedule-sharing.import-text"].isHittable)
+        attach("apple-ipad-import", app: app)
+        app.buttons["schedule-sharing.mode.friends"].tap()
+        XCTAssertTrue(app.staticTexts["暂无好友课表"].exists)
+        app.buttons["schedule-sharing.done"].tap()
+        XCTAssertTrue(entry.isHittable)
     }
 
     private func openSharing(in app: XCUIApplication) {
         let menu = app.buttons["Schedule actions"].firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
         menu.tap()
-        let entry = app.buttons["Share Schedule"].firstMatch
+        let entry = app.buttons["Schedule sharing"].firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
         entry.tap()
         XCTAssertTrue(app.descendants(matching: .any)["screen.schedule-sharing"].firstMatch.waitForExistence(timeout: 5))
@@ -114,7 +180,8 @@ final class ScheduleSharingUITests: XCTestCase {
     }
 
     private func attach(_ name: String, app: XCUIApplication) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        let screenshot = UIDevice.current.userInterfaceIdiom == .pad ? XCUIScreen.main.screenshot() : app.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)

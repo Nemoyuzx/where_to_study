@@ -94,9 +94,10 @@ class MainActivity : Activity() {
     private var skipFirstResumeResourceLoads = false
     private val scheduleRepository get() = activitySession.schedule
     private val classroomRepository get() = activitySession.classrooms
-    private val sharedTimetableUi by lazy {
+    private val sharedTimetableUiDelegate = lazy {
         SharedTimetableUi(this, activitySession.sharedTimetables) { scheduleRepository.schedule }
     }
+    private val sharedTimetableUi by sharedTimetableUiDelegate
     private var pendingIncomingTimetable: String? = null
     private val weatherRepository get() = activitySession.weather
     private val shuttleBusRepository get() = activitySession.shuttles
@@ -1699,6 +1700,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (sharedTimetableUiDelegate.isInitialized()) sharedTimetableUi.dismiss()
         newAssignmentsDialog?.setOnDismissListener(null)
         newAssignmentsDialog?.dismiss()
         newAssignmentsDialog = null

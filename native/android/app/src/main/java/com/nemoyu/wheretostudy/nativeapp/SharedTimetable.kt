@@ -16,6 +16,9 @@ internal data class SharedTimetableCourse(
 
 internal data class SharedTimetable(val start: String, val courses: List<SharedTimetableCourse>)
 
+internal fun Course.isShareableTimetableCourse(): Boolean =
+    eventKind.isNullOrEmpty() && eventDate.isNullOrEmpty() && weekNumbers.isNotEmpty()
+
 internal object SharedTimetableCodec {
     const val prefix = "WTS1:"
     const val maximumBytes = 128 * 1024
@@ -55,7 +58,7 @@ internal object SharedTimetableCodec {
 
     fun fromPersonalSchedule(schedule: ScheduleSnapshot, selectedNames: Set<String>? = null): SharedTimetable =
         normalize(SharedTimetable(schedule.termStartDate, schedule.courses.asSequence()
-            .filter { it.eventKind.isNullOrEmpty() && it.eventDate.isNullOrEmpty() && it.weekNumbers.isNotEmpty() }
+            .filter(Course::isShareableTimetableCourse)
             .filter { selectedNames == null || it.name in selectedNames }
             .map {
                 SharedTimetableCourse(it.name, it.teacher, it.room, it.weekday, it.startSlot, it.endSlot, it.weekNumbers)

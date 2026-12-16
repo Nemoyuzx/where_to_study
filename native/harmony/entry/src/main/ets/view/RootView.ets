@@ -68,6 +68,7 @@ export struct RootView {
   @Local settingsSession: SettingsSession = new SettingsSession();
   @Local calendarSession: TeachingCalendarSession = new TeachingCalendarSession();
   @Local keyboardVisible: boolean = false;
+  @Local keyboardHeight: number = 0;
   @Local consumedBottom: number = 0;
   @Local railHeight: number = 0;
   @Local windowHeight: number = DeviceState.screenHeightVp();
@@ -296,6 +297,7 @@ export struct RootView {
       const listener = (options: window.AvoidAreaOptions): void => {
         if (options.type === window.AvoidAreaType.TYPE_KEYBOARD) {
           this.keyboardVisible = options.area.visible && options.area.bottomRect.height > 0;
+          this.keyboardHeight = this.keyboardVisible ? this.getUIContext().px2vp(options.area.bottomRect.height) : 0;
         }
         if (options.type === window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR ||
           options.type === window.AvoidAreaType.TYPE_SYSTEM) {
@@ -671,6 +673,7 @@ export struct RootView {
       if (this.sharingPresented) {
         ScheduleSharingView({
           store: this.sharedSchedules, keyboardVisible: this.keyboardVisible,
+          keyboardInset: Math.max(0, this.keyboardHeight - this.consumedBottom),
           onClose: (): void => { this.sharingPresented = false; }
         })
           .width('100%')

@@ -133,14 +133,29 @@ final class ScheduleSharingTests: XCTestCase {
         defer { window.close() }
         window.orderFront(nil)
         let first = try await capturedText(in: host, name: "apple-share-scope")
-        for label in ["Share schedule", "Entire term", "Select courses", "Share text", "Copy text", "Create QR code"] {
+        for label in ["Schedule sharing", "Entire term", "Select courses", "Share text", "Copy text", "Create QR", "Private class"] {
             XCTAssertTrue(first.localizedCaseInsensitiveContains(label), "Missing \(label): \(first)")
         }
-        let mode = try XCTUnwrap(segment(labeled: "Receive", in: host))
-        mode.selectedSegment = 1
-        XCTAssertTrue(mode.sendAction(mode.action, to: mode.target))
-        let received = try await capturedText(in: host, name: "apple-receive-shared-schedules")
-        for label in ["Import a schedule", "Paste text", "Choose QR image", "Forest timetable", "Show on personal calendar", "Delete schedule"] {
+        try HostedMacInteraction.clickLabel("Select courses", in: host, window: window)
+        let selection = try await capturedText(in: host, name: "apple-select-courses")
+        XCTAssertTrue(selection.localizedCaseInsensitiveContains("0 of 1 selected"), selection)
+        try HostedMacInteraction.clickLabel("Select all", in: host, window: window)
+        let selected = try await capturedText(in: host, name: "apple-selected-courses")
+        XCTAssertTrue(selected.localizedCaseInsensitiveContains("1 of 1 selected"), selected)
+
+        try HostedMacInteraction.clickLabel("Friends", in: host, window: window)
+        let friends = try await capturedText(in: host, name: "apple-friend-schedules")
+        for label in ["Forest timetable", "Show on personal calendar", "Delete schedule"] {
+            XCTAssertTrue(friends.localizedCaseInsensitiveContains(label), "Missing \(label): \(friends)")
+        }
+        try HostedMacInteraction.clickLabel("Delete schedule", in: host, window: window)
+        let confirmation = try await capturedText(in: host, name: "apple-delete-confirmation")
+        XCTAssertTrue(confirmation.localizedCaseInsensitiveContains("Delete this shared schedule?"), confirmation)
+        try HostedMacInteraction.clickLabel("Cancel", in: host, window: window)
+
+        try HostedMacInteraction.clickLabel("Import", in: host, window: window)
+        let received = try await capturedText(in: host, name: "apple-import-form")
+        for label in ["Import a schedule", "Paste text", "QR image"] {
             XCTAssertTrue(received.localizedCaseInsensitiveContains(label), "Missing \(label): \(received)")
         }
 
@@ -158,14 +173,6 @@ final class ScheduleSharingTests: XCTestCase {
     private func control<Control: NSView>(_ kind: Control.Type, in view: NSView, matching: @escaping (Control) -> Bool) -> Control? {
         if let control = view as? Control, matching(control) { return control }
         return view.subviews.lazy.compactMap { self.control(kind, in: $0, matching: matching) }.first
-    }
-
-    @MainActor
-    private func segment(labeled label: String, in view: NSView) -> NSSegmentedControl? {
-        if let control = view as? NSSegmentedControl, (0..<control.segmentCount).contains(where: { control.label(forSegment: $0) == label }) {
-            return control
-        }
-        return view.subviews.lazy.compactMap { self.segment(labeled: label, in: $0) }.first
     }
 
     @MainActor

@@ -1388,7 +1388,7 @@ internal class TeachingCalendarPage(
         root.addView(spacer(activity, 8))
         root.addView(favoriteCalendarImportButton())
         root.addView(spacer(activity, 8))
-        root.addView(fixedTab(activity, activity.timetableShareText("共享课表", "Share timetables")) {
+        root.addView(fixedTab(activity, activity.timetableShareTitle()) {
             activity.showSharedTimetableMenu()
         }.apply {
             UiText.preserveRawText(this)
@@ -2154,7 +2154,7 @@ internal class TeachingCalendarPage(
                         }
                     }
                     menu.add(0, R.id.calendar_exam_menu_item, 2, activity.uiText("考试安排"))
-                    menu.add(0, R.id.calendar_shared_timetable_menu_item, 3, activity.timetableShareText("共享课表", "Share timetables"))
+                    menu.add(0, R.id.calendar_shared_timetable_menu_item, 3, activity.timetableShareTitle())
                 }.show()
             } else {
                 confirmImport()
