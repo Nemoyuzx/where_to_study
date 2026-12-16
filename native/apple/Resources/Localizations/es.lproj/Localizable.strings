@@ -158,7 +158,6 @@
 "另有 %d 门课程" = "%d cursos más";
 "只在已确认的微软官方登录页填写并提交一次账号和密码。MFA、验证码、账号选择、保持登录与风险确认仍须本人操作。未识别页面不会自动填写。" = "Cada paso de cuenta y contraseña se completa y envía una sola vez, solo en una página oficial de inicio de sesión de Microsoft reconocida. MFA, CAPTCHA, selección de cuenta, mantener la sesión y las confirmaciones de riesgo requieren tu intervención. Las páginas desconocidas no se completan.";
 "只看空闲" = "Solo libres";
-"可以。在“设置 → 关于本应用”点击“浏览内置示例数据”，无需学号或密码即可查看示例课表与空教室。示例模式不会连接教务服务，也不会读写真实用户数据。" = "Sí. En Ajustes → Acerca de, pulsa Explorar datos de demostración para ver horarios y aulas de ejemplo sin número de estudiante ni contraseña. No se conecta a los servicios académicos ni accede a datos reales.";
 "可尝试清空搜索词或切换分类。" = "Prueba a borrar la búsqueda o cambiar la categoría.";
 "可能占用" = "Probablemente ocupada";
 "可能空闲" = "Probablemente libre";
@@ -290,6 +289,8 @@
 "当天没有已收录的活动截止事项" = "No hay plazos de eventos registrados para este día";
 "当天没有课程作业截止事项" = "No hay plazos de tareas para este día";
 "当天空教室已更新" = "Las aulas libres de hoy están actualizadas";
+"当天空教室无需教务账号。在“设置 → 关于本应用”可浏览内置示例课表与空教室。示例模式不访问教务服务，也不读写真实用户数据。" = "Puedes consultar las aulas libres de hoy sin una cuenta académica. En Ajustes → Acerca de la aplicación puedes explorar horarios y aulas de ejemplo. El modo de demostración no se conecta a los servicios académicos ni lee o escribe datos reales de usuarios.";
+"当天空教室获取失败" = "No se pudieron obtener las aulas libres de este día";
 "当天课程" = "Clases de hoy";
 "当日日程" = "Horario de hoy";
 "待交 %d" = "Por entregar %d";
@@ -758,7 +759,7 @@
 "颜色越深表示当天课程越多" = "Las celdas más oscuras indican más clases";
 "食堂" = "Comedores";
 "食堂原表" = "Horario original del comedor";
-"首次使用前，请先阅读并同意《隐私政策》。应用会处理您主动提供的账号信息；保存有效账号后，还可能按已启用的设置自动刷新课表、空教室与公开数据。具体内容以完整政策为准。" = "Antes de usar la app, lee y acepta la Política de privacidad. La app procesa los datos de cuenta que proporcionas. Tras guardar credenciales válidas, los ajustes activados también pueden actualizar automáticamente horarios, aulas y datos públicos. Consulta la política completa.";
+"首次使用前，请先阅读并同意《隐私政策》。应用会处理您主动提供的账号信息，可按设置自动刷新个人课表、当天空教室与公开数据。具体内容以完整政策为准。" = "Antes de usar la aplicación, lee y acepta la Política de privacidad. La aplicación procesa los datos de cuenta que decidas proporcionar y puede actualizar automáticamente tu horario personal, las aulas libres de hoy y los datos públicos según tus ajustes. Consulta la política completa para obtener más información.";
 "首次成绩" = "Primera nota";
 "鸢尾紫" = "Violeta iris";
 "黄历与宜忌" = "Almanaque y recomendaciones";

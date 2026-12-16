@@ -193,7 +193,7 @@ class SampleClassroomStore implements ClassroomStoring {
 }
 
 class SampleClassroomClient implements ClassroomFetching {
-  async fetch(credentials: Credentials, targetDate: string): Promise<ClassroomsCache> {
+  async fetch(credentials: Credentials | null, targetDate: string, isCurrent: () => boolean): Promise<ClassroomsCache> {
     throw new Error('示例模式不会访问外部服务或系统数据。');
   }
 }

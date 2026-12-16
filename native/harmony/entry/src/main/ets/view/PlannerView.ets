@@ -537,6 +537,12 @@ export struct PlannerView {
           this.model.refreshClassrooms(true);
         }
       })
+      if (!this.model.isSampleMode() && this.model.classroomForecastDate.length === 0 &&
+        !this.model.isRefreshingClassrooms && this.model.classroomStatusMessage.length > 0 &&
+        this.model.classroomStatusMessage !== '当天空教室已更新') {
+        Text(this.model.text(this.model.classroomStatusMessage)).fontSize(12)
+          .fontColor(AppTheme.secondaryText()).width('100%').margin({ top: 8 })
+      }
 
     }
     .padding(this.surfacePadding())

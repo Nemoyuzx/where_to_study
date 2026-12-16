@@ -118,7 +118,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
             ListItem::new(if app.classrooms.is_some() {
                 "没有匹配的空教室。"
             } else {
-                "尚未获取空教室数据。请先登录并获取。"
+                "按 r 查询今天的空教室，无需登录。"
             })
             .style(theme.muted_text()),
         );
@@ -160,4 +160,29 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
     );
 
     frame.render_widget(results_list, chunks[1]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::{backend::TestBackend, Terminal};
+
+    #[test]
+    fn planner_offers_today_lookup_before_login() {
+        let mut app = App::new(false);
+        let mut terminal = Terminal::new(TestBackend::new(100, 24)).unwrap();
+        terminal
+            .draw(|frame| draw(frame, frame.area(), &mut app, &crate::theme::LIGHT))
+            .unwrap();
+        let content: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        assert!(content
+            .replace(' ', "")
+            .contains("按r查询今天的空教室，无需登录。"));
+    }
 }

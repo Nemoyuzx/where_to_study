@@ -437,7 +437,7 @@
   "只在已核验的官方账号与密码表单填写，不会自动处理额外验证。": "Chỉ điền vào biểu mẫu tài khoản và mật khẩu chính thức đã xác minh; không tự xử lý bước xác minh bổ sung.",
   "只在已确认的微软官方登录页填写并提交一次账号和密码。MFA、验证码、账号选择、保持登录与风险确认仍须本人操作。未识别页面不会自动填写。": "Chỉ trên trang đăng nhập Microsoft chính thức đã nhận diện, ứng dụng điền và gửi mỗi bước tài khoản hoặc mật khẩu một lần. MFA, CAPTCHA, chọn tài khoản, duy trì đăng nhập và xác nhận rủi ro vẫn do bạn tự thực hiện. Trang không nhận diện sẽ không được tự điền.",
   "只移除所选日期、节次的这一次课程。": "Chỉ xóa buổi học này vào ngày và tiết đã chọn.",
-  "可以。在“设置 → 关于本应用”点击“浏览内置示例数据”，无需学号或密码即可查看示例课表与空教室。示例模式不会连接教务服务，也不会读写真实用户数据。": "Có. Trong Cài đặt → Giới thiệu ứng dụng, chọn Xem dữ liệu mẫu để xem thời khóa biểu và phòng học trống mẫu mà không cần mã sinh viên hay mật khẩu. Chế độ mẫu không kết nối dịch vụ học vụ và không đọc/ghi dữ liệu thật của người dùng.",
+  "当天空教室无需教务账号。在“设置 → 关于本应用”可浏览内置示例课表与空教室。示例模式不访问教务服务，也不读写真实用户数据。": "Bạn có thể xem phòng học trống hôm nay mà không cần tài khoản đào tạo. Trong Cài đặt → Giới thiệu ứng dụng, bạn có thể xem thời khóa biểu và phòng học trống mẫu có sẵn. Chế độ dùng thử không kết nối với dịch vụ đào tạo và không đọc hay ghi dữ liệu người dùng thật.",
   "可尝试清空搜索词或切换分类。": "Hãy thử xóa từ khóa tìm kiếm hoặc đổi danh mục.",
   "可选：保存 QMplus 登录信息": "Tùy chọn: lưu thông tin đăng nhập QMplus",
   "可选：在本机安全存储中保存独立 QMplus 账号和密码。默认关闭自动填写；验证码、MFA 和其它验证仍需你在官方窗口完成。": "Tùy chọn: lưu tài khoản và mật khẩu QMplus riêng trong kho lưu trữ an toàn trên thiết bị. Tự điền mặc định tắt; bạn vẫn phải hoàn tất CAPTCHA, MFA và các xác minh khác trong cửa sổ chính thức.",
@@ -1053,7 +1053,7 @@
   "桌面小组件": "Tiện ích màn hình chính",
   "欢迎使用 Where To Study": "Chào mừng bạn đến với Where To Study",
   "欢迎使用 Where To Study。请在使用前阅读并同意隐私政策，了解教务账号、课表、系统日历、天气及公开活动数据的处理方式。": "Chào mừng bạn đến với Where To Study. Trước khi dùng, hãy đọc và đồng ý với Chính sách quyền riêng tư để hiểu cách xử lý tài khoản học vụ, thời khóa biểu, lịch hệ thống, thời tiết và dữ liệu sự kiện công khai.",
-  "欢迎使用 Where To Study。请在继续前阅读并理解隐私政策。应用会在你保存账号或请求课表、空教室、作业时，通过 HTTPS 向北京邮电大学相关服务提交必要信息；保存有效账号后，还可能按已启用的设置自动刷新课表与当天空教室。课表、账号与偏好保存在本机。点击“同意并继续”表示你已阅读并同意隐私政策；拒绝后将退出应用且无法使用主功能。": "Chào mừng bạn đến với Where To Study. Trước khi tiếp tục, hãy đọc và hiểu Chính sách quyền riêng tư. Khi bạn lưu tài khoản hoặc yêu cầu thời khóa biểu, phòng học trống hay bài tập, ứng dụng gửi thông tin cần thiết qua HTTPS tới các dịch vụ liên quan của BUPT. Sau khi lưu thông tin đăng nhập hợp lệ, các cài đặt đã bật cũng có thể tự làm mới thời khóa biểu và phòng học trống hôm nay. Thời khóa biểu, tài khoản và tùy chọn ở lại trên thiết bị này. Chạm “Đồng ý và tiếp tục” nghĩa là bạn đã đọc và đồng ý với chính sách. Nếu từ chối, ứng dụng sẽ thoát và các chức năng chính không thể dùng.",
+  "请在继续前阅读隐私政策。应用会处理你主动提供的账号信息，并可按设置刷新个人课表、当天空教室与公开数据。当天空教室可匿名查询，发往 where-to-study.cn 的请求不含账号或密码。课表、账号与偏好保存在本机。点击“同意并继续”表示已阅读并同意隐私政策。拒绝将退出应用，无法使用主功能。": "Vui lòng đọc Chính sách quyền riêng tư trước khi tiếp tục. Ứng dụng xử lý thông tin tài khoản bạn cung cấp và có thể cập nhật thời khóa biểu cá nhân, thông tin phòng học trống hôm nay và dữ liệu công khai theo cài đặt của bạn. Bạn có thể tra cứu phòng học trống hôm nay một cách ẩn danh. Yêu cầu gửi tới where-to-study.cn không chứa thông tin tài khoản hoặc mật khẩu. Thời khóa biểu, thông tin tài khoản và tùy chọn được lưu trên thiết bị này. Khi nhấn “Đồng ý và tiếp tục”, bạn xác nhận đã đọc và đồng ý với chính sách. Nếu từ chối, ứng dụng sẽ thoát và bạn không thể sử dụng các tính năng chính.",
   "正在保存…": "Đang lưu…",
   "正在切换界面语言": "Đang đổi ngôn ngữ giao diện",
   "正在删除…": "Đang xóa…",
@@ -1600,7 +1600,7 @@
   "颜色越深表示当天课程越多": "Ô càng đậm màu thì càng có nhiều lớp",
   "颜色越深表示当天课程越多，彩色边框表示作业与 DDL": "Màu càng đậm thì càng nhiều lớp; viền màu biểu thị bài tập và hạn chót",
   "首次": "Lần đầu",
-  "首次使用前，请先阅读并同意《隐私政策》。应用会处理您主动提供的账号信息；保存有效账号后，还可能按已启用的设置自动刷新课表、空教室与公开数据。具体内容以完整政策为准。": "Trước khi dùng lần đầu, hãy đọc và đồng ý với Chính sách quyền riêng tư. Ứng dụng xử lý thông tin tài khoản bạn tự cung cấp; sau khi lưu thông tin đăng nhập hợp lệ, các cài đặt đã bật còn có thể tự làm mới thời khóa biểu, phòng học trống và dữ liệu công khai. Xem toàn bộ chính sách để biết chi tiết.",
+  "首次使用前，请先阅读并同意《隐私政策》。应用会处理您主动提供的账号信息，可按设置自动刷新个人课表、当天空教室与公开数据。具体内容以完整政策为准。": "Vui lòng đọc và đồng ý với Chính sách quyền riêng tư trước khi sử dụng lần đầu. Ứng dụng xử lý thông tin tài khoản bạn tự nguyện cung cấp và có thể tự động cập nhật thời khóa biểu cá nhân, thông tin phòng học trống hôm nay và dữ liệu công khai theo cài đặt của bạn. Xem chính sách đầy đủ để biết chi tiết.",
   "首次成绩": "Điểm lần đầu",
   "鸢尾紫": "Tím diên vĩ",
   "黄历与宜忌": "Lịch vạn niên và việc nên/tránh",
@@ -1666,5 +1666,6 @@
   "将重试": "Sẽ thử lại",
   "已暂停": "Đã tạm dừng",
   "统一调度教学云与 QMplus。开启后台刷新后，教学云优先复用有效会话，过期时可静默重登；遇到密码错误、验证码或 MFA 会自动暂停。": "Điều phối Teaching Cloud và QMplus. Khi bật làm mới nền, Teaching Cloud ưu tiên dùng lại phiên hợp lệ và tự đăng nhập lại âm thầm khi hết hạn, tự tạm dừng nếu sai mật khẩu, gặp CAPTCHA hoặc MFA.",
-  "统一调度教学云与 QMplus。后台刷新由 iOS 系统按电量与使用习惯安排，教学云会话过期时可静默重登；返回前台时会补刷 QMplus。": "Điều phối Teaching Cloud và QMplus. iOS tự lên lịch làm mới nền; Teaching Cloud có thể đăng nhập lại âm thầm khi hết hạn và QMplus sẽ đồng bộ bổ sung khi quay lại ứng dụng."
+  "统一调度教学云与 QMplus。后台刷新由 iOS 系统按电量与使用习惯安排，教学云会话过期时可静默重登；返回前台时会补刷 QMplus。": "Điều phối Teaching Cloud và QMplus. iOS tự lên lịch làm mới nền; Teaching Cloud có thể đăng nhập lại âm thầm khi hết hạn và QMplus sẽ đồng bộ bổ sung khi quay lại ứng dụng.",
+  "空教室暂时无法获取，请稍后重试。": "Tạm thời không thể lấy thông tin phòng học trống. Vui lòng thử lại sau ít phút."
 }

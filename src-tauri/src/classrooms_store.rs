@@ -11,12 +11,19 @@ use crate::scoped_cache;
 
 const CLASSROOMS_FILE_NAME: &str = "classrooms.json";
 
-fn classrooms_path(app: &AppHandle) -> ServiceResult<PathBuf> {
+pub const PUBLIC_SCOPE: &str = "public-classrooms-v1";
+const PUBLIC_FILE_NAME: &str = "classrooms-public.json";
+
+fn classrooms_path(app: &AppHandle, scope: &str) -> ServiceResult<PathBuf> {
     let directory = app
         .path()
         .app_config_dir()
         .map_err(|error| ServiceError::new(format!("无法定位本地空教室目录：{error}")))?;
-    Ok(directory.join(CLASSROOMS_FILE_NAME))
+    Ok(directory.join(if scope == PUBLIC_SCOPE {
+        PUBLIC_FILE_NAME
+    } else {
+        CLASSROOMS_FILE_NAME
+    }))
 }
 
 const MAX_CLASSROOMS_CACHE_BYTES: u64 = 8 * 1024 * 1024;
@@ -38,20 +45,31 @@ pub fn load(
     app: &AppHandle,
     account_scope: &str,
 ) -> ServiceResult<Option<ClassroomsCacheResponse>> {
-    let path = classrooms_path(app)?;
+    load_from_path(&classrooms_path(app, account_scope)?, account_scope)
+}
+
+fn load_from_path(
+    path: &Path,
+    account_scope: &str,
+) -> ServiceResult<Option<ClassroomsCacheResponse>> {
     if !path.exists() {
         return Ok(None);
     }
 
-    let bytes = read_limited_cache_bytes(&path, "本地空教室信息", MAX_CLASSROOMS_CACHE_BYTES)?;
+    let bytes = read_limited_cache_bytes(path, "本地空教室信息", MAX_CLASSROOMS_CACHE_BYTES)?;
     if bytes.is_empty() {
         return Ok(None);
     }
 
-    let Some(classrooms) =
-        scoped_cache::decode::<ClassroomsCacheResponse>(&bytes, account_scope, "本地空教室信息")?
-    else {
-        return Ok(None);
+    let classrooms: ClassroomsCacheResponse = if account_scope == PUBLIC_SCOPE {
+        serde_json::from_slice(&bytes)
+            .map_err(|_| ServiceError::new("本地空教室信息格式不正确。"))?
+    } else {
+        let Some(snapshot) = scoped_cache::decode(&bytes, account_scope, "本地空教室信息")?
+        else {
+            return Ok(None);
+        };
+        snapshot
     };
     if classrooms.cache_version < CLASSROOMS_CACHE_VERSION {
         return Ok(None);
@@ -64,7 +82,11 @@ pub fn save(
     account_scope: &str,
     classrooms: &ClassroomsCacheResponse,
 ) -> ServiceResult<()> {
-    save_to_path(&classrooms_path(app)?, account_scope, classrooms)
+    save_to_path(
+        &classrooms_path(app, account_scope)?,
+        account_scope,
+        classrooms,
+    )
 }
 
 fn save_to_path(
@@ -72,7 +94,11 @@ fn save_to_path(
     account_scope: &str,
     classrooms: &ClassroomsCacheResponse,
 ) -> ServiceResult<()> {
-    let bytes = scoped_cache::encode(account_scope, classrooms, "本地空教室信息")?;
+    let bytes = if account_scope == PUBLIC_SCOPE {
+        serde_json::to_vec(classrooms).map_err(|_| ServiceError::new("无法序列化空教室信息。"))?
+    } else {
+        scoped_cache::encode(account_scope, classrooms, "本地空教室信息")?
+    };
     write_cache_bytes_to_path(path, &bytes)
 }
 
@@ -108,14 +134,17 @@ where
 }
 
 pub fn clear(app: &AppHandle) -> ServiceResult<()> {
-    let path = classrooms_path(app)?;
-    match fs::remove_file(&path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(ServiceError::new(format!(
-            "无法清除本地空教室信息：{error}"
-        ))),
-    }
+    let clear_file = |scope: &str| {
+        let path = classrooms_path(app, scope)?;
+        match fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(ServiceError::new(format!(
+                "无法清除本地空教室信息：{error}"
+            ))),
+        }
+    };
+    clear_file("").and(clear_file(PUBLIC_SCOPE))
 }
 
 #[cfg(test)]
@@ -168,6 +197,26 @@ mod tests {
             serde_json::to_value(actual).unwrap(),
             serde_json::to_value(expected).unwrap()
         );
+    }
+
+    #[test]
+    fn guest_cache_is_separate_and_never_decodes_the_saved_accounts_envelope() {
+        let directory = tempfile::tempdir().unwrap();
+        let guest = directory.path().join(PUBLIC_FILE_NAME);
+        let account = directory.path().join(CLASSROOMS_FILE_NAME);
+        let snapshot = fixture_classrooms();
+        save_to_path(&account, FIXTURE_SCOPE, &snapshot).unwrap();
+        save_to_path(&guest, PUBLIC_SCOPE, &snapshot).unwrap();
+        assert_eq!(
+            load_from_path(&guest, PUBLIC_SCOPE)
+                .unwrap()
+                .unwrap()
+                .target_date,
+            snapshot.target_date
+        );
+        assert!(load_from_path(&account, PUBLIC_SCOPE).is_err());
+        assert!(load_from_path(&guest, FIXTURE_SCOPE).unwrap().is_none());
+        assert!(!fs::read_to_string(guest).unwrap().contains("account_scope"));
     }
 
     #[test]

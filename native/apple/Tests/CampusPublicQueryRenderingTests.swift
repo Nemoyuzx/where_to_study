@@ -25,8 +25,9 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         let midnight = calendar.startOfDay(for: .now)
         let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: midnight))
         let today = StrictContractDateParser.string(from: midnight)
-        let classroomClient = RenderingClassroomClient(response: liveClassrooms(date: today))
-        let fixture = try RenderingModel(credentials: .init(account: "saved-account", password: "fixture"), classroomClient: classroomClient)
+        let classroomClient = RenderingClassroomClient(response: nil)
+        let publicClient = RenderingPublicClassrooms(response: liveClassrooms(date: today))
+        let fixture = try RenderingModel(classroomClient: classroomClient, publicClassroomClient: publicClient)
         defer { fixture.cleanUp() }
         fixture.model.classroomsCache = liveClassrooms(date: StrictContractDateParser.string(from: yesterday))
         fixture.model.selectedBuildings = ["教1"]
@@ -47,7 +48,7 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         let forecastsWereOffered = RoomForecastQuery(campusID: "01", date: today, now: yesterday) != nil
         _ = try await renderedText(host, waitsFor: forecastsWereOffered ? "Forecast unavailable" : "No local empty-room data",
                                    attachment: nil)
-        let requestsBeforeMidnight = await classroomClient.dates
+        let requestsBeforeMidnight = await publicClient.dates
         XCTAssertTrue(requestsBeforeMidnight.isEmpty)
 
         clock.set(midnight)
@@ -60,8 +61,10 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         XCTAssertFalse(fixture.model.usePersonalSchedule)
 
         fixture.model.refreshClassroomsIfNeeded()
-        let requestsAfterMidnight = await classroomClient.dates
+        let requestsAfterMidnight = await publicClient.dates
         XCTAssertEqual(requestsAfterMidnight, [today])
+        let schoolRequests = await classroomClient.dates
+        XCTAssertTrue(schoolRequests.isEmpty)
     }
 
     func testFailedAutomaticRefreshDoesNotRetryOnTheSameDayButManualRefreshCan() async throws {
@@ -86,6 +89,66 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         fixture.model.refreshClassroomsIfNeeded()
         let requestsAfterDemo = await classroomClient.dates
         XCTAssertEqual(requestsAfterDemo, allRequests)
+    }
+
+    func testSavedAccountPrefersSchoolAndOnlyFallsBackOnFailure() async throws {
+        let today = StrictContractDateParser.string(from: .now)
+        let credentials = Credentials(account: "saved-account", password: "fixture")
+        let fetched = liveClassrooms(date: today)
+        for schoolResponse in [fetched, nil] {
+            let school = RenderingClassroomClient(response: schoolResponse)
+            let publicClient = RenderingPublicClassrooms(response: fetched)
+            let fixture = try RenderingModel(credentials: credentials, classroomClient: school, publicClassroomClient: publicClient)
+            defer { fixture.cleanUp() }
+
+            fixture.model.refreshClassrooms()
+            for _ in 0..<100 where fixture.model.isRefreshingClassrooms { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(fixture.model.classroomsCache, fetched)
+            let accounts = await school.accounts
+            let publicRequests = await publicClient.dates
+            XCTAssertEqual(accounts, [credentials.account])
+            XCTAssertEqual(publicRequests, schoolResponse == nil ? [today] : [])
+            XCTAssertEqual(try fixture.classrooms.load(), fetched)
+        }
+    }
+
+    func testBothSourcesFailWithoutDiscardingCacheAndCancellationSkipsFallback() async throws {
+        let credentials = Credentials(account: "saved-account", password: "fixture")
+        for failure in [URLError.Code.notConnectedToInternet, .cancelled] {
+            let school = RenderingClassroomClient(response: nil, failure: failure)
+            let publicClient = RenderingPublicClassrooms(response: nil)
+            let fixture = try RenderingModel(credentials: credentials, classroomClient: school, publicClassroomClient: publicClient)
+            defer { fixture.cleanUp() }
+            let cached = try fixture.classrooms.load()
+            fixture.model.refreshClassrooms()
+            for _ in 0..<100 where fixture.model.isRefreshingClassrooms { try await Task.sleep(for: .milliseconds(10)) }
+            let requestCount = await publicClient.dates.count
+            XCTAssertEqual(requestCount, failure == .cancelled ? 0 : 1)
+            XCTAssertEqual(try fixture.classrooms.load(), cached)
+            XCTAssertEqual(fixture.model.classroomsCache, cached)
+        }
+    }
+
+    func testClearingCredentialsWhileSchoolRequestIsInFlightSkipsFallbackAndWriteback() async throws {
+        let school = HeldSchoolClassrooms()
+        let publicClient = RenderingPublicClassrooms(response: liveClassrooms(date: StrictContractDateParser.string(from: .now)))
+        let fixture = try RenderingModel(credentials: .init(account: "saved-account", password: "fixture"), classroomClient: school,
+                                         publicClassroomClient: publicClient)
+        defer { fixture.cleanUp() }
+        fixture.model.refreshClassrooms()
+        for _ in 0..<100 {
+            if await school.started { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let started = await school.started
+        XCTAssertTrue(started)
+        fixture.model.clearLocalData()
+        await school.fail()
+        try await Task.sleep(for: .milliseconds(80))
+        let publicRequests = await publicClient.dates
+        XCTAssertTrue(publicRequests.isEmpty)
+        XCTAssertNil(fixture.model.classroomsCache)
+        XCTAssertNil(try fixture.classrooms.load())
     }
 
     func testServiceHoursUseBeijingCurrentTimeAndRenderWithoutManualTimeOrLocationControls() async throws {
@@ -377,20 +440,22 @@ enum HostedMacInteraction {
 private struct RenderingModel {
     let suite = "CampusQueryRendering.\(UUID().uuidString)"
     let model: AppModel
+    let classrooms: FileClassroomStore
     nonisolated let now: Date
 
-    init(credentials: Credentials? = nil, classroomClient: any ClassroomFetching = RenderingClassroomClient(response: nil)) throws {
+    init(credentials: Credentials? = nil, classroomClient: any ClassroomFetching = RenderingClassroomClient(response: nil),
+         publicClassroomClient: any PublicClassroomFetching = RenderingPublicClassrooms(response: nil)) throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
         defaults.set("en", forKey: AppLocalization.defaultsKey)
         let date = try XCTUnwrap(StrictContractDateParser.date(from: "2026-12-14"))
         now = date
-        let classrooms = FileClassroomStore(fileURL: directory.appendingPathComponent("classrooms.json"))
+        classrooms = FileClassroomStore(fileURL: directory.appendingPathComponent("classrooms.json"))
         try classrooms.save(SampleData.classrooms())
         model = AppModel(credentialStore: RenderingCredentials(credentials: credentials),
             scheduleStore: FileScheduleStore(fileURL: directory.appendingPathComponent("schedule.json")),
             courseDeletionStore: FileCourseDeletionStore(fileURL: directory.appendingPathComponent("course-deletions.json")),
-            classroomStore: classrooms, classroomClient: classroomClient,
+            classroomStore: classrooms, classroomClient: classroomClient, publicClassroomClient: publicClassroomClient,
             holidayStore: FileHolidayStore(directoryURL: directory.appendingPathComponent("holidays")),
             holidayClient: OfflineRenderingHolidays(), dailyCourseNotificationScheduler: NoopNotificationScheduler(),
             now: { date }, defaults: defaults, themeWidgetDefaults: nil,
@@ -421,14 +486,47 @@ private final class RenderingClock: @unchecked Sendable {
 
 private actor RenderingClassroomClient: ClassroomFetching {
     private(set) var dates: [String] = []
+    private(set) var accounts: [String] = []
+    let response: ClassroomsCache?
+    let failure: URLError.Code
+
+    init(response: ClassroomsCache?, failure: URLError.Code = .notConnectedToInternet) {
+        self.response = response
+        self.failure = failure
+    }
+
+    func fetch(credentials: Credentials, targetDate: String) async throws -> ClassroomsCache {
+        dates.append(targetDate)
+        accounts.append(credentials.account)
+        guard let response else { throw URLError(failure) }
+        return response
+    }
+}
+
+private actor RenderingPublicClassrooms: PublicClassroomFetching {
+    private(set) var dates: [String] = []
     let response: ClassroomsCache?
 
     init(response: ClassroomsCache?) { self.response = response }
 
-    func fetch(credentials _: Credentials, targetDate: String) async throws -> ClassroomsCache {
+    func fetchTodayClassrooms(targetDate: String) async throws -> ClassroomsCache {
         dates.append(targetDate)
         guard let response else { throw URLError(.notConnectedToInternet) }
         return response
+    }
+}
+
+private actor HeldSchoolClassrooms: ClassroomFetching {
+    private var continuation: CheckedContinuation<ClassroomsCache, Error>?
+    var started: Bool { continuation != nil }
+
+    func fetch(credentials: Credentials, targetDate: String) async throws -> ClassroomsCache {
+        try await withCheckedThrowingContinuation { continuation = $0 }
+    }
+
+    func fail() {
+        continuation?.resume(throwing: URLError(.notConnectedToInternet))
+        continuation = nil
     }
 }
 

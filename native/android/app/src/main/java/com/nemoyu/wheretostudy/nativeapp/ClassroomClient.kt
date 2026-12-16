@@ -90,10 +90,11 @@ object SjdClassroomParser {
         val campuses = AppMetadata.campuses.map { campus ->
             val payload = payloads[campus.id]
                 ?: throw ClassroomClientException("缺少${campus.name}校区实时教室数据。")
-            if (payload.opt("code").classroomStringValue() != "1") {
+            val items = payload.optJSONArray("data")
+            if (payload.opt("code").classroomStringValue() != "1" || items == null || items.length() == 0) {
                 throw ClassroomClientException("${campus.name}校区实时教室数据格式不正确。")
             }
-            parseCampus(campus, payload.optJSONArray("data") ?: JSONArray(), targetDate, fetchedAt)
+            parseCampus(campus, items, targetDate, fetchedAt)
         }
         return ClassroomsCache(
             cacheVersion = AppMetadata.classroomsCacheVersion,
@@ -112,6 +113,8 @@ object SjdClassroomParser {
         fetchedAt: String,
     ): CampusClassrooms {
         val roomMap = mutableMapOf<String, RoomAccumulator>()
+        val emptySlots = mutableSetOf<Int>()
+        var allReportedSlotsAreEmpty = true
         for (index in 0 until items.length()) {
             val item = items.optJSONObject(index) ?: continue
             val nodeName = listOf("NODENAME", "nodeName", "nodename")
@@ -119,8 +122,13 @@ object SjdClassroomParser {
                 ?: continue
             val slot = nodeNameToSlot(nodeName) ?: continue
             val classrooms = listOf("CLASSROOMS", "classrooms", "Classrooms")
-                .firstNotNullOfOrNull { key -> item.opt(key).classroomStringValue().ifEmpty { null } }
-                .orEmpty()
+                .firstNotNullOfOrNull { key -> item.opt(key) as? String }
+                ?: throw ClassroomClientException("${campus.name}校区实时教室数据格式不正确。")
+            if (classrooms.isBlank()) {
+                emptySlots += slot
+                continue
+            }
+            allReportedSlotsAreEmpty = false
             classrooms.split(',').map(String::trim).filter(String::isNotEmpty).forEach { raw ->
                 val parsed = parseClassroom(raw) ?: return@forEach
                 val inferred = inferTeachingExperimentSide(
@@ -150,6 +158,9 @@ object SjdClassroomParser {
                 source = "sjd",
             )
         }.sortedWith(compareBy(Classroom::building, Classroom::room))
+        if (rooms.isEmpty() && !(allReportedSlotsAreEmpty && emptySlots.size == AppMetadata.slots.size)) {
+            throw ClassroomClientException("${campus.name}校区实时教室数据格式不正确。")
+        }
         return CampusClassrooms(
             campusID = campus.id,
             campusName = campus.name,

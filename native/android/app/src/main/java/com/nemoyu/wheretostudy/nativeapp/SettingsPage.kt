@@ -2133,7 +2133,8 @@ class SettingsPage internal constructor(
             AppLanguage.ENGLISH -> body.substringAfter("\n\n", body)
             AppLanguage.SIMPLIFIED_CHINESE -> body
             else -> if (body.startsWith("QMplus 与北邮教务账号独立。") ||
-                body.startsWith("服务时间与其它日期空教室预测")) body
+                body.startsWith("服务时间与其它日期空教室预测") ||
+                body.startsWith("学号和密码保存在操作系统的受保护凭据存储中。")) body
                 else activity.uiText(body.substringBefore("\n\n"))
         }
         // This disclosure already carries its current translation. Generic
@@ -2146,8 +2147,8 @@ class SettingsPage internal constructor(
 
     private fun privacySections(): List<Pair<String, String>> = listOf(
         "账户与教务请求 / Account and academic requests" to
-            ("学号和密码保存在操作系统的受保护凭据存储中。保存有效凭据且开启自动学期检测后，启动时会自动刷新一次个人课表，用于校验学期号和第一周周一。你主动请求课表、空教室或作业时也会按对应用途通过 HTTPS 使用凭据。课表和空教室请求发送到 jwglweixin.bupt.edu.cn；平台允许时还可能自动刷新当天空教室。维护者无法读取凭据，设置接口也不会返回密码。\n\n" +
-                "Credentials stay in protected OS storage. With valid saved credentials and automatic term detection enabled, the app refreshes the personal schedule once at launch to verify the term identifier and first Monday. Credentials are also used over HTTPS for schedules, classrooms, or assignments you request. Schedule and classroom requests go to jwglweixin.bupt.edu.cn; supported platforms may refresh today’s classrooms automatically. The maintainer cannot read credentials, and settings APIs never return a password."),
+            ("学号和密码保存在操作系统的受保护凭据存储中。保存有效凭据且开启自动学期检测后，启动时会自动刷新一次个人课表，用于校验学期号和第一周周一。你主动请求课表、空教室或作业时也会按对应用途通过 HTTPS 使用凭据。个人课表请求发送到 jwglweixin.bupt.edu.cn。当天空教室在已保存有效教务凭据时优先请求该教务接口。未保存凭据或教务请求失败时，向 https://where-to-study.cn/api/classrooms 发送匿名 HTTPS 请求，不附带查询参数、账号、密码、令牌或 Cookie。平台允许时可能自动刷新当天空教室。维护者无法读取凭据，设置接口也不会返回密码。\n\n" +
+                "Credentials stay in protected OS storage. With valid saved credentials and automatic term detection enabled, the app refreshes the personal schedule once at launch to verify the term identifier and first Monday. Credentials are also used over HTTPS for schedules, classrooms, or assignments you request. Personal schedule requests go to jwglweixin.bupt.edu.cn. If academic credentials are saved, requests for today’s classrooms try the university endpoint first. Without credentials, or if the university request fails, the app sends an anonymous HTTPS request to https://where-to-study.cn/api/classrooms with no query parameters, account, password, token, or cookies. Supported platforms may refresh today’s classrooms automatically. The maintainer cannot read credentials, and settings APIs never return a password."),
         "本地数据 / Local data" to
             ("课表、空教室、校区、学期、开关、自定义日程地址和最多 500 条收藏快照保存在设备上；课程小组件只读取本地课表。课程删除记录按账号和学期隔离，仅影响本机有效课表，可在设置中恢复。“清除本地数据”会一并移除这些内容。\n\n" +
                 "Schedules, classroom results, campus, term, switches, the custom feed URL, and up to 500 favorite snapshots stay locally. Course widgets read only the local schedule. Course deletions are isolated by account and term, affect only the effective timetable on this device, and can be restored in Settings. Clear local data removes all of these items."),

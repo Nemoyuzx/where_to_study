@@ -318,7 +318,7 @@ fn date_in_window(
         })
 }
 
-async fn fetch_json<T: DeserializeOwned>(
+pub(crate) async fn fetch_json<T: DeserializeOwned>(
     url: &str,
     query: &[(&str, &str)],
     limit: usize,
@@ -337,9 +337,13 @@ async fn fetch_json<T: DeserializeOwned>(
         })
         .as_ref()
         .map_err(Clone::clone)?;
-    let mut response = client
-        .get(url)
-        .query(query)
+    let request = client.get(url);
+    let request = if query.is_empty() {
+        request
+    } else {
+        request.query(query)
+    };
+    let mut response = request
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await

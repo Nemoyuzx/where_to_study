@@ -1,10 +1,10 @@
-import {useEffect, useMemo, useRef, useState} from 'react'
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {ChevronDown, ExternalLink, Loader2, RefreshCw} from 'lucide-react'
 import {assignmentTime} from './course-domain.js'
-import {campusDates, classroomDays, forecastRooms, safeCampusLink, selectServices} from './campus-domain.js'
+import {campusDates, classroomDays, forecastRooms, loadTodayClassrooms, safeCampusLink, selectServices, todayClassroomsCache} from './campus-domain.js'
 import {uiDateLocale} from './ui-languages.js'
 import {shanghaiClockMinutes} from './query-domain.js'
-import {displayBuildingName, slotsToRanges} from './planner-domain.js'
+import {displayBuildingName, getCampusClassrooms, isValidAccountScope, slotsToRanges} from './planner-domain.js'
 
 function ServiceSelect({label, value, onChange, children}) {
   return <label className="campus-field">{label}
@@ -177,6 +177,101 @@ export function useRoomForecast(command, campus, date, today) {
   return {...current, loading: Boolean(key && !current), retry: () => retry(n => n + 1)}
 }
 
+export function useTodayClassrooms(command, {campusId, today, enabled, listen}) {
+  const [cache, setCache] = useState(null)
+  const [status, setStatus] = useState(null)
+  const [cacheRevision, setCacheRevision] = useState(0)
+  const cached = useRef(null)
+  const pending = useRef(null)
+  const updateRevision = useRef(0)
+  const refreshAfterReset = useRef(false)
+  const key = `${today}:${campusId}`
+
+  const publish = useCallback(data => {
+    cached.current = data
+    setCache(data)
+  }, [])
+  const cancel = useCallback(() => {
+    updateRevision.current += 1
+    pending.current?.abort()
+    pending.current = null
+  }, [])
+  const reset = useCallback(() => {
+    cancel()
+    publish(null)
+    setStatus(null)
+    refreshAfterReset.current = true
+    setCacheRevision(revision => revision + 1)
+  }, [cancel, publish])
+
+  const load = useCallback(async (refresh = false) => {
+    if (!enabled || pending.current || (!refresh && todayClassroomsCache(cached.current, today, campusId))) return
+    const controller = new AbortController()
+    pending.current = controller
+    updateRevision.current += 1
+    setStatus({key, loading: true})
+    try {
+      const data = await loadTodayClassrooms(command, {today, campusId, refresh, signal: controller.signal})
+      if (!controller.signal.aborted) {
+        publish(data)
+        setStatus(null)
+      }
+    } catch {
+      if (!controller.signal.aborted) setStatus({key, error: true})
+    } finally {
+      if (pending.current === controller) pending.current = null
+    }
+  }, [command, enabled, today, campusId, key, publish])
+
+  useEffect(() => {
+    if (!enabled) return
+    const refresh = refreshAfterReset.current
+    refreshAfterReset.current = false
+    void load(refresh)
+    function retryOnFocus() {
+      if (!document.hidden) void load()
+    }
+    window.addEventListener('focus', retryOnFocus)
+    document.addEventListener('visibilitychange', retryOnFocus)
+    return () => {
+      cancel()
+      window.removeEventListener('focus', retryOnFocus)
+      document.removeEventListener('visibilitychange', retryOnFocus)
+    }
+  }, [enabled, load, cancel, cacheRevision])
+
+  useEffect(() => {
+    if (!enabled || !listen) return
+    let active = true
+    const release = listen('classrooms:auto-fetched', ({payload}) => {
+      const scope = payload?.account_scope
+      if (!active || pending.current || (scope !== 'public-classrooms-v1' && !isValidAccountScope(scope))) return
+      const revision = ++updateRevision.current
+      void command('load_saved_classrooms_for_scope', {account_scope: scope}).then(data => {
+        if (!active || revision !== updateRevision.current) return
+        const next = todayClassroomsCache(data, today, campusId)
+        if (next) {
+          publish(next)
+          setStatus(null)
+        }
+      }).catch(() => {})
+    })
+    return () => {
+      active = false
+      void release.then(unlisten => unlisten()).catch(() => {})
+    }
+  }, [enabled, listen, command, today, campusId, publish])
+
+  const current = todayClassroomsCache(cache, today, campusId)
+  return {
+    classrooms: getCampusClassrooms(current, campusId),
+    loading: status?.key === key && Boolean(status.loading),
+    error: status?.key === key && Boolean(status.error) && !current,
+    retry: () => void load(true),
+    reset,
+  }
+}
+
 export function ClassroomWeekdays({days,date,onChange,language,t}) {
   if (days.length < 2) return null
   const formatter = new Intl.DateTimeFormat(uiDateLocale(language), {weekday:'short', timeZone:'UTC'})
@@ -190,10 +285,11 @@ export function ClassroomWeekdays({days,date,onChange,language,t}) {
 
 // The original result cards serve both sources. Only the requested periods
 // are relevant after filtering; no second room schedule is rendered.
-export function ClassroomResults({forecast,rooms,needsBuildingSelection,selected,slots,t}) {
-  if (forecast?.loading) return <div className="query-loading" role="status"><Loader2 className="spin"/>{t('正在加载…')}</div>
-  if (forecast?.error) return <div className="query-error" role="alert">{t('空教室预测暂不可用')}
-    <button type="button" onClick={forecast.retry}>{t('重试')}</button></div>
+export function ClassroomResults({forecast,today,rooms,needsBuildingSelection,selected,slots,t}) {
+  const source = forecast || today
+  if (source?.loading && !today?.classrooms) return <div className="query-loading" role="status"><Loader2 className="spin"/>{t('正在加载…')}</div>
+  if (source?.error) return <div className="query-error" role="alert">{t(forecast ? '空教室预测暂不可用' : '当天空教室获取失败')}
+    <button type="button" onClick={source.retry}>{t('重试')}</button></div>
   const empty = forecast && !forecast.rooms?.length ? '暂无预测数据'
     : needsBuildingSelection ? '未选择教学楼'
     : !selected.length ? '未选择节次'

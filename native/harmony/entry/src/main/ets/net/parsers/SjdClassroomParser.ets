@@ -1,6 +1,6 @@
 // 移动教务空教室响应解析（纯模块，无平台依赖，可被主机侧单元测试引用）。
 // 与 iOS 端 SJDClassroomParser 一一对应。
-import { CampusClassrooms, Classroom, ClassroomDefaults, ClassroomsCache } from '../../common/Models';
+import { CampusClassrooms, Classroom, ClassroomDefaults, ClassroomsCache, SlotMetadata } from '../../common/Models';
 import { JsonUtil } from '../../common/JsonUtil';
 import { RegexUtil } from '../../common/RegexUtil';
 import { ClassroomClientError } from '../SjdErrors';
@@ -72,7 +72,7 @@ export class SJDClassroomParser {
         throw ClassroomClientError.service('缺少' + campus.name + '校区实时教室数据。');
       }
       const payload: Record<string, Object> | null = JsonUtil.parseObject(data);
-      if (payload === null || !SJDAPIClient.isSuccessful(payload)) {
+      if (payload === null || !SJDAPIClient.isSuccessful(payload) || !Array.isArray(payload['data'])) {
         throw ClassroomClientError.service(campus.name + '校区实时教室数据格式不正确。');
       }
       campuses.push(SJDClassroomParser.parseCampus(
@@ -86,24 +86,26 @@ export class SJDClassroomParser {
     campusID: string, campusName: string, items: Object[], targetDate: string, fetchedAt: string
   ): CampusClassrooms {
     const roomMap: Map<string, RoomAccumulator> = new Map<string, RoomAccumulator>();
+    const observedSlots: Set<number> = new Set<number>();
+    let containsRoomLabels: boolean = false;
     for (const rawItem of items) {
-      if (typeof rawItem !== 'object') {
-        continue;
+      const item: Record<string, Object> = JsonUtil.record(rawItem);
+      const nodeName: string = SJDClassroomParser.firstString(item, ['NODENAME', 'nodeName', 'nodename']);
+      const period: string | null = RegexUtil.firstMatch(nodeName, '\\d+');
+      const classrooms: Object | undefined = item['CLASSROOMS'] ?? item['classrooms'] ?? item['Classrooms'];
+      if (period === null || typeof classrooms !== 'string') {
+        throw ClassroomClientError.service(campusName + '校区实时教室数据格式不正确。');
       }
-      const item: Record<string, Object> = rawItem as Record<string, Object>;
-      const nodeName: string = SJDClassroomParser.firstString(item,
-        ['NODENAME', 'nodeName', 'nodename']);
-      const slot: number | null = SJDClassroomParser.nodeNameToSlot(nodeName);
-      if (slot === null) {
-        continue;
-      }
-      const classroomsText: string = SJDClassroomParser.firstString(item,
-        ['CLASSROOMS', 'classrooms', 'Classrooms']);
+      const slot: number = Number(period) - 1;
+      if (slot < 0 || slot >= SlotMetadata.defaults.length) { continue; }
+      observedSlots.add(slot);
+      const classroomsText: string = classrooms;
       const rawRooms: string[] = classroomsText.split(',').map((value: string) => value.trim());
       for (const raw of rawRooms) {
         if (raw.length === 0) {
           continue;
         }
+        containsRoomLabels = true;
         const parsed: ParsedClassroom | null = SJDClassroomParser.parseClassroom(raw);
         if (parsed === null) {
           continue;
@@ -131,6 +133,9 @@ export class SJDClassroomParser {
         const accumulator: RoomAccumulator = roomMap.get(key) as RoomAccumulator;
         accumulator.availableSlots.add(slot);
       }
+    }
+    if (roomMap.size === 0 && (observedSlots.size !== SlotMetadata.defaults.length || containsRoomLabels)) {
+      throw ClassroomClientError.service(campusName + '校区实时教室数据格式不正确。');
     }
     const rooms: Classroom[] = [];
     for (const entry of roomMap.values()) {
@@ -279,18 +284,6 @@ export class SJDClassroomParser {
       }
     }
     return RegexUtil.firstMatch(clean, '\\d{3}(?:-\\d{3})?');
-  }
-
-  private static nodeNameToSlot(value: string): number | null {
-    const match: string | null = RegexUtil.firstMatch(value, '\\d+');
-    if (match === null) {
-      return null;
-    }
-    const number: number = Number(match);
-    if (Number.isNaN(number) || number < 1 || number > 14) {
-      return null;
-    }
-    return number - 1;
   }
 
   private static firstString(object: Record<string, Object>, keys: string[]): string {

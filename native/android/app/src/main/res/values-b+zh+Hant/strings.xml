@@ -51,7 +51,7 @@
     <string name="privacy_consent_accept">"同意並繼續"</string>
     <string name="privacy_consent_decline">"拒絕並退出"</string>
     <string name="privacy_consent_save_failed">"無法儲存同意狀態，暫不能進入應用。"</string>
-    <string name="privacy_consent_summary">"歡迎使用 Where To Study。請在繼續前閱讀並理解隱私政策。應用會在你儲存賬號或請求課表、空教室、作業時，通過 HTTPS 向北京郵電大學相關服務提交必要資訊；儲存有效賬號後，還可能按已啓用的設定自動刷新課表與當天空教室。課表、賬號與偏好儲存在本機。點擊“同意並繼續”表示你已閱讀並同意隱私政策；拒絕後將退出應用且無法使用主功能。"</string>
+    <string name="privacy_consent_summary">"繼續前請先閱讀隱私權政策。應用程式會處理你主動提供的帳號資訊，並可依設定更新個人課表、當天空教室與公開資料。當天空教室可匿名查詢，傳送到 where-to-study.cn 的請求不含帳號或密碼。課表、帳號與偏好設定儲存在此裝置。點選「同意並繼續」即表示已閱讀並同意隱私權政策。若拒絕，應用程式將關閉，且無法使用主要功能。"</string>
     <string name="privacy_consent_title">"隱私政策與個人資訊保護"</string>
     <string name="privacy_policy_open_failed">"無法打開完整隱私政策，請稍後重試。"</string>
     <string name="qmplus_assignment">"Assignment · 作業"</string>

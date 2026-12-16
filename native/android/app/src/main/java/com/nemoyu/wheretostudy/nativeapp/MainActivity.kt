@@ -1655,15 +1655,15 @@ class MainActivity : Activity() {
     }
 
     private fun refreshClassroomsAtStartup() {
+        if (DailyCourseNotificationRuntimeMode.isUiTesting) return
         classroomRepository.refresh(force = false, onComplete = classroomCompletionCallback())
     }
 
     internal fun refreshPlannerClassroomsIfNeeded(day: String, showsToday: Boolean) {
         if (day != ClassroomRepository.today()) return
-        val hasCredentials = credentialStore.cachedIdentity()?.let { it.account.isNotBlank() && it.hasPassword } == true
         if (activitySession.plannerClassroomRefresh.claim(
                 day, showsToday, allowsAutomaticPageLoads() && privacyConsentStore.hasAcceptedCurrentPolicy,
-                DailyCourseNotificationRuntimeMode.isUiTesting, hasCredentials, classroomRepository.cache?.targetDate
+                DailyCourseNotificationRuntimeMode.isUiTesting, classroomRepository.cache?.targetDate
             )) {
             classroomRepository.refresh(force = false, onComplete = classroomCompletionCallback())
         }

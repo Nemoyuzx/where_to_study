@@ -52,7 +52,7 @@ class FavoriteClassrooms implements ClassroomStoring {
   async clear(): Promise<void> {}
 }
 class FavoriteClassroomClient implements ClassroomFetching {
-  async fetch(credentials: Credentials, targetDate: string): Promise<ClassroomsCache> {
+  async fetch(credentials: Credentials | null, targetDate: string, isCurrent: () => boolean): Promise<ClassroomsCache> {
     throw new Error('synthetic classroom client must not be called');
   }
 }
@@ -196,9 +196,11 @@ export function testModel(preferences: RecordingFavoritePreferences,
   scheduleClient: ScheduleFetching = new FavoriteScheduleClient(),
   forecastFetch: (campus: string, date: string) => Promise<RoomForecast> = CampusPublicClient.forecast,
   classroomToday: () => DateParts = StrictDates.todayParts,
-  classroomCurrentMinute: () => number = (): number => CampusServiceHours.currentMinute(Date.now())): AppModel {
+  classroomCurrentMinute: () => number = (): number => CampusServiceHours.currentMinute(Date.now()),
+  classrooms: ClassroomStoring = new FavoriteClassrooms(),
+  classroomClient: ClassroomFetching = new FavoriteClassroomClient()): AppModel {
   return new AppModel(AppRuntimeMode.live(), credentials, schedules,
-    scheduleClient, new FavoriteClassrooms(), new FavoriteClassroomClient(),
+    scheduleClient, classrooms, classroomClient,
     new FavoriteHolidays(), new FavoriteHolidayClient(), new FavoriteCalendarImporter(),
     scheduler, 'favorite-limit-tests', new FavoriteWeatherClient(),
     new FavoriteAssignmentClient(), preferences, new FavoriteCourseRemovals(),

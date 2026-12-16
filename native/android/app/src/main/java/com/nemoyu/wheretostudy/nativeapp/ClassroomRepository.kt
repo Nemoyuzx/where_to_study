@@ -7,6 +7,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -43,8 +44,10 @@ class ClassroomRepository(
     private val client: SjdClassroomClient = SjdClassroomClient(),
     private val store: ClassroomStore = ClassroomStore(context.applicationContext),
     loadCachedData: Boolean = true,
+    private val requiresSavedCredentials: Boolean = false,
     private val beforeCacheRead: (() -> Unit)? = null,
 ) {
+    private val publicQueries = CampusPublicQueries()
     private val worker = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ownedRefreshToken = AtomicLong(NO_REFRESH_TOKEN)
@@ -164,28 +167,36 @@ class ClassroomRepository(
                         throw ClassroomClientException("空教室获取服务已关闭。")
                     }
                     val cachedForDay = if (force) null else LocalDataCoordinator.withCurrent(refreshGeneration) {
-                        store.load()?.takeIf { it.targetDate == day }
+                        runCatching(store::load).getOrNull()?.takeIf { it.targetDate == day }
                     }
                     if (cachedForDay != null) return@runCatching cachedForDay
-                    val credentials = LocalDataCoordinator.withCurrent(refreshGeneration) {
-                        credentialStore.load()
-                    }
-                    if (DailyClassroomRefreshLogic.refreshDecision(
-                            credentials?.account,
-                            credentials?.password,
-                    ) == ClassroomRefreshDecision.SKIP_MISSING_CREDENTIALS
-                    ) {
-                        throw ClassroomClientException(
-                            "请先在设置中保存教务账号和密码。",
-                            retryable = false,
-                        )
-                    }
-                    client.fetchAt(checkNotNull(credentials), day, now).also { fetched ->
-                        if (closed.get()) {
-                            throw ClassroomClientException("空教室获取服务已关闭。")
+                    fun ensureActive() {
+                        if (closed.get() || Thread.currentThread().isInterrupted || today() != day) {
+                            throw CancellationException()
                         }
+                    }
+                    val credentials = LocalDataCoordinator.withCurrent(refreshGeneration) {
+                        ensureActive()
+                        readClassroomCredentials { credentialStore.load() }.also { ensureActive() }
+                    }
+                    fun ensureCurrent() {
                         LocalDataCoordinator.withCurrent(refreshGeneration) {
-                            check(credentialStore.load() == credentials) { "账号凭据已更新，请重新刷新空教室。" }
+                            ensureActive()
+                            if (credentials != null && readClassroomCredentials { credentialStore.load() } != credentials) {
+                                throw CancellationException()
+                            }
+                            ensureActive()
+                        }
+                    }
+                    fetchClassrooms(
+                        credentials = credentials,
+                        ensureCurrent = ::ensureCurrent,
+                        fetchSchool = { client.fetchAt(it, day, now) },
+                        fetchPublic = { publicQueries.currentClassrooms(day) },
+                        requiresSavedCredentials = requiresSavedCredentials,
+                    ).also { fetched ->
+                        LocalDataCoordinator.withCurrent(refreshGeneration) {
+                            ensureCurrent()
                             store.save(fetched)
                         }
                     }

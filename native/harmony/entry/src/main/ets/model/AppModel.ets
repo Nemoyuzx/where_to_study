@@ -27,7 +27,8 @@ import { ColorThemeStore } from '../store/ColorThemeStore';
 import { ColorThemes, ColorThemeSelection, ColorThemeState } from '../common/ColorThemes';
 import { AppTheme } from '../common/AppTheme';
 import { ScheduleFetching, SJDScheduleClient } from '../net/SjdScheduleClient';
-import { ClassroomFetching, SJDClassroomClient } from '../net/SjdClassroomClient';
+import { ClassroomFetching } from '../net/SjdClassroomClient';
+import { TodayClassroomClient } from '../net/TodayClassroomClient';
 import { CampusPublicClient, CampusServiceHours, ClassroomForecastCalendar, RoomForecast } from '../net/CampusPublicClient';
 import { HolidayFetching, HolidayClient } from '../net/HolidayClient';
 import { CampusWeather, WeatherFetching, UAPIWeatherClient } from '../net/DailyInfoClient';
@@ -429,7 +430,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
     scheduleStore: ScheduleStoring = new FileScheduleStore(),
     scheduleClient: ScheduleFetching = new SJDScheduleClient(),
     classroomStore: ClassroomStoring = new FileClassroomStore(),
-    classroomClient: ClassroomFetching = new SJDClassroomClient(),
+    classroomClient: ClassroomFetching = new TodayClassroomClient(),
     holidayStore: HolidayStoring = new FileHolidayStore(),
     holidayClient: HolidayFetching = new HolidayClient(),
     calendarImporter: CalendarImporting = new HarmonyCalendarImporter(),
@@ -771,6 +772,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
     }
     const enteringForecast: boolean = this.classroomForecastDate.length === 0;
     if (enteringForecast) {
+      this.invalidateClassroomRefresh();
       this.synchronizePastClassroomSlots();
       this.liveClassroomSlots = new Set<number>(this.selectedSlots);
       this.liveClassroomBuildings = new Set<string>(this.selectedBuildings);
@@ -1288,6 +1290,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
           this.password.length === 0) {
           this.refreshScheduleAutomaticallyAtLaunch();
         }
+        if (saved) { this.refreshClassroomsIfNeeded(); }
       }
     }
   }
@@ -2852,7 +2855,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
     const work: Promise<void> = (async (): Promise<void> => {
       // 等待 launch 完成（凭据/缓存就绪），避免启动竞态误报与重复请求（BUG-003/038 修复）。
       if (this.launchPromise !== null) {
-        await this.launchPromise;
+        await this.launchPromise.catch(() => {});
       }
       if (this.classroomForecastDate.length > 0 || this.currentClassroomsCache() !== null) {
         return;
@@ -2870,7 +2873,8 @@ export class AppModel implements CalendarViewportPreloadTarget {
       this.classroomStatusMessage = '正在展示内置示例空教室，未连接北邮服务';
       return;
     }
-    if (this.classroomForecastDate.length > 0 || this.classroomRefreshInFlight) {
+    if (this.classroomForecastDate.length > 0 || this.classroomRefreshInFlight ||
+      this.localDataClearWork !== null || this.isSavingAccountSettings) {
       return;
     }
     if (!force && this.currentClassroomsCache() !== null) {
@@ -2885,40 +2889,42 @@ export class AppModel implements CalendarViewportPreloadTarget {
     const targetDate: string = this.classroomTodayString();
     const generation: number = this.localDataGeneration;
     const isCurrent: () => boolean = (): boolean => generation === this.localDataGeneration &&
-      refreshToken === this.classroomRefreshToken && targetDate === this.classroomTodayString();
+      refreshToken === this.classroomRefreshToken && targetDate === this.classroomTodayString() &&
+      !this.isSampleMode() && !this.isSavingAccountSettings && this.localDataClearWork === null;
 
-    const work: Promise<void> = (async (): Promise<void> => {
-      try {
-        const credentials: Credentials = await this.credentialsForRequest();
-        if (!isCurrent()) { return; }
-        const fetched: ClassroomsCache = await this.classroomClient.fetch(credentials, targetDate);
-        if (!isCurrent() || fetched.targetDate !== targetDate) { return; }
-        await this.classroomStore.save(fetched);
-        if (!isCurrent()) { return; }
-        this.classroomsCache = fetched;
-        this.synchronizePastClassroomSlots();
-        if (this.classroomForecastDate.length === 0) {
-          const buildings: Set<string> = new Set<string>(this.campusBuildings());
-          this.selectedBuildings = new Set<string>(Array.from(this.selectedBuildings)
-            .filter((building: string): boolean => buildings.has(building)));
-        }
-        this.classroomStatusMessage = '当天空教室已更新';
-      } catch (e) {
-        if (!isCurrent()) { return; }
-        this.classroomStatusMessage = e instanceof Error ? e.message : '';
-      } finally {
+    try {
+      await this.launchPromise?.catch(() => {});
+      if (!isCurrent()) { return; }
+      if (!force && this.currentClassroomsCache() !== null) {
+        this.classroomStatusMessage = '';
+        return;
+      }
+      const credentials: Credentials | null = await this.credentialStore.load().catch(() => null);
+      if (!isCurrent()) { return; }
+      const fetched: ClassroomsCache = await this.classroomClient.fetch(credentials, targetDate, isCurrent);
+      if (!isCurrent() || fetched.targetDate !== targetDate) { return; }
+      await this.classroomStore.save(fetched);
+      if (!isCurrent()) { return; }
+      this.classroomsCache = fetched;
+      this.synchronizePastClassroomSlots();
+      if (this.classroomForecastDate.length === 0) {
+        const buildings: Set<string> = new Set<string>(this.campusBuildings());
+        this.selectedBuildings = new Set<string>(Array.from(this.selectedBuildings)
+          .filter((building: string): boolean => buildings.has(building)));
+      }
+      this.classroomStatusMessage = '当天空教室已更新';
+    } catch (e) {
+      if (!isCurrent()) { return; }
+      this.classroomStatusMessage = e instanceof Error ? e.message : '';
+    } finally {
+      if (refreshToken === this.classroomRefreshToken) {
         this.classroomRefreshInFlight = false;
-        if (refreshToken === this.classroomRefreshToken) {
-          this.isRefreshingClassrooms = false;
-          if (targetDate !== this.classroomTodayString() && this.classroomForecastDate.length === 0) {
-            this.refreshClassroomsIfNeeded();
-          }
+        this.isRefreshingClassrooms = false;
+        if (targetDate !== this.classroomTodayString() && this.classroomForecastDate.length === 0) {
+          this.refreshClassroomsIfNeeded();
         }
       }
-    })();
-    work.catch(() => {
-      // 已在内部处理。
-    });
+    }
   }
 
   // ---------- 校区天气 ----------
@@ -3493,11 +3499,6 @@ export class AppModel implements CalendarViewportPreloadTarget {
     }
   }
 
-  private async credentialsForRequest(): Promise<Credentials> {
-    const stored: Credentials | null = await this.credentialStore.load();
-    return CredentialSettingsLogic.credentialsForRequest(this.account, this.password, stored);
-  }
-
   private async assignmentCredentialsForRequest(): Promise<Credentials> {
     const stored: Credentials | null = await this.credentialStore.load();
     if (stored === null || stored.account.trim() !== this.account.trim() || stored.effectiveCloudPassword().length === 0) {
@@ -3632,10 +3633,16 @@ export class AppModel implements CalendarViewportPreloadTarget {
     this.resetGradeState();
     this.localDataGeneration++;
     this.scheduleRefreshToken++;
-    this.classroomRefreshToken++;
     this.isRefreshingSchedule = false;
-    this.isRefreshingClassrooms = false;
+    this.invalidateClassroomRefresh();
     this.resetClassroomForecast();
+  }
+
+  private invalidateClassroomRefresh(): void {
+    this.classroomRefreshToken++;
+    this.classroomRefreshInFlight = false;
+    this.isRefreshingClassrooms = false;
+    this.classroomStatusMessage = '';
   }
 
   private invalidatePendingOperations(): void {

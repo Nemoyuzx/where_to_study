@@ -240,6 +240,22 @@ struct Classroom: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+extension Classroom {
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try fields.decode(String.self, forKey: .id),
+            building: try fields.decode(String.self, forKey: .building),
+            room: try fields.decode(String.self, forKey: .room),
+            name: try fields.decode(String.self, forKey: .name),
+            size: try fields.decodeIfPresent(Int.self, forKey: .size),
+            type: try fields.decodeIfPresent(String.self, forKey: .type) ?? "",
+            availableSlots: try fields.decode([Int].self, forKey: .availableSlots),
+            source: try fields.decode(String.self, forKey: .source)
+        )
+    }
+}
+
 struct CampusClassrooms: Codable, Equatable, Sendable {
     let campusID: String
     let campusName: String

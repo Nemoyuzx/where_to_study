@@ -125,7 +125,7 @@ enum Commands {
         #[arg(long)]
         with_shared: bool,
     },
-    /// 查询当天空教室
+    /// 查询当天空教室（无需登录）
     Classrooms {
         /// 校区编号：01 西土城 / 04 沙河
         #[arg(long, default_value = "01")]

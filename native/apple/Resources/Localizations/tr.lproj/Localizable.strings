@@ -158,7 +158,6 @@
 "另有 %d 门课程" = "%d ders daha";
 "只在已确认的微软官方登录页填写并提交一次账号和密码。MFA、验证码、账号选择、保持登录与风险确认仍须本人操作。未识别页面不会自动填写。" = "Hesap ve parola adımları yalnızca tanınan resmi Microsoft giriş sayfasında birer kez doldurulup gönderilir. MFA, CAPTCHA, hesap seçimi, oturumun açık kalması ve risk onayları size aittir. Bilinmeyen sayfalar doldurulmaz.";
 "只看空闲" = "Sadece boş olanlar";
-"可以。在“设置 → 关于本应用”点击“浏览内置示例数据”，无需学号或密码即可查看示例课表与空教室。示例模式不会连接教务服务，也不会读写真实用户数据。" = "Evet. Ayarlar → Hakkında bölümünde Demo Verilerini Görüntüle seçeneğiyle öğrenci numarası veya parola olmadan örnek programları ve boş sınıfları inceleyebilirsiniz. Demo modu akademik hizmetlere bağlanmaz veya gerçek kullanıcı verilerine erişmez.";
 "可尝试清空搜索词或切换分类。" = "Aramayı temizleyin veya başka kategori seçin.";
 "可能占用" = "Muhtemelen dolu";
 "可能空闲" = "Muhtemelen boş";
@@ -290,6 +289,8 @@
 "当天没有已收录的活动截止事项" = "Bu gün için kaydedilmiş etkinlik son tarihi yok";
 "当天没有课程作业截止事项" = "Bu gün için ödev son tarihi yok";
 "当天空教室已更新" = "Bugünün boş sınıfları güncel";
+"当天空教室无需教务账号。在“设置 → 关于本应用”可浏览内置示例课表与空教室。示例模式不访问教务服务，也不读写真实用户数据。" = "Bugün boş olan derslikleri görmek için akademik hesap gerekmez. Ayarlar → Uygulama Hakkında bölümünde hazır ders programı ve boş derslik örneklerini inceleyebilirsiniz. Demo modu akademik hizmetlere bağlanmaz ve gerçek kullanıcı verilerini okumaz veya yazmaz.";
+"当天空教室获取失败" = "Bugünün sınıfları alınamadı";
 "当天课程" = "Bugünkü dersler";
 "当日日程" = "Bugünün programı";
 "待交 %d" = "Teslim edilecek %d";
@@ -758,7 +759,7 @@
 "颜色越深表示当天课程越多" = "Daha koyu hücreler daha fazla ders gösterir";
 "食堂" = "Yemekhaneler";
 "食堂原表" = "Asıl yemekhane çizelgesi";
-"首次使用前，请先阅读并同意《隐私政策》。应用会处理您主动提供的账号信息；保存有效账号后，还可能按已启用的设置自动刷新课表、空教室与公开数据。具体内容以完整政策为准。" = "Uygulamayı kullanmadan önce Gizlilik Politikasını okuyup kabul edin. Uygulama verdiğiniz hesap bilgilerini işler. Geçerli giriş bilgileri kaydedilince açık ayarlar program, boş sınıf ve herkese açık verileri otomatik yenileyebilir. Ayrıntılar için tam politikaya bakın.";
+"首次使用前，请先阅读并同意《隐私政策》。应用会处理您主动提供的账号信息，可按设置自动刷新个人课表、当天空教室与公开数据。具体内容以完整政策为准。" = "İlk kullanımdan önce lütfen Gizlilik Politikasını okuyup kabul edin. Uygulama, paylaşmayı seçtiğiniz hesap bilgilerini işler ve ayarlarınıza göre kişisel ders programınızı, bugünün boş derslik bilgilerini ve herkese açık verileri otomatik olarak güncelleyebilir. Ayrıntılar için politikanın tamamına bakın.";
 "首次成绩" = "İlk";
 "鸢尾紫" = "Süsen moru";
 "黄历与宜忌" = "Geleneksel takvim ve öneriler";

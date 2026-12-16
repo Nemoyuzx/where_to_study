@@ -278,7 +278,6 @@
     <string name="ui_generated_48813f3525f784">"QMplus, BUPT akademik hesabından bağımsız olarak kendi resmi web girişini kullanır."</string>
     <string name="ui_generated_48d47851f1be4b">"Hizmette"</string>
     <string name="ui_generated_491d1ee2b32602">"Boş sınıfları görüntüle"</string>
-    <string name="ui_generated_497c0865407161">"Evet. Ayarlar → Hakkında bölümünde Demo Verilerini Görüntüle seçeneğiyle öğrenci numarası veya parola olmadan örnek programları ve boş sınıfları inceleyebilirsiniz. Demo modu akademik hizmetlere bağlanmaz veya gerçek kullanıcı verilerine erişmez."</string>
     <string name="ui_generated_497c85690c4cc0">"Veri yok"</string>
     <string name="ui_generated_49ab7e556fc5de">"Örnek ders (gerçek ders değil)"</string>
     <string name="ui_generated_4a1d67618c21f1">"Önemli etkinlikler güncelleniyor…"</string>
@@ -450,7 +449,6 @@
     <string name="ui_generated_7bcfb67b945ddf">"Yerel boş sınıf önbelleği okunamadı: "</string>
     <string name="ui_generated_7bd9d53b62f054">"Koltuk"</string>
     <string name="ui_generated_7bdd5ce1e298a9">"Yeniden yükle"</string>
-    <string name="ui_generated_7bf7855df0efe1">"Uygulamayı kullanmadan önce Gizlilik Politikasını okuyup kabul edin. Uygulama verdiğiniz hesap bilgilerini işler. Geçerli giriş bilgileri kaydedilince açık ayarlar program, boş sınıf ve herkese açık verileri otomatik yenileyebilir. Ayrıntılar için tam politikaya bakın."</string>
     <string name="ui_generated_7c6024e432c5a2">" ve sonrası"</string>
     <string name="ui_generated_7c6660eda2ccf0">"QMplus eşitlemesi tamamlandı"</string>
     <string name="ui_generated_7c89d82a741c35">"Geleneksel takvim yüklenemedi."</string>
@@ -974,6 +972,7 @@
     <string name="ui_generated_c51e74da2b9b1b">"macOS\'te sistem ayarlarından kullanılabilir ağ veya Kişisel Erişim Noktası seçin. Uygulamada hücresel veriyi veya iki ağı zorlayan anahtar yoktur."</string>
     <string name="ui_generated_a8cb7a7cb858cf">"QMplus otomatik doldurma durdu. Resmi sitede girişi veya doğrulamayı elle tamamlayın."</string>
     <string name="ui_generated_8ff421866994b1">"QMplus otomatik doldurma kullanılamıyor. Elle giriş yapın."</string>
+    <string name="ui_generated_e93c67b4f0c533">"Bugün boş olan derslikleri görmek için akademik hesap gerekmez. Ayarlar → Uygulama Hakkında bölümünde hazır ders programı ve boş derslik örneklerini inceleyebilirsiniz. Demo modu akademik hizmetlere bağlanmaz ve gerçek kullanıcı verilerini okumaz veya yazmaz."</string>
     <string name="ui_generated_3cf67584b60ed9">"Resmi QMplus giriş adımı gönderildi. Sayfa onayı bekleniyor…"</string>
     <string name="ui_generated_d222d33eaa6802">"Hücresel destekli iPhone veya iPad\'de sistem ayarlarından Bağlantı Yardımını (eski sistemlerde Wi-Fi Yardımı) yönetin. Wi-Fi zayıfken hücresel kullanım; sisteme, cihaza ve ağ koşullarına bağlıdır."</string>
     <string name="ui_generated_f0b7ff331ab192">"Anahtar Zinciri’nden veri okunamadı. Akademik sistem ve Teaching Cloud ile eşitleme duraklatıldı. Ayarlar’dan yeniden erişim izni verin."</string>
@@ -984,6 +983,7 @@
     <string name="ui_generated_1a61edb546454e">"Resmi QMplus SSO girişi açılıyor…"</string>
     <string name="ui_generated_a16987f886401d">"Sistem ağ yardımı"</string>
     <string name="ui_generated_6a84698a4758f2">"Yeniden izin ver"</string>
+    <string name="ui_generated_2d3db33f2f2a98">"İlk kullanımdan önce lütfen Gizlilik Politikasını okuyup kabul edin. Uygulama, paylaşmayı seçtiğiniz hesap bilgilerini işler ve ayarlarınıza göre kişisel ders programınızı, bugünün boş derslik bilgilerini ve herkese açık verileri otomatik olarak güncelleyebilir. Ayrıntılar için politikanın tamamına bakın."</string>
     <string name="ui_generated_cf1c3b50baf4c5">"Yalnızca doğrulanmış resmi giriş sayfalarında kayıtlı hesapla tam eşleşen hesap otomatik seçilir, kullanıcı adı ve parola doldurulur; her adım en fazla bir kez denenir. Eşleşmeyen hesap seçimi, MFA, CAPTCHA, oturumu açık tutma, risk ve koşul onayları sizin işleminizi gerektirir."</string>
     <string name="ui_generated_fd4480c6c08ea3">"“QMplus’ı etkinleştir” seçeneğini kapatmak yalnızca bağlantı ve eşitlemeyi duraklatır; kayıtlı giriş bilgileri, oturum ve ders önbelleği korunur. Otomatik doldurmayı kapatmak, giriş bilgilerini silmek veya bağlantıyı kesip verileri temizlemek için ilgili kontrolleri kullanın."</string>
     <string name="ui_generated_b5e960a8c37808">"QMplus web oturumunun temizlenmesi gerekiyor. Lütfen uygulamayı yeniden başlatın."</string>
@@ -1030,4 +1030,5 @@
     <string name="ui_generated_eb0c326b60ae89">"Duraklatıldı"</string>
     <string name="ui_generated_0d0405a120873b">"Teaching Cloud ve QMplus eşitlemesini birlikte yönetir. Arka plan yenileme açıkken Teaching Cloud geçerli oturumu yeniden kullanır, süre dolunca sessizce yeniden giriş yapabilir ve parola hatası, CAPTCHA veya MFA durumunda otomatik duraklatılır."</string>
     <string name="ui_generated_261723696d0b69">"Teaching Cloud ve QMplus eşitlemesini birlikte yönetir. iOS arka plan yenilemeyi dinamik planlar; Teaching Cloud süre dolunca sessizce yeniden giriş yapabilir, QMplus ön plana dönünce eşitlenir."</string>
+    <string name="ui_generated_c52c1943744f0a">"Boş derslik bilgileri geçici olarak alınamıyor. Lütfen biraz sonra tekrar deneyin."</string>
 </resources>

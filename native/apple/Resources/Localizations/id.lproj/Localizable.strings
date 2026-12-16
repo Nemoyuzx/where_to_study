@@ -158,7 +158,6 @@
 "另有 %d 门课程" = "%d mata kuliah lainnya";
 "只在已确认的微软官方登录页填写并提交一次账号和密码。MFA、验证码、账号选择、保持登录与风险确认仍须本人操作。未识别页面不会自动填写。" = "Akun dan kata sandi hanya diisi serta dikirim sekali pada laman masuk resmi Microsoft yang dikenali. MFA, CAPTCHA, pemilihan akun, tetap masuk, dan konfirmasi risiko tetap harus Anda tangani. Halaman yang tidak dikenali tidak diisi otomatis.";
 "只看空闲" = "Hanya yang kosong";
-"可以。在“设置 → 关于本应用”点击“浏览内置示例数据”，无需学号或密码即可查看示例课表与空教室。示例模式不会连接教务服务，也不会读写真实用户数据。" = "Bisa. Di Pengaturan → Tentang Aplikasi, pilih Jelajahi Data Demo untuk melihat contoh jadwal dan ruang kosong tanpa nomor mahasiswa atau kata sandi. Mode demo tidak terhubung ke layanan akademik atau mengakses data pengguna asli.";
 "可尝试清空搜索词或切换分类。" = "Coba kosongkan pencarian atau pilih kategori lain.";
 "可能占用" = "Mungkin terpakai";
 "可能空闲" = "Mungkin kosong";
@@ -290,6 +289,8 @@
 "当天没有已收录的活动截止事项" = "Tidak ada tenggat kegiatan tercatat pada hari ini";
 "当天没有课程作业截止事项" = "Tidak ada tenggat tugas mata kuliah pada hari ini";
 "当天空教室已更新" = "Ruang kosong hari ini sudah diperbarui";
+"当天空教室无需教务账号。在“设置 → 关于本应用”可浏览内置示例课表与空教室。示例模式不访问教务服务，也不读写真实用户数据。" = "Anda dapat mengecek ruang kelas kosong hari ini tanpa akun akademik. Di Pengaturan → Tentang Aplikasi, Anda dapat melihat contoh jadwal dan ruang kelas kosong bawaan. Mode demo tidak terhubung ke layanan akademik serta tidak membaca atau menulis data pengguna asli.";
+"当天空教室获取失败" = "Gagal mengambil ruang kosong hari ini";
 "当天课程" = "Kelas hari ini";
 "当日日程" = "Jadwal hari ini";
 "待交 %d" = "Belum dikumpulkan %d";
@@ -758,7 +759,7 @@
 "颜色越深表示当天课程越多" = "Sel yang lebih gelap menandakan lebih banyak kelas";
 "食堂" = "Kantin";
 "食堂原表" = "Jadwal asli kantin";
-"首次使用前，请先阅读并同意《隐私政策》。应用会处理您主动提供的账号信息；保存有效账号后，还可能按已启用的设置自动刷新课表、空教室与公开数据。具体内容以完整政策为准。" = "Sebelum menggunakan aplikasi, baca dan setujui Kebijakan Privasi. Aplikasi memproses informasi akun yang Anda berikan sendiri. Setelah kredensial valid disimpan, pengaturan yang aktif juga dapat menyegarkan jadwal, ruang kosong, dan data publik secara otomatis. Lihat kebijakan lengkap untuk rinciannya.";
+"首次使用前，请先阅读并同意《隐私政策》。应用会处理您主动提供的账号信息，可按设置自动刷新个人课表、当天空教室与公开数据。具体内容以完整政策为准。" = "Sebelum menggunakan aplikasi untuk pertama kali, harap baca dan setujui Kebijakan Privasi. Aplikasi memproses informasi akun yang Anda pilih untuk diberikan dan dapat memperbarui jadwal pribadi, informasi ruang kelas kosong hari ini, dan data publik secara otomatis sesuai pengaturan Anda. Lihat kebijakan lengkap untuk mengetahui perinciannya.";
 "首次成绩" = "Nilai pertama";
 "鸢尾紫" = "Ungu iris";
 "黄历与宜忌" = "Penanggalan tradisional, anjuran, dan pantangan";

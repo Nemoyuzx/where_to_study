@@ -278,7 +278,6 @@
     <string name="ui_generated_48813f3525f784">"QMplusは独立した公式ウェブログインを使用し、BUPT教務アカウントとは無関係です。"</string>
     <string name="ui_generated_48d47851f1be4b">"現在適用中"</string>
     <string name="ui_generated_491d1ee2b32602">"空き教室を見る"</string>
-    <string name="ui_generated_497c0865407161">"はい。「設定 → このアプリについて」の「組み込みサンプルを見る」から、学籍番号やパスワードなしで時間割と空き教室を体験できます。サンプルモードでは教務サービスに接続せず、実際のデータも読み書きしません。"</string>
     <string name="ui_generated_497c85690c4cc0">"データがありません"</string>
     <string name="ui_generated_49ab7e556fc5de">"サンプル授業（実際の授業ではありません）"</string>
     <string name="ui_generated_4a1d67618c21f1">"重要なイベントを更新中…"</string>
@@ -450,7 +449,6 @@
     <string name="ui_generated_7bcfb67b945ddf">"ローカル空き教室キャッシュを読み込めません："</string>
     <string name="ui_generated_7bd9d53b62f054">"座席"</string>
     <string name="ui_generated_7bdd5ce1e298a9">"再読み込み"</string>
-    <string name="ui_generated_7bf7855df0efe1">"利用前にプライバシーポリシーを読み、同意してください。アプリはあなたが提供するアカウント情報を処理します。有効な認証情報を保存した後は、設定に応じて時間割、空き教室、公開データを自動更新する場合があります。詳細は完全なポリシーを確認してください。"</string>
     <string name="ui_generated_7c6024e432c5a2">" から"</string>
     <string name="ui_generated_7c6660eda2ccf0">"QMplusの同期が完了しました"</string>
     <string name="ui_generated_7c89d82a741c35">"暦注を取得できませんでした。"</string>
@@ -974,6 +972,7 @@
     <string name="ui_generated_c51e74da2b9b1b">"macOSではシステム設定から利用可能なネットワークやインターネット共有を選択できます。本アプリにはモバイルデータの強制使用や2つのネットワークの同時使用を切り替える機能はありません。"</string>
     <string name="ui_generated_a8cb7a7cb858cf">"QMplusの自動入力が停止しました。公式ページでログインや認証を手動で完了してください。"</string>
     <string name="ui_generated_8ff421866994b1">"QMplusの自動入力機能を利用できません。手動でログインしてください。"</string>
+    <string name="ui_generated_e93c67b4f0c533">"当日の空き教室は教務アカウントなしで確認できます。「設定 → このアプリについて」では、サンプルの時間割と空き教室を閲覧できます。デモモードでは教務サービスに接続せず、実際のユーザーデータの読み書きも行いません。"</string>
     <string name="ui_generated_3cf67584b60ed9">"QMplusの公式ログイン手順を送信しました。ページの確認を待機中…"</string>
     <string name="ui_generated_d222d33eaa6802">"モバイル通信に対応するiPhone／iPadでは、システム設定で「接続アシスト」（以前のシステムでは「Wi-Fiアシスト」）を管理できます。Wi-Fiの電波が弱いときにモバイルデータを使用するかどうかは、システム、機種、ネットワークの状態によって決まります。"</string>
     <string name="ui_generated_f0b7ff331ab192">"キーチェーンにアクセスできないため、教務システムと教育クラウドの同期を一時停止しました。設定でアクセスを再許可してください。"</string>
@@ -984,6 +983,7 @@
     <string name="ui_generated_1a61edb546454e">"QMplus公式SSOログインを開いています…"</string>
     <string name="ui_generated_a16987f886401d">"システムのネットワーク支援"</string>
     <string name="ui_generated_6a84698a4758f2">"アクセスを再許可"</string>
+    <string name="ui_generated_2d3db33f2f2a98">"初めてご利用になる前に、プライバシーポリシーをお読みのうえ、同意してください。アプリは、ご自身で提供したアカウント情報を処理し、設定に応じて個人の時間割、当日の空き教室、公開データを自動で更新する場合があります。詳しくはプライバシーポリシーの全文をご確認ください。"</string>
     <string name="ui_generated_cf1c3b50baf4c5">"確認済みの公式ログインページでのみ、保存済みアカウントと完全に一致するアカウントを選択し、ユーザー名とパスワードを自動入力します。各手順は1回までです。一致しないアカウントの選択、MFA、CAPTCHA、サインイン状態の維持、リスクや利用規約の確認は本人が行ってください。"</string>
     <string name="ui_generated_fd4480c6c08ea3">"「QMplus を有効にする」をオフにすると接続と同期だけが停止し、保存済みのログイン情報、セッション、授業キャッシュは保持されます。自動入力の停止、ログイン情報の削除、切断とデータ消去には、それぞれの操作を使用してください。"</string>
     <string name="ui_generated_b5e960a8c37808">"QMplus のウェブセッションを消去する必要があります。アプリを再起動してください。"</string>
@@ -1030,4 +1030,5 @@
     <string name="ui_generated_eb0c326b60ae89">"一時停止"</string>
     <string name="ui_generated_0d0405a120873b">"教学雲と QMplus を一括管理します。バックグラウンド更新が有効な場合、教学雲は有効なセッションを優先利用し、期限切れ時は静かに再ログインしますが、認証エラーや MFA 時は自動停止します。"</string>
     <string name="ui_generated_261723696d0b69">"教学雲と QMplus を一括管理します。iOS のバックグラウンド更新はシステムが最適化し、教学雲は期限切れ時に静かに再ログイン、QMplus はフォアグラウンド復帰時に補完更新します。"</string>
+    <string name="ui_generated_c52c1943744f0a">"空き教室の情報を一時的に取得できません。しばらくしてからもう一度お試しください。"</string>
 </resources>
