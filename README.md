@@ -1,52 +1,193 @@
 # Where To Study
 
-给北京邮电大学同学用的非官方校园工具。查西土城和沙河的空教室、看课表和作业截止时间，也能查班车和校园活动。
+北京邮电大学的空教室、个人课表和教学日历工具。项目由独立开发者维护，开源、非营利，不代表学校。
 
-[在线使用](https://where-to-study.cn/) · [下载正式版](https://github.com/Nemoyuzx/where_to_study/releases/latest) · [反馈问题](https://github.com/Nemoyuzx/where_to_study/issues) · [隐私说明](./PRIVACY.md)
+[在线使用](https://where-to-study.cn/) · [下载正式版](https://github.com/Nemoyuzx/where_to_study/releases/latest) · [使用帮助](./SUPPORT.md) · [反馈问题](https://github.com/Nemoyuzx/where_to_study/issues) · [隐私说明](./PRIVACY.md)
 
-## 下载
+**当前正式版为 [v0.4.0](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.0)。** 这一版把课程、作业、成绩和考试放到同一页，加入 QMplus，提供 13 种界面语言和 10 套配色。
 
-以下下载对应 [v0.4.0 正式版](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.0)。[0.4.1 开发分支](https://github.com/Nemoyuzx/where_to_study/tree/codex/v0.4.1) 支持免登录查空教室、教学日空教室推测和校园服务时间。[0.4.1.1 Beta](https://github.com/Nemoyuzx/where_to_study/tree/codex/v0.4.1.1-beta) 还支持课表分享。
+[0.4.1 开发分支](https://github.com/Nemoyuzx/where_to_study/tree/codex/v0.4.1) 增加免登录空教室、未来教学日推测和校园服务时间。[0.4.1.1 Beta](https://github.com/Nemoyuzx/where_to_study/tree/codex/v0.4.1.1-beta) 还支持分享课表。这些功能尚未随 v0.4.0 发布。
 
-| 平台 | 安装包 |
+[首次使用](#第一次使用) · [主要功能](#主要功能) · [课程提醒](#课程提醒与桌面小组件) · [数据安全](#数据来源与数据安全) · [终端与 MCP](#终端与-mcp) · [交流群](#反馈与交流群) · [开发与运行](#开发与运行)
+
+## 下载与安装
+
+| 设备 | 下载或测试渠道 | 安装方式 |
+| --- | --- | --- |
+| Windows x64 | [安装程序](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-windows-x64-setup.exe) | 适用于 Intel 和 AMD 64 位电脑。双击运行安装程序。 |
+| macOS 13+ | [Universal DMG](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-native-macos-universal.dmg) | 打开 DMG，将应用拖入「应用程序」。兼容 Apple 芯片与 Intel。 |
+| Android | [Universal APK](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-native-android-universal.apk) | 在设备上打开 APK，按系统提示安装。也可在 vivo 或华为应用商店搜索应用名。 |
+| Ubuntu/Debian Linux | [x86_64 DEB](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-linux-x86_64.deb) · [aarch64 DEB](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-linux-aarch64.deb) | 按处理器架构选择，用系统软件安装器打开。 |
+| 其他 Linux | [x86_64 AppImage](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-linux-x86_64.AppImage) · [aarch64 AppImage](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-linux-aarch64.AppImage) | 允许文件「作为程序执行」后打开。 |
+| iPhone/iPad（iOS/iPadOS 16+） | [TestFlight 公测邀请](https://testflight.apple.com/join/yuzpAtDJ) | 先安装 TestFlight。可安装版本以 Apple 页面为准。 |
+| HarmonyOS NEXT | 华为应用市场 | 搜索 Where To Study，安装适用于鸿蒙的版本。 |
+| Linux 终端 | [CLI 命令行](./wts-cli/README.md) · [TUI 交互界面](./wts-tui/README.md) | 下载对应架构的压缩包，解压后在终端使用。 |
+
+- **选择架构**　普通 Intel 或 AMD 64 位电脑选 `x86_64`，ARM 64 位设备选 `aarch64`。Linux 可用 `uname -m` 查看。Release 里的 `Source code` 是源码，安装应用请选上表中的文件。
+- **安装提示**　GitHub 的 Windows 安装包没有 Authenticode 签名，macOS DMG 未经 Apple 公证。遇到系统安全提示，请先核对下载来源并阅读[下载文件验证说明](./docs/code-signing.md)。
+- **版本和渠道**　商店、TestFlight 和 GitHub 各自更新。GitHub 不提供 iOS 或鸿蒙安装包，商店可安装版本以对应页面为准。如果 TestFlight 邀请无法使用，可通过[开发者邮箱](mailto:2099905168@qq.com)咨询内测名额。历史版本见 [v0.3.2](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.3.2)、[v0.3.1](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.3.1) 和[全部发布记录](https://github.com/Nemoyuzx/where_to_study/releases)。
+
+## 第一次使用
+
+**没有教务账号**也可以查校区班车和重要事件，或在「设置 → 关于本应用」选择「浏览内置示例数据」，用虚构的课表和教室体验教学日历。正式版查询真实空教室需要登录。
+
+1. **获取个人课表。** 在「设置」的个人账户区域填写学号和移动教务密码，保存后点「获取/刷新个人课表」。移动教务密码可能和统一身份认证密码不同。
+2. **核对学期。** 自动检测会根据教务返回的学期、周次和日期反推第一周周一。教务缺少这些信息时，应用才按春秋季校历规律暂估。若课表整体错开一周，请先核对第一周周一。关闭自动检测后，需要同时填写学期号和开学日期。
+3. **同步作业。** 打开「课程」查看教学云课程和作业。教学云通常使用统一身份认证密码。若与教务密码不同，请在设置中单独填写「教学云平台密码」，未设置时会沿用教务密码。
+
+## 主要功能
+
+### 空教室与个人课表
+
+在「空教室」刷新当天数据，选择西土城或沙河，再按教学楼和节次筛选。例如，想连续自习两节课，可以同时选择第 3、4 节。已有个人课表时，还能按自己的空闲节次筛选。
+
+正式版从移动教务获取当天两校区的教室信息。若刚好跨过午夜，或刷新时网络中断，请核对页面上的数据日期和获取时间。其它日期的预测功能见 [0.4.1 分支说明](https://github.com/Nemoyuzx/where_to_study/tree/codex/v0.4.1#空教室与个人课表)。
+
+临时停课可以在课程详情里选择「仅删除本次」，整学期不再参加则可选「删除本学期整门课程」。记录按账号和学期保存在本机，刷新后仍有效，可在设置中逐条恢复。修改会影响空闲节次、课程提醒和小组件，不会向教务系统退课，也不会改动已经独立导出的日历事件。[课程管理说明](./docs/course-management-v0.2.9.md)
+
+### 教学日历、成绩与考试
+
+- **日、周、月、年视图**可查看课程、考试和截止事项。公历周和教学周分别显示。日、周视图保留全天事项，在时间轴上标出作业截止时间。明确未交的作业带红点。
+- **月视图**点选日期后，可查看当天课程、作业、活动和黄历。Apple、Android 和鸿蒙客户端支持把课表写入设备日历，需主动操作并授予日历权限。
+- **成绩**在「课程 → 成绩」中按学期查询，可切换最好、首次和全部记录。「全部学期」决定查哪些学期，「全部记录」决定保留哪些成绩。绩点以教务返回的结果为准。
+- **考试**按学校公布的日期和时间显示。时间待定时保留原始说明，不推算具体节次，也不会安排具体时间的课前提醒。[成绩与考试说明](./docs/academic-query-contract.md)
+
+### 教学云课程与作业
+
+打开「课程」，点课程名展开作业及截止时间，点右侧的信息按钮查看课程详情。教师、提交状态和待交数量只在有可靠信息时显示。切换到「作业」可集中查看各门课的截止时间。要核对作业要求或提交文件，请前往[北邮云课堂作业页](https://ucloud.bupt.edu.cn/uclass/course.html#/student/studentAssignmentListPage?ind=3)。
+
+应用会先显示已缓存的课程和上次获取时间。刷新时发现之前没有出现过的作业，会在应用内提示。如果刷新失败，请先看上次获取时间，避免把缓存当作最新结果。
+
+### QMplus 课程与测验
+
+国际学院同学可以在「设置 → QMplus」启用并连接。QMplus 账号独立于北邮教务和教学云，请在[学校官方页面](https://qmplus.qmul.ac.uk/my/)完成 SSO 与多因素验证。
+
+- **自动填写**首次默认选中。只有填写独立登录资料并主动保存后，才按所选设置启用。应用优先复用有效会话，验证码和 MFA 由本人完成。官方会话可能过期。
+- **课程范围**　正式版显示名称以 `EBU` 开头的英方课程。展开「其他学期」可查看往期或学期尚未确认的课程。本学期已发布的作业和测验会列出截止时间，学期未确认或时间未公布的内容会保留对应提示。
+- **暂停与删除**　关闭「启用 QMplus」会暂停连接和同步，保留本机登录资料、会话和缓存。要移除已保存的凭据，请使用对应的删除操作。
+
+应用只读取课程和已发布的活动，不代交作业或开始测验。各平台的会话保存和清理方式见 [QMplus 接入说明](./docs/qmplus-integration.md)。
+
+## 校园查询与日程
+
+### 班车和重要事件
+
+在「查询 → 班车」查看两校区间的下一班车，或打开完整时刻表，按方向、执行时段和星期核对班次。遇到节假日和临时调度，请优先查看后勤部通知。
+
+「重要事件」收录学科竞赛、学术会议、期刊专题、夏令营、预推免、黑客松和校内竞赛通知。可按关键词、类型和来源筛选，也可在设置中单独关闭不关心的类别。收藏的日程会保留本地快照，原来源关闭、暂时不可用或删除条目后仍可查看，直到取消收藏或清除本地数据。
+
+### 自定义日程
+
+想把社团报名、比赛或项目截止日也放进教学日历，可以按[自定义日程接口说明](./docs/custom-schedule-api.md)准备公开的 HTTPS JSON 地址，在设置中启用并填写。可从[完整示例](./contracts/v1/fixtures/custom-deadline-feed.json)开始，字段和类型见 [JSON Schema](./contracts/v1/custom-deadline-feed.schema.json)。
+
+订阅只补充日程，不会覆盖个人课表或云课堂作业。地址不能包含账号密码或片段，客户端拒绝重定向并限制响应大小。请勿在公开日程中放入个人信息。
+
+## 课程提醒与桌面小组件
+
+「设置 → 课程提醒」里的两个开关默认都关闭，可以单独启用。应用按**北京时间**安排提醒。
+
+| 提醒 | 默认设置 | 如何使用 |
+| --- | --- | --- |
+| 每日课程摘要 | 07:30 | 可修改小时和分钟。有课的日子才发送。 |
+| 课前提醒 | 提前 10 分钟 | 可设 1–5 次，每次提前 1–1440 分钟。例如填 15 和 5，会在课前 15 分钟和 5 分钟各提醒一次。 |
+
+连续多节课只按开始时间提醒一次。时间明确的考试也可参与提醒。刷新课表、删除或恢复课程、切换账号后，应用会重新安排提醒，已过期的提醒不会补发。
+
+| 平台 | 通知和桌面显示 |
 | --- | --- |
-| Windows x64 | [安装程序](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-windows-x64-setup.exe) |
-| macOS 13+ | [Universal DMG](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-native-macos-universal.dmg) |
-| Android | [Universal APK](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-native-android-universal.apk) |
-| Ubuntu/Debian Linux | [x86_64 DEB](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-linux-x86_64.deb) · [aarch64 DEB](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-linux-aarch64.deb) |
-| 其他 Linux | [x86_64 AppImage](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-linux-x86_64.AppImage) · [aarch64 AppImage](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-linux-aarch64.AppImage) |
-| iPhone、iPad | [TestFlight 邀请](https://testflight.apple.com/join/yuzpAtDJ) |
-| HarmonyOS NEXT | 在华为应用市场搜索 Where To Study，以商店可用版本为准 |
-| Linux 终端 | [交互界面 TUI](./wts-tui/README.md) · [命令行 CLI](./wts-cli/README.md) |
+| iPhone、iPad、Mac | 支持系统通知和 WidgetKit 小组件。待排通知名额有限，回到应用时会补排后续提醒。 |
+| Android | 支持桌面小组件。可授予「闹钟和提醒」权限以提高课前提醒的准时性，未授权时可能延迟。 |
+| HarmonyOS NEXT | 支持服务卡片。系统限制待排提醒数量，长期不打开应用时可能无法覆盖整个学期。 |
+| Windows、Linux | 需要应用运行或驻留托盘才能发送通知。退出、关机或休眠时无法保证送达，不提供课程小组件。 |
 
-Intel 和 AMD 64 位设备选 `x86_64`，ARM 64 位设备选 `aarch64`。GitHub 的 Windows 安装包未签名，macOS DMG 未经 Apple 公证。安装前请查看[文件验证说明](./docs/code-signing.md)。
+小组件和服务卡片使用本地课表缓存，先显示今日课程，有空间时再补充明日课程。它们不会为刷新显示额外登录教务。详见[课前提醒和平台限制](./docs/pre-class-reminders.md)、[每日摘要与明日课程](./docs/reminder-time-and-tomorrow-widget.md)。
 
-## 常用功能
+## 外观与语言
 
-| 想做什么 | 在哪里操作 |
+图形客户端提供简体中文、繁體中文、English、日本語、Español、Português、العربية、Русский、Türkçe、ไทย、Bahasa Melayu、Tiếng Việt 和 Bahasa Indonesia。切换语言只改变界面文字，课程名、天气、黄历和活动原文按数据源显示。
+
+在「设置」选择默认青绿、海洋蓝、鸢尾紫、暖琥珀、玫瑰、鼠尾草、陶土、梅子、石墨或夜蓝。也可以分别设置主色、强调色和选中日期色，输入六位十六进制 RGB 值，例如 `#166B5D`。浅色和深色外观独立于配色选择。[主题说明](./docs/color-themes.md) · [跨平台配色表](./contracts/v1/color-themes.json)
+
+## 数据来源与数据安全
+
+### 账号、会话与本地缓存
+
+| 账户 | 连接的服务 | 用途 |
+| --- | --- | --- |
+| 北邮移动教务 | [移动教务](https://jwglweixin.bupt.edu.cn/) | 个人课表、当天教室、成绩、考试和学期信息 |
+| 教学云平台 | [统一身份认证](https://auth.bupt.edu.cn/)和[北邮云课堂](https://ucloud.bupt.edu.cn/uclass/) | 当前课程、任课教师、作业及提交状态 |
+| QMplus | [QMplus](https://qmplus.qmul.ac.uk/my/) 和学校官方登录页面 | 国际学院课程、已发布的作业及测验 |
+
+图形客户端将密码和普通设置分开保存。Windows 使用凭据管理器，macOS 和 iOS 使用 Keychain，Linux 桌面端使用 Secret Service，Android 由 Android Keystore 保护，鸿蒙使用系统安全存储。**CLI 和 TUI 各自使用权限受限的本地明文文件**，不会自动读取图形客户端的凭据。
+
+移动教务和教学云的登录状态分开管理。查询教学云作业时，应用通过学校统一认证获取票据，再换取访问令牌。教学云认证票据与令牌仅在内存中使用，密码不会发送到本项目服务器或第三方代理。成绩仅在当前进程内短期保留。
+
+课程和作业缓存按本地账号隔离，不包含登录密码、令牌或 Cookie。切换账号或清除本地数据后，不能继续使用上一账号的缓存。QMplus 使用应用内的独立官方网页会话，不读取系统浏览器的 Cookie。会话是否能跨重启保留，取决于系统和学校的登录策略。详见[安全说明](./docs/security.md)与[隐私政策](./PRIVACY.md)。
+
+### 校园和活动数据
+
+| 内容 | 来源与更新方式 |
 | --- | --- |
-| 找自习室 | 在「设置」保存移动教务账号，再到「空教室」选择校区、教学楼和节次，查看当天的空闲教室。 |
-| 查班车和活动 | 在「查询」选择班车或重要事件。公开信息无需登录，临时调整以学校通知为准。 |
-| 查看个人课表 | 在「设置」保存移动教务账号并刷新。在教学日历查看课程、考试和截止时间。可[隐藏并恢复课程](./docs/course-management-v0.2.9.md)，只影响本机。 |
-| 看成绩与考试 | 在「课程」查看成绩、考试时间和地点。时间待定的考试请以教务通知为准。 |
-| 跟进作业 | 在「课程」展开教学云课程，查看作业和截止时间。国际学院同学可另行连接 [QMplus](./docs/qmplus-integration.md) 查看 EBU、BBC 课程与已发布的作业、测验。 |
-| 记录重要日期 | 收藏活动，或订阅符合[自定义日程规范](./docs/custom-schedule-api.md)的公开 HTTPS 地址。部分平台还提供课程提醒、系统日历和小组件。 |
+| 校区班车 | [班车时刻表接口](https://where-to-study.cn/api/shuttle-bus)根据北邮后勤部通知整理。按执行日期和星期匹配班次。新通知尚未解析完成时，请核对官方原文和页面上的提示。 |
+| 公开活动 | [Contest DDL](https://nemoyuzx.github.io/contest-ddl/) 提供竞赛、会议等截止日程。客户端比较[主数据](https://nemoyuzx.github.io/contest-ddl/data/competitions.json)与[站点镜像](https://where-to-study.cn/contest-ddl/data/competitions.json)的生成时间，优先使用更新的一份，两者均不可用时再查[备用接口](https://where-to-study.cn/api/contest-events)。 |
+| 校内竞赛 | [校内通知接口](https://where-to-study.cn/api/contest-notices)从校内公开通知整理截止节点。打开条目可回到学校原文核对报名条件和时间。 |
+| 天气 | [UAPI 天气](https://uapis.cn/docs/api-reference/get-misc-weather)按校区所在行政区查询。西土城对应海淀区，沙河对应昌平区，无需获取设备定位。展开天气卡片可查看今明两天详情。 |
+| 农历与黄历 | [UAPI 农历](https://uapis.cn/docs/api-reference/get-misc-lunartime)提供基础信息，[Timeless](https://api.timelessq.com/docs/api-15277838)补充宜忌。只发送所选日期或对应时间戳与时区。宜忌不可用时保留基础农历。天气和黄历均可在设置中关闭。 |
 
-## 数据和账号
+**节假日与调休**采用 [cg-zhou/holiday-calendar](https://github.com/cg-zhou/holiday-calendar) 的中国年度数据，按年份读取[固定版本的 JSON](https://unpkg.com/holiday-calendar@1.3.3/data/CN/2026.json)。应用核对年份、地区、日期与类型，用「休」和「班」区分休息日、调休上班日。首次离线时，Tauri、Apple 和 Android 客户端内置的 2026 年日期对应[国务院办公厅年度安排](https://www.gov.cn/yaowen/liebiao/202511/content_7047099.htm)。
 
-- **移动教务**　正式版查询个人课表、空教室、成绩和考试需要教务账号。请在客户端内填写凭据。
-- **个人数据**　教学云可单独设置密码，未设置时使用教务密码。QMplus 有独立的官方登录会话，验证步骤由本人完成。缓存会保留上次采集时间，离线查看时请留意数据时效。
-- **时间和来源**　日期和时间按北京时间显示。班车根据学校后勤通知整理。活动参考 [Contest DDL](https://nemoyuzx.github.io/contest-ddl/) 和校内通知，节假日参考 [holiday-calendar](https://github.com/cg-zhou/holiday-calendar)，天气、黄历参考 [UAPI](https://uapis.cn/) 和 [Timeless](https://api.timelessq.com/)。
+Android 已获日历访问权限时，也可以从设备的「中国（大陆）节假日」日历读取休息日，并用上述年度数据补充调休上班日。Apple 与 Tauri 客户端不会把设备日历中的普通节日直接当成休息日。
+
+上述公开查询不附带教务凭据或个人课表。活动可能延期，班车和食堂也可能临时调整，出发或报名前请核对学校和主办方的最新通知。
 
 ## 终端与 MCP
 
-[交互式 TUI](./wts-tui/README.md) 适合在终端中浏览课表和月历。[CLI](./wts-cli/README.md) 支持 JSON 输出，便于脚本调用。CLI、TUI 和图形客户端分别保存凭据。
+| 客户端 | 适合的用法 | 从哪里开始 |
+| --- | --- | --- |
+| [CLI](./wts-cli/README.md) | 在终端查某一天的课、考试和空教室，用 JSON 输出接入脚本。 | `where-to-study-cli --help` |
+| [TUI](./wts-tui/README.md) | 在交互界面切换课表、月历和查询页，按键筛选教室、管理课程或收藏活动。 | `where-to-study-tui`，按 `Tab` 切页，`q` 退出 |
+| [MCP](https://github.com/Nemoyuzx/WTS-bupt-unOfficial-mcp) | 让支持 MCP 的客户端按自然语言只读查询校园信息、教务数据或比较课表。 | 在独立项目按说明配置。可以先用 `get_campuses` 测试连接。 |
 
-[MCP 服务](https://github.com/Nemoyuzx/WTS-bupt-unOfficial-mcp) 提供只读校园和教务查询。部分扩展工具需要 0.4.1 开发分支的 CLI，具体见 MCP 项目说明。
+v0.4.0 的终端客户端查询个人数据和当天空教室前需要先保存教务凭据。独立 MCP 的公共查询可以免登录。教学云、QMplus 快照和自定义日程扩展需要按 [MCP 配置说明](https://github.com/Nemoyuzx/WTS-bupt-unOfficial-mcp#个人查询与本地数据)指定兼容的开发版 CLI。
 
-## 本地开发
+<details>
+<summary>下载 Linux 终端工具，或从当前分支构建</summary>
 
-安装 Node.js、Rust 和 Tauri 所需的系统依赖后，在仓库根目录运行
+按 `uname -m` 的结果下载对应文件。图形版与终端版可以单独使用。
+
+| 架构 | 命令行 CLI | 交互界面 TUI |
+| --- | --- | --- |
+| x86_64 | [CLI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/where-to-study-cli-linux-x86_64.tar.gz) | [TUI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/where-to-study-tui-linux-x86_64.tar.gz) |
+| aarch64 | [CLI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/where-to-study-cli-linux-aarch64.tar.gz) | [TUI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/where-to-study-tui-linux-aarch64.tar.gz) |
+
+解压后将对应的可执行文件放到 `~/.local/bin`，并确认该目录已加入 `PATH`。如需从当前源码运行，在仓库根目录执行
+
+```sh
+cargo run --locked --manifest-path wts-cli/Cargo.toml -- --help
+cargo run --locked --manifest-path wts-tui/Cargo.toml
+```
+
+两个终端客户端复用 [Rust 核心库](./where-to-study-core/)，无需启动桌面图形界面。安装、升级、凭据路径和完整快捷键见 [CLI 使用指南](./wts-cli/README.md)和 [TUI 使用指南](./wts-tui/README.md)。
+
+</details>
+
+## 反馈与交流群
+
+遇到使用问题，可以查看[帮助与支持](./SUPPORT.md)、提交 [GitHub Issue](https://github.com/Nemoyuzx/where_to_study/issues) 或加入 QQ 交流群。请写明应用版本、操作系统、复现步骤和预期结果。截图请遮住姓名、学号和个人课表，不要发送密码、验证码或令牌。安全问题请按[安全报告流程](./SECURITY.md)私下反馈。
+
+**QQ 交流群 873443704**
+
+<img src="./docs/assets/feedback-qq-group.jpg" alt="Where To Study QQ 交流群二维码，群号 873443704" width="230">
+
+北邮校内的非官方学生组织也可以[联系作者](./SUPPORT.md)交流网站友链。喜欢这个项目，欢迎点 Star。想支持网站运行和 Apple 开发者账户费用，也可通过[爱发电](https://ifdian.net/a/Nemoyuzx)赞助。
+
+## 开发与运行
+
+仓库包含多个独立客户端。Windows 和 Linux 图形端使用 Tauri 2、React 和 Rust。Apple 原生端使用 SwiftUI，Android 使用 Kotlin 和 Android Views，HarmonyOS NEXT 使用 ArkTS 和 ArkUI。各端共用[数据契约](./contracts/v1/README.md)，原生工程各自构建。贡献前请阅读[贡献指南](./CONTRIBUTING.md)和[平台路线图](./docs/platform-roadmap.md)。
+
+### 在本机启动桌面端
+
+安装 Node.js 22.12 或更高版本、Rust 工具链以及所在平台的 Tauri 构建依赖。在仓库根目录执行
 
 ```sh
 npm ci
@@ -54,12 +195,79 @@ npm test
 npm run tauri:dev
 ```
 
-原生客户端构建说明见 [Apple](./native/apple/README.md)、[Android](./native/android/README.md) 和 [HarmonyOS](./native/harmony/README.md)。贡献前请阅读[贡献指南](./CONTRIBUTING.md)。
+只改前端时可以用 `npm run dev` 启动 Vite。需要验证系统凭据、原生通知和桌面命令时，请使用 Tauri 客户端。桌面教务请求支持从进程环境中的 `BUPT_USERNAME` 和 `BUPT_PASSWORD` 读取缺失的凭据。日常使用建议在应用设置里保存，避免把密码写进脚本、终端历史或仓库。
 
-## 反馈与致谢
+<details>
+<summary>Windows、Linux 与 macOS 桌面构建</summary>
 
-可提交 [Issue](https://github.com/Nemoyuzx/where_to_study/issues) 或加入 [QQ 交流群 873443704](./docs/assets/feedback-qq-group.jpg)。请先遮住个人信息，不要公开密码、令牌或完整课表。安全问题请按[安全报告流程](./SECURITY.md)反馈。
+通用桌面构建使用 `npm run tauri:build`。如需按平台打包，请在对应系统中运行。
 
-感谢 [bupt-api-collected](https://github.com/Yokumii/bupt-api-collected)、[open-empty-classroom](https://github.com/heimaolala/open-empty-classroom)、[EmptyClassroom](https://github.com/Jraaay/EmptyClassroom) 和 [YouXam/ucloud](https://github.com/YouXam/ucloud) 提供的接口资料和实现参考。
+**Windows x64** 需要 Rust MSVC 工具链、Microsoft C++ Build Tools 和 WebView2。用下列命令生成 NSIS 安装程序，默认输出到 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`。
 
-本项目采用 [GPL-3.0-only](./LICENSE)。另见[第三方声明](./THIRD_PARTY_NOTICES.md)与[第三方许可](./THIRD_PARTY_LICENSES.html)。
+```sh
+npm run tauri:build:windows
+```
+
+**Linux** 需要 GTK、WebKitGTK 和托盘支持等系统依赖。完整的软件包列表可参考 [Linux 工作流](./.github/workflows/build-linux.yml)。在对应的 x86_64 或 aarch64 构建环境执行
+
+```sh
+npm run tauri:build:linux
+./scripts/linux-package.sh
+```
+
+打包脚本读取项目版本，检查架构、运行时依赖、数据源和许可文件，在 `release-artifacts/` 下输出 DEB、AppImage 和 SHA-256 校验文件。Linux 工作流在 Ubuntu 22.04 构建，并在 Ubuntu 24.04 验证 DEB 安装。
+
+**macOS** 正式版使用原生 SwiftUI Universal 构建，见下方 Apple 说明。仓库另保留 [Tauri Apple Silicon 兼容构建](./.github/workflows/build-macos.yml)。
+
+</details>
+
+<details>
+<summary>原生 Apple、Android 和 HarmonyOS NEXT 构建</summary>
+
+下表中的命令从仓库根目录运行。各平台只需选择对应的一行。
+
+| 平台 | 开发环境 | 构建与验证 |
+| --- | --- | --- |
+| [Apple](./native/apple/README.md) | macOS、Xcode、XcodeGen、可用的 iPhone 模拟器 | `./scripts/native-apple-build.sh` 生成工程，构建并测试 macOS 和 iOS 客户端。 |
+| [Android](./native/android/README.md) | Android Studio、JDK、Android SDK，正确设置 `JAVA_HOME` 和 `ANDROID_HOME` | `./scripts/native-android-build.sh` 运行 Debug 单测、Lint，构建应用与仪器测试 APK。 |
+| [HarmonyOS NEXT](./native/harmony/README.md) | DevEco Studio、HarmonyOS SDK 和本机签名配置 | `./scripts/native-harmony-build.sh` 运行模块测试、生成签名 HAP 与 APP 并校验包内容。 |
+
+Android 主界面使用 `native/android` 下的原生工程，QMplus 官方登录在隔离的 WebView 进程中完成。鸿蒙的界面交互测试需要已连接且安装了 Debug HAP 的测试设备，入口见[界面测试脚本](./scripts/native-harmony-ui-smoke.sh)。
+
+应用主图标的源文件是 [icon.png](./src-tauri/icons/icon.png)。修改后在 macOS 上运行 `npm run icons:sync`，同步 Tauri、Apple 与 Android 的相应图标。菜单栏和通知图标保留平台需要的单色模板。
+
+</details>
+
+<details>
+<summary>本地打包、签名和持续集成</summary>
+
+先核对项目版本和签名配置。下列脚本的版本参数用来命名和核对产物。示例使用 `v0.4.0`，构建其他版本时请替换为对应标签。
+
+| 目标 | 在相应环境执行 | 产物 |
+| --- | --- | --- |
+| Android | `./scripts/native-android-package.sh v0.4.0` | 签名 APK 与 AAB，包含 Release 单测及 Lint |
+| macOS | `./scripts/native-macos-package.sh v0.4.0` | Universal ZIP 与经过校验的 DMG |
+| iOS | `./scripts/native-ios-package.sh v0.4.0` | 未签名的 arm64 真机归档，不能直接安装到手机 |
+
+Android 需要本地签名密钥。首次配置新项目可参考[初始化脚本](./scripts/native-android-signing-init.sh)，更新已有应用时要沿用对应的签名配置。Apple 商店签名可先运行 `./scripts/native-apple-app-store.sh preflight all`。正式归档、导出和上传各自独立，证书与描述文件要求见 [Apple 签名与提交清单](./native/apple/AppStore/submission-checklist.md)。不要提交密钥、密码或私有签名文件。
+
+配置好证书和描述文件后，在 macOS 终端设置 `APPLE_DEVELOPMENT_TEAM` 与递增的 `APPLE_BUILD_NUMBER`，再执行 `./scripts/native-apple-app-store.sh archive all`。只构建一个平台时，将 `all` 换成 `ios` 或 `macos`。归档不会自动上传。
+
+[Windows](./.github/workflows/build-windows.yml) 和 [Linux](./.github/workflows/build-linux.yml) 工作流负责桌面端构建。[CLI](./.github/workflows/build-cli.yml) 与 [TUI](./.github/workflows/build-tui.yml) 分别测试和打包终端客户端。[原生客户端工作流](./.github/workflows/build-native.yml) 包含 Apple 与 Android 任务。[安全工作流](./.github/workflows/security.yml) 检查敏感信息与依赖。构建来源证明、文件校验和平台签名各有不同用途，详见[代码签名说明](./docs/code-signing.md)。
+
+修改依赖后运行 `npm run licenses:generate` 更新第三方许可清单，再用 `npm run licenses:check` 核对。提交前可运行 `npm run security:preflight` 执行仓库的本地检查。
+
+</details>
+
+## 鸣谢
+
+感谢以下项目公开接口资料和实现，帮助核对校园数据的获取与解析。
+
+- [Yokumii/bupt-api-collected](https://github.com/Yokumii/bupt-api-collected) 提供移动教务和教学云接口资料，包括成绩与考试安排。
+- [heimaolala/open-empty-classroom](https://github.com/heimaolala/open-empty-classroom) 和 [Jraaay/EmptyClassroom](https://github.com/Jraaay/EmptyClassroom) 提供空教室查询的实现参考。
+- [YouXam/ucloud](https://github.com/YouXam/ucloud) 提供北邮教学云接口与实现参考。应用直接访问学校服务，不通过该项目的 Worker 转交账号或作业。
+- [cg-zhou/holiday-calendar](https://github.com/cg-zhou/holiday-calendar) 提供节假日和补班数据。
+
+## 许可证
+
+本项目采用 [GNU General Public License v3.0 only](./LICENSE)（`GPL-3.0-only`）。第三方材料的版权归属与许可条款见[第三方声明](./THIRD_PARTY_NOTICES.md)和[第三方许可证全文](./THIRD_PARTY_LICENSES.html)。
