@@ -310,6 +310,45 @@ pub async fn assignment_list(json: bool) -> ServiceResult<()> {
     Ok(())
 }
 
+pub async fn cloud_catalogue(json: bool) -> ServiceResult<()> {
+    let revision = where_to_study_lib::assignments::credential_revision();
+    let credentials = require_credentials()?;
+    let catalogue = where_to_study_lib::assignments::fetch_catalogue(
+        &credentials.account,
+        credentials.assignment_password(),
+        &credentials.account_scope,
+        revision,
+        false,
+    )
+    .await?;
+    ensure_assignment_credentials_current(&credentials)?;
+    if json {
+        return print_json(&catalogue);
+    }
+    println!(
+        "教学云 · {} 门课程 · {} 项作业",
+        catalogue.courses.len(),
+        catalogue.assignments.len()
+    );
+    for course in &catalogue.courses {
+        println!(
+            "{}  {}",
+            course.name.as_deref().unwrap_or("未命名课程"),
+            course.teacher_names.join("、")
+        );
+    }
+    for item in &catalogue.assignments {
+        println!(
+            "{}  {}  {}  {}",
+            item.deadline,
+            item.course_name.as_deref().unwrap_or("课程未标注"),
+            item.title,
+            item.status.as_deref().unwrap_or("")
+        );
+    }
+    Ok(())
+}
+
 fn ensure_assignment_credentials_current(
     expected: &where_to_study_lib::credential_store::Credentials,
 ) -> ServiceResult<()> {
@@ -318,6 +357,58 @@ fn ensure_assignment_credentials_current(
         || current.teaching_cloud_password != expected.teaching_cloud_password
     {
         return Err(ServiceError::new("查询期间凭据已改变，请重新查询。"));
+    }
+    Ok(())
+}
+
+pub fn qmplus(include_other: bool, json: bool) -> ServiceResult<()> {
+    let snapshot = where_to_study_lib::qm_snapshot::load()?;
+    let view = snapshot.view(include_other);
+    if json {
+        return print_json(&view);
+    }
+    println!(
+        "QMplus · 离线快照 · 采集于 {}（北京时间）{}",
+        view.fetched_at_beijing,
+        if snapshot.partial {
+            " · 部分数据"
+        } else {
+            ""
+        }
+    );
+    if view.courses.is_empty() {
+        println!("这个范围没有 EBU/BBC 课程。");
+    }
+    for course in view.courses {
+        println!("{} · {}", course.current_term_status.label(), course.name);
+        for activity in view
+            .activities
+            .iter()
+            .filter(|item| item.course_id == course.id)
+        {
+            println!("  {} · {}", activity.kind.label(), activity.title);
+            println!("  {}", activity.timing_label());
+        }
+    }
+    Ok(())
+}
+
+pub async fn custom_calendar(from: String, to: String, json: bool) -> ServiceResult<()> {
+    let response = where_to_study_lib::custom_calendar::fetch(&from, &to).await?;
+    if json {
+        return print_json(&response);
+    }
+    println!(
+        "{} 至 {} · {} 项自定义日程",
+        response.start_date,
+        response.end_date,
+        response.items.len()
+    );
+    for item in &response.items {
+        println!(
+            "{}",
+            where_to_study_lib::custom_calendar::display_item(item)
+        );
     }
     Ok(())
 }

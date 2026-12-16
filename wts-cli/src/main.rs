@@ -22,6 +22,30 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// 查询教学云当前课程和课程作业
+    CloudCatalogue {
+        #[arg(long)]
+        json: bool,
+    },
+    /// 读取 WTS_CUSTOM_SCHEDULE_URL 指定的公开自定义日程
+    CustomCalendar {
+        /// 起始日期，YYYY-MM-DD
+        #[arg(long)]
+        from: String,
+        /// 截止日期，YYYY-MM-DD
+        #[arg(long)]
+        to: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// 读取 WTS_QMPLUS_SNAPSHOT 指定的本地 QMplus 课程及作业快照
+    Qmplus {
+        /// 同时列出其它学期的课程
+        #[arg(long)]
+        include_other: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// 保存教务账号（交互输入密码），已保存时留空密码保持不变
     Login {
         /// 教务学号；省略时在终端中隐藏输入
@@ -239,6 +263,14 @@ async fn main() {
         } => commands::delete_course(course_id, date, yes).await,
         Commands::CourseDeletions { json } => commands::course_deletions(json),
         Commands::CourseRestore { deletion_id } => commands::restore_course(deletion_id),
+        Commands::CloudCatalogue { json } => commands::cloud_catalogue(json).await,
+        Commands::CustomCalendar { from, to, json } => {
+            commands::custom_calendar(from, to, json).await
+        }
+        Commands::Qmplus {
+            include_other,
+            json,
+        } => commands::qmplus(include_other, json),
         Commands::Assignments { date, json } => commands::assignments(date, json).await,
         Commands::AssignmentList { json } => commands::assignment_list(json).await,
         Commands::GradeTerms { json } => commands::grade_terms(json).await,
@@ -331,6 +363,32 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn custom_calendar_requires_both_dates_and_uses_no_url_argument() {
+        let valid = [
+            "wts",
+            "custom-calendar",
+            "--from",
+            "2026-12-01",
+            "--to",
+            "2026-12-31",
+            "--json",
+        ];
+        assert!(Cli::try_parse_from(valid).is_ok());
+        assert!(Cli::try_parse_from(&valid[..4]).is_err());
+        assert!(
+            Cli::try_parse_from(valid.into_iter().chain(["--url", "https://example.com"])).is_err()
+        );
+    }
+
+    #[test]
+    fn catalogue_queries_accept_only_fixed_options() {
+        assert!(Cli::try_parse_from(["wts", "cloud-catalogue", "--json"]).is_ok());
+        assert!(Cli::try_parse_from(["wts", "qmplus", "--include-other", "--json"]).is_ok());
+        assert!(Cli::try_parse_from(["wts", "qmplus", "--path", "any"]).is_err());
+        assert!(Cli::try_parse_from(["wts", "cloud-catalogue", "--password", "anything"]).is_err());
+    }
 
     #[test]
     fn assignment_list_is_distinct_from_date_query_without_password_arguments() {

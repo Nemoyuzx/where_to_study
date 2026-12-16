@@ -1,6 +1,8 @@
-use chrono::{Datelike, Duration};
+use chrono::{Datelike, Days, Duration, NaiveDate};
+use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Borders, Cell, Paragraph, Row, Table, Wrap};
 use ratatui::Frame;
 use where_to_study_lib::config::{today_in_app_tz, SLOT_TIMES};
@@ -8,114 +10,517 @@ use where_to_study_lib::config::{today_in_app_tz, SLOT_TIMES};
 use crate::app::App;
 use crate::theme::Theme;
 
-pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
-    let Some(_) = &app.schedule else {
-        let msg = Paragraph::new("尚未获取课表。请在设置页登录并刷新，或按 r 获取。")
-            .block(theme.card_block().borders(Borders::ALL).title("周课表"))
-            .style(theme.muted_text());
-        frame.render_widget(msg, area);
-        return;
-    };
+const WEEKDAYS: [&str; 7] = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
-    // Build the week grid: 7 days x 14 slots
-    let today = today_in_app_tz();
-    let monday = today
-        .checked_sub_days(chrono::Days::new(
-            today.weekday().num_days_from_monday() as u64
-        ))
-        .unwrap_or(today);
-    let week = app.schedule_week_on(today);
-    let chunks = Layout::vertical([Constraint::Min(6), Constraint::Length(7)]).split(area);
-    let days = (0..7)
-        .map(|offset| {
-            let day = monday + Duration::days(offset);
-            let mut courses = app.courses_on(day);
-            courses.retain(|course| !where_to_study_lib::academic::is_exam(course));
-            (day, courses)
-        })
-        .collect::<Vec<_>>();
-
-    let mut header = vec![Cell::from("节次").style(theme.strong_text())];
-    for &(day, _) in &days {
-        let is_today = day == today;
-        let mut label = format!("{}", day.format("%m/%d"));
-        if is_today {
-            label = format!("▶ {label}");
-        }
-        header.push(Cell::from(label).style(if is_today {
-            Style::default()
-                .fg(theme.primary)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            theme.muted_text()
-        }));
-    }
-
-    let mut rows = vec![Row::new(header).style(theme.strong_text())];
-    for (slot_index, (start, end)) in SLOT_TIMES.iter().enumerate() {
-        let mut cells = vec![Cell::from(format!("{} {}", start, end)).style(theme.muted_text())];
-        for (day, courses) in &days {
-            let names = courses
-                .iter()
-                .filter(|c| c.start_slot <= slot_index && c.end_slot >= slot_index)
-                .map(|c| c.name.as_str())
-                .collect::<Vec<_>>();
-            if names.is_empty() {
-                cells.push(Cell::from(""));
-            } else {
-                let is_today = *day == today;
-                cells.push(Cell::from(names.join(",")).style(if is_today {
-                    theme.primary_selected()
-                } else {
-                    Style::default().fg(theme.primary)
-                }));
-            }
-        }
-        rows.push(Row::new(cells));
-    }
-
-    let widths = [
-        Constraint::Length(12),
-        Constraint::Length(10),
-        Constraint::Length(10),
-        Constraint::Length(10),
-        Constraint::Length(10),
-        Constraint::Length(10),
-        Constraint::Length(10),
-        Constraint::Length(10),
-    ];
-    let table =
-        Table::new(rows, widths).block(theme.card_block().borders(Borders::ALL).title(format!(
-            "本周课程 · 公历第 {} 周 · {}",
-            today.iso_week().week(),
-            week.map_or_else(|| "教学周范围外".into(), |week| format!("教学第 {week} 周"))
-        )));
-
-    frame.render_widget(table, chunks[0]);
-    let agenda = app.exam_agenda(monday, 7);
-    let scroll = app
-        .schedule_agenda_scroll
-        .min(agenda.len().saturating_sub(1))
-        .min(u16::MAX as usize) as u16;
-    frame.render_widget(
-        Paragraph::new(agenda.join("\n"))
-            .wrap(Wrap { trim: false })
-            .scroll((scroll, 0))
-            .block(
-                theme
-                    .card_block()
-                    .borders(Borders::ALL)
-                    .title("本周考试与待定安排 · 真实时间 · ↑↓ 浏览"),
-            ),
-        chunks[1],
-    );
+#[derive(Default, PartialEq, Eq)]
+enum Page {
+    #[default]
+    Grid,
+    Period,
+    Agenda,
 }
 
+#[derive(Default)]
+pub struct ScheduleView {
+    week_offset: i32,
+    weekday: Option<usize>,
+    slot: usize,
+    page: Page,
+    scroll: usize,
+}
+
+impl ScheduleView {
+    fn monday(&self, today: NaiveDate) -> NaiveDate {
+        let monday = today - Days::new(u64::from(today.weekday().num_days_from_monday()));
+        monday
+            .checked_add_signed(Duration::weeks(i64::from(self.week_offset)))
+            .unwrap_or(monday)
+    }
+
+    fn weekday(&self, today: NaiveDate) -> usize {
+        self.weekday
+            .unwrap_or(today.weekday().num_days_from_monday() as usize)
+    }
+
+    pub fn key(&mut self, key: KeyEvent, today: NaiveDate) -> bool {
+        if !key.modifiers.is_empty() {
+            return false;
+        }
+        match key.code {
+            KeyCode::Left | KeyCode::Right => {
+                let delta = if key.code == KeyCode::Left { -1 } else { 1 };
+                self.week_offset = self.week_offset.saturating_add(delta);
+                self.scroll = 0;
+            }
+            KeyCode::Char(' ') => *self = Self::default(),
+            KeyCode::Char('[' | ']') => {
+                let day = self.weekday(today);
+                self.weekday = Some(if key.code == KeyCode::Char('[') {
+                    day.saturating_sub(1)
+                } else {
+                    (day + 1).min(6)
+                });
+                self.scroll = 0;
+            }
+            KeyCode::Enter if self.page == Page::Grid => {
+                self.page = Page::Period;
+                self.scroll = 0;
+            }
+            KeyCode::Char('a') => {
+                self.page = if self.page == Page::Agenda {
+                    Page::Grid
+                } else {
+                    Page::Agenda
+                };
+                self.scroll = 0;
+            }
+            KeyCode::Esc if self.page != Page::Grid => self.page = Page::Grid,
+            KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown => {
+                let delta = match key.code {
+                    KeyCode::Up => -1,
+                    KeyCode::Down => 1,
+                    KeyCode::PageUp => -5,
+                    _ => 5,
+                };
+                if self.page == Page::Grid {
+                    self.slot = self
+                        .slot
+                        .saturating_add_signed(delta)
+                        .min(SLOT_TIMES.len() - 1);
+                } else {
+                    self.scroll = self.scroll.saturating_add_signed(delta);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
+struct Entry<'a> {
+    name: &'a str,
+    teacher: &'a str,
+    room: &'a str,
+    first: usize,
+    last: usize,
+    time: String,
+    friend: Option<&'a str>,
+}
+
+impl Entry<'_> {
+    fn occurs(&self, slot: usize) -> bool {
+        (self.first..=self.last).contains(&slot)
+    }
+}
+
+fn entries_on(app: &App, date: NaiveDate) -> Vec<Entry<'_>> {
+    app.courses_on(date)
+        .into_iter()
+        .filter(|course| !where_to_study_lib::academic::is_exam(course))
+        .map(|course| Entry {
+            name: &course.name,
+            teacher: &course.teacher,
+            room: &course.room,
+            first: course.start_slot,
+            last: course.end_slot,
+            time: if course.time_range.is_empty() {
+                match (
+                    SLOT_TIMES.get(course.start_slot),
+                    SLOT_TIMES.get(course.end_slot),
+                ) {
+                    (Some((start, _)), Some((_, end))) => format!("{start}–{end}"),
+                    _ => "时段未标注".into(),
+                }
+            } else {
+                course.time_range.clone()
+            },
+            friend: None,
+        })
+        .collect()
+}
+
+pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
+    let today = today_in_app_tz();
+    let monday = app.schedule_view.monday(today);
+    let sunday = monday + Days::new(6);
+    let weekday = app.schedule_view.weekday(today);
+    let day = monday + Days::new(weekday as u64);
+    let slot = app.schedule_view.slot;
+    let week_title = format!(
+        "{}–{} · 公历第{}周 · {}",
+        monday.format("%m/%d"),
+        sunday.format("%m/%d"),
+        monday.iso_week().week(),
+        app.schedule_week_on(monday)
+            .map_or_else(|| "无教学周".into(), |week| format!("教学第{week}周"))
+    );
+    let title = match app.schedule_view.page {
+        Page::Period => format!("{day} {} · 第{}节", WEEKDAYS[weekday], slot + 1),
+        Page::Agenda => format!("周作业与考试 · {week_title}"),
+        Page::Grid => week_title,
+    };
+    let [heading, main, footer] = Layout::vertical([
+        Constraint::Length(u16::from(area.height >= 3)),
+        Constraint::Min(1),
+        Constraint::Length(u16::from(area.height >= 5)),
+    ])
+    .areas(area);
+    frame.render_widget(Line::styled(title, theme.strong_text()), heading);
+    let hint = match app.schedule_view.page {
+        Page::Grid if area.width < 66 => "←→ 周 · [ ] 日 · ↑↓ 节 · Enter 详情 · a 周安排",
+        Page::Grid => "←→ 切周 · 空格 本周 · [ ] 选星期 · ↑↓ 选节次 · Enter 详情 · a 周安排",
+        _ => "Esc 课表 · ↑↓ / PgUp/PgDn 浏览 · ←→ 切周",
+    };
+    frame.render_widget(Line::styled(hint, theme.muted_text()), footer);
+
+    match app.schedule_view.page {
+        Page::Grid => {
+            let preview_height = if main.height >= 10 { 5 } else { 0 };
+            let [grid, preview] =
+                Layout::vertical([Constraint::Min(1), Constraint::Length(preview_height)])
+                    .areas(main);
+            draw_grid(frame, grid, app, today, monday, theme);
+            if !preview.is_empty() {
+                frame.render_widget(
+                    Paragraph::new(agenda(app, monday, sunday).join("\n"))
+                        .wrap(Wrap { trim: false })
+                        .block(
+                            theme
+                                .card_block()
+                                .borders(Borders::ALL)
+                                .title("周作业与考试 · a 完整查看"),
+                        ),
+                    preview,
+                );
+            }
+        }
+        Page::Period => {
+            let mut rows: Vec<_> = entries_on(app, day)
+                .into_iter()
+                .filter(|entry| entry.occurs(slot))
+                .flat_map(|entry| {
+                    [
+                        entry.friend.map_or_else(
+                            || entry.name.to_owned(),
+                            |name| format!("好友 {name} · {}", entry.name),
+                        ),
+                        format!(
+                            "{} · {} · {}",
+                            entry.time,
+                            if entry.teacher.is_empty() {
+                                "教师未标注"
+                            } else {
+                                entry.teacher
+                            },
+                            if entry.room.is_empty() {
+                                "地点未标注"
+                            } else {
+                                entry.room
+                            },
+                        ),
+                    ]
+                })
+                .collect();
+            if rows.is_empty() {
+                rows.push("这一节没有排课。".into());
+            }
+            draw_list(frame, main, rows, &mut app.schedule_view.scroll, theme);
+        }
+        Page::Agenda => {
+            let rows = agenda(app, monday, sunday);
+            draw_list(frame, main, rows, &mut app.schedule_view.scroll, theme);
+        }
+    }
+}
+
+fn agenda(app: &App, monday: NaiveDate, sunday: NaiveDate) -> Vec<String> {
+    let mut rows = app.cloud.deadline_lines(monday, sunday);
+    rows.iter_mut()
+        .for_each(|line| line.insert_str(0, "作业 · "));
+    rows.extend(app.exam_agenda(monday, 7));
+    rows
+}
+
+fn draw_grid(
+    frame: &mut Frame,
+    area: Rect,
+    app: &App,
+    today: NaiveDate,
+    monday: NaiveDate,
+    theme: &Theme,
+) {
+    let selected_day = app.schedule_view.weekday(today);
+    let selected_slot = app.schedule_view.slot;
+    let days = if area.width >= 83 {
+        0..7
+    } else {
+        selected_day..selected_day + 1
+    };
+    let bordered = area.width >= 18 && area.height >= 5;
+    let mut card = theme.card_block();
+    if bordered {
+        card = card.borders(Borders::ALL);
+    }
+    if app.schedule.is_none() {
+        card = card.title("表内无本人课表 · 设置登录后按 r");
+    }
+    let inner = card.inner(area);
+    if inner.is_empty() {
+        return;
+    }
+    let header_height = u16::from(inner.height >= 2);
+    let viewport = inner.height.saturating_sub(header_height);
+    let days: Vec<_> = days
+        .map(|index| {
+            let day = monday + Days::new(index as u64);
+            (index, day, entries_on(app, day))
+        })
+        .collect();
+    let widths = std::iter::once(Constraint::Length(if inner.width >= 28 { 9 } else { 3 }))
+        .chain(days.iter().map(|_| Constraint::Fill(1)));
+    let header = Row::new(std::iter::once(Cell::from("节")).chain(days.iter().map(
+        |&(index, date, _)| {
+            let label = if days.len() == 1 {
+                format!("{} {}", WEEKDAYS[index], date.format("%m/%d"))
+            } else {
+                format!("{}", date.format("%m/%d"))
+            };
+            Cell::from(label).style(if index == selected_day {
+                theme.primary_selected()
+            } else if date == today {
+                theme.primary_text()
+            } else {
+                theme.muted_text()
+            })
+        },
+    )))
+    .height(header_height);
+    let rows: Vec<_> = SLOT_TIMES
+        .iter()
+        .enumerate()
+        .map(|(slot, (time, _))| {
+            let mut height = 1;
+            let label = if inner.width >= 28 {
+                format!("{:02} {time}", slot + 1)
+            } else {
+                format!("{:02}", slot + 1)
+            };
+            let cells = std::iter::once(Cell::from(label).style(if slot == selected_slot {
+                theme.primary_selected()
+            } else {
+                theme.muted_text()
+            }))
+            .chain(days.iter().map(|(index, _, entries)| {
+                let (friends, own): (Vec<_>, Vec<_>) = entries
+                    .iter()
+                    .filter(|entry| entry.occurs(slot))
+                    .partition(|entry| entry.friend.is_some());
+                let mut lines = Vec::new();
+                if !own.is_empty() && (friends.is_empty() || viewport >= 2) {
+                    lines.push(Line::from(
+                        own.iter()
+                            .map(|entry| entry.name)
+                            .collect::<Vec<_>>()
+                            .join("、"),
+                    ));
+                }
+                if !friends.is_empty() {
+                    lines.push(Line::from(format!(
+                        "友 {}",
+                        friends
+                            .iter()
+                            .map(|entry| entry.name)
+                            .collect::<Vec<_>>()
+                            .join("、")
+                    )));
+                }
+                height = height.max(lines.len() as u16);
+                Cell::from(ratatui::text::Text::from(lines)).style(
+                    if *index == selected_day && slot == selected_slot {
+                        theme.primary_selected()
+                    } else {
+                        theme.primary_text()
+                    },
+                )
+            }))
+            .collect::<Vec<_>>();
+            (Row::new(cells).height(height), height)
+        })
+        .collect();
+    let mut height = rows[selected_slot].1;
+    let mut first = selected_slot;
+    while first > 0 && height + rows[first - 1].1 <= viewport {
+        first -= 1;
+        height += rows[first].1;
+    }
+    let table = Table::new(rows.into_iter().skip(first).map(|(row, _)| row), widths).block(card);
+    let table = if header_height > 0 {
+        table.header(header)
+    } else {
+        table
+    };
+    frame.render_widget(table, area);
+}
+
+fn draw_list(frame: &mut Frame, area: Rect, rows: Vec<String>, scroll: &mut usize, theme: &Theme) {
+    let card = if area.width >= 18 && area.height >= 5 {
+        theme.card_block().borders(Borders::ALL)
+    } else {
+        theme.card_block()
+    };
+    let inner = card.inner(area);
+    if inner.is_empty() {
+        return;
+    }
+    let mut lines = Vec::new();
+    let width = usize::from(inner.width);
+    for row in rows {
+        let row = Span::raw(row);
+        let mut line = String::new();
+        let mut columns = 0;
+        for grapheme in row.styled_graphemes(Style::default()) {
+            let size = Span::raw(grapheme.symbol).width();
+            if size > width {
+                continue;
+            }
+            if columns + size > width {
+                lines.push(Line::from(std::mem::take(&mut line)));
+                columns = 0;
+            }
+            line.push_str(grapheme.symbol);
+            columns += size;
+        }
+        lines.push(Line::from(line));
+    }
+    let visible = usize::from(inner.height);
+    *scroll = (*scroll).min(lines.len().saturating_sub(visible));
+    frame.render_widget(
+        Paragraph::new(
+            lines
+                .into_iter()
+                .skip(*scroll)
+                .take(visible)
+                .collect::<Vec<_>>(),
+        )
+        .block(card),
+        area,
+    );
+}
 #[cfg(test)]
 mod tests {
     use super::*;
     use ratatui::{backend::TestBackend, Terminal};
     use where_to_study_lib::models::{Course, ScheduleResponse};
+
+    fn key(app: &mut App, code: KeyCode) {
+        assert!(app.schedule_view.key(
+            KeyEvent::new(code, crossterm::event::KeyModifiers::NONE),
+            today_in_app_tz(),
+        ));
+    }
+
+    fn render(app: &mut App, width: u16, height: u16) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal
+            .draw(|frame| draw(frame, frame.area(), app, &crate::theme::LIGHT))
+            .unwrap();
+        terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>()
+            .replace(' ', "")
+    }
+
+    #[test]
+    fn narrow_grid_can_reach_period_fourteen_and_scroll_full_details() {
+        let today = today_in_app_tz();
+        let mut app = App::new(false);
+        let monday = app.schedule_view.monday(today);
+        app.schedule = Some(ScheduleResponse {
+            term_start_date: monday.to_string(),
+            courses: vec![Course {
+                name: format!("{}课程末尾", "很长的中文课程名".repeat(6)),
+                weekday: i64::from(today.weekday().number_from_monday()),
+                start_slot: 13,
+                end_slot: 13,
+                week_numbers: vec![1],
+                teacher: "示例教师".into(),
+                room: "完整教室".into(),
+                ..Course::default()
+            }],
+            ..ScheduleResponse::default()
+        });
+        for _ in 0..3 {
+            key(&mut app, KeyCode::PageDown);
+        }
+        assert!(render(&mut app, 32, 6).contains("14"));
+        key(&mut app, KeyCode::Enter);
+        let detail = render(&mut app, 32, 6);
+        assert!(detail.contains("第14节"));
+        for _ in 0..4 {
+            key(&mut app, KeyCode::PageDown);
+        }
+        let bottom = render(&mut app, 32, 6);
+        assert!(bottom.contains("示例教师"));
+        assert!(bottom.contains("完整教室"));
+        key(&mut app, KeyCode::Esc);
+        key(&mut app, KeyCode::Char(' '));
+        assert_eq!(app.schedule_view.slot, 0);
+    }
+
+    #[test]
+    fn shifting_week_changes_assignments_and_dated_exams_without_moving_the_month() {
+        use where_to_study_lib::academic::{ExamArrangement, ExamSchedule};
+        use where_to_study_lib::models::AssignmentDeadlineItem;
+        let mut app = App::new(false);
+        let first = app.schedule_view.monday(today_in_app_tz());
+        let next = first + Days::new(7);
+        let month = app.calendar_month;
+        let due = |day, name: &str| AssignmentDeadlineItem {
+            course_id: None,
+            id: name.into(),
+            title: name.into(),
+            course_name: None,
+            deadline: format!("{day} 20:00:00"),
+            status: None,
+        };
+        app.cloud.catalogue = Some(crate::cloud_sync::sample_catalogue(vec![
+            due(first, "本周作业"),
+            due(next, "下周作业"),
+        ]));
+        app.schedule = Some(ScheduleResponse {
+            exam_schedule: Some(ExamSchedule {
+                items: vec![
+                    ExamArrangement {
+                        name: "本周考试".into(),
+                        date: first.to_string(),
+                        ..Default::default()
+                    },
+                    ExamArrangement {
+                        name: "下周考试".into(),
+                        date: next.to_string(),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        key(&mut app, KeyCode::Char('a'));
+        let current = render(&mut app, 80, 15);
+        assert!(current.contains("本周作业") && current.contains("本周考试"));
+        assert!(!current.contains("下周作业") && !current.contains("下周考试"));
+        key(&mut app, KeyCode::Right);
+        let upcoming = render(&mut app, 80, 15);
+        assert!(upcoming.contains("下周作业") && upcoming.contains("下周考试"));
+        assert!(!upcoming.contains("本周作业") && !upcoming.contains("本周考试"));
+        key(&mut app, KeyCode::Left);
+        assert_eq!(app.schedule_view.monday(today_in_app_tz()), first);
+        assert_eq!(app.calendar_month, month);
+    }
 
     #[test]
     fn the_week_grid_keeps_multi_period_lessons_and_excludes_exact_date_exams() {
@@ -144,7 +549,7 @@ mod tests {
         });
         let mut terminal = Terminal::new(TestBackend::new(100, 32)).unwrap();
         terminal
-            .draw(|frame| draw(frame, frame.area(), &app, &crate::theme::LIGHT))
+            .draw(|frame| draw(frame, frame.area(), &mut app, &crate::theme::LIGHT))
             .unwrap();
         let rendered = terminal
             .backend()

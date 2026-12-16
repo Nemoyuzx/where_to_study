@@ -12,9 +12,9 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(3),
-            Constraint::Length(5),
-            Constraint::Min(4),
+            Constraint::Min(3),
             Constraint::Length(6),
+            Constraint::Length(3),
         ])
         .split(area);
 
@@ -81,14 +81,28 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
 
     frame.render_widget(courses_para, chunks[1]);
 
-    // Quick help
-    let help = Paragraph::new(
-        "快捷键：Tab/数字键 切换页面 · q 退出 · r 刷新当前页 · ↑↓ 导航 · Enter 选择",
-    )
-    .block(theme.card_block().borders(Borders::ALL).title("帮助"))
-    .style(theme.muted_text());
-
-    frame.render_widget(help, chunks[2]);
+    let today = today_in_app_tz();
+    let deadlines = app.cloud.deadline_lines(today, today);
+    let scroll = app
+        .home_agenda_scroll
+        .min(deadlines.len().saturating_sub(1));
+    frame.render_widget(
+        Paragraph::new(
+            deadlines
+                .into_iter()
+                .skip(scroll)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .wrap(Wrap { trim: false })
+        .block(
+            theme
+                .card_block()
+                .borders(Borders::ALL)
+                .title("今日作业截止 · ↑↓ 浏览"),
+        ),
+        chunks[2],
+    );
 
     // Holiday today
     let holiday = app.holiday_on(today_in_app_tz());

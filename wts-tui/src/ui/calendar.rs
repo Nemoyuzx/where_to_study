@@ -1,7 +1,7 @@
 use chrono::{Datelike, Duration, NaiveDate};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
-use ratatui::widgets::{Borders, Cell, Paragraph, Row, Table};
+use ratatui::widgets::{Borders, Cell, Paragraph, Row, Table, Wrap};
 use ratatui::Frame;
 use where_to_study_lib::config::today_in_app_tz;
 
@@ -18,11 +18,15 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     // Header
     let header_chunks = Layout::default()
         .vertical_margin(0)
-        .constraints([Constraint::Length(1), Constraint::Min(6)])
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Max(9),
+            Constraint::Min(4),
+        ])
         .split(area);
 
     let title = Paragraph::new(format!(
-        "{}年{}月 · ←→ 切换月份 · 空格 回到今天 · i 班车/重要事件查询",
+        "{}年{}月 · u 自定义日程 · ←→ 切换月份 · 空格 回到今天 · i 班车/重要事件查询",
         year,
         month_index + 1
     ))
@@ -34,6 +38,26 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let first_day = NaiveDate::from_ymd_opt(year, month.month(), 1).unwrap();
     let offset = first_day.weekday().num_days_from_monday() as i64;
     let today = today_in_app_tz();
+    let days_in_month = days_in_month(year, month_index + 1);
+    let month_end = first_day + Duration::days(i64::from(days_in_month - 1));
+    let mut assignment_counts = std::collections::HashMap::new();
+    for item in app.cloud.deadlines(first_day, month_end) {
+        if let Some(date) = item.deadline.get(..10) {
+            *assignment_counts.entry(date).or_insert(0_usize) += 1;
+        }
+    }
+    let custom_items = app
+        .custom_calendar
+        .response
+        .as_ref()
+        .filter(|response| response.start_date == first_day.to_string())
+        .map_or(&[][..], |response| response.items.as_slice());
+    let mut custom_counts = std::collections::HashMap::new();
+    for item in custom_items {
+        if let Some(date) = item.primary_deadline.get(..10) {
+            *custom_counts.entry(date).or_insert(0_usize) += 1;
+        }
+    }
     let important_events = app.all_query_events();
 
     let mut header = vec![];
@@ -47,7 +71,6 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     for _ in 0..offset {
         cells.push(Cell::from(""));
     }
-    let days_in_month = days_in_month(year, month_index + 1);
     for day in 1..=days_in_month {
         let date = NaiveDate::from_ymd_opt(year, month.month(), day).unwrap();
         let is_today = date == today;
@@ -71,6 +94,21 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         if let Some((kind, _)) = &holiday {
             content = format!("{}{}", kind, content);
         }
+        let custom_count = custom_counts.get(date_key.as_str()).copied().unwrap_or(0);
+        if custom_count > 0 {
+            if area.width < 45 {
+                content.push('*');
+            } else {
+                content = format!("{content}·自{custom_count}");
+            }
+        }
+        let assignments = assignment_counts
+            .get(date_key.as_str())
+            .copied()
+            .unwrap_or(0);
+        if assignments > 0 {
+            content = format!("{content}·作{assignments}");
+        }
         if !courses.is_empty() {
             content = format!("{content}·{}", courses.len());
         }
@@ -89,7 +127,11 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
             theme.danger_text()
         } else if holiday.as_ref().is_some_and(|(kind, _)| *kind == "班") {
             theme.workday_text()
-        } else if conference_count > 0 || other_event_count > 0 {
+        } else if conference_count > 0
+            || other_event_count > 0
+            || assignments > 0
+            || custom_count > 0
+        {
             Style::default().fg(theme.event)
         } else if !courses.is_empty() {
             theme.primary_text()
@@ -111,10 +153,44 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         theme
             .card_block()
             .borders(Borders::ALL)
-            .title("月历（休=红 班=金 数字=课程数 会=会议 事=重要事件）"),
+            .title("月历（自/*=自定义 · 休=红 班=金 作=作业 数字=课程数 会=会议 事=重要事件）"),
     );
 
     frame.render_widget(table, header_chunks[1]);
+    let mut deadlines = Vec::new();
+    if app.custom_calendar.loading() {
+        deadlines.push("正在读取本月自定义日程…".into());
+    } else if let Some(error) = &app.custom_calendar.error {
+        deadlines.push(error.clone());
+    } else if app.custom_calendar.response.is_some() && custom_items.is_empty() {
+        deadlines.push("本月暂无自定义日程。".into());
+    }
+    deadlines.extend(
+        custom_items
+            .iter()
+            .map(where_to_study_lib::custom_calendar::display_item),
+    );
+    deadlines.extend(app.cloud.deadline_lines(first_day, month_end));
+    let scroll = app
+        .calendar_agenda_scroll
+        .min(deadlines.len().saturating_sub(1));
+    frame.render_widget(
+        Paragraph::new(
+            deadlines
+                .into_iter()
+                .skip(scroll)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .wrap(Wrap { trim: false })
+        .block(
+            theme
+                .card_block()
+                .borders(Borders::ALL)
+                .title("本月日程 · ↑↓ 浏览"),
+        ),
+        header_chunks[2],
+    );
 }
 
 fn days_in_month(year: i32, month: u32) -> u32 {
@@ -219,5 +295,62 @@ mod tests {
         assert!(rendered.contains("会1"));
         assert!(rendered.contains("事1"));
         assert!(rendered.contains("会=会议"));
+    }
+
+    #[test]
+    fn month_calendar_marks_and_lists_explicitly_loaded_custom_entries() {
+        use where_to_study_lib::models::{DeadlineCalendarResponse, DeadlineItem};
+
+        let mut app = App::new(false);
+        app.calendar_month = NaiveDate::from_ymd_opt(2026, 8, 1).unwrap();
+        let request = app.custom_calendar.begin().unwrap();
+        app.custom_calendar.finish(
+            request,
+            Ok(DeadlineCalendarResponse {
+                start_date: "2026-08-01".into(),
+                end_date: "2026-08-31".into(),
+                fetched_at: "2026-08-31T00:00:00+08:00".into(),
+                source: "https://example.org/events".into(),
+                used_backup: false,
+                items: vec![DeadlineItem {
+                    id: "custom:demo".into(),
+                    name: "校内市集".into(),
+                    event_type: "custom".into(),
+                    source_type: "custom".into(),
+                    primary_deadline: "2026-08-15T19:00:00+08:00".into(),
+                    organizer: None,
+                    official_url: None,
+                    source_name: None,
+                    source_url: None,
+                }],
+            }),
+        );
+        let mut terminal = Terminal::new(TestBackend::new(104, 16)).unwrap();
+        terminal
+            .draw(|frame| draw(frame, frame.area(), &app, &crate::theme::LIGHT))
+            .unwrap();
+        let rendered: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        let compact = rendered.replace(' ', "");
+        assert!(compact.contains("15·自1"));
+        assert!(compact.contains("校内市集"));
+        app.calendar_month = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+        terminal
+            .draw(|frame| draw(frame, frame.area(), &app, &crate::theme::LIGHT))
+            .unwrap();
+        assert!(!terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>()
+            .replace(' ', "")
+            .contains("校内市集"));
     }
 }

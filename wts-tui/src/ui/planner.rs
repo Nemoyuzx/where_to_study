@@ -1,11 +1,14 @@
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::widgets::{Borders, List, ListItem, Paragraph, Wrap};
 use ratatui::Frame;
+use where_to_study_lib::config::today_in_app_tz;
 
 use crate::app::App;
 use crate::theme::Theme;
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
+    let today = today_in_app_tz();
+    let has_today = app.planner_classrooms_on(today).is_some();
     let chunks = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Length(44), Constraint::Min(20)])
@@ -17,7 +20,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
         .constraints([
             Constraint::Length(5),
             Constraint::Min(6),
-            Constraint::Length(6),
+            Constraint::Length(7),
         ])
         .split(chunks[0]);
 
@@ -46,7 +49,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
     let building_start = app
         .building_cursor
         .saturating_sub(visible_building_rows.saturating_sub(1));
-    let building_items: Vec<ListItem> = if app.available_buildings.is_empty() {
+    let building_items: Vec<ListItem> = if !has_today || app.available_buildings.is_empty() {
         vec![ListItem::new("（获取空教室后显示教学楼）").style(theme.muted_text())]
     } else {
         app.available_buildings
@@ -85,24 +88,37 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
 
     // Slots summary
     let first_slot = app.planner_first_slot();
-    let slots_text = if app.all_slots_selected && app.planner_skip_past {
+    let personal_busy = app.planner_busy_slots(today);
+    let selected = app.planner_selected_slots(first_slot, personal_busy.as_ref());
+    let slots_text = if personal_busy.is_some() {
+        if selected.is_empty() {
+            "未选中个人空闲节次".to_string()
+        } else {
+            let labels = selected
+                .iter()
+                .map(|slot| (slot + 1).to_string())
+                .collect::<Vec<_>>();
+            format!("已选个人空闲：{}", labels.join(","))
+        }
+    } else if app.all_slots_selected && app.planner_skip_past {
         "全部未结束节次".to_string()
     } else if app.all_slots_selected {
         "全部节次".to_string()
     } else {
-        let labels: Vec<String> = app
-            .selected_slots
-            .iter()
-            .filter(|&&slot| slot >= first_slot)
-            .map(|slot| (slot + 1).to_string())
-            .collect();
+        let labels: Vec<String> = selected.iter().map(|slot| (slot + 1).to_string()).collect();
         format!("节次：{}", labels.join(","))
     };
     let past_label = if app.planner_skip_past { "开" } else { "关" };
+    let personal_label = match (app.planner_personal_free_only, personal_busy.is_some()) {
+        (true, true) => "开",
+        (true, false) => "待课表，暂不筛选",
+        (false, _) => "关",
+    };
     let slots_para = Paragraph::new(format!(
         "{slots_text}
 [1-9,0,-,=,[,]] 第1-14节 · [a] 全选 · [c] 清空
-[p] 排除已过节次（{past_label}）"
+[p] 排除已过节次（{past_label}）
+[f] 个人空闲（{personal_label}）"
     ))
     .block(theme.card_block().borders(Borders::ALL).title("节次筛选"))
     .wrap(Wrap { trim: false });
@@ -110,15 +126,17 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
     frame.render_widget(slots_para, filter_chunks[2]);
 
     // Right: results
-    let rooms = app.matching_rooms(first_slot);
+    let rooms = app.matching_rooms(today, first_slot);
     let room_count = rooms.len();
     let mut items = vec![];
     if rooms.is_empty() {
         items.push(
-            ListItem::new(if app.classrooms.is_some() {
-                "没有匹配的空教室。"
-            } else {
+            ListItem::new(if !has_today {
                 "按 r 查询今天的空教室，无需登录。"
+            } else if personal_busy.is_some() && selected.is_empty() {
+                "请先选择个人空闲节次。"
+            } else {
+                "没有匹配的空教室。"
             })
             .style(theme.muted_text()),
         );
@@ -137,11 +155,21 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
             let slots: Vec<String> = room
                 .available_slots
                 .iter()
-                .filter(|&&slot| slot >= first_slot)
+                .filter(|&&slot| {
+                    slot >= first_slot
+                        && personal_busy
+                            .as_ref()
+                            .is_none_or(|busy| !busy.contains(&slot))
+                })
                 .map(|slot| (slot + 1).to_string())
                 .collect();
+            let label = if personal_busy.is_some() {
+                "个人空闲"
+            } else {
+                "空闲节次"
+            };
             items.push(ListItem::new(format!(
-                "  {} · {} · 空闲节次: {}",
+                "  {} · {} · {label}：{}",
                 room.room,
                 size,
                 slots.join(",")
@@ -170,6 +198,7 @@ mod tests {
     #[test]
     fn planner_offers_today_lookup_before_login() {
         let mut app = App::new(false);
+        app.planner_personal_free_only = true;
         let mut terminal = Terminal::new(TestBackend::new(100, 24)).unwrap();
         terminal
             .draw(|frame| draw(frame, frame.area(), &mut app, &crate::theme::LIGHT))
@@ -181,8 +210,8 @@ mod tests {
             .iter()
             .map(|cell| cell.symbol())
             .collect();
-        assert!(content
-            .replace(' ', "")
-            .contains("按r查询今天的空教室，无需登录。"));
+        let compact = content.replace(' ', "");
+        assert!(compact.contains("按r查询今天的空教室，无需登录。"));
+        assert!(compact.contains("个人空闲（待课表，暂不筛选）"));
     }
 }

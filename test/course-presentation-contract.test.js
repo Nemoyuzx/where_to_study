@@ -8,6 +8,7 @@ import * as icons from 'lucide-react'
 import * as courseDomain from '../src/course-domain.js'
 import * as locales from '../src/ui-languages.js'
 import * as labels from '../src/ui-text.js'
+import * as qmSnapshotExport from '../src/qmplus-snapshot-export.js'
 
 const read=path=>readFileSync(new URL(`../${path}`,import.meta.url),'utf8')
 const courseSource=read('src/CourseHub.jsx')
@@ -26,8 +27,10 @@ function load(source,extra={}) {
   },module,module.exports)
   return module.exports
 }
+const snapshotExport=load(read('src/QmplusSnapshotExport.jsx'),{'./qmplus-snapshot-export.js':qmSnapshotExport})
+const loadCourse=(source,extra={})=>load(source,{'./QmplusSnapshotExport.jsx':snapshotExport,...extra})
 // Export the private row only in this in-memory fixture, not the product API.
-const {CourseRow,calendarCourseForAssignment}=load(`${courseSource}\nexport {CourseRow}`)
+const {CourseRow,calendarCourseForAssignment}=loadCourse(`${courseSource}\nexport {CourseRow}`)
 const {groupGradesBySemester}=load(read('src/GradesPanel.jsx'))
 function descendants(node) {
   if(Array.isArray(node))return node.flatMap(descendants)
@@ -77,7 +80,7 @@ test('calendar course details reject ambiguous names, duplicate IDs and mismatch
 test('QM calendar point opens the complete cached QM course without a cloud refresh or network request',()=>{
   const course={id:'ebu',name:'EBU Fixture',current_term_status:'current'}
   const activities=[{id:'a',course_id:'ebu',kind:'assignment',title:'Assignment'},{id:'q',course_id:'ebu',kind:'quiz',title:'Quiz'}]
-  const {CalendarAssignmentCourseDetail}=load(courseSource,{'./use-course-data.js':{useCourseData:()=>({courses:[],assignments:[],qm:{courses:[course],activities}})}})
+  const {CalendarAssignmentCourseDetail}=loadCourse(courseSource,{'./use-course-data.js':{useCourseData:()=>({courses:[],assignments:[],qm:{courses:[course],activities}})}})
   const internals=React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE,previous=internals.H
   internals.H={useMemo:work=>work(),useEffect:()=>{}}
   let tree
@@ -98,7 +101,7 @@ test('calendar details resolve any original teaching class ID to the complete cu
 test('Teaching Cloud card, disclosure and info use one grouped projection with all teachers and assignments',()=>{
   const data={courses:[{id:'a',name:'Same',teacher_names:['First']},{id:'b',name:' Same ',teacher_names:['Second','First']}],
     assignments:[{id:'one',course_id:'a',status:'未提交'},{id:'two',course_id:'b',status:'已提交'}],qm:null}
-  const {default:Hub,CourseRow:Row,CourseDetail:Detail,CourseActivityBody:Body}=load(
+  const {default:Hub,CourseRow:Row,CourseDetail:Detail,CourseActivityBody:Body}=loadCourse(
     `${courseSource}\nexport {CourseRow,CourseActivityBody}`,
     {'./use-course-data.js':{useCourseData:()=>data}})
   const internals=React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE

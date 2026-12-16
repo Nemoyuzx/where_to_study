@@ -1,8 +1,12 @@
 mod app;
 mod campus_query;
+mod cloud_sync;
 mod color_theme;
 mod course_manager;
+mod custom_calendar;
+mod daily_panel;
 mod file_credentials;
+mod qm_panel;
 mod theme;
 mod ui;
 
@@ -58,6 +62,10 @@ enum Message {
         request_id: u64,
         result: ServiceResult<where_to_study_lib::models::ShuttleBusResponse>,
     },
+    CustomCalendar {
+        request_id: u64,
+        result: ServiceResult<where_to_study_lib::models::DeadlineCalendarResponse>,
+    },
     ImportantEvents {
         request_id: u64,
         result: ServiceResult<where_to_study_lib::models::ImportantEventsResponse>,
@@ -86,7 +94,7 @@ enum Message {
     },
     Assignments {
         request_id: u64,
-        result: Result<Vec<where_to_study_lib::models::AssignmentDeadlineItem>, String>,
+        result: ServiceResult<where_to_study_lib::assignments::CloudCatalogue>,
     },
     CredentialsSaved(Result<(String, String, bool), String>),
     CredentialsCleared(Result<(), String>),
@@ -263,8 +271,19 @@ fn run(
     let mut redraw = TerminalRedraw::default();
     loop {
         campus_query::tick(app, tx);
+        if app.credentials_saved
+            && !app.credentials_changing
+            && !app.private_query_loading(QuerySection::Assignments)
+            && app.cloud.due(std::time::Instant::now())
+        {
+            refresh_assignments(app, tx, false);
+            redraw.pending = true;
+        }
         let showing_event_deadlines =
             matches!(app.tab, Tab::Query) && app.query_section == QuerySection::Events;
+        if let Some(panel) = &mut app.daily_panel {
+            redraw.pending |= panel.poll();
+        }
         if redraw.take(chrono::Utc::now().timestamp(), showing_event_deadlines) {
             let theme = current_theme(app);
             terminal.draw(|frame| ui::draw(frame, app, &theme))?;
@@ -338,6 +357,9 @@ fn run(
                         }
                         Err(error) => app.set_error(error.message),
                     }
+                }
+                Message::CustomCalendar { request_id, result } => {
+                    app.custom_calendar.finish(request_id, result);
                 }
                 Message::ImportantEvents { request_id, result } => {
                     if !app.finish_events_request(request_id) {
@@ -423,6 +445,18 @@ fn current_theme(app: &App) -> Theme {
 }
 
 fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool {
+    if let Some(panel) = &mut app.qm_panel {
+        if !panel.key(key) {
+            app.qm_panel = None;
+        }
+        return false;
+    }
+    if let Some(panel) = &mut app.daily_panel {
+        if !panel.key(key) {
+            app.daily_panel = None;
+        }
+        return false;
+    }
     if app.course_manager.is_some() {
         course_manager::handle_key(app, key);
         return false;
@@ -461,6 +495,14 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
     }
 
     match key.code {
+        KeyCode::Char('b') if key.modifiers.is_empty() => {
+            app.qm_panel = Some(qm_panel::QmPanel::load());
+            return false;
+        }
+        KeyCode::Char('w') if key.modifiers.is_empty() => {
+            app.daily_panel = Some(daily_panel::DailyPanel::open(&app.campus_id));
+            return false;
+        }
         KeyCode::Char('q') if key.modifiers.is_empty() => return true,
         KeyCode::Tab | KeyCode::BackTab => {
             let offset = if key.code == KeyCode::BackTab {
@@ -485,22 +527,32 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
     if app.selected_tab_index == 4 {
         return handle_query_key(app, key, tx);
     }
+    if app.selected_tab_index == 1 && app.schedule_view.key(key, today_in_app_tz()) {
+        return false;
+    }
 
     match key.code {
-        KeyCode::Up if app.selected_tab_index == 1 => {
-            app.schedule_agenda_scroll = app.schedule_agenda_scroll.saturating_sub(1);
-        }
-        KeyCode::Down if app.selected_tab_index == 1 => {
-            app.schedule_agenda_scroll = app.schedule_agenda_scroll.saturating_add(1);
-        }
-        KeyCode::PageUp if app.selected_tab_index == 1 => {
-            app.schedule_agenda_scroll = app.schedule_agenda_scroll.saturating_sub(5);
-        }
-        KeyCode::PageDown if app.selected_tab_index == 1 => {
-            app.schedule_agenda_scroll = app.schedule_agenda_scroll.saturating_add(5);
+        KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown
+            if matches!(app.selected_tab_index, 0 | 3) =>
+        {
+            let offset = match key.code {
+                KeyCode::Up => -1,
+                KeyCode::Down => 1,
+                KeyCode::PageUp => -5,
+                _ => 5,
+            };
+            let scroll = if app.selected_tab_index == 0 {
+                &mut app.home_agenda_scroll
+            } else {
+                &mut app.calendar_agenda_scroll
+            };
+            *scroll = scroll.saturating_add_signed(offset);
         }
         KeyCode::Char('m') if matches!(app.selected_tab_index, 0 | 1 | 3 | 5) => {
             app.course_manager = Some(course_manager::CourseManager::new());
+        }
+        KeyCode::Char('u') if app.selected_tab_index == 3 && key.modifiers.is_empty() => {
+            refresh_custom_calendar(app, tx);
         }
         KeyCode::Char('u') if app.selected_tab_index == 5 => {
             app.use_academic_password = true;
@@ -513,10 +565,14 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
         KeyCode::Char('r') if key.modifiers.is_empty() => {
             app.clear_error();
             match app.selected_tab_index {
-                0 | 1 => refresh_schedule(app, tx),
-                3 => {
+                0 | 1 | 3 => {
                     refresh_schedule(app, tx);
-                    refresh_events(app, tx, true);
+                    if app.credentials_saved && app.cloud.has_requested() {
+                        refresh_assignments(app, tx, false);
+                    }
+                    if app.selected_tab_index == 3 {
+                        refresh_events(app, tx, true);
+                    }
                 }
                 2 => refresh_classrooms(app, tx),
                 _ => app.set_status("设置页没有需要刷新的远程数据".to_string()),
@@ -540,6 +596,10 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
                         app.selected_slots.clear();
                         app.room_scroll = 0;
                     }
+                    'f' => {
+                        app.planner_personal_free_only = !app.planner_personal_free_only;
+                        app.room_scroll = 0;
+                    }
                     'p' => {
                         app.planner_skip_past = !app.planner_skip_past;
                         app.room_scroll = 0;
@@ -558,9 +618,10 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
             2 => app.toggle_current_building(),
             3 => {
                 let today = today_in_app_tz();
-                app.calendar_month =
-                    chrono::NaiveDate::from_ymd_opt(today.year(), today.month(), 1)
-                        .unwrap_or(today);
+                app.calendar_agenda_scroll = 0;
+                let month = chrono::NaiveDate::from_ymd_opt(today.year(), today.month(), 1)
+                    .unwrap_or(today);
+                set_calendar_month(app, month);
                 ensure_holidays(app, tx, today.year());
             }
             _ => {}
@@ -638,9 +699,24 @@ fn handle_query_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) ->
             QuerySection::Events => refresh_events(app, tx, true),
             QuerySection::Grades => refresh_grades(app, tx, true),
             QuerySection::Exams => refresh_exams(app, tx),
-            QuerySection::Assignments => refresh_assignments(app, tx),
+            QuerySection::Assignments => refresh_assignments(app, tx, true),
             QuerySection::ServiceHours | QuerySection::Forecast => {}
         },
+        KeyCode::Char('c') if app.query_section == QuerySection::Assignments => {
+            app.cloud.show_courses = !app.cloud.show_courses;
+            app.query_scroll = 0;
+        }
+        KeyCode::Char('n') if app.query_section == QuerySection::Assignments => {
+            app.cloud.mark_read()
+        }
+        KeyCode::Char('a') if app.query_section == QuerySection::Assignments => {
+            app.cloud.toggle_automatic();
+            app.set_status(if app.cloud.automatic_enabled() {
+                "已开启教学云自动刷新。".into()
+            } else {
+                "已关闭教学云自动刷新。".into()
+            });
+        }
         KeyCode::Up if app.query_section == QuerySection::Grades => app.move_grade_cursor(-1),
         KeyCode::Down if app.query_section == QuerySection::Grades => app.move_grade_cursor(1),
         KeyCode::PageUp if app.query_section == QuerySection::Grades => app.move_grade_cursor(-10),
@@ -771,7 +847,7 @@ fn private_query_credentials(app: &mut App, section: QuerySection) -> Option<Cre
             if section == QuerySection::Exams {
                 app.exam_error = error;
             } else {
-                app.assignment_error = error;
+                app.cloud.error = error;
             }
             return None;
         }
@@ -807,16 +883,20 @@ fn refresh_exams(app: &mut App, tx: &mpsc::Sender<Message>) {
     });
 }
 
-fn refresh_assignments(app: &mut App, tx: &mpsc::Sender<Message>) {
+fn refresh_assignments(app: &mut App, tx: &mpsc::Sender<Message>, authorize_owner: bool) {
     let revision = where_to_study_lib::assignments::credential_revision();
     let Some(credentials) = private_query_credentials(app, QuerySection::Assignments) else {
         return;
     };
+    // Reloading a different saved account clears the old owner's refresh policy.
+    if !authorize_owner && !app.cloud.has_requested() {
+        return;
+    }
     let request_id = app.start_assignment_request();
     let tx = tx.clone();
     thread::spawn(move || {
         let result = block_on(async {
-            let items = where_to_study_lib::assignments::fetch_assignment_list(
+            let catalogue = where_to_study_lib::assignments::fetch_catalogue(
                 &credentials.account,
                 credentials.assignment_password(),
                 &credentials.account_scope,
@@ -830,9 +910,8 @@ fn refresh_assignments(app: &mut App, tx: &mpsc::Sender<Message>) {
             {
                 return Err(ServiceError::new("查询期间凭据已改变，请重新查询。"));
             }
-            Ok(items)
-        })
-        .map_err(|error| error.message);
+            Ok(catalogue)
+        });
         let _ = tx.send(Message::Assignments { request_id, result });
     });
 }
@@ -1009,14 +1088,51 @@ fn shift_calendar_month(app: &mut App, tx: &mpsc::Sender<Message>, delta: i32) {
     let year = zero_based.div_euclid(12);
     let month_number = zero_based.rem_euclid(12) as u32 + 1;
     if let Some(next) = chrono::NaiveDate::from_ymd_opt(year, month_number, 1) {
-        app.calendar_month = next;
+        set_calendar_month(app, next);
         ensure_holidays(app, tx, year);
     }
+}
+
+fn set_calendar_month(app: &mut App, month: chrono::NaiveDate) {
+    if app.calendar_month != month {
+        app.custom_calendar.clear();
+        app.calendar_month = month;
+    }
+    app.calendar_agenda_scroll = 0;
+}
+
+fn refresh_custom_calendar(app: &mut App, tx: &mpsc::Sender<Message>) {
+    let start = app.calendar_month;
+    let Some(end) = start
+        .checked_add_months(chrono::Months::new(1))
+        .and_then(|date| date.pred_opt())
+    else {
+        return;
+    };
+    let Some(request_id) = app.custom_calendar.begin() else {
+        return;
+    };
+    app.calendar_agenda_scroll = 0;
+    let tx = tx.clone();
+    std::thread::spawn(move || {
+        let result = block_on(where_to_study_lib::custom_calendar::fetch(
+            &start.to_string(),
+            &end.to_string(),
+        ));
+        let _ = tx.send(Message::CustomCalendar { request_id, result });
+    });
 }
 
 fn toggle_slot(app: &mut App, slot: usize, first_slot: usize) {
     if slot < first_slot {
         app.set_status("该节次已结束。".into());
+        return;
+    }
+    if app
+        .planner_busy_slots(today_in_app_tz())
+        .is_some_and(|busy| busy.contains(&slot))
+    {
+        app.set_status("该节次被个人课表占用。".into());
         return;
     }
     app.all_slots_selected = false;
@@ -1288,6 +1404,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn assignment_automatic_toggle_does_not_request_credentials_or_spawn_work() {
+        let mut app = App::new(false);
+        let (tx, rx) = mpsc::channel();
+        switch_tab(&mut app, 4);
+        app.query_section = QuerySection::Assignments;
+        assert!(!app.cloud.has_requested());
+        assert!(app.cloud.automatic_enabled());
+        handle_key(&mut app, key(KeyCode::Char('a')), &tx);
+        assert!(!app.cloud.automatic_enabled());
+        handle_key(&mut app, key(KeyCode::Char('a')), &tx);
+        assert!(app.cloud.automatic_enabled());
+        assert!(!app.cloud.has_requested());
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn manual_assignment_refresh_joins_the_pending_catalogue() {
+        let mut app = App::new(false);
+        let (tx, rx) = mpsc::channel();
+        let pending = app.start_assignment_request();
+        refresh_assignments(&mut app, &tx, true);
+        assert!(rx.try_recv().is_err());
+        assert!(
+            app.finish_assignment_request(pending, Ok(cloud_sync::sample_catalogue(Vec::new())))
+        );
+    }
+
+    #[test]
     fn redraw_waits_for_clock_or_dirty_state_when_terminal_is_idle() {
         let mut redraw = TerminalRedraw::default();
         // The event loop polls every 120ms. Simulate an idle minute without sleeping.
@@ -1475,6 +1619,24 @@ mod tests {
     }
 
     #[test]
+    fn personal_slot_shortcut_is_local_and_does_not_change_the_selected_periods() {
+        let (tx, rx) = mpsc::channel();
+        let mut app = App::new(false);
+        switch_tab(&mut app, 2);
+        app.selected_slots = vec![1, 3];
+        app.all_slots_selected = false;
+
+        for expected in [true, false] {
+            assert!(!handle_key(&mut app, key(KeyCode::Char('f')), &tx));
+            assert_eq!(app.planner_personal_free_only, expected);
+            assert_eq!(app.selected_slots, [1, 3]);
+            assert!(app.planner_busy_slots(today_in_app_tz()).is_none());
+            assert!(rx.try_recv().is_err());
+            assert!(!app.loading);
+        }
+    }
+
+    #[test]
     fn past_period_shortcut_toggles_today_classroom_filters() {
         let (tx, _rx) = mpsc::channel();
         let mut app = App::new(false);
@@ -1645,9 +1807,7 @@ mod tests {
             assert_eq!(app.query_section, section);
             assert!(!app.loading);
             assert!(
-                app.grade_error.is_none()
-                    && app.exam_error.is_none()
-                    && app.assignment_error.is_none()
+                app.grade_error.is_none() && app.exam_error.is_none() && app.cloud.error.is_none()
             );
         }
         handle_query_key(&mut app, key(KeyCode::Left), &tx);

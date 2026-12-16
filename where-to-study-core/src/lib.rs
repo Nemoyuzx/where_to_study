@@ -13,6 +13,11 @@ pub mod config;
 #[path = "../../src-tauri/src/course_deletions.rs"]
 pub mod course_deletions;
 pub mod credential_store;
+pub mod custom_calendar;
+#[path = "../../src-tauri/src/daily_info.rs"]
+pub mod daily_info;
+#[path = "../../src-tauri/src/deadlines.rs"]
+pub mod deadlines;
 #[path = "../../src-tauri/src/error.rs"]
 pub mod error;
 #[path = "../../src-tauri/src/holidays.rs"]
@@ -26,3 +31,5 @@ pub mod schedule;
 pub mod scoped_cache;
 #[path = "../../src-tauri/src/session_cache.rs"]
 pub mod session_cache;
+
+pub mod qm_snapshot;

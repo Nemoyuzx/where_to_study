@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use crate::cloud_sync::CloudSync;
 use crate::color_theme::{ColorTheme, ThemeEditor};
 use chrono::{Datelike, NaiveDate};
 use where_to_study_lib::academic::{self, ExamSchedule, GradeReport, GradeTerms};
 use where_to_study_lib::config::{now_in_app_clock, today_in_app_tz};
 use where_to_study_lib::models::{
-    AssignmentDeadlineItem, ClassroomStatus, ClassroomsCacheResponse, Course, HolidaysResponse,
-    ImportantEventItem, ImportantEventsResponse, ScheduleResponse, ShuttleBusResponse,
+    ClassroomStatus, ClassroomsCacheResponse, Course, HolidaysResponse, ImportantEventItem,
+    ImportantEventsResponse, ScheduleResponse, ShuttleBusResponse,
 };
 use where_to_study_lib::public_queries::{
     first_remaining_classroom_slot, ImportantEventFilter, ImportantEventSourceFilter,
@@ -56,6 +57,7 @@ pub struct App {
     pub selected_tab_index: usize,
     pub schedule: Option<ScheduleResponse>,
     pub raw_schedule: Option<ScheduleResponse>,
+    schedule_owner: Option<(String, String)>,
     pub course_deletions: Vec<where_to_study_lib::course_deletions::CourseDeletion>,
     pub course_deletion_path: Option<std::path::PathBuf>,
     pub account_scope: String,
@@ -78,7 +80,9 @@ pub struct App {
     pub selected_slots: Vec<usize>,
     pub all_slots_selected: bool,
     pub planner_skip_past: bool,
+    pub planner_personal_free_only: bool,
     pub calendar_month: NaiveDate,
+    pub custom_calendar: crate::custom_calendar::CustomCalendar,
     pub login_account: String,
     pub login_password: Zeroizing<String>,
     pub teaching_cloud_password: Zeroizing<String>,
@@ -97,9 +101,12 @@ pub struct App {
     pub grade_cursor: usize,
     pub query_exams: Option<ExamSchedule>,
     pub exam_error: Option<String>,
-    pub query_assignments: Option<Vec<AssignmentDeadlineItem>>,
-    pub assignment_error: Option<String>,
-    pub schedule_agenda_scroll: usize,
+    pub qm_panel: Option<crate::qm_panel::QmPanel>,
+    pub daily_panel: Option<crate::daily_panel::DailyPanel>,
+    pub cloud: CloudSync,
+    pub home_agenda_scroll: usize,
+    pub calendar_agenda_scroll: usize,
+    pub schedule_view: crate::ui::schedule::ScheduleView,
     grade_cache: VecDeque<GradeReport>,
     pub query_section: QuerySection,
     pub shuttle: Option<ShuttleBusResponse>,
@@ -133,6 +140,7 @@ impl App {
             selected_tab_index: 0,
             schedule: None,
             raw_schedule: None,
+            schedule_owner: None,
             course_deletions: vec![],
             course_deletion_path: None,
             account_scope: String::new(),
@@ -155,8 +163,10 @@ impl App {
             selected_slots: (0..14).collect(),
             all_slots_selected: true,
             planner_skip_past: false,
+            planner_personal_free_only: false,
             calendar_month: NaiveDate::from_ymd_opt(today.year(), today.month(), 1)
                 .unwrap_or(today),
+            custom_calendar: crate::custom_calendar::CustomCalendar::default(),
             login_account: String::new(),
             login_password: Zeroizing::new(String::new()),
             teaching_cloud_password: Zeroizing::new(String::new()),
@@ -175,9 +185,12 @@ impl App {
             grade_cursor: 0,
             query_exams: None,
             exam_error: None,
-            query_assignments: None,
-            assignment_error: None,
-            schedule_agenda_scroll: 0,
+            qm_panel: None,
+            daily_panel: None,
+            cloud: CloudSync::default(),
+            home_agenda_scroll: 0,
+            calendar_agenda_scroll: 0,
+            schedule_view: Default::default(),
             grade_cache: VecDeque::new(),
             query_section: QuerySection::Shuttle,
             shuttle: None,
@@ -220,7 +233,7 @@ impl App {
         academic::merge_exam_fallback(&mut schedule, self.raw_schedule.as_ref());
         self.query_exams = schedule.exam_schedule.clone();
         self.raw_schedule = Some(schedule);
-        self.schedule_agenda_scroll = 0;
+        self.schedule_owner = Some((self.saved_account.clone(), self.account_scope.clone()));
         self.recompute_schedule();
     }
 
@@ -236,6 +249,7 @@ impl App {
         self.invalidate_data_requests();
         self.schedule = None;
         self.raw_schedule = None;
+        self.schedule_owner = None;
         self.classrooms = None;
         self.available_buildings.clear();
         self.selected_buildings.clear();
@@ -478,8 +492,53 @@ impl App {
         }
     }
 
-    pub fn matching_rooms(&self, first_slot: usize) -> Vec<&ClassroomStatus> {
-        let Some(cache) = self.classrooms.as_ref() else {
+    pub fn planner_classrooms_on(&self, date: NaiveDate) -> Option<&ClassroomsCacheResponse> {
+        self.classrooms
+            .as_ref()
+            .filter(|cache| cache.target_date == date.to_string())
+    }
+
+    pub fn planner_busy_slots(&self, date: NaiveDate) -> Option<BTreeSet<usize>> {
+        let (owner, scope) = self.schedule_owner.as_ref()?;
+        if !self.planner_personal_free_only
+            || !self.credentials_saved
+            || self.credentials_changing
+            || owner != &self.saved_account
+            || scope != &self.account_scope
+        {
+            return None;
+        }
+        let courses = self.courses_on(date);
+        if self.schedule_week_on(date).is_none()
+            && !courses.iter().any(|course| academic::is_exam(course))
+        {
+            return None;
+        }
+        // This uses the account-owned schedule only. Imported timetables and
+        // their calendar overlays are independent of the planner.
+        Some(
+            courses
+                .into_iter()
+                .filter(|course| course.event_kind.as_deref() != Some("shared-course"))
+                .flat_map(academic::busy_slots)
+                .collect(),
+        )
+    }
+
+    pub fn planner_selected_slots(
+        &self,
+        first_slot: usize,
+        busy: Option<&BTreeSet<usize>>,
+    ) -> Vec<usize> {
+        self.selected_slots
+            .iter()
+            .copied()
+            .filter(|slot| *slot >= first_slot && busy.is_none_or(|busy| !busy.contains(slot)))
+            .collect()
+    }
+
+    pub fn matching_rooms(&self, date: NaiveDate, first_slot: usize) -> Vec<&ClassroomStatus> {
+        let Some(cache) = self.planner_classrooms_on(date) else {
             return vec![];
         };
         let Some(campus) = cache
@@ -489,25 +548,23 @@ impl App {
         else {
             return vec![];
         };
-        let selected = self
-            .selected_slots
-            .iter()
-            .filter(|&&slot| slot >= first_slot);
-        if !self.all_slots_selected
-            && !self.selected_slots.is_empty()
-            && selected.clone().next().is_none()
+        let busy = self.planner_busy_slots(date);
+        let selected = self.planner_selected_slots(first_slot, busy.as_ref());
+        if selected.is_empty()
+            && (busy.is_some() || (!self.all_slots_selected && !self.selected_slots.is_empty()))
         {
             return Vec::new();
         }
-        let mut rooms: Vec<&ClassroomStatus> = campus
+        let require_all = busy.is_some() || !self.all_slots_selected;
+        let mut rooms: Vec<_> = campus
             .rooms
             .iter()
             .filter(|room| self.selected_buildings.contains(&room.building))
             .filter(|room| {
                 (first_slot == 0 || room.available_slots.iter().any(|&slot| slot >= first_slot))
-                    && (self.all_slots_selected
+                    && (!require_all
                         || selected
-                            .clone()
+                            .iter()
                             .all(|slot| room.available_slots.contains(slot)))
             })
             .collect();
@@ -665,8 +722,9 @@ impl App {
         self.pending_assignments = None;
         self.query_exams = None;
         self.exam_error = None;
-        self.query_assignments = None;
-        self.assignment_error = None;
+        self.cloud.clear_owner();
+        self.home_agenda_scroll = 0;
+        self.calendar_agenda_scroll = 0;
         self.pending_grades = None;
         self.grades = None;
         self.grade_terms = None;
@@ -738,7 +796,6 @@ impl App {
     pub fn start_assignment_request(&mut self) -> u64 {
         let id = self.next_request_id();
         self.pending_assignments = Some(id);
-        self.assignment_error = None;
         self.sync_loading();
         id
     }
@@ -746,19 +803,17 @@ impl App {
     pub fn finish_assignment_request(
         &mut self,
         id: u64,
-        result: Result<Vec<AssignmentDeadlineItem>, String>,
+        result: where_to_study_lib::error::ServiceResult<
+            where_to_study_lib::assignments::CloudCatalogue,
+        >,
     ) -> bool {
         if self.pending_assignments != Some(id) {
             return false;
         }
         self.pending_assignments = None;
-        match result {
-            Ok(mut items) => {
-                items.sort_by(|a, b| (&a.deadline, &a.title).cmp(&(&b.deadline, &b.title)));
-                self.query_assignments = Some(items);
-            }
-            Err(error) => self.assignment_error = Some(error),
-        }
+        self.cloud.apply(result, std::time::Instant::now());
+        self.home_agenda_scroll = 0;
+        self.calendar_agenda_scroll = 0;
         self.sync_loading();
         true
     }
@@ -1153,23 +1208,121 @@ mod tests {
     #[test]
     fn matching_rooms_requires_explicit_buildings_and_slots() {
         let mut app = App::new(false);
+        let date = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
         app.classrooms = Some(sample_classrooms());
         app.available_buildings = app.building_names();
-        assert!(app.matching_rooms(0).is_empty());
+        assert!(app.matching_rooms(date, 0).is_empty());
 
         app.select_all_buildings();
-        assert_eq!(app.matching_rooms(0).len(), 2);
+        assert_eq!(app.matching_rooms(date, 0).len(), 2);
 
         app.selected_buildings = vec!["教1".to_string()];
-        assert_eq!(app.matching_rooms(0).len(), 1);
+        assert_eq!(app.matching_rooms(date, 0).len(), 1);
 
         app.selected_buildings = app.available_buildings.clone();
         app.all_slots_selected = false;
         app.selected_slots = vec![0, 1];
-        assert_eq!(app.matching_rooms(0).len(), 1);
-        assert_eq!(app.matching_rooms(0)[0].room, "101");
-        assert_eq!(app.matching_rooms(1)[0].room, "101");
-        assert!(app.matching_rooms(2).is_empty());
+        assert_eq!(app.matching_rooms(date, 0).len(), 1);
+        assert_eq!(app.matching_rooms(date, 0)[0].room, "101");
+        assert_eq!(app.matching_rooms(date, 1)[0].room, "101");
+        assert!(app.matching_rooms(date, 2).is_empty());
+    }
+
+    #[test]
+    fn personal_slot_filter_combines_local_courses_and_exam_intervals_and_recomputes_daily() {
+        use where_to_study_lib::academic::ExamArrangement;
+
+        let date = NaiveDate::from_ymd_opt(2026, 3, 2).unwrap();
+        let mut app = App::new(false);
+        let mut rooms = sample_classrooms();
+        rooms.target_date = date.to_string();
+        app.classrooms = Some(rooms);
+        app.available_buildings = app.building_names();
+        app.select_all_buildings();
+        app.planner_personal_free_only = true;
+        assert!(app.planner_busy_slots(date).is_none());
+        assert_eq!(app.matching_rooms(date, 0).len(), 2);
+
+        app.credentials_saved = true;
+        app.saved_account = "personal".into();
+        app.account_scope = "scope-a".into();
+        let mut schedule = sample_schedule();
+        let mut projected_friend = schedule.courses[0].clone();
+        projected_friend.start_slot = 5;
+        projected_friend.end_slot = 5;
+        projected_friend.event_kind = Some("shared-course".into());
+        schedule.courses.push(projected_friend);
+        schedule.exam_schedule = Some(ExamSchedule {
+            term_id: schedule.term_id.clone(),
+            account_key: academic::account_key(&app.saved_account),
+            status: "fresh".into(),
+            items: vec![ExamArrangement {
+                id: "exam".into(),
+                name: "个人考试".into(),
+                date: date.to_string(),
+                start_time: "08:35".into(),
+                end_time: "08:55".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        app.set_raw_schedule(schedule);
+        let busy = app.planner_busy_slots(date).unwrap();
+        assert_eq!(busy, BTreeSet::from([0, 1, 2, 3, 4, 7, 8]));
+        assert_eq!(
+            app.planner_selected_slots(0, Some(&busy)),
+            [5, 6, 9, 10, 11, 12, 13]
+        );
+        assert!(app.matching_rooms(date, 0).is_empty());
+
+        app.selected_slots = vec![0, 1, 2, 5];
+        app.all_slots_selected = false;
+        assert_eq!(app.matching_rooms(date, 0)[0].room, "201");
+        assert!(app.matching_rooms(date, 6).is_empty());
+        app.selected_slots = vec![0];
+        assert!(app.matching_rooms(date, 0).is_empty());
+
+        let tomorrow = date.succ_opt().unwrap();
+        assert_eq!(app.planner_busy_slots(tomorrow), Some(BTreeSet::new()));
+        assert!(
+            app.matching_rooms(tomorrow, 0).is_empty(),
+            "yesterday's rooms are not today's"
+        );
+        app.classrooms.as_mut().unwrap().target_date = tomorrow.to_string();
+        assert_eq!(app.matching_rooms(tomorrow, 0).len(), 2);
+    }
+
+    #[test]
+    fn personal_slots_wait_for_the_current_account_scope_without_excluding_rooms() {
+        let date = NaiveDate::from_ymd_opt(2026, 3, 2).unwrap();
+        let mut app = App::new(false);
+        let mut rooms = sample_classrooms();
+        rooms.target_date = date.to_string();
+        app.classrooms = Some(rooms);
+        app.available_buildings = app.building_names();
+        app.select_all_buildings();
+        app.selected_slots = vec![2];
+        app.all_slots_selected = false;
+        app.planner_personal_free_only = true;
+        app.credentials_saved = true;
+        app.saved_account = "first".into();
+        app.account_scope = "scope-a".into();
+        app.set_raw_schedule(sample_schedule());
+        assert!(app.matching_rooms(date, 0).is_empty());
+
+        app.credentials_changing = true;
+        assert!(app.planner_busy_slots(date).is_none());
+        assert_eq!(app.matching_rooms(date, 0)[0].room, "101");
+
+        app.credentials_changing = false;
+        app.account_scope = "scope-b".into();
+        assert!(app.planner_busy_slots(date).is_none());
+        assert_eq!(app.matching_rooms(date, 0)[0].room, "101");
+
+        app.saved_account = "second".into();
+        app.clear_account_data();
+        assert!(app.planner_busy_slots(date).is_none());
+        assert!(app.matching_rooms(date, 0).is_empty());
     }
 
     #[test]
@@ -1295,8 +1448,12 @@ mod tests {
     }
 
     #[test]
-    fn private_query_results_survive_failure_but_clear_on_credential_changes() {
+    fn outdated_private_query_results_cannot_republish_after_credential_change() {
         let mut app = App::new(false);
+        use crate::cloud_sync::sample_catalogue;
+        use where_to_study_lib::error::ServiceError;
+        use where_to_study_lib::models::AssignmentDeadlineItem;
+
         let item = AssignmentDeadlineItem {
             course_id: None,
             id: "synthetic".into(),
@@ -1306,18 +1463,19 @@ mod tests {
             status: Some("未提交".into()),
         };
         let first = app.start_assignment_request();
-        assert!(app.finish_assignment_request(first, Ok(vec![item.clone()])));
+        assert!(app.finish_assignment_request(first, Ok(sample_catalogue(vec![item]))));
         let retry = app.start_assignment_request();
-        assert!(app.finish_assignment_request(retry, Err("offline".into())));
-        assert_eq!(app.query_assignments.as_ref().unwrap(), &[item]);
+        assert!(app.finish_assignment_request(retry, Err(ServiceError::new("offline"))));
+        assert!(app.cloud.catalogue.is_some());
+        assert!(app.cloud.error.is_some());
         let exam = app.start_exam_request();
         assert!(app.finish_exam_request(exam, Ok(ExamSchedule::default())));
         let pending = app.start_assignment_request();
         let pending_exam = app.start_exam_request();
         app.invalidate_data_requests();
-        assert!(!app.finish_assignment_request(pending, Ok(vec![])));
+        assert!(!app.finish_assignment_request(pending, Ok(sample_catalogue(vec![]))));
         assert!(!app.finish_exam_request(pending_exam, Ok(ExamSchedule::default())));
-        assert!(app.query_assignments.is_none());
+        assert!(app.cloud.catalogue.is_none());
         assert!(app.query_exams.is_none());
         assert!(!app.loading);
     }
@@ -1325,16 +1483,18 @@ mod tests {
     #[test]
     fn successful_empty_assignments_replace_previous_results() {
         let mut app = App::new(false);
-        app.query_assignments = Some(vec![AssignmentDeadlineItem {
+        use crate::cloud_sync::sample_catalogue;
+        use where_to_study_lib::models::AssignmentDeadlineItem;
+        app.cloud.catalogue = Some(sample_catalogue(vec![AssignmentDeadlineItem {
             course_id: None,
             id: "old".into(),
             title: "old".into(),
             course_name: None,
             deadline: "2026-09-20 18:00:00".into(),
             status: None,
-        }]);
+        }]));
         let request = app.start_assignment_request();
-        assert!(app.finish_assignment_request(request, Ok(vec![])));
-        assert_eq!(app.query_assignments, Some(vec![]));
+        assert!(app.finish_assignment_request(request, Ok(sample_catalogue(vec![]))));
+        assert!(app.cloud.catalogue.as_ref().unwrap().assignments.is_empty());
     }
 }
