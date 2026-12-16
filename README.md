@@ -41,7 +41,7 @@ Intel 和 AMD 64 位设备选 `x86_64`，ARM 64 位设备选 `aarch64`。GitHub 
 
 ## 终端与 MCP
 
-[交互式 TUI](./wts-tui/README.md) 适合在终端中浏览课表和月历。[CLI](./wts-cli/README.md) 支持 JSON 输出，便于脚本调用。CLI、TUI 和图形客户端分别保存凭据。QMplus 仅支持主动提供的离线快照，不在终端中登录。
+[交互式 TUI](./wts-tui/README.md) 适合在终端中浏览课表和月历。[CLI](./wts-cli/README.md) 支持 JSON 输出，便于脚本调用。CLI、TUI 和图形客户端分别保存凭据。如需读取从桌面端导出的 QMplus 离线快照，请使用 CLI 的 `qmplus` 命令。
 
 单独的 [MCP 项目](https://github.com/Nemoyuzx/WTS-bupt-unOfficial-mcp) 面向支持 MCP 的客户端。可用工具与配置以该项目所用版本的说明为准。
 

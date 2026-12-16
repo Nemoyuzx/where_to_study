@@ -13,7 +13,7 @@ tar -xzf where-to-study-tui-linux-x86_64.tar.gz
 install -m 0755 where-to-study-tui ~/.local/bin/
 ```
 
-将 `~/.local/bin` 加入 `PATH`。已发布的 v0.4.0 查询当天空教室需要登录。下文的免登录空教室、服务时间、指定日期空教室、教学云同步、天气黄历、QMplus 离线面板和自定义日程对应当前源码版本。
+将 `~/.local/bin` 加入 `PATH`。已发布的 v0.4.0 查询当天空教室需要登录。下文的免登录空教室、服务时间、指定日期空教室、教学云同步、天气黄历和自定义日程对应当前源码版本。
 
 **源码版**：安装 Rust 1.89+ 及系统 C 构建工具，在仓库根目录执行 `cargo install --path wts-tui --locked`。默认安装到 `~/.cargo/bin`。如已装过预编译包，用 `command -v where-to-study-tui` 确认当前执行的是哪一份。
 
@@ -32,7 +32,6 @@ install -m 0755 where-to-study-tui ~/.local/bin/
 | 重要事件 | `/` 搜索，`x` 清空，`t` 切类型，`c` 切分类，`p` 切来源，`e` 显示已结束，`v` 仅看收藏，`f` 切换收藏 |
 | 服务时间 / 指定日期空教室 | `c` 切校区，`[` / `]` 选日期，`/` 搜索，`x` 清空。服务时间用 `t` 改北京时间、`o` 仅看参考开放。教室用 `t` / `T` 切节次、`p` 切换排除当天已过节次 |
 | 天气与黄历 | `w` 打开，`←→` 切换校园天气，`r` 刷新，`Esc` 返回 |
-| QMplus 离线快照 | `b` 打开，`o` 切换是否显示其它学期，`↑↓` 或 `PgUp/PgDn` 浏览，`Esc` 返回 |
 | 设置 | `Enter` 或 `e` 编辑，`Tab` 切换输入框，`Esc` 结束编辑。退出输入后 `l` 保存凭据，`o` 清除凭据，`t` 打开主题编辑器 |
 
 空教室页的数字键用于节次。其它主页面也可以按 `1`–`6` 跳页。今天的空教室免登录，保存教务凭据后优先查学校接口，失败回退至 Where To Study 公共服务。指定日期的查询会标出真实数据与推测。只有当前日期和目标日期在同一学期教学周内，才可查未来最多 7 天的推测。
@@ -46,16 +45,6 @@ install -m 0755 where-to-study-tui ~/.local/bin/
 ### 自定义日程
 
 启动前将 `WTS_CUSTOM_SCHEDULE_URL` 设为公开可访问、不含凭据的 HTTPS JSON 日程源。进入日历后按 `u` 获取所选月份的条目。月历用「自」标记，窄窗口显示 `*`，下方可浏览明细。数据格式见[自定义日程接口](../docs/custom-schedule-api.md)。
-
-### QMplus 离线快照
-
-在 Tauri 客户端的「课程」页同步后，选择「导出 QMplus 快照」。下载 JSON 文件，或用「查看 JSON」全选复制并以 UTF-8 保存。文件含课程和作业明文，请存放在仅自己可读的目录。每次需要新数据时重新导出，离线快照不显示提交状态。
-
-```bash
-WTS_QMPLUS_SNAPSHOT="$HOME/.config/where-to-study/qmplus.json" where-to-study-tui
-```
-
-将路径换成你有权查看的 QMplus JSON 业务快照（版本 1、不超过 512 KiB 的普通文件）。面板显示采集时间，默认列出本学期及学期未确认的 EBU/BBC 课程与已发布的作业、测验。TUI 只读取快照，不登录 QMplus 或生成快照。
 
 ### 课程管理与主题
 

@@ -101,7 +101,6 @@ pub struct App {
     pub grade_cursor: usize,
     pub query_exams: Option<ExamSchedule>,
     pub exam_error: Option<String>,
-    pub qm_panel: Option<crate::qm_panel::QmPanel>,
     pub daily_panel: Option<crate::daily_panel::DailyPanel>,
     pub cloud: CloudSync,
     pub home_agenda_scroll: usize,
@@ -185,7 +184,6 @@ impl App {
             grade_cursor: 0,
             query_exams: None,
             exam_error: None,
-            qm_panel: None,
             daily_panel: None,
             cloud: CloudSync::default(),
             home_agenda_scroll: 0,
@@ -807,11 +805,26 @@ impl App {
             where_to_study_lib::assignments::CloudCatalogue,
         >,
     ) -> bool {
+        if !self.take_assignment_request(id) {
+            return false;
+        }
+        self.cloud.apply(result, std::time::Instant::now());
+        true
+    }
+
+    pub fn revoke_assignment_request(&mut self, id: u64) -> bool {
+        if !self.take_assignment_request(id) {
+            return false;
+        }
+        self.cloud.revoke_credentials();
+        true
+    }
+
+    fn take_assignment_request(&mut self, id: u64) -> bool {
         if self.pending_assignments != Some(id) {
             return false;
         }
         self.pending_assignments = None;
-        self.cloud.apply(result, std::time::Instant::now());
         self.home_agenda_scroll = 0;
         self.calendar_agenda_scroll = 0;
         self.sync_loading();
@@ -1478,6 +1491,25 @@ mod tests {
         assert!(app.cloud.catalogue.is_none());
         assert!(app.query_exams.is_none());
         assert!(!app.loading);
+    }
+
+    #[test]
+    fn a_retired_request_cannot_revoke_a_new_credential_owner() {
+        use crate::cloud_sync::sample_catalogue;
+
+        let mut app = App::new(false);
+        let retired = app.start_assignment_request();
+        app.invalidate_data_requests();
+        let active = app.start_assignment_request();
+        assert!(!app.revoke_assignment_request(retired));
+        assert!(app.private_query_loading(QuerySection::Assignments));
+        assert!(app.finish_assignment_request(active, Ok(sample_catalogue(vec![]))));
+        assert!(app.cloud.catalogue.is_some());
+
+        let unreadable = app.start_assignment_request();
+        assert!(app.revoke_assignment_request(unreadable));
+        assert!(!app.private_query_loading(QuerySection::Assignments));
+        assert!(app.cloud.catalogue.is_none());
     }
 
     #[test]
