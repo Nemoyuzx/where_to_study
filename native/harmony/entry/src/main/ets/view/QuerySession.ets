@@ -1,7 +1,17 @@
-// RootView 持有的查询页轻量会话：只保留筛选、位置及一份有界的公开班车快照。
+// RootView 持有的查询页轻量会话：保留筛选、位置及有界的公开查询快照。
 // 不存账号、密码、令牌，也不复制/改写 ShuttleBusClient 的接口或响应。
 import { ImportantEventFilter, ImportantEventQueryLogic, QueryPageTab } from '../common/QueryLogic';
 import { ShuttleBusFetching, ShuttleBusSnapshot } from '../net/ShuttleBusClient';
+import { CampusServicesSession } from './CampusServicesSession';
+
+@ObservedV2
+export class CampusServiceFilters {
+  @Trace campus: string = '';
+  @Trace category: string = '全部';
+  @Trace search: string = '';
+  @Trace onlyOpen: boolean = false;
+  @Trace customDate: string = '';
+}
 
 class QueryShuttleFlight {
   readonly deadlineMillis: number = Date.now() + 55 * 1000;
@@ -40,6 +50,8 @@ class QueryShuttleFlight {
 @ObservedV2
 export class QuerySession {
   static readonly shuttleCacheLifetimeMs: number = 5 * 60 * 1000;
+  readonly campusServices: CampusServicesSession = new CampusServicesSession();
+  readonly serviceFilters: CampusServiceFilters = new CampusServiceFilters();
 
   @Trace selectedTabRawValue: string = QueryPageTab.shuttle;
   @Trace eventFilterRawValue: string = ImportantEventFilter.all;
@@ -88,6 +100,7 @@ export class QuerySession {
   }
 
   dispose(): void {
+    this.campusServices.dispose();
     this.viewOwners = 0;
     this.shuttleRequestGeneration++;
     this.shuttleFlight?.cancel();

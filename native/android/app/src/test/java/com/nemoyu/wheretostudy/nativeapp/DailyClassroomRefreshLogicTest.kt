@@ -8,6 +8,25 @@ import org.junit.Test
 
 class DailyClassroomRefreshLogicTest {
     @Test
+    fun foregroundRolloverClaimsTodayOnlyOnceWithEveryAutomaticRefreshConditionMet() {
+        val gate = PlannerClassroomRefreshGate("2026-12-14")
+        fun claim(day: String = "2026-12-15", showsToday: Boolean = true, allowed: Boolean = true,
+            sample: Boolean = false, credentials: Boolean = true, cacheDay: String? = "2026-12-14"): Boolean =
+            gate.claim(day, showsToday, allowed, sample, credentials, cacheDay)
+
+        assertEquals(false, claim(day = "2026-12-14"))
+        assertEquals(false, claim(showsToday = false))
+        assertEquals(false, claim(allowed = false))
+        assertEquals(false, claim(sample = true))
+        assertEquals(false, claim(credentials = false))
+        assertEquals(false, claim(cacheDay = "2026-12-15"))
+        assertEquals(true, claim())
+        assertEquals(false, claim())
+        assertEquals(false, claim(day = "2026-12-13"))
+        assertEquals(true, claim(day = "2026-12-16", cacheDay = null))
+    }
+
+    @Test
     fun schedulesTodayAtSevenBeforeSevenInShanghai() {
         val now = shanghaiTime(2026, Calendar.AUGUST, 3, 6, 45)
 

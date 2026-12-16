@@ -1266,9 +1266,9 @@ final class PrimaryNavigationSmokeTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(header.frame.minX, horizontal.frame.minX)
         XCTAssertLessThanOrEqual(header.frame.maxX, horizontal.frame.maxX + 1)
 
-        let assignmentLink = app.descendants(matching: .any)[
-            "calendar.timeline.all-day.\(dateKey).\(dateKey)-assignment-sample-assignment"
-        ].firstMatch
+        let assignmentLink = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "calendar.timeline.all-day.\(dateKey).", "示例课程作业"
+        )).firstMatch
         XCTAssertTrue(assignmentLink.waitForExistence(timeout: 5))
         XCTAssertTrue(assignmentLink.isHittable)
         XCTAssertTrue(assignmentLink.label.contains("23:59"))

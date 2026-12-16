@@ -24,12 +24,14 @@ final class CalendarDeadlineMomentTests: XCTestCase {
     func testExplicitTimestampsUseShanghaiDateAndUnknownTimesAreNotInvented() throws {
         let date = try XCTUnwrap(StrictContractDateParser.date(from: "2026-10-06"))
         let events = [cloud("z", "2026-10-05T16:15:00Z"), cloud("offset", "2026-10-05T17:15:00+01:00"),
+                      cloud("compact-offset", "2026-10-05T17:15:00+0100"), cloud("lowercase-utc", "2026-10-05t16:15:00z"),
                       cloud("tomorrow", "2026-10-06T16:00:00Z"), cloud("missing", "2026-10-06"),
                       cloud("bad-day", "2026-02-30 12:00"), cloud("bad-hour", "2026-10-06 24:00"),
-                      cloud("bad-second", "2026-10-06 12:00:60"), cloud("garbage", "2026-10-06 12:00oops")]
+                      cloud("bad-second", "2026-10-06 12:00:60"), cloud("garbage", "2026-10-06 12:00oops"),
+                      cloud("bad-offset", "2026-10-06T00:15:00+32:00")]
         let moments = CalendarDeadlineMomentLogic.moments(on: date, events: events)
         XCTAssertEqual(moments.map(\.minute), [15])
-        XCTAssertEqual(moments[0].events.map(\.id), ["z", "offset"])
+        XCTAssertEqual(moments[0].events.map(\.id), ["z", "offset", "compact-offset", "lowercase-utc"])
     }
 
     func testQMplusTypedPointsAreDeduplicatedAndMinuteAxisIncludesDayEdges() throws {
@@ -64,7 +66,7 @@ final class CalendarDeadlineMomentTests: XCTestCase {
         XCTAssertEqual(CalendarDeadlineMomentLogic.markerWidth(dayWidth: 4), 1)
     }
 
-    func testOwnerWideCacheProjectsCrossDayDeadlinesWithoutChangingOriginalAllDayBucket() throws {
+    func testOwnerWideCachePlacesBothAllDayAndTimelineDeadlinesOnTheShanghaiDay() throws {
         let rawDay = try XCTUnwrap(StrictContractDateParser.date(from: "2026-10-05"))
         let actualDay = try XCTUnwrap(StrictContractDateParser.date(from: "2026-10-06"))
         let event = cloud("utc", "2026-10-05T16:15:00Z")
@@ -72,8 +74,9 @@ final class CalendarDeadlineMomentTests: XCTestCase {
                     CalendarTimelineDay(date: actualDay, courses: [], holidays: [], allDayEvents: [])]
         let projected = CourseDeadlineCalendarProjection.applying(to: days, snapshot: nil, enabled: false,
             assignments: [try XCTUnwrap(event.assignmentItem)])
-        XCTAssertEqual(projected[0].allDayEvents, [event])
-        XCTAssertTrue(projected[1].allDayEvents.isEmpty)
+        XCTAssertTrue(projected[0].allDayEvents.isEmpty)
+        XCTAssertEqual(projected[1].allDayEvents.map(\.time), ["00:15"])
+        XCTAssertEqual(projected[1].allDayEvents.map(\.assignmentItem), [event.assignmentItem])
         XCTAssertTrue(projected[0].deadlineMoments.isEmpty)
         XCTAssertEqual(projected[1].deadlineMoments.map(\.minute), [15])
         XCTAssertEqual(projected[1].deadlineMoments.first?.events.first?.assignmentItem?.courseID, "course")

@@ -53,6 +53,12 @@ struct QMplusSnapshot: Codable, Equatable, Sendable {
         case source, courses, activities, warnings
         case schemaVersion = "schema_version", fetchedAt = "fetched_at"
     }
+
+    func hidingSubmissionStatuses() -> Self {
+        var copy = self
+        for index in copy.activities.indices { copy.activities[index].status = nil }
+        return copy
+    }
 }
 
 /// A presentation-only selection: the complete source snapshot stays intact.

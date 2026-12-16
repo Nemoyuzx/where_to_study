@@ -177,7 +177,7 @@ struct TeachingCloudCachedAssignmentRow: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(model.isSampleMode ? model.localized(item.title) : item.title).font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
-            Text([item.deadline, item.status.map { model.localized($0) }].compactMap { $0 }.joined(separator: " · "))
+            Text([item.displayDeadline, item.status.map { model.localized($0) }].compactMap { $0 }.joined(separator: " · "))
                 .font(.caption).foregroundStyle(theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -178,6 +178,23 @@ struct AssignmentDeadlineItem: Codable, Identifiable, Equatable, Sendable {
     let status: String?
     let courseID: String?
 
+    var deadlineDate: Date? { CalendarDeadlineMomentLogic.explicitDate(deadline) }
+    var deadlineDay: String { deadlineDate.map { StrictContractDateParser.string(from: $0) } ?? String(deadline.prefix(10)) }
+    var deadlineTime: String? {
+        guard let deadlineDate else { return nil }
+        let time = Calendar.shanghai.dateComponents([.hour, .minute], from: deadlineDate)
+        return String(format: "%02d:%02d", time.hour ?? 0, time.minute ?? 0)
+    }
+    var displayDeadline: String {
+        guard let deadlineTime else { return deadline }
+        return "\(deadlineDay) \(deadlineTime)"
+    }
+
+    func hidingSubmissionStatus() -> Self {
+        guard status != nil else { return self }
+        return .init(id: id, title: title, courseName: courseName, deadline: deadline, status: nil, courseID: courseID)
+    }
+
     init(id: String, title: String, courseName: String?, deadline: String, status: String?, courseID: String? = nil) {
         self.id = id
         self.title = title
@@ -1077,7 +1094,16 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
     func fetchAssignmentResult(force: Bool) async throws -> AssignmentDeadlineResult {
         let credentials = try normalizedCurrentCredentials()
         let scope = activeScope, requestRevision = revision
-        let (_, fromCache) = try await accountWideItemsWithOrigin(force: force)
+        let fromCache: Bool
+        do {
+            fromCache = try await accountWideItemsWithOrigin(force: force).fromCache
+        } catch {
+            if !(error is CancellationError), !Task.isCancelled, requestRevision == revision,
+               let scope, activeScope == scope, isAssignmentScopeCurrent(scope) {
+                assignmentRetainingPrevious = cache != nil
+            }
+            throw error
+        }
         guard requestRevision == revision, try normalizedCurrentCredentials() == credentials, activeScope == scope,
               var result = try await cachedAssignmentResult() else { throw CancellationError() }
         guard result.scope == scope, requestRevision == revision else { throw CancellationError() }
@@ -1332,7 +1358,7 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
             uniqueKeysWithValues: requestedDates.map { ($0, [AssignmentDeadlineItem]()) }
         )
         for item in allItems {
-            let date = String(item.deadline.prefix(10))
+            let date = item.deadlineDay
             if requestedDateSet.contains(date) {
                 itemsByDate[date, default: []].append(item)
             }
@@ -2028,23 +2054,36 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
         }
     }
 
-    private static func merge(_ items: [AssignmentDeadlineItem]) -> [AssignmentDeadlineItem] {
-        var resultByKey = [String: AssignmentDeadlineItem]()
-        for item in items.prefix(maximumAssignments) {
-            let key = "\(item.id)\u{1F}\(item.deadline)"
-            if let existing = resultByKey[key] {
-                if existing.courseName == nil, item.courseName != nil {
-                    resultByKey[key] = AssignmentDeadlineItem(id: item.id, title: item.title, courseName: item.courseName,
-                                                             deadline: item.deadline, status: item.status,
-                                                             courseID: item.courseID ?? existing.courseID)
+    static func merge(_ items: [AssignmentDeadlineItem]) -> [AssignmentDeadlineItem] {
+        let groups = Dictionary(grouping: items.prefix(maximumAssignments), by: { [$0.id, $0.deadline] })
+        return groups.values.flatMap { group -> [AssignmentDeadlineItem] in
+            var byCourse = [String: AssignmentDeadlineItem]()
+            var missingCourse: AssignmentDeadlineItem?
+            for item in group {
+                if let courseID = item.courseID {
+                    let existing = byCourse[courseID]
+                    if existing == nil || (existing?.courseName == nil && item.courseName != nil) { byCourse[courseID] = item }
+                } else if missingCourse == nil || (missingCourse?.courseName == nil && item.courseName != nil) {
+                    missingCourse = item
                 }
-            } else {
-                resultByKey[key] = item
             }
-        }
-        return resultByKey.values.sorted {
-            ($0.deadline, $0.courseName ?? "", $0.title, $0.id)
-                < ($1.deadline, $1.courseName ?? "", $1.title, $1.id)
+            guard let missingCourse else { return Array(byCourse.values) }
+            if byCourse.isEmpty { return [missingCourse] }
+            // The dashboard can omit siteId. Only fill missing metadata when
+            // its record points to exactly one course result.
+            let name = TeachingCloudCourseGrouping.normalizedName(missingCourse.courseName)
+            let matches = name.map { name in
+                byCourse.values.filter { TeachingCloudCourseGrouping.normalizedName($0.courseName) == name }
+            } ?? []
+            let candidate = byCourse.count == 1 ? byCourse.values.first : (matches.count == 1 ? matches.first : nil)
+            if let candidate, let id = candidate.courseID, candidate.courseName == nil {
+                byCourse[id] = .init(id: candidate.id, title: candidate.title, courseName: missingCourse.courseName,
+                                     deadline: candidate.deadline, status: candidate.status, courseID: id)
+            }
+            return Array(byCourse.values)
+        }.sorted {
+            ($0.deadline, $0.courseName ?? "", $0.title, $0.id, $0.courseID ?? "")
+                < ($1.deadline, $1.courseName ?? "", $1.title, $1.id, $1.courseID ?? "")
         }
     }
 }
@@ -2054,7 +2093,7 @@ private extension String {
 }
 
 enum AssignmentDeadlineParser {
-    static func isValidCachedDeadline(_ value: String) -> Bool { parseAssignmentDate(value) != nil }
+    static func isValidCachedDeadline(_ value: String) -> Bool { CalendarDeadlineMomentLogic.explicitDate(value) != nil }
     static func parse(data: Data, requestedDate: String) throws -> [AssignmentDeadlineItem] {
         guard StrictContractDateParser.date(from: requestedDate) != nil else {
             throw CalendarDeadlineError.service("作业日期格式不正确。")
@@ -2066,7 +2105,7 @@ enum AssignmentDeadlineParser {
             throw CalendarDeadlineError.service("作业数据格式不正确。")
         }
         return parseAll(root: root, courseNameOverride: nil)
-            .filter { $0.deadline.hasPrefix(requestedDate) }
+            .filter { $0.deadlineDay == requestedDate }
             .sorted { ($0.deadline, $0.title) < ($1.deadline, $1.title) }
     }
 
@@ -2079,7 +2118,7 @@ enum AssignmentDeadlineParser {
             if let type = number(record["type"]), type != 3, type != 5 { return nil }
             guard
                 let deadline = string(record, keys: ["assignmentEndTime", "endTime"]),
-                parseAssignmentDate(deadline) != nil,
+                isValidCachedDeadline(deadline),
                 let id = string(record, keys: ["id", "assignmentId", "activityId"]),
                 let title = string(
                     record,
@@ -2138,29 +2177,6 @@ enum AssignmentDeadlineParser {
         default: (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
-
-    static func parseAssignmentDate(_ value: String) -> Date? {
-        if let date = PublicDeadlineClientDateBridge.parseISO8601(value) { return date }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = .shanghai
-        formatter.timeZone = Calendar.shanghai.timeZone
-        for format in ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm"] {
-            formatter.dateFormat = format
-            if let date = formatter.date(from: value) { return date }
-        }
-        return nil
-    }
-}
-
-private enum PublicDeadlineClientDateBridge {
-    static func parseISO8601(_ value: String) -> Date? {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: value) { return date }
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: value)
-    }
 }
 
 private final class FixedDeadlineRedirectDelegate: NSObject, URLSessionTaskDelegate {
@@ -2175,7 +2191,7 @@ private final class FixedDeadlineRedirectDelegate: NSObject, URLSessionTaskDeleg
     }
 }
 
-private final class BoundedPublicDeadlineReceiver: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+final class BoundedPublicDeadlineReceiver: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let maximumBytes: Int
     private let allowedScheme: String
     private let allowedHost: String
@@ -2719,23 +2735,25 @@ final class CalendarDeadlineStore: ObservableObject {
         await assignmentResetTask?.value
         guard revision == assignmentRevision, let result = try? await assignmentClient.cachedAssignmentResult(),
               revision == assignmentRevision, !Task.isCancelled, acceptsAssignmentResult(result) else { return }
-        installAssignmentResult(result, dates: [], fromCache: true)
+        installAssignmentResult(result, dates: [])
     }
 
     private func acceptsAssignmentResult(_ result: AssignmentDeadlineResult) -> Bool {
         result.scope.map { assignmentClient.isAssignmentScopeCurrent($0) } ?? true
     }
 
-    private func installAssignmentResult(_ result: AssignmentDeadlineResult, dates: [String], fromCache: Bool) {
-        let grouped = Dictionary(grouping: result.items, by: { String($0.deadline.prefix(10)) })
+    private func installAssignmentResult(_ result: AssignmentDeadlineResult, dates: [String]) {
+        let uncertain = result.partial || result.retainingPrevious
+        let items = uncertain ? result.items.map { $0.hidingSubmissionStatus() } : result.items
+        let grouped = Dictionary(grouping: items, by: \.deadlineDay)
         isPartialAssignmentQuery = result.partial
         isRetainingPreviousAssignments = result.retainingPrevious
         if result.coversAllCourses {
-            assignmentQueryItems = result.items
+            assignmentQueryItems = items
             assignmentQueryFetchedAt = result.fetchedAt
         }
         let keys = result.coversAllCourses ? Set(assignmentsByDate.keys).union(grouped.keys).union(dates) : Set(dates)
-        var next = assignmentsByDate
+        var next = uncertain ? assignmentsByDate.mapValues { $0.map { $0.hidingSubmissionStatus() } } : assignmentsByDate
         var errors = assignmentUnavailableByDate
         for date in keys {
             if result.partial, grouped[date] == nil, next[date] != nil { continue }
@@ -2748,6 +2766,14 @@ final class CalendarDeadlineStore: ObservableObject {
         assignmentQueryError = result.cachePersistenceFailed
             ? "本次课程数据已读取，但本地缓存未更新。重启后可能显示此前缓存。"
             : (result.partial ? "以下内容仅来自本机已同步缓存；未列出不代表已经提交或没有作业。" : "")
+    }
+
+    private func hideUnconfirmedSubmissionStatuses() {
+        isRetainingPreviousAssignments = assignmentQueryItems != nil || !assignmentsByDate.isEmpty
+        let query = assignmentQueryItems?.map { $0.hidingSubmissionStatus() }
+        let grouped = assignmentsByDate.mapValues { $0.map { $0.hidingSubmissionStatus() } }
+        if assignmentQueryItems != query { assignmentQueryItems = query }
+        if assignmentsByDate != grouped { assignmentsByDate = grouped }
     }
 
     func loadAssignments(dates: [String], sampleMode: Bool, force: Bool = false) async {
@@ -2788,9 +2814,10 @@ final class CalendarDeadlineStore: ObservableObject {
         do {
             let result = try await assignmentClient.fetchAssignmentResult(dates: requestedDates, force: force)
             guard assignmentRevision == requestRevision, acceptsAssignmentResult(result) else { return }
-            installAssignmentResult(result, dates: requestedDates, fromCache: false)
+            installAssignmentResult(result, dates: requestedDates)
         } catch {
             guard assignmentRevision == requestRevision else { return }
+            hideUnconfirmedSubmissionStatuses()
             var updatedAssignments = assignmentsByDate
             var updatedUnavailable = assignmentUnavailableByDate
             for date in requestedDates {
@@ -2827,11 +2854,11 @@ final class CalendarDeadlineStore: ObservableObject {
         do {
             let result = try await assignmentClient.fetchAssignmentResult(force: force)
             guard requestRevision == assignmentRevision, acceptsAssignmentResult(result) else { return }
-            installAssignmentResult(result, dates: [], fromCache: false)
+            installAssignmentResult(result, dates: [])
         } catch {
             guard requestRevision == assignmentRevision else { return }
             assignmentQueryError = "课程作业获取失败，请检查个人账户中的教学云密码或稍后重试。"
-            markRetainingPreviousAssignments()
+            hideUnconfirmedSubmissionStatuses()
         }
     }
 

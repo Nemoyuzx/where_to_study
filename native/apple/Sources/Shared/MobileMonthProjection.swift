@@ -184,9 +184,9 @@ actor MobileMonthProjectionWorker {
         }
         let assignmentEvents = assignments.map { item in
             CalendarAllDayEvent(
-                id: "\(dateKey)-assignment-\(item.id)", title: item.title,
-                time: deadlineTime(item.deadline), kind: .assignment,
-                destinationURL: CalendarDeadlineSources.assignments
+                id: "\(dateKey)-assignment-\(item.teachingCloudDisplayID.eventID)", title: item.title,
+                time: item.deadlineTime, kind: .assignment,
+                destinationURL: CalendarDeadlineSources.assignments, assignmentItem: item
             )
         }
         let schoolEvents = schoolNotices.map { item in
@@ -226,7 +226,7 @@ actor MobileMonthProjectionWorker {
         }
         let assignmentEvents = assignments.map { item in
             MobileMonthEventProjection(
-                id: "\(dateKey)-assignment-\(item.id)", title: item.title,
+                id: "\(dateKey)-assignment-\(item.teachingCloudDisplayID.eventID)", title: item.title,
                 categoryKey: "课程作业 DDL", kind: .assignment, deadlineItem: nil
             )
         }

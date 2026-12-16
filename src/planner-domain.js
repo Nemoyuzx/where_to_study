@@ -517,12 +517,19 @@ export function courseTimeLabel(course, slotMeta, pending = '时间待定') {
 }
 
 export function academicTimelineHours(courses, dates, slotMeta, termStartDate) {
-  const bounds = dates.flatMap(date => getWeekState(courses, termStartDate, date).dayCourses)
-    .map(course => courseTimeBounds(course, slotMeta)).filter(item => item.timed)
-  return {
-    start: Math.min(CALENDAR_START_HOUR, ...bounds.map(item => Math.floor(item.startMinutes / 60))),
-    end: Math.max(CALENDAR_END_HOUR, ...bounds.map(item => Math.ceil(item.endMinutes / 60))),
+  let start = CALENDAR_START_HOUR
+  let end = CALENDAR_END_HOUR
+  if (!dates.length) return { start, end }
+  const lookup = createScheduleLookup(courses, termStartDate)
+  for (const date of dates) {
+    for (const course of lookup.coursesFor(date)) {
+      const bounds = courseTimeBounds(course, slotMeta)
+      if (!bounds.timed) continue
+      start = Math.min(start, Math.floor(bounds.startMinutes / 60))
+      end = Math.max(end, Math.ceil(bounds.endMinutes / 60))
+    }
   }
+  return { start, end }
 }
 
 function normalizeMinSeats(value) {
@@ -903,6 +910,17 @@ export function favoriteDeadlinesForDate(items, dateString) {
   return normalizeFavoriteDeadlines(items).filter((item) => item.primary_deadline.startsWith(dateString))
 }
 
+export function indexFavoriteDeadlinesByDate(items) {
+  const byDate = new Map()
+  for (const item of normalizeFavoriteDeadlines(items)) {
+    const date = item.primary_deadline.slice(0, 10)
+    const day = byDate.get(date)
+    if (day) day.push(item)
+    else byDate.set(date, [item])
+  }
+  return byDate
+}
+
 export function requestBody(settings, extras = {}) {
   return {
     account: settings.account.trim() || null,
@@ -957,38 +975,65 @@ function dateOrdinal(dateString) {
   return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000)
 }
 
-export function getWeekState(courses, termStartDate, targetDate) {
-  if (!targetDate) {
-    return { weekNumber: 0, weekday: 0, busySlots: [], dayCourses: [] }
-  }
-  const target = dateFromString(targetDate)
-  const days = termStartDate ? dateOrdinal(targetDate) - dateOrdinal(termStartDate) : -7
-  const calculatedWeek = Math.max(0, Math.floor(days / 7) + 1)
-  const maximumTeachingWeek = courses.reduce((maximum, course) => {
-    if (course.event_kind === 'exam') return maximum
-    const weeks = Array.isArray(course.week_numbers) ? course.week_numbers : []
-    return Math.max(
-      maximum,
-      ...weeks.filter((week) => Number.isInteger(week) && week > 0),
-    )
-  }, 0)
-  const weekNumber = calculatedWeek >= 1 && calculatedWeek <= maximumTeachingWeek
-    ? calculatedWeek
-    : 0
-  const weekday = target.getDay() === 0 ? 7 : target.getDay()
-  const dayCourses = courses
-    .filter((course) => course.event_kind === 'exam' ? course.event_date === targetDate
-      : course.weekday === weekday && weekNumber > 0
-      && Array.isArray(course.week_numbers) && course.week_numbers.includes(weekNumber))
-    .sort((a, b) => (courseTimeBounds(a, FALLBACK_SLOTS).startMinutes ?? -1)
-      - (courseTimeBounds(b, FALLBACK_SLOTS).startMinutes ?? -1) || a.name.localeCompare(b.name, 'zh-Hans-CN'))
-  const busySlots = [...new Set(dayCourses.flatMap((course) => {
+const courseNameOrder = new Intl.Collator('zh-Hans-CN')
+
+export function createScheduleLookup(courses, termStartDate) {
+  const teachingByWeekday = new Map()
+  const examsByDate = new Map()
+  let maximumTeachingWeek = 0
+  for (const [order, course] of courses.entries()) {
+    const exam = course.event_kind === 'exam'
+    const index = exam ? examsByDate : teachingByWeekday
+    const key = exam ? course.event_date : course.weekday
     const bounds = courseTimeBounds(course, FALLBACK_SLOTS)
-    if (!bounds.timed) return []
-    return FALLBACK_SLOTS.filter(slot => bounds.startMinutes < parseTimeMinutes(slot.end)
-      && parseTimeMinutes(slot.start) < bounds.endMinutes).map(slot => slot.index)
-  }))].sort((a, b) => a - b)
-  return { weekNumber, weekday, busySlots, dayCourses }
+    const weeks = !exam && Array.isArray(course.week_numbers) ? new Set(course.week_numbers) : null
+    if (weeks) {
+      for (const week of weeks) {
+        if (Number.isInteger(week) && week > maximumTeachingWeek) maximumTeachingWeek = week
+      }
+    }
+    const group = index.get(key)
+    const entry = { course, order, bounds, weeks }
+    if (group) group.push(entry)
+    else index.set(key, [entry])
+  }
+  const termStartOrdinal = termStartDate ? dateOrdinal(termStartDate) : null
+  const slotIntervals = FALLBACK_SLOTS.map(({ index, start, end }) => ({
+    index, start: parseTimeMinutes(start), end: parseTimeMinutes(end),
+  }))
+
+  function dayInfo(date) {
+    if (!date) return { weekNumber: 0, weekday: 0, entries: [] }
+    const days = termStartOrdinal === null ? -7 : dateOrdinal(date) - termStartOrdinal
+    const calculatedWeek = Math.max(0, Math.floor(days / 7) + 1)
+    const weekNumber = calculatedWeek >= 1 && calculatedWeek <= maximumTeachingWeek ? calculatedWeek : 0
+    const calendarWeekday = dateFromString(date).getDay()
+    const weekday = calendarWeekday === 0 ? 7 : calendarWeekday
+    const exams = examsByDate.get(date) || []
+    const scheduled = weekNumber > 0
+      ? (teachingByWeekday.get(weekday) || []).filter(({ weeks }) => weeks?.has(weekNumber))
+      : []
+    return { weekNumber, weekday, entries: [...scheduled, ...exams] }
+  }
+
+  return {
+    coursesFor: (date) => dayInfo(date).entries.map(({ course }) => course),
+    courseCountFor: (date) => dayInfo(date).entries.length,
+    stateFor(date) {
+      const { weekNumber, weekday, entries } = dayInfo(date)
+      entries.sort((a, b) => (a.bounds.startMinutes ?? -1) - (b.bounds.startMinutes ?? -1)
+        || courseNameOrder.compare(a.course.name, b.course.name) || a.order - b.order)
+      const busySlots = slotIntervals.filter((slot) => entries.some(({ bounds }) => (
+        bounds.timed && bounds.startMinutes < slot.end && slot.start < bounds.endMinutes
+      ))).map(({ index }) => index).sort((a, b) => a - b)
+      return { weekNumber, weekday, busySlots, dayCourses: entries.map(({ course }) => course) }
+    },
+  }
+}
+
+export function getWeekState(courses, termStartDate, targetDate) {
+  if (!targetDate) return { weekNumber: 0, weekday: 0, busySlots: [], dayCourses: [] }
+  return createScheduleLookup(courses, termStartDate).stateFor(targetDate)
 }
 
 export function formatTeachingWeek(weekNumber) {

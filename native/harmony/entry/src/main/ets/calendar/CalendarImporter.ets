@@ -141,16 +141,9 @@ export class HarmonyCalendarImporter implements CalendarImporting {
 
     for (const draft of syncPlan.inserts) {
       const event: calendarManager.Event = {
-        type: calendarManager.EventType.NORMAL,
-        title: draft.title,
-        location: { location: draft.location },
-        description: draft.notes,
-        startTime: draft.startEpochMs,
-        endTime: draft.endEpochMs,
-        isAllDay: false,
-        timeZone: CalendarImportLogic.shanghaiTimeZoneId,
-        reminderTime: [CalendarImportLogic.reminderOffsetMinutes]
+        type: calendarManager.EventType.NORMAL, title: '', startTime: 0, endTime: 0
       };
+      HarmonyCalendarImporter.apply(draft, event);
       try {
         await calendar.addEvent(event);
       } catch (e) {

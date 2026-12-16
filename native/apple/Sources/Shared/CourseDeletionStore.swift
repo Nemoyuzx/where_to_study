@@ -85,7 +85,8 @@ enum CourseDeletionLogic {
             )
         }
         return ScheduleSnapshot(termID: snapshot.termID, termStartDate: snapshot.termStartDate,
-                                fetchedAt: snapshot.fetchedAt, courses: courses, examSchedule: snapshot.examSchedule)
+                                fetchedAt: snapshot.fetchedAt, courses: courses, examSchedule: snapshot.examSchedule,
+                                accountKey: snapshot.accountKey)
     }
 }
 

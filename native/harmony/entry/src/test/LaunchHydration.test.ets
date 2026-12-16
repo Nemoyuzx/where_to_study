@@ -3,10 +3,14 @@
 import { describe, it, expect } from '@ohos/hypium';
 import { AppModel } from '../main/ets/model/AppModel';
 import { ScheduleSnapshot } from '../main/ets/common/Models';
+import { CourseRemovalLogic } from '../main/ets/common/CourseRemoval';
 import { ScheduleStoring } from '../main/ets/store/ScheduleStore';
 import { Credentials, CredentialStoring } from '../main/ets/store/CredentialStore';
 import { CourseDTOCache, CourseDTOCacheStore } from '../main/ets/store/CourseDTOCacheStore';
 import { RecordingFavoritePreferences, testModel } from './FavoriteDeadlineLimit.test';
+import { ScheduleFetching } from '../main/ets/net/SjdScheduleClient';
+
+const scheduleAccount: string = 'synthetic-account-a';
 
 class LaunchGate {
   private finish: () => void = () => {};
@@ -39,23 +43,27 @@ class LaunchSchedules implements ScheduleStoring {
   loads: number = 0;
   gate: LaunchGate | null = null;
   started: LaunchGate = new LaunchGate();
-  readonly cached: ScheduleSnapshot = new ScheduleSnapshot('2026-2027-1', '2026-08-31', '2026-10-05T00:00:00Z', []);
+  cached: ScheduleSnapshot = new ScheduleSnapshot('2026-2027-1', '2026-08-31', '2026-10-05T00:00:00Z', [],
+    null, CourseRemovalLogic.accountScope(scheduleAccount));
   async load(): Promise<ScheduleSnapshot | null> {
     this.loads++; this.started.release();
     if (this.gate !== null) { await this.gate.promise; }
     return this.cached;
   }
-  async save(schedule: ScheduleSnapshot): Promise<void> {}
+  async save(schedule: ScheduleSnapshot): Promise<void> {
+    this.cached = ScheduleSnapshot.fromJson(JSON.parse(JSON.stringify(schedule.toJson())) as Record<string, Object>);
+  }
   async clear(): Promise<void> {}
 }
 
 class LaunchCredentials implements CredentialStoring {
   loads: number = 0;
   fail: boolean = false;
+  value: Credentials | null = new Credentials(scheduleAccount, 'synthetic-academic-key');
   async load(): Promise<Credentials | null> {
     this.loads++;
     if (this.fail) { throw new Error('synthetic secure store failure'); }
-    return null;
+    return this.value;
   }
   async save(credentials: Credentials): Promise<void> {}
   async clear(): Promise<void> {}
@@ -107,6 +115,19 @@ class DraftCourseDTOStore extends CourseDTOCacheStore {
   async clear(): Promise<void> {}
 }
 
+class RecordingScheduleClient implements ScheduleFetching {
+  fetchedAccount: string = '';
+  fetchedPassword: string = '';
+  async fetch(credentials: Credentials, termID: string, termStartDate: string): Promise<ScheduleSnapshot> {
+    this.fetchedAccount = credentials.account;
+    this.fetchedPassword = credentials.password;
+    const payload: Record<string, Object> = JSON.parse('{"courses":[{"id":"fixture","name":"fixture for ' +
+      credentials.account + '"}]}') as Record<string, Object>;
+    return new ScheduleSnapshot(termID, termStartDate, '2026-12-14T00:00:00+08:00',
+      ScheduleSnapshot.fromJson(payload).courses);
+  }
+}
+
 function draftModel(preferences: LaunchPreferences, credentials: DraftCredentials): AppModel {
   return testModel(preferences, undefined, new LaunchSchedules(), credentials, new DraftCourseDTOStore());
 }
@@ -126,7 +147,7 @@ export default function launchHydrationTest() {
       expect(model.localHydrationReady).assertFalse(); expect(schedules.loads).assertEqual(0);
       termGate.release(); await schedules.started.promise;
       expect(model.termID).assertEqual('2026-2027-1'); expect(model.localHydrationReady).assertFalse();
-      expect(credentials.loads).assertEqual(1);
+      expect(credentials.loads).assertEqual(2);
       cacheGate.release(); await first; await second;
       expect(schedules.loads).assertEqual(1);
       expect(model.schedule === schedules.cached).assertTrue(); expect(model.localHydrationReady).assertTrue();
@@ -135,7 +156,7 @@ export default function launchHydrationTest() {
       const preferences: LaunchPreferences = new LaunchPreferences('launch-partial-prefs');
       preferences.failKey = 'campusID';
       const schedules: LaunchSchedules = new LaunchSchedules();
-      const model: AppModel = testModel(preferences, undefined, schedules);
+      const model: AppModel = testModel(preferences, undefined, schedules, new LaunchCredentials());
       await model.launch();
       expect(model.termID).assertEqual('2026-2027-1');
       expect(model.schedule === schedules.cached).assertTrue();
@@ -145,16 +166,46 @@ export default function launchHydrationTest() {
       const preferences: LaunchPreferences = new LaunchPreferences('launch-security-failures'); preferences.failQM = true;
       const schedules: LaunchSchedules = new LaunchSchedules();
       const credentials: LaunchCredentials = new LaunchCredentials();
+      credentials.value = null;
       const model: AppModel = testModel(preferences, undefined, schedules, credentials);
       await model.launch();
       expect(model.qmplusEnabled).assertFalse(); expect(model.hasSavedPassword).assertFalse();
-      expect(model.schedule === schedules.cached).assertTrue(); expect(model.statusMessage).assertEqual('数据暂时无法读取。');
+      expect(model.schedule).assertNull(); expect(model.statusMessage).assertEqual('数据暂时无法读取。');
       credentials.fail = true;
       const secureFailure: AppModel = testModel(preferences, undefined, schedules, credentials);
       await secureFailure.launch();
       expect(secureFailure.qmplusEnabled).assertFalse(); expect(secureFailure.hasSavedPassword).assertFalse();
-      expect(secureFailure.schedule === schedules.cached).assertTrue();
+      expect(secureFailure.schedule).assertNull();
       expect(secureFailure.statusMessage).assertEqual('synthetic secure store failure');
+    });
+    it('manual_refresh_uses_saved_identity_and_relaunch_rejects_unowned_or_foreign_course_cache', 0, async () => {
+      const prefs: LaunchPreferences = new LaunchPreferences('saved-schedule-owner');
+      const store: LaunchSchedules = new LaunchSchedules();
+      const creds: LaunchCredentials = new LaunchCredentials();
+      const client: RecordingScheduleClient = new RecordingScheduleClient();
+      const model: AppModel = testModel(prefs, undefined, store, creds, new DraftCourseDTOStore(), client);
+      await model.launch();
+      model.editAccount('synthetic-account-b');
+      model.editPassword('synthetic-draft-key');
+      await model.refreshSchedule();
+      for (let index = 0; index < 80 && model.isRefreshingSchedule; index++) { await Promise.resolve(); }
+      expect(model.isRefreshingSchedule).assertFalse();
+      expect(client.fetchedAccount).assertEqual(scheduleAccount);
+      expect(client.fetchedPassword).assertEqual('synthetic-academic-key');
+      expect(model.schedule?.courses[0]?.name).assertEqual('fixture for ' + scheduleAccount);
+      expect(store.cached.accountKey).assertEqual(CourseRemovalLogic.accountScope(scheduleAccount));
+      const restart: AppModel = testModel(prefs, undefined, store, creds);
+      await restart.launch();
+      expect(restart.schedule?.courses[0]?.name).assertEqual('fixture for ' + scheduleAccount);
+      creds.value = new Credentials('synthetic-account-b', 'synthetic-other-key');
+      const other: AppModel = testModel(prefs, undefined, store, creds);
+      await other.launch();
+      expect(other.schedule).assertNull();
+      store.cached = new ScheduleSnapshot(store.cached.termID, store.cached.termStartDate, store.cached.fetchedAt,
+        store.cached.courses);
+      const legacy: AppModel = testModel(prefs, undefined, store, creds);
+      await legacy.launch();
+      expect(legacy.schedule).assertNull();
     });
     it('a_late_cache_read_after_runtime_replacement_cannot_publish_or_mark_ready', 0, async () => {
       const preferences: LaunchPreferences = new LaunchPreferences('launch-late-cache');

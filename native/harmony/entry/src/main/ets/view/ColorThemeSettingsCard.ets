@@ -13,7 +13,6 @@ export struct ColorThemeSettingsCard {
   @Local selectedDateDraft: string = '#2563EB';
   @Local editingCustom: boolean = false;
   @Local saveFailed: boolean = false;
-  @Local cardWidth: number = 300;
 
   aboutToAppear(): void {
     this.restoreDrafts();
@@ -149,7 +148,7 @@ export struct ColorThemeSettingsCard {
       Text(this.text('立即应用，深浅色跟随系统。', 'Applies immediately. Light and dark follow the system.'))
         .fontSize(13)
         .fontColor(AppTheme.secondaryText())
-      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
+      Column({ space: 4 }) {
         ForEach(this.allPresets(), (seed: ColorThemeSeed) => {
           Button({ type: ButtonType.Normal }) {
             Row({ space: 8 }) {
@@ -172,9 +171,8 @@ export struct ColorThemeSettingsCard {
           }
           .id('color_theme_' + seed.id)
           .width('100%')
-          .height(ControlMetrics.height)
-          .padding({ left: 10, right: 10 })
-          .margin({ bottom: 4 })
+          .constraintSize({ minHeight: ControlMetrics.height })
+          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
           .borderRadius(8)
           .backgroundColor(this.model.colorTheme.selection.preset === seed.id ?
             AppTheme.selectionSurface() : AppTheme.background())
@@ -186,6 +184,7 @@ export struct ColorThemeSettingsCard {
         }, (seed: ColorThemeSeed) => seed.id + seed.primary + seed.accent + seed.selectedDate)
       }
       .width('100%')
+      .margin({ bottom: 4 })
 
       this.colorField('主色', 'Primary', this.primaryDraft, 'color_theme_primary',
         (value: string) => { this.primaryDraft = value; })
@@ -251,8 +250,8 @@ export struct ColorThemeSettingsCard {
       }
         .id('color_theme_apply')
         .backgroundColor(this.draftSelection() !== null ? AppTheme.primaryFill() : AppTheme.surfaceVariant())
-        .padding({ left: 12, right: 12 })
-        .height(ControlMetrics.height)
+        .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+        .constraintSize({ minHeight: ControlMetrics.height })
         .borderRadius(8)
         .width('100%')
         .enabled(this.draftSelection() !== null)
@@ -266,8 +265,8 @@ export struct ColorThemeSettingsCard {
       }
         .id('color_theme_restore')
         .backgroundColor(AppTheme.selection())
-        .padding({ left: 12, right: 12 })
-        .height(ControlMetrics.height)
+        .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+        .constraintSize({ minHeight: ControlMetrics.height })
         .borderRadius(8)
         .width('100%')
         .onClick(() => { this.choosePreset('default'); })
@@ -282,8 +281,5 @@ export struct ColorThemeSettingsCard {
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
     .alignItems(HorizontalAlign.Start)
-    .onAreaChange((oldArea: Area, newArea: Area) => {
-      this.cardWidth = Number(newArea.width) - 32;
-    })
   }
 }

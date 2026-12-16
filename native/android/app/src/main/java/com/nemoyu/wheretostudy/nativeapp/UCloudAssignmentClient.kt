@@ -37,6 +37,11 @@ internal class UCloudAssignmentClient internal constructor(
         val items: List<AssignmentDeadlineItem>,
         val fetchedAtMillis: Long = System.currentTimeMillis(),
     )
+    private data class AssignmentFetch(val items: List<AssignmentDeadlineItem>, val failedCourses: List<TeachingCloudCourse> = emptyList(),
+        val missingHome: Boolean = false) {
+        val complete: Boolean get() = failedCourses.isEmpty() && !missingHome
+    }
+    private data class PartialAssignments(val credentialKey: String, val fetchedAtElapsed: Long, val fetched: AssignmentFetch)
     private data class CachedCourses(val credentialKey: String, val fetchedAtElapsed: Long, val courses: List<TeachingCloudCourse>,
         val fetchedAtMillis: Long = System.currentTimeMillis())
     private data class CourseFlight(val credentialKey: String, val revision: Long, val result: CompletableFuture<List<TeachingCloudCourse>>)
@@ -72,11 +77,13 @@ internal class UCloudAssignmentClient internal constructor(
 
     private val stateLock = Any()
     private val hydrationLock = Any()
+    private val persistenceLock = Any()
     @Volatile private var hydratedScope: String? = null
     @Volatile private var hydratedCredentialKey: String? = null
     @Volatile var cachePersistenceWarning: String? = null
         private set
     private var cachedAssignments: CachedAssignments? = null
+    private var partialAssignments: PartialAssignments? = null
     private var cachedCourseRecords: CachedCourses? = null
     private var courseFlight: CourseFlight? = null
     private val inFlightFetches = mutableMapOf<String, InFlightFetch>()
@@ -94,7 +101,13 @@ internal class UCloudAssignmentClient internal constructor(
 
     fun cached(): List<AssignmentDeadlineItem>? = synchronized(stateLock) {
         val key = cachedCredentialKey()
-        cachedAssignments?.takeIf { it.credentialKey == key }?.items
+        partialAssignments?.takeIf { it.credentialKey == key }?.fetched?.items
+            ?: cachedAssignments?.takeIf { it.credentialKey == key }?.items
+    }
+
+    fun partialCourseNames(): List<String>? = synchronized(stateLock) {
+        partialAssignments?.takeIf { it.credentialKey == cachedCredentialKey() }?.fetched?.failedCourses
+            ?.map { it.name ?: it.id }?.distinct()
     }
 
     fun cachedCourses(): List<TeachingCloudCourse>? = synchronized(stateLock) {
@@ -151,7 +164,7 @@ internal class UCloudAssignmentClient internal constructor(
         }
     }
 
-    private fun persistBusinessCache(credentials: Credentials, requestRevision: Long) {
+    private fun persistBusinessCache(credentials: Credentials, requestRevision: Long) = synchronized(persistenceLock) {
         val store = dtoCache ?: return
         val scope = credentials.cacheScope ?: run {
             if (revision.get() == requestRevision) cachePersistenceWarning =
@@ -172,20 +185,24 @@ internal class UCloudAssignmentClient internal constructor(
         val credentialKey = credentialKey(normalizedCredentials)
         val now = elapsedRealtime()
         val cached = synchronized(stateLock) {
-            cachedAssignments?.takeIf {
-                !force && it.credentialKey == credentialKey && now - it.fetchedAtElapsed in 0 until CACHE_LIFETIME_MS
+            if (force) null else {
+                val partial = partialAssignments?.takeIf { it.credentialKey == credentialKey }
+                if (partial != null) partial.fetched.items.takeIf { now - partial.fetchedAtElapsed in 0 until PARTIAL_LIFETIME_MS }
+                else cachedAssignments?.takeIf {
+                    it.credentialKey == credentialKey && now - it.fetchedAtElapsed in 0 until CACHE_LIFETIME_MS
+                }?.items
             }
         }
-        val allItems = cached?.items ?: fetchAllSingleFlight(normalizedCredentials, force)
-        return allItems
+        return cached ?: fetchAllSingleFlight(normalizedCredentials, force)
     }
 
-    fun reset() {
+    fun reset(clearHistory: Boolean = false) {
         sessions.clear()
         val invalidated = synchronized(stateLock) {
             revision.incrementAndGet()
             cachedAssignments = null
-            assignmentsCleared?.invoke()
+            partialAssignments = null
+            if (clearHistory) assignmentsCleared?.invoke()
             cachedCourseRecords = null
             hydratedScope = null; hydratedCredentialKey = null; cachePersistenceWarning = null
             courseFlight?.result?.completeExceptionally(DailyInfoClientException("课程请求已失效。"))
@@ -223,27 +240,39 @@ internal class UCloudAssignmentClient internal constructor(
         flightSelectionObserver?.invoke(selection.second)
         if (selection.second) {
             try {
-                val items = fetchAllOverride?.invoke(credentials) ?: fetchAll(credentials, force, flight.revision, flight.startedAtElapsed)
-                val isCurrent = synchronized(stateLock) {
+                val fetched = fetchAllOverride?.invoke(credentials)?.let { AssignmentFetch(it) }
+                    ?: fetchAll(credentials, force, flight.revision, flight.startedAtElapsed)
+                val publishedItems = synchronized(stateLock) {
                     val current = revision.get() == flight.revision &&
                         inFlightFetches[credentialKey]?.result === flight.result &&
+                        (scopeProvider == null || scopeProvider.invoke() == credentials.cacheScope) &&
                         loadCredentials()?.let(::credentialKey) == credentialKey
-                    if (current) {
-                        cachedAssignments = CachedAssignments(
-                            credentialKey,
-                            elapsedRealtime(),
-                            items,
-                        )
-                        credentials.cacheScope?.let { assignmentPublication?.invoke(it, items, false) }
+                    val items = if (!current) null else if (fetched.complete) {
+                        partialAssignments = null
+                        cachedAssignments = CachedAssignments(credentialKey, elapsedRealtime(), fetched.items)
+                        credentials.cacheScope?.let { assignmentPublication?.invoke(it, fetched.items, false) }
+                        fetched.items
+                    } else {
+                        val failedIDs = fetched.failedCourses.mapTo(hashSetOf(), TeachingCloudCourse::id)
+                        val old = partialAssignments?.takeIf { it.credentialKey == credentialKey }?.fetched?.items
+                            ?: cachedAssignments?.takeIf { it.credentialKey == credentialKey }?.items.orEmpty()
+                        val freshIDs = fetched.items.mapTo(hashSetOf()) { it.courseID to it.id }
+                        val retained = old.filter {
+                            (it.courseID in failedIDs || (it.courseID == null && fetched.missingHome)) &&
+                                (it.courseID to it.id) !in freshIDs
+                        }.map { it.copy(status = null) }
+                        val partial = fetched.copy(items = merge(fetched.items + retained, matchUnscoped = failedIDs.isEmpty()))
+                        partialAssignments = PartialAssignments(credentialKey, elapsedRealtime(), partial)
+                        partial.items
                     }
                     if (inFlightFetches[credentialKey]?.result === flight.result) {
                         inFlightFetches.remove(credentialKey)
                     }
-                    current
+                    items
                 }
-                if (isCurrent) {
-                    persistBusinessCache(credentials, flight.revision)
-                    flight.result.complete(items)
+                if (publishedItems != null) {
+                    if (fetched.complete) persistBusinessCache(credentials, flight.revision)
+                    flight.result.complete(publishedItems)
                 } else {
                     flight.result.completeExceptionally(
                         DailyInfoClientException("作业请求已失效。"),
@@ -283,22 +312,27 @@ internal class UCloudAssignmentClient internal constructor(
         }
     }
 
-    private fun fetchAll(credentials: Credentials, force: Boolean, requestRevision: Long, startedAtElapsed: Long): List<AssignmentDeadlineItem> = sessions.perform(
+    private fun fetchAll(credentials: Credentials, force: Boolean, requestRevision: Long, startedAtElapsed: Long): AssignmentFetch = sessions.perform(
         credentialKey(credentials),
         login = { authenticateOverride?.invoke(credentials) ?: authenticate(credentials) },
         expiresSession = ::isSessionExpiry,
     ) { authenticated ->
-        fetchAuthenticatedOverride?.invoke(authenticated) ?: fetchAllOnce(authenticated, credentials, force, requestRevision, startedAtElapsed)
+        fetchAuthenticatedOverride?.invoke(authenticated)?.let { AssignmentFetch(it) }
+            ?: fetchAllOnce(authenticated, credentials, force, requestRevision, startedAtElapsed)
     }
 
     private fun fetchAllOnce(authenticated: AuthenticatedSession, credentials: Credentials, force: Boolean,
-        requestRevision: Long, startedAtElapsed: Long): List<AssignmentDeadlineItem> {
+        requestRevision: Long, startedAtElapsed: Long): AssignmentFetch {
         val courses = fetchCoursesSingleFlight(credentials, authenticated, force, requestRevision, startedAtElapsed)
         val allItems = mutableListOf<AssignmentDeadlineItem>()
+        val failedCourses = mutableListOf<TeachingCloudCourse>()
         var successfulCourseRequests = 0
         var firstCourseError: Exception? = null
         courses.forEach { course ->
-            if (allItems.size >= MAXIMUM_ASSIGNMENTS) return@forEach
+            if (allItems.size >= MAXIMUM_ASSIGNMENTS) {
+                failedCourses += course
+                return@forEach
+            }
             val body = JSONObject()
                 .put("siteId", course.id)
                 .put("userId", authenticated.userID)
@@ -317,10 +351,13 @@ internal class UCloudAssignmentClient internal constructor(
                     body,
                     authenticated,
                 )
+                val items = AssignmentDeadlineResponseParser.parseAll(root, course.name, course.id, requireRecords = true)
+                if (allItems.size + items.size > MAXIMUM_ASSIGNMENTS) failedCourses += course
+                allItems += items.take(MAXIMUM_ASSIGNMENTS - allItems.size)
                 successfulCourseRequests += 1
-                allItems += AssignmentDeadlineResponseParser.parseAll(root, course.name, course.id)
             } catch (error: Exception) {
                 if (isSessionExpiry(error)) throw error
+                failedCourses += course
                 if (firstCourseError == null) firstCourseError = error
             }
         }
@@ -329,18 +366,20 @@ internal class UCloudAssignmentClient internal constructor(
                 ?: DailyInfoClientException("教学云平台课程作业接口暂时不可用。")
         }
 
-        try {
+        val home = try {
             val root =
             apiGet(
                 "/ykt-site/site/student/undone",
                 mapOf("userId" to authenticated.userID),
                 authenticated,
             )
-            allItems += AssignmentDeadlineResponseParser.parseAll(root, null)
+            AssignmentDeadlineResponseParser.parseAll(root, null, requireRecords = true)
         } catch (error: Exception) {
             if (isSessionExpiry(error)) throw error
+            null
         }
-        return merge(allItems)
+        val merged = merge(allItems + home.orEmpty(), matchUnscoped = failedCourses.isEmpty())
+        return AssignmentFetch(merged.take(MAXIMUM_ASSIGNMENTS), failedCourses, home == null || merged.size > MAXIMUM_ASSIGNMENTS)
     }
 
     private fun fetchCoursesSingleFlight(credentials: Credentials, authenticated: AuthenticatedSession,
@@ -362,6 +401,7 @@ internal class UCloudAssignmentClient internal constructor(
                     authenticated)).take(MAXIMUM_COURSES)
                 synchronized(stateLock) {
                     check(flight.revision == revision.get() && courseFlight === flight &&
+                        (scopeProvider == null || scopeProvider.invoke() == credentials.cacheScope) &&
                         loadCredentials()?.let(::credentialKey) == key) { "课程请求已失效。" }
                     cachedCourseRecords = CachedCourses(key, elapsedRealtime(), courses)
                 }
@@ -630,16 +670,21 @@ internal class UCloudAssignmentClient internal constructor(
         }.distinctBy(TeachingCloudCourse::id)
     }
 
-    private fun merge(items: List<AssignmentDeadlineItem>): List<AssignmentDeadlineItem> {
-        val merged = linkedMapOf<String, AssignmentDeadlineItem>()
-        items.take(MAXIMUM_ASSIGNMENTS).forEach { item ->
-            val key = "${item.id}\u001F${item.deadline}"
-            val existing = merged[key]
-            if (existing == null || (existing.courseName == null && item.courseName != null)) {
-                merged[key] = item.copy(courseID = existing?.courseID ?: item.courseID)
-            } else if (existing.courseID == null && item.courseID != null) {
-                merged[key] = existing.copy(courseID = item.courseID)
-            }
+    private fun merge(items: List<AssignmentDeadlineItem>, matchUnscoped: Boolean): List<AssignmentDeadlineItem> {
+        val coursesByAssignment = if (matchUnscoped) {
+            items.filter { it.courseID != null }.groupBy { it.id to it.deadline }
+        } else emptyMap()
+        val merged = linkedMapOf<Triple<String?, String, String>, AssignmentDeadlineItem>()
+        items.forEach { row ->
+            val onlyCourseID = if (row.courseID == null)
+                coursesByAssignment[row.id to row.deadline]?.mapNotNull { it.courseID }?.distinct()?.singleOrNull()
+            else null
+            val item = if (onlyCourseID == null) row else row.copy(courseID = onlyCourseID)
+            val existing = merged[item.identity]
+            merged[item.identity] = if (existing == null) item else existing.copy(
+                courseName = existing.courseName ?: item.courseName,
+                status = existing.status ?: item.status,
+            )
         }
         return merged.values.sortedWith(
             compareBy(
@@ -668,6 +713,7 @@ internal class UCloudAssignmentClient internal constructor(
         private const val MAXIMUM_COOKIE_BYTES = 16 * 1024
         private const val MAXIMUM_COURSES = 100
         private const val MAXIMUM_ASSIGNMENTS = 5_000
+        private const val PARTIAL_LIFETIME_MS = 30_000L
         private const val CACHE_LIFETIME_MS = 10 * 60 * 1_000L
         private const val MAX_FETCH_ATTEMPTS = 3
         private val RETRY_BACKOFF_MS = longArrayOf(800L, 2_400L)

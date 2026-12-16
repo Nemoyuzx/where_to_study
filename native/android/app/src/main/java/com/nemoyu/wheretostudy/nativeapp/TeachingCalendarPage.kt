@@ -3628,6 +3628,15 @@ internal class TeachingCalendarPage(
     private fun assignmentDeadlineCard(date: String): LinearLayout =
         dailyDetailCard("课程作业 DDL").apply {
             val items = dailyInfoRepository.assignments(date).orEmpty()
+            val incompleteCourses = dailyInfoRepository.partialAssignmentCourseNames()
+            incompleteCourses?.let {
+                addView(statusText(activity.partialAssignmentWarning(it)).apply {
+                    setOnClickListener {
+                        activity.performControlHaptic(this)
+                        dailyInfoRepository.loadAllAssignments(force = true)
+                    }
+                })
+            }
             when {
                 items.isNotEmpty() -> items.forEach { item ->
                     addView(LinearLayout(activity).apply {
@@ -3672,7 +3681,7 @@ internal class TeachingCalendarPage(
                         refreshSelectedMonthDetailsInPlace(date)
                     }
                 })
-                else -> addView(statusText("当天暂无课程作业 DDL"))
+                incompleteCourses == null -> addView(statusText("当天暂无课程作业 DDL"))
             }
             addView(thirdPartyFooter(
                 "第三方来源：北京邮电大学云课堂",

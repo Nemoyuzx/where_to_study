@@ -5,7 +5,8 @@ import {
 
 export enum QueryPageTab {
   shuttle = 'shuttle',
-  events = 'events'
+  events = 'events',
+  services = 'services'
 }
 
 export enum ImportantEventFilter {
@@ -20,7 +21,7 @@ export enum ImportantEventFilter {
 }
 
 export class QueryPageContract {
-  static readonly tabs: QueryPageTab[] = [QueryPageTab.shuttle, QueryPageTab.events];
+  static readonly tabs: QueryPageTab[] = [QueryPageTab.shuttle, QueryPageTab.events, QueryPageTab.services];
   static readonly filters: ImportantEventFilter[] = [
     ImportantEventFilter.all,
     ImportantEventFilter.competition,
@@ -33,20 +34,21 @@ export class QueryPageContract {
   ];
 
   static tabTitle(tab: QueryPageTab): string {
-    return tab === QueryPageTab.shuttle ? '班车查询' : '重要事件';
+    if (tab === QueryPageTab.shuttle) { return '班车查询'; }
+    return tab === QueryPageTab.events ? '重要事件' : '服务时间';
   }
 
   static compactTabTitle(tab: QueryPageTab): string {
     if (tab === QueryPageTab.shuttle) { return '班车'; }
     if (tab === QueryPageTab.events) { return '事件'; }
-    return '事件';
+    return '服务时间';
   }
 
   // 原生 Symbol 与一级导航 AppSectionInfo 保持同一图标体系。
   static tabSymbol(tab: QueryPageTab): Resource {
     if (tab === QueryPageTab.shuttle) { return $r('sys.symbol.bus_fill'); }
     if (tab === QueryPageTab.events) { return $r('sys.symbol.calendar'); }
-    return $r('sys.symbol.calendar');
+    return $r('sys.symbol.clock');
   }
 
   // 使用实际文本测量宽度（包含系统字体缩放），两段始终保持等宽单行。

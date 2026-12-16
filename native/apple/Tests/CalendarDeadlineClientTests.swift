@@ -7,6 +7,29 @@ import Security
 #endif
 
 final class CalendarDeadlineClientTests: XCTestCase {
+    func testTeachingCloudMergeCacheAndNoticeIdentityKeepAssignmentsFromDistinctSites() throws {
+        let deadline = "2026-12-19 22:00"
+        let first = AssignmentDeadlineItem(id: "same-id", title: "First", courseName: "First class",
+            deadline: deadline, status: "已提交", courseID: "site-a")
+        let second = AssignmentDeadlineItem(id: "same-id", title: "Second", courseName: "Second class",
+            deadline: deadline, status: "未提交", courseID: "site-b")
+        let home = AssignmentDeadlineItem(id: "same-id", title: "Home entry", courseName: nil,
+            deadline: deadline, status: "未提交")
+        let merged = UCloudAssignmentClient.merge([first, second, home, first])
+        XCTAssertEqual(merged, [first, second])
+        XCTAssertEqual(Set(merged.map(\.teachingCloudDisplayID)).count, 2)
+        XCTAssertEqual(Set(NewAssignmentNotice.cloud(merged).map(\.id)).count, 2)
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let storage = CourseBusinessCacheStorage(directory: directory, enabled: true)
+        let scope = try storage.scope(kind: .assignments, owner: "ucloud")
+        let value = CourseBusinessCachedValue(schemaVersion: 1, scope: scope, fetchedAt: "2026-09-14T11:00:00Z",
+            partial: false, payload: merged)
+        try storage.save(value, kind: .assignments, maximumBytes: 4096)
+        let restored = try storage.load(kind: .assignments, scope: scope, maximumBytes: 4096, as: [AssignmentDeadlineItem].self)
+        XCTAssertEqual(restored?.payload, merged)
+    }
     func testContestMirrorWinsOnlyWhenItsGenerationTimeIsNewer() async throws {
         let primary = contestFeedData(id: "github", generatedAt: "2026-10-01T08:00:00Z")
         let newerMirror = contestFeedData(

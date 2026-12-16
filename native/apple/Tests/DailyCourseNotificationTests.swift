@@ -895,9 +895,11 @@ final class DailyCourseNotificationTests: XCTestCase {
         storedSchedule: ScheduleSnapshot? = nil,
         now: Date = DailyCourseNotificationTests.modelNow
     ) -> AppModel {
-        AppModel(
+        var ownedSchedule = storedSchedule
+        if let credentials { ownedSchedule?.accountKey = CourseDeletionLogic.accountKey(credentials.account) }
+        return AppModel(
             credentialStore: NotificationTestCredentialStore(credentials: credentials),
-            scheduleStore: NotificationTestScheduleStore(schedule: storedSchedule),
+            scheduleStore: NotificationTestScheduleStore(schedule: ownedSchedule),
             courseDeletionStore: NotificationTestCourseDeletionStore(),
             scheduleClient: NotificationTestScheduleClient(),
             classroomStore: NotificationTestClassroomStore(),

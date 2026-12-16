@@ -35,6 +35,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onDestroy(): void {
+    AppContext.visibility.foreground = false;
     // 注销折叠状态监听，避免监听累积（BUG-017 修复）。
     DeviceState.instance().detach();
     hilog.info(DOMAIN, 'WhereToStudy', 'EntryAbility onDestroy');
@@ -122,10 +123,12 @@ export default class EntryAbility extends UIAbility {
   }
 
   onForeground(): void {
+    AppContext.visibility.foreground = true;
     hilog.info(DOMAIN, 'WhereToStudy', 'EntryAbility onForeground');
   }
 
   onBackground(): void {
+    AppContext.visibility.foreground = false;
     hilog.info(DOMAIN, 'WhereToStudy', 'EntryAbility onBackground');
   }
 }

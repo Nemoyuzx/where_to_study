@@ -15,6 +15,44 @@ enum AppLaunchConfiguration {
         #endif
     }
 
+    static var campusQueryFixture: CampusQueryFixture? {
+        #if DEBUG
+        guard isUITesting, !isUITestingLive, ProcessInfo.processInfo.arguments.contains("--ui-test-campus-queries") else { return nil }
+        return CampusQueryFixture(now: StrictContractDateParser.date(from: "2026-12-14")!, client: CampusPublicDataClient(load: { request in
+            if request.url?.path == "/api/dining-hours" {
+                return Data(#"""
+                {"checkedAt":"2026-12-13T22:55:00Z","serverTime":"2026-12-13T23:30:00Z","status":"healthy",
+                 "published":"2026-08-19","source":"https://hq.bupt.edu.cn/info/1006/1096.htm","notices":"https://hq.bupt.edu.cn/tzgg.htm",
+                 "noticeReview":{"candidates":[]},"campuses":[{"campus":"西土城","rows":[
+                   {"hall":"Canteen","room":"Arbor Hall","weekdaysOnly":false,"periods":[
+                     {"meal":"早餐","start":"07:00","end":"09:00"},{"meal":"午餐","start":"11:30","end":"13:00"}]}],
+                  "services":[{"category":"商铺","place":"Cypress Coffee","aliases":"Coffee","location":"North Walk",
+                    "hours":[{"start":"07:00","end":"19:00"}],"source":{"label":"Logistics","url":null}},
+                    {"category":"体育场馆","place":"Sports Hall","aliases":"Sports","location":"Sport Center",
+                    "hours":[{"start":"08:00","end":"22:00"}],"source":{"label":"Logistics","url":null}},
+                    {"category":"生活场馆","place":"Bathhouse","aliases":"Shower","location":"Main Campus",
+                    "hours":[{"start":"10:00","end":"23:30"}],"source":{"label":"Logistics","url":null}}]},
+                  {"campus":"沙河","rows":[],"services":[]}]}
+                """#.utf8)
+            }
+            let parameters = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems }
+            guard request.url?.path == "/api/classrooms/forecast",
+                  let date = parameters?.first(where: { $0.name == "date" })?.value,
+                  let campus = parameters?.first(where: { $0.name == "campus" })?.value else {
+                throw SampleDependencyError.unavailable
+            }
+            return Data(#"""
+            {"date":"\#(date)","today":"2026-12-14","campus_name":"\#(campus)","is_holiday":false,"observed_slots":[],
+             "sample_dates":["2026-12-14"],"rooms":[{"building":"教1","room":"Atlas 501","size":120,
+               "available_slots":[0,1,2,3,4,5,6,7,8,9,10,11,12,13],"unavailable_slots":[],"predicted_slots":[0,1,2,3,4,5,6,7,8,9,10,11,12,13],
+               "sample_count_by_slot":[1,1,1,1,1,1,1,1,1,1,1,1,1,1],"free_count_by_slot":[1,1,1,1,1,1,1,1,1,1,1,1,1,1]}]}
+            """#.utf8)
+        }))
+        #else
+        return nil
+        #endif
+    }
+
     static var isUITesting: Bool {
         ProcessInfo.processInfo.arguments.contains(uiTestingArgument)
     }
@@ -116,6 +154,11 @@ enum AppLaunchConfiguration {
             defaults: defaults
         )
     }
+}
+
+struct CampusQueryFixture: Sendable {
+    let now: Date
+    let client: CampusPublicDataClient
 }
 
 enum AppRuntimeMode: Equatable, Sendable {

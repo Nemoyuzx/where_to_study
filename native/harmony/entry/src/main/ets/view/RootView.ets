@@ -13,6 +13,7 @@ import { AppLanguage, AppLanguageInfo } from '../common/AppLocalization';
 import { AppTheme } from '../common/AppTheme';
 import { PlannerView } from './PlannerView';
 import { CalendarSectionView } from './CalendarSectionView';
+import { TeachingCalendarSession } from './calendar/TeachingCalendarSession';
 import { SettingsView } from './SettingsView';
 import { SettingsSession } from './SettingsSession';
 import { PrivacyPolicyView } from './PrivacyPolicyView';
@@ -29,6 +30,12 @@ import { LanguagePickerView } from './LanguagePickerView';
 // 这里保留导出以兼容旧引用。
 import { AdaptiveLayoutPolicy, DeviceState, PhoneNavigationLayout } from '../common/DeviceState';
 export { AdaptiveLayoutPolicy };
+
+// Index owns the platform Back event. The mounted root alone knows which
+// nested screen can consume it; no global listener outlives the window.
+export class RootBackHandler {
+  action: (() => boolean) | null = null;
+}
 
 // UIContext 的一次性帧回调没有取消 API；RootView 的 epoch 在离页/后台/新点击后
 // 使旧回调无权读写新页面。每次只排下一帧，不持有整页截图或循环定时器。
@@ -48,12 +55,19 @@ class LanguageLayoutFrameCallback extends FrameCallback {
 }
 @ComponentV2
 export struct RootView {
+  @Param backHandler: RootBackHandler = new RootBackHandler();
   @Consumer('appModel') model: AppModel = new AppModel();
   @Local currentSection: AppSection = AppSection.planner;
   // 初始值按屏幕宽度预估，避免宽屏启动首帧闪 Tabs（BUG-022 修复）。
   @Local containerWidth: number = DeviceState.screenWidthVp();
   @Local settingsFavoriteManagerVisible: boolean = false;
   @Local settingsSession: SettingsSession = new SettingsSession();
+  @Local calendarSession: TeachingCalendarSession = new TeachingCalendarSession();
+  @Local keyboardVisible: boolean = false;
+  @Local consumedBottom: number = 0;
+  @Local railHeight: number = 0;
+  @Local windowHeight: number = DeviceState.screenHeightVp();
+  private rootBottom: number = 0;
   @Local querySession: QuerySession = new QuerySession();
   @Local courseSession: CourseSession = new CourseSession();
   @Local qmPlusSession: QMPlusSession = new QMPlusSession();
@@ -90,7 +104,13 @@ export struct RootView {
   private languageLastTargetWidth: number = Number.NaN;
   private languageLastTargetHeight: number = Number.NaN;
 
+  private usePhoneRail(): boolean {
+    return PhoneNavigationLayout.useRail(this.containerWidth, this.windowHeight) &&
+      DeviceState.instance().allowsExpandedLayout();
+  }
+
   private sidebarWidth(): number {
+    if (this.usePhoneRail()) { return 64; }
     return this.containerWidth < 1000 ? 210 : 230;
   }
 
@@ -163,7 +183,30 @@ export struct RootView {
       autoCancel: false, confirm: { value: this.model.text('确定'), action: finish } });
   }
 
+  private consumeBack(): boolean {
+    if (this.languageOverlayVisible) { return true; }
+    if (this.keyboardVisible) {
+      this.getUIContext().getFocusController().clearFocus();
+      return true;
+    }
+    if (this.qmPlusSession.loginPresented) {
+      this.qmPlusSession.closeLogin();
+    } else if (this.settingsSession.showingLanguagePicker) {
+      this.settingsSession.showingLanguagePicker = false;
+    } else if (this.settingsSession.showingPrivacyPolicy) {
+      this.setSettingsPrivacyPolicyVisible(false);
+    } else if (this.settingsFavoriteManagerVisible) {
+      this.settingsFavoriteManagerVisible = false;
+    } else if (this.currentSection === AppSection.courses && this.courseSession.selectedCourseSource.length > 0) {
+      this.courseSession.closeCourse();
+    } else {
+      return false;
+    }
+    return true;
+  }
+
   aboutToAppear(): void {
+    this.backHandler.action = (): boolean => this.consumeBack();
     this.assignmentModelEpoch = this.model.assignmentNoticeEpoch;
     this.assignmentQMEpoch = this.qmPlusSession.assignmentNoticeEpoch;
     this.qmPlusSession.assignmentText = (source: string): string => this.model.text(source);
@@ -195,6 +238,7 @@ export struct RootView {
   }
 
   aboutToDisappear(): void {
+    this.backHandler.action = null;
     this.assignmentNotices.clear();
     this.settingsSession.clearTransientPasswords();
     this.cancelLanguageTransition(true);
@@ -233,6 +277,9 @@ export struct RootView {
       this.navigationWindow = mainWindow;
       this.refreshPhoneNavigationBottomMargin(mainWindow);
       const listener = (options: window.AvoidAreaOptions): void => {
+        if (options.type === window.AvoidAreaType.TYPE_KEYBOARD) {
+          this.keyboardVisible = options.area.visible && options.area.bottomRect.height > 0;
+        }
         if (options.type === window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR ||
           options.type === window.AvoidAreaType.TYPE_SYSTEM) {
           this.refreshPhoneNavigationBottomMargin(mainWindow);
@@ -540,6 +587,33 @@ export struct RootView {
       mainWindow, window.AvoidAreaType.TYPE_SYSTEM);
     this.phoneNavigationBottomMargin = PhoneNavigationLayout.bottomMarginFor(
       navigationIndicatorInsetVp, systemInsetVp);
+    this.measureWindowInsets(mainWindow);
+  }
+
+  private measureWindowInsets(mainWindow: window.Window): void {
+    try {
+      const bounds: window.Rect = mainWindow.getWindowProperties().windowRect;
+      const height: number = this.getUIContext().px2vp(bounds.height);
+      if (height > 0) { this.windowHeight = height; }
+      // RESIZE can shrink the root without an orientation change. The gap
+      // then belongs to the keyboard, not to the bottom system indicator.
+      const below: number = height - this.rootBottom;
+      if (below >= -1 && below <= this.phoneNavigationBottomMargin + 1) {
+        this.consumedBottom = Math.max(0, Math.min(below, this.phoneNavigationBottomMargin));
+      }
+    } catch (e) { this.consumedBottom = 0; }
+  }
+
+  private navigationItemHeight(): number {
+    return this.usePhoneRail() ? PhoneNavigationLayout.railItemHeight(this.railHeight) : 50;
+  }
+
+  private phoneBarVisible(): boolean {
+    return !this.keyboardVisible && AppSectionInfo.showsPhoneNavigation(this.currentSection, this.settingsFavoriteManagerVisible);
+  }
+
+  private phoneBarOffset(): number {
+    return PhoneNavigationLayout.bottomOffset(this.phoneNavigationBottomMargin, this.consumedBottom);
   }
 
   private handleDesktopSectionKey(event: KeyEvent): boolean {
@@ -565,7 +639,7 @@ export struct RootView {
         if (this.model.isSampleMode()) {
           this.sampleModeBanner()
         }
-        if (AdaptiveLayoutPolicy.useSidebar(this.containerWidth)) {
+        if (AdaptiveLayoutPolicy.useSidebar(this.containerWidth) || this.usePhoneRail()) {
           this.sidebarLayout()
         } else {
           this.tabLayout()
@@ -647,6 +721,10 @@ export struct RootView {
     .direction(this.isRightToLeftUI() ? Direction.Rtl : Direction.Ltr)
     .onAreaChange((oldArea: Area, newArea: Area) => {
       this.containerWidth = Number(newArea.width);
+      this.rootBottom = Number(newArea.globalPosition.y) + Number(newArea.height);
+      if (this.navigationWindow !== null) {
+        this.measureWindowInsets(this.navigationWindow);
+      }
     })
   }
 
@@ -670,7 +748,11 @@ export struct RootView {
   @Builder
   sidebarLayout() {
     Row() {
-      this.sidebar()
+      if (this.usePhoneRail()) {
+        this.phoneRail()
+      } else {
+        this.sidebar()
+      }
       Divider()
         .vertical(true)
         .color(AppTheme.border())
@@ -679,19 +761,20 @@ export struct RootView {
         // 因此这里在 build() 的直接子树中内联 currentSection 分支，
         // 保证侧栏切换一级页面时内容区随之更新。
         if (this.currentSection === AppSection.planner) {
-          PlannerView()
+          PlannerView({ phoneContentBottomInset: 0 })
         } else if (this.currentSection === AppSection.calendar) {
-          CalendarSectionView({ containerWidth: this.containerWidth - this.sidebarWidth(), qmPlusSession: this.qmPlusSession,
+          CalendarSectionView({ session: this.calendarSession, containerWidth: this.containerWidth - this.sidebarWidth(), compactLandscape: this.usePhoneRail(), qmPlusSession: this.qmPlusSession,
             onOpenCourse: (source: string, id: string): boolean => this.openCalendarCourse(source, id) })
             .direction(Direction.Ltr)
         } else if (this.currentSection === AppSection.courses) {
-          CourseView({ session: this.courseSession, qmPlusSession: this.qmPlusSession,
+          CourseView({ phoneContentBottomInset: 0, session: this.courseSession, qmPlusSession: this.qmPlusSession,
             onOpenSettings: () => this.selectSection(AppSection.settings) })
         } else if (this.currentSection === AppSection.query) {
-          QueryView({ session: this.querySession,
+          QueryView({ phoneContentBottomInset: 0, keyboardVisible: this.keyboardVisible, session: this.querySession,
             onOpenSettings: () => this.selectSection(AppSection.settings) })
         } else {
           SettingsView({
+            phoneContentBottomInset: 0,
             session: this.settingsSession,
             qmPlusSession: this.qmPlusSession,
             onFavoriteManagerVisibilityChanged: (visible: boolean): void => {
@@ -704,7 +787,7 @@ export struct RootView {
       .height('100%')
     }
     .width('100%')
-    .height('100%')
+    .layoutWeight(1)
     // 仅宽屏侧栏布局承接桌面快捷键；手机根节点保持普通容器，避免屏蔽输入控件焦点。
     .id('root_sidebar_layout')
     .focusable(true)
@@ -713,81 +796,117 @@ export struct RootView {
   }
 
   @Builder
-  sidebar() {
-    Column({ space: 14 }) {
-      Column({ space: 4 }) {
-        Text('BUPT')
-          .fontSize(10)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(AppTheme.secondaryText())
-        Text('Where To Study')
-          .fontSize(13)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(AppTheme.text())
-      }
-      .alignItems(HorizontalAlign.Start)
-      .width('100%')
-      .padding({ left: 40, right: 40 })
-
-      Divider()
-        .color(AppTheme.border())
-
-      Column({ space: 8 }) {
+  phoneRail() {
+    Scroll() {
+      Column({ space: 3 }) {
         ForEach(AppSectionInfo.all, (section: AppSection) => {
-          Row({ space: 8 }) {
-            SymbolGlyph(AppSectionInfo.symbol(section))
-              // 密集日历符号在 14fp 下易出现锯齿，使用独立 vp 尺寸保留轮廓细节。
-              .fontSize(section === AppSection.calendar ? '20vp' : '14vp')
-              .fontWeight(section === AppSection.calendar ? FontWeight.Medium : FontWeight.Regular)
-              .fontColor([AppTheme.text()])
-              .width(20)
-              .height(20)
-            Text(this.model.text(AppSectionInfo.title(section)))
-              .fontSize(13)
-              .fontWeight(this.currentSection === section ? FontWeight.Medium : FontWeight.Regular)
-              .fontColor(AppTheme.text())
+          Row() {
+            this.phoneNavigationItem(section)
           }
           .width('100%')
-          .height(32)
-          .padding({ left: 12, right: 12 })
-          .borderRadius(6)
-          .backgroundColor(this.currentSection === section ? AppTheme.selection() : Color.Transparent)
-          .onClick(() => {
-            this.selectSection(section);
-          })
         }, (section: AppSection) => AppSectionInfo.accessibilityId(section))
       }
+      .padding({ top: 6, bottom: 6, left: 4, right: 4 })
       .width('100%')
-      .padding({ left: 8, right: 8 })
     }
     .width(this.sidebarWidth())
     .height('100%')
-    .padding({ top: 16 })
+    .edgeEffect(EdgeEffect.Fade, { alwaysEnabled: true })
+    .scrollBar(BarState.Off)
+    .backgroundColor(AppTheme.surfaceVariant())
+    .id('phone_navigation_rail')
+    .onAreaChange((_old: Area, area: Area) => {
+      this.railHeight = Number(area.height);
+    })
+  }
+
+  @Builder
+  sidebar() {
+    Scroll() {
+      Column({ space: 14 }) {
+        Column({ space: 4 }) {
+          Text('BUPT')
+            .fontSize(10)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(AppTheme.secondaryText())
+          Text('Where To Study')
+            .fontSize(13)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(AppTheme.text())
+        }
+        .alignItems(HorizontalAlign.Start)
+        .width('100%')
+        .padding({ left: 40, right: 40 })
+
+        Divider()
+          .color(AppTheme.border())
+
+        Column({ space: 8 }) {
+          ForEach(AppSectionInfo.all, (section: AppSection) => {
+            Row({ space: 8 }) {
+              SymbolGlyph(AppSectionInfo.symbol(section))
+                // 密集日历符号在 14fp 下易出现锯齿，使用独立 vp 尺寸保留轮廓细节。
+                .fontSize(section === AppSection.calendar ? '20vp' : '14vp')
+                .fontWeight(section === AppSection.calendar ? FontWeight.Medium : FontWeight.Regular)
+                .fontColor([AppTheme.text()])
+                .width(20)
+                .height(20)
+              Text(this.model.text(AppSectionInfo.title(section)))
+                .fontSize(13)
+                .fontWeight(this.currentSection === section ? FontWeight.Medium : FontWeight.Regular)
+                .fontColor(AppTheme.text())
+            }
+            .width('100%')
+            .constraintSize({ minHeight: 36 })
+            .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+            .id('sidebar.' + section)
+            .accessibilityGroup(true)
+            .accessibilitySelected(this.currentSection === section)
+            .accessibilityText(this.model.text(AppSectionInfo.title(section)))
+            .borderRadius(6)
+            .backgroundColor(this.currentSection === section ? AppTheme.selection() : Color.Transparent)
+            .onClick(() => {
+              this.selectSection(section);
+            })
+          }, (section: AppSection) => AppSectionInfo.accessibilityId(section))
+        }
+        .width('100%')
+        .padding({ left: 8, right: 8 })
+      }
+      .width('100%')
+      .padding({ top: 16, bottom: 16 })
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width(this.sidebarWidth())
+    .height('100%')
+    .align(Alignment.Top)
+    .scrollBar(BarState.Auto)
+    .edgeEffect(EdgeEffect.Fade, { alwaysEnabled: true })
     .backgroundColor(AppTheme.inputSurface())
-    .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
   tabLayout() {
-    Stack({ alignContent: Alignment.Bottom }) {
+    Column() {
       Column() {
         if (this.currentSection === AppSection.planner) {
-          PlannerView()
+          PlannerView({ phoneContentBottomInset: 0 })
         } else if (this.currentSection === AppSection.calendar) {
-          CalendarSectionView({ containerWidth: this.containerWidth, qmPlusSession: this.qmPlusSession,
-            hasPhoneNavigation: AppSectionInfo.showsPhoneNavigation(this.currentSection, false),
+          CalendarSectionView({ session: this.calendarSession, containerWidth: this.containerWidth, qmPlusSession: this.qmPlusSession,
+            hasPhoneNavigation: this.phoneBarVisible(),
             phoneNavigationGlobalTop: this.phoneNavigationGlobalTop,
             phoneNavigationGlobalBottom: this.phoneNavigationGlobalBottom,
             onOpenCourse: (source: string, id: string): boolean => this.openCalendarCourse(source, id) })
             .direction(Direction.Ltr)
         } else if (this.currentSection === AppSection.courses) {
-          CourseView({ session: this.courseSession, qmPlusSession: this.qmPlusSession,
+          CourseView({ phoneContentBottomInset: 0, session: this.courseSession, qmPlusSession: this.qmPlusSession,
             onOpenSettings: () => this.selectSection(AppSection.settings) })
         } else if (this.currentSection === AppSection.query) {
-          QueryView({ session: this.querySession,
+          QueryView({ phoneContentBottomInset: 0, keyboardVisible: this.keyboardVisible, session: this.querySession,
             onOpenSettings: () => this.selectSection(AppSection.settings) })
         } else {
           SettingsView({
+            phoneContentBottomInset: 0,
             session: this.settingsSession,
             qmPlusSession: this.qmPlusSession,
             onFavoriteManagerVisibilityChanged: (visible: boolean): void => {
@@ -797,18 +916,18 @@ export struct RootView {
         }
       }
       .width('100%')
-      .height('100%')
+      .layoutWeight(1)
 
-      if (AppSectionInfo.showsPhoneNavigation(this.currentSection, false)) {
+      if (this.phoneBarVisible()) {
         Row({ space: 4 }) {
           ForEach(AppSectionInfo.all, (section: AppSection) => {
             this.phoneNavigationItem(section)
           }, (section: AppSection) => AppSectionInfo.accessibilityId(section))
         }
-        .width('calc(100% - 88vp)')
+        .width(PhoneNavigationLayout.barWidth(this.containerWidth))
         .height(PhoneNavigationLayout.navigationHeightVp)
-        .padding({ left: 10, right: 10, top: 3, bottom: 3 })
-        .margin({ bottom: this.phoneNavigationBottomMargin })
+        .padding({ left: 6, right: 6, top: 3, bottom: 3 })
+        .margin({ top: 4, bottom: this.phoneBarOffset() })
         .borderRadius(30)
         .backgroundColor(AppTheme.surfaceVariant())
         .shadow({ radius: 8, color: '#33000000', offsetY: 4 })
@@ -822,7 +941,7 @@ export struct RootView {
       }
     }
     .width('100%')
-    .height('100%')
+    .layoutWeight(1)
   }
 
   @Builder
@@ -831,7 +950,7 @@ export struct RootView {
       // 选中态直接跟随唯一路由，不让旧项淡出与新项高亮重叠。
       Column() {}
         .width('100%')
-        .height(50)
+        .height(this.navigationItemHeight())
         .borderRadius(26)
         .backgroundColor(this.currentSection === section ? AppTheme.background() : Color.Transparent)
       Column({ space: 2 }) {
@@ -839,16 +958,24 @@ export struct RootView {
           .fontSize(22)
           .fontColor([this.currentSection === section ? AppTheme.primary() : AppTheme.secondaryText()])
         Text(this.model.text(AppSectionInfo.title(section)))
+          .width('100%')
+          .textAlign(TextAlign.Center)
+          .maxLines(2)
+          .minFontSize(9)
+          .maxFontSize(11)
+          .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST)
+          .constraintSize({ maxHeight: this.navigationItemHeight() - 24 })
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .fontSize(11)
           .fontWeight(this.currentSection === section ? FontWeight.Bold : FontWeight.Regular)
           .fontColor(this.currentSection === section ? AppTheme.primary() : AppTheme.secondaryText())
       }
       .width('100%')
-      .height(50)
+      .height(this.navigationItemHeight())
       .justifyContent(FlexAlign.Center)
     }
     .layoutWeight(1)
-    .height(50)
+    .height(this.navigationItemHeight())
     .id(AppSectionInfo.accessibilityId(section))
     .accessibilityGroup(true)
     .accessibilityText(this.model.text(AppSectionInfo.title(section)))

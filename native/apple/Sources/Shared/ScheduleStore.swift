@@ -112,7 +112,8 @@ struct FileScheduleStore: ScheduleStoring {
             termStartDate: decoded.termStartDate,
             fetchedAt: decoded.fetchedAt,
             courses: ScheduleLogic.clearingLegacyExamWeeks(in: decoded.courses),
-            examSchedule: decoded.examSchedule
+            examSchedule: decoded.examSchedule,
+            accountKey: decoded.accountKey
         )
     }
 

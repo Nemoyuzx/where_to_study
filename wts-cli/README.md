@@ -15,6 +15,8 @@
 - `assignments`：使用同学号及可选独立教学云平台密码，查询指定日期的课程作业 DDL
 - `assignment-list`：查询全部课程作业 DDL，包含课程、截止时间及提交状态，按截止时间排序
 - `classrooms`：按校区、教学楼、节次筛选查询当天空教室（实时接口不支持其他日期）
+- `classroom-forecast`：按校区、日期、节次和教室名称查询空教室，无需登录。同一学期的教学周内可查未来 7 天
+- `service-hours`：按校区、日期、时间和地点查询食堂及校园服务开放安排，无需登录，可查至未来第 6 天
 - `holidays`：显示中国法定节假日与调休（支持离线兜底数据）
 - `shuttle`：显示当天班车状态和当前生效时刻表
 - `events`：查询、搜索、分类筛选公开活动和校内竞赛通知，默认按 DDL 升序并隐藏
@@ -113,6 +115,12 @@ where-to-study-cli classrooms --campus 01 --building 教1 --slots 1-4
 # 查询沙河 3-5,7 节的所有空教室（JSON 输出）
 where-to-study-cli classrooms --campus 04 --slots 3-5,7 --json
 
+# 查西土城 12:30 参考开放的食堂（以北京时间计算）
+where-to-study-cli service-hours --campus 01 --time 12:30 --search 食堂 --open-only
+
+# 查沙河教室的第 3、4 节，把日期换成今天或同一学期教学周内的未来 7 天
+where-to-study-cli classroom-forecast --campus 04 --date YYYY-MM-DD --slots 3-4 --search 综合教学楼 --json
+
 # 查看 2026 年节假日
 where-to-study-cli holidays --year 2026
 
@@ -168,6 +176,11 @@ CLI、TUI 与图形客户端各自保存凭据和课表删除记录；退出登�
 - 重要事件收藏保存完整本地快照，因此远程项目下线后仍可查看。收藏文件由 CLI/TUI
   共享：`${XDG_CONFIG_HOME:-~/.config}/where-to-study/favorite-events.json`（macOS
   位于 `~/Library/Application Support/where-to-study/`）。
+  `events --unfavorite` 可离线执行，并显示剩余的本地收藏。
+- `service-hours` 的开放状态和时间仅供参考，学校或现场通知优先。
+  `classroom-forecast` 按教学楼列出教室并标注「推测」或「真实数据」，JSON 的 `sources` 分别使用 `estimated` 和 `observed`。
+  使用 `--slots` 时每一节都须显示空闲才会列出该教室。非教学周可查今天已有的真实数据。
+- `classrooms` 和 `classroom-forecast` 均可加 `--skip-past` 排除今天北京时间已经结束的节次。正在进行的节次和其它日期照常显示。
 - 输出支持人类可读表格与 `--json` 两种格式
 
 ## 测试

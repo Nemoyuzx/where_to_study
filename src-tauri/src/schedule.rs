@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::sync::LazyLock;
 
 use chrono::{Datelike, Duration as ChronoDuration, NaiveDate};
 use regex::Regex;
@@ -19,46 +20,69 @@ use crate::models::{Course, ScheduleRequest, ScheduleResponse};
 use crate::session_cache::SessionEpoch;
 
 pub fn expand_week_numbers(week_text: &str) -> Vec<i64> {
-    let mut raw = week_text.replace('，', ",").replace(' ', "");
-    // Global odd/even markers ("1-5(单)") apply to items without their own
-    // suffix; when both markers appear ("1-17单,2-18双") each item keeps
-    // its own parity instead of dropping one side.
-    let global_odd = raw.contains('单');
-    let global_even = raw.contains('双');
-    raw = raw.replace('周', "");
-    raw = Regex::new(r"\[.*?\]")
-        .expect("valid regex")
-        .replace_all(&raw, "")
-        .to_string();
-    raw = Regex::new(r"\(.*?\)")
-        .expect("valid regex")
-        .replace_all(&raw, "")
-        .to_string();
+    static BRACKETED_PARITY: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\(([单双])\)|\[([单双])\]").expect("valid regex"));
+    static ANNOTATIONS: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\[[^\]]*\]|\([^)]*\)").expect("valid regex"));
 
     let mut week_numbers = Vec::new();
-    for item in raw.split(',').filter(|item| !item.is_empty()) {
+    for item in week_text.split([',', '，', '、']) {
+        let item: String = item
+            .chars()
+            .filter(|ch| !ch.is_whitespace() && !matches!(ch, '周' | '第'))
+            .collect();
+        let item = item
+            .replace('（', "(")
+            .replace('）', ")")
+            .replace('【', "[")
+            .replace('】', "]")
+            .replace(['－', '–', '—'], "-");
+        let item = BRACKETED_PARITY.replace_all(&item, "$1$2");
+        let item = ANNOTATIONS.replace_all(&item, "");
         let item_odd = item.contains('单');
         let item_even = item.contains('双');
+        if item_odd && item_even {
+            continue;
+        }
         let clean = item.replace(['单', '双'], "");
-        let mut expanded = Vec::new();
-        if let Some((left, right)) = clean.split_once('-') {
-            if let (Ok(start), Ok(end)) = (left.parse::<i64>(), right.parse::<i64>()) {
-                expanded.extend(start..=end);
-            }
-        } else if let Ok(week) = clean.parse::<i64>() {
-            expanded.push(week);
-        }
-        if item_odd || (!item_even && global_odd) {
-            expanded.retain(|week| week % 2 == 1);
-        } else if item_even || (!item_odd && global_even) {
-            expanded.retain(|week| week % 2 == 0);
-        }
-        week_numbers.extend(expanded);
+        let (left, right) = clean.split_once('-').unwrap_or((&clean, &clean));
+        let (Some(start), Some(end)) = (parse_teaching_week(left), parse_teaching_week(right))
+        else {
+            continue;
+        };
+        week_numbers.extend(
+            (start..=end)
+                .filter(|week| (!item_odd || week % 2 == 1) && (!item_even || week % 2 == 0)),
+        );
     }
 
     week_numbers.sort_unstable();
     week_numbers.dedup();
     week_numbers
+}
+
+fn parse_teaching_week(value: &str) -> Option<i64> {
+    let week = value.parse().ok()?;
+    (1..=53).contains(&week).then_some(week)
+}
+
+fn explicit_teaching_weeks(value: &str) -> Option<Vec<i64>> {
+    let compact: String = value
+        .chars()
+        .filter(|ch| !ch.is_whitespace() && !matches!(ch, '第' | '周'))
+        .collect();
+    let entries = compact
+        .strip_prefix('[')
+        .and_then(|inside| inside.strip_suffix(']'))
+        .unwrap_or(&compact);
+    let mut weeks: Vec<_> = entries
+        .split([',', '，', '、'])
+        .filter(|item| !item.is_empty())
+        .map(parse_teaching_week)
+        .collect::<Option<_>>()?;
+    weeks.sort_unstable();
+    weeks.dedup();
+    (!weeks.is_empty()).then_some(weeks)
 }
 
 fn json_string(value: Option<&Value>) -> String {
@@ -90,46 +114,47 @@ fn normalize_course_room(value: &str) -> String {
 }
 
 pub fn parse_sjd_week_numbers(course: &Value) -> Vec<i64> {
-    let mut weeks = expand_week_numbers(&json_string(course.get("classWeek")));
-    if weeks.is_empty() {
-        weeks = expand_week_numbers(&json_string(course.get("classWeekDetails")));
+    let details = json_string(course.get("classWeekDetails"));
+    if let Some(explicit) = explicit_teaching_weeks(&details) {
+        return explicit;
     }
+    let weeks = expand_week_numbers(&json_string(course.get("classWeek")));
     if weeks.is_empty() {
-        weeks = Regex::new(r"\d+")
-            .expect("valid regex")
-            .find_iter(&json_string(course.get("classWeekDetails")))
-            .filter_map(|item| item.as_str().parse::<i64>().ok())
-            .collect();
+        expand_week_numbers(&details)
+    } else {
+        weeks
     }
-    weeks.sort_unstable();
-    weeks.dedup();
-    weeks
 }
 
 pub fn parse_sjd_slots(course: &Value) -> Option<(usize, usize)> {
+    static TIME_NODES: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\d{2}").expect("valid regex"));
+    static NOTE_NODES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+").expect("valid regex"));
     let class_time = json_string(course.get("classTime"));
     // SJD encodes classTime as "<course-count><node><node>...", e.g. "1030405"
     // means one course using nodes 03, 04, 05. Skip the leading count digit.
-    let class_time_tail: String = class_time.chars().skip(1).collect();
-    let node_regex = Regex::new(r"\d{2}").expect("valid regex");
-    let mut nodes: Vec<usize> = node_regex
-        .find_iter(&class_time_tail)
-        .filter_map(|item| item.as_str().parse::<usize>().ok())
-        .collect();
-
-    if nodes.is_empty() {
-        nodes = Regex::new(r"\d+")
-            .expect("valid regex")
-            .find_iter(&json_string(course.get("weekNoteDetail")))
-            .filter_map(|item| item.as_str().parse::<usize>().ok())
-            .collect();
-    }
-    let start_slot = nodes.iter().min().copied()?.checked_sub(1)?;
-    let end_slot = nodes.iter().max().copied()?.checked_sub(1)?;
-    if start_slot >= SLOT_TIMES.len() || end_slot >= SLOT_TIMES.len() || start_slot > end_slot {
+    let class_time_tail = class_time
+        .char_indices()
+        .nth(1)
+        .map_or("", |(index, _)| &class_time[index..]);
+    let (start, end) = slot_node_bounds(&TIME_NODES, class_time_tail)
+        .or_else(|| slot_node_bounds(&NOTE_NODES, &json_string(course.get("weekNoteDetail"))))?;
+    let start_slot = start.checked_sub(1)?;
+    let end_slot = end.checked_sub(1)?;
+    if end_slot >= SLOT_TIMES.len() {
         return None;
     }
     Some((start_slot, end_slot))
+}
+
+fn slot_node_bounds(regex: &Regex, text: &str) -> Option<(usize, usize)> {
+    let mut nodes = regex
+        .find_iter(text)
+        .filter_map(|item| item.as_str().parse::<usize>().ok());
+    let first = nodes.next()?;
+    Some(nodes.fold((first, first), |(start, end), node| {
+        (start.min(node), end.max(node))
+    }))
 }
 
 const MAX_SJD_COURSE_NESTING_DEPTH: usize = 64;
@@ -540,19 +565,87 @@ pub async fn fetch_schedule_at(
     let current_term = suggested_term_for_date(today_in_app_tz());
     let (term_id, term_start_date) = resolve_schedule_term(payload, current_term)?;
 
-    fetch_sjd_schedule(
+    let mut schedule = fetch_sjd_schedule(
         epoch,
         &payload.account,
         &payload.password,
-        term_id,
+        term_id.clone(),
         term_start_date,
     )
-    .await
+    .await?;
+    let manual_term = (payload.automatic_term_detection_enabled == Some(false))
+        .then_some((term_id, term_start_date));
+    apply_schedule_term(&mut schedule, manual_term);
+    Ok(schedule)
+}
+
+fn apply_schedule_term(schedule: &mut ScheduleResponse, manual_term: Option<(String, NaiveDate)>) {
+    if let Some((term_id, term_start_date)) = manual_term {
+        schedule.term_id = term_id;
+        schedule.term_start_date = term_start_date.to_string();
+    }
+    if let Some(exams) = schedule.exam_schedule.as_mut() {
+        if exams.term_id != schedule.term_id {
+            exams.status = "failed".into();
+            exams.message = "考试学期与手动课表学期不一致，请启用自动学期或更正设置。".into();
+            exams.items.clear();
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn course_slot_bounds_prefer_encoded_nodes_and_keep_validated_fallback() {
+        for (course, expected) in [
+            (
+                serde_json::json!({ "classTime": "1050304", "weekNoteDetail": "第1节" }),
+                Some((2, 4)),
+            ),
+            (serde_json::json!({ "classTime": "课0503" }), Some((2, 4))),
+            (
+                serde_json::json!({ "classTime": "", "weekNoteDetail": "第5节、第3节" }),
+                Some((2, 4)),
+            ),
+            (
+                serde_json::json!({ "classTime": "10004", "weekNoteDetail": "第3节" }),
+                None,
+            ),
+            (serde_json::json!({ "classTime": "11415" }), None),
+        ] {
+            assert_eq!(parse_sjd_slots(&course), expected, "{course}");
+        }
+    }
+
+    #[test]
+    fn shared_schedule_fetch_retains_manual_term_and_disables_exams_from_other_terms() {
+        let mut schedule = ScheduleResponse {
+            term_id: "2026-2027-1".into(),
+            term_start_date: "2026-08-31".into(),
+            exam_schedule: Some(crate::academic::ExamSchedule {
+                term_id: "2026-2027-1".into(),
+                status: "fresh".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        apply_schedule_term(&mut schedule, None);
+        assert_eq!(schedule.exam_schedule.as_ref().unwrap().status, "fresh");
+        let first_day = NaiveDate::from_ymd_opt(2026, 9, 14).unwrap();
+        apply_schedule_term(&mut schedule, Some(("2026-2027-1".into(), first_day)));
+        assert_eq!(schedule.term_start_date, "2026-09-14");
+        assert_eq!(schedule.exam_schedule.as_ref().unwrap().status, "fresh");
+        let other_term = NaiveDate::from_ymd_opt(2026, 3, 2).unwrap();
+        apply_schedule_term(&mut schedule, Some(("2025-2026-2".into(), other_term)));
+        assert_eq!(schedule.term_id, "2025-2026-2");
+        assert_eq!(schedule.term_start_date, "2026-03-02");
+        let exams = schedule.exam_schedule.unwrap();
+        assert_eq!(exams.term_id, "2026-2027-1");
+        assert_eq!(exams.status, "failed");
+        assert!(exams.items.is_empty());
+    }
 
     #[test]
     fn exam_auth_retry_failure_keeps_lessons_but_revocation_discards_them() {
@@ -705,6 +798,17 @@ mod tests {
     }
 
     #[test]
+    fn week_parity_survives_brackets_and_applies_only_to_its_segment() {
+        let course = serde_json::json!({ "classWeek": "1-5(单),2-6(双)" });
+        assert_eq!(parse_sjd_week_numbers(&course), [1, 2, 3, 4, 5, 6]);
+        assert_eq!(
+            expand_week_numbers("1-5[周]（单周），2-4【双周】、8，9"),
+            [1, 2, 3, 4, 5, 8, 9]
+        );
+        assert_eq!(expand_week_numbers("1-5(双),7,8"), [2, 4, 7, 8]);
+    }
+
+    #[test]
     fn parse_sjd_week_numbers_falls_back_to_bare_odd_even_suffixes() {
         let odd_course = serde_json::json!({ "classWeek": "1-17单" });
         let even_course = serde_json::json!({ "classWeek": "2-18双" });
@@ -720,12 +824,15 @@ mod tests {
     }
 
     #[test]
-    fn parse_sjd_week_numbers_prefers_class_week_over_details() {
-        let course = serde_json::json!({ "classWeek": "2-18双", "classWeekDetails": "1,3,5" });
-        assert_eq!(
-            parse_sjd_week_numbers(&course),
-            (2..=18).step_by(2).collect::<Vec<_>>()
-        );
+    fn parse_sjd_week_numbers_uses_an_explicit_list_over_the_compact_week_range() {
+        let course = serde_json::json!({
+            "classWeek": "1-5(单),2-6(双)", "classWeekDetails": ", 4, 2, 2,"
+        });
+        assert_eq!(parse_sjd_week_numbers(&course), [2, 4]);
+        let range = serde_json::json!({
+            "classWeek": "1-5(单),2-6(双)", "classWeekDetails": "1–6"
+        });
+        assert_eq!(parse_sjd_week_numbers(&range), [1, 2, 3, 4, 5, 6]);
     }
 
     #[test]
@@ -744,6 +851,7 @@ mod tests {
 
         let prefixed = serde_json::json!({ "classWeekDetails": "第1周,第3周" });
         assert_eq!(parse_sjd_week_numbers(&prefixed), vec![1, 3]);
+        assert_eq!(expand_week_numbers("1-9223372036854775807, 2-4"), [2, 3, 4]);
     }
 
     #[test]

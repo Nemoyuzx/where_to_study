@@ -1,3 +1,5 @@
+import {courseTimestamp} from './course-domain.js'
+
 export const SHUTTLE_WEEKDAYS = Object.freeze([
   { key: 'monday', label: '周一', english: 'Mon' },
   { key: 'tuesday', label: '周二', english: 'Tue' },
@@ -21,12 +23,18 @@ export const IMPORTANT_EVENT_BATCH_SIZE = 20
 
 export function filterAssignmentQueries(items, { query = '', course = '', range = 'all', now = new Date() } = {}) {
   const needle = query.trim().toLowerCase()
-  return items.filter(item => {
-    if (course && item.course_name !== course) return false
-    if (needle && ![item.title, item.course_name, item.status].some(v => String(v || '').toLowerCase().includes(needle))) return false
+  const nowTimestamp = range === 'all' ? null : now.getTime()
+  const matches = []
+  for (const item of items) {
+    if (course && item.course_name !== course) continue
+    if (needle && ![item.title, item.course_name, item.status].some(v => String(v || '').toLowerCase().includes(needle))) continue
     const deadline = deadlineTimestamp(item.deadline)
-    return range === 'all' || (Number.isFinite(deadline) && (range === 'past' ? deadline < now.getTime() : deadline >= now.getTime()))
-  }).sort((a, b) => (deadlineTimestamp(a.deadline) || Number.MAX_SAFE_INTEGER) - (deadlineTimestamp(b.deadline) || Number.MAX_SAFE_INTEGER) || String(a.id).localeCompare(String(b.id)))
+    if (range === 'all' || (Number.isFinite(deadline) && (range === 'past' ? deadline < nowTimestamp : deadline >= nowTimestamp))) {
+      matches.push({ item, deadline })
+    }
+  }
+  return matches.sort((a, b) => (a.deadline || Number.MAX_SAFE_INTEGER) - (b.deadline || Number.MAX_SAFE_INTEGER)
+    || String(a.item.id).localeCompare(String(b.item.id))).map(({ item }) => item)
 }
 
 export function nextImportantEventVisibleCount(
@@ -245,10 +253,7 @@ export function shanghaiClockMinutes(date = new Date()) {
 function deadlineTimestamp(value) {
   // UCloud also returns timezone-less school-local timestamps. Interpret those
   // in Asia/Shanghai even when the desktop itself is in a different timezone.
-  const raw = String(value || '').trim()
-  const normalized = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(raw)
-    ? `${raw.replace(' ', 'T')}+08:00` : raw
-  const timestamp = new Date(normalized).getTime()
+  const timestamp = courseTimestamp(String(value || '').trim())
   return Number.isFinite(timestamp) ? timestamp : null
 }
 
@@ -292,32 +297,41 @@ export function mergeImportantEventCatalog(liveItems, favoriteItems) {
   return [...merged.values()]
 }
 
+const eventTextOrder = new Intl.Collator('zh-Hans-CN')
+
+function supportedImportantEvent(item) {
+  return IMPORTANT_EVENT_TYPES.includes(item.event_type)
+    && (item.source_type === 'contest_ddl' || item.source_type === 'school_notice')
+}
+
+function matchesImportantEventScope(item, type, source) {
+  return (type === 'all' || item.event_type === type)
+    && (source === 'all'
+      || (source === 'school' && item.source_type === 'school_notice')
+      || (source === 'public' && item.source_type !== 'school_notice'))
+}
+
 export function importantEventFilterOptions(items, {
   type = 'all',
   source = 'all',
   includeExpired = false,
   now = new Date(),
 } = {}) {
-  const itemSource = Array.isArray(items) ? items : []
   const nowTimestamp = now.getTime()
-  const supported = itemSource.filter((item) => (
-    deadlineTimestamp(item.primary_deadline) !== null
-      && IMPORTANT_EVENT_TYPES.includes(item.event_type)
-      && ['contest_ddl', 'school_notice'].includes(item.source_type)
-  ))
-  const categoryItems = supported.filter((item) => {
+  const types = new Set()
+  const categories = new Set()
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!supportedImportantEvent(item)) continue
     const timestamp = deadlineTimestamp(item.primary_deadline)
-    return (type === 'all' || item.event_type === type)
-      && (source === 'all'
-        || (source === 'school' && item.source_type === 'school_notice')
-        || (source === 'public' && item.source_type !== 'school_notice'))
-      && (includeExpired || (timestamp >= nowTimestamp && !item.archived))
-  })
+    if (timestamp === null) continue
+    types.add(item.event_type)
+    if (!matchesImportantEventScope(item, type, source) || !(includeExpired || (timestamp >= nowTimestamp && !item.archived))) continue
+    const values = item.categories || []
+    for (const value of Array.isArray(values) ? values : [values]) categories.add(value)
+  }
   return {
-    types: IMPORTANT_EVENT_TYPES.filter((value) =>
-      supported.some((item) => item.event_type === value)),
-    categories: [...new Set(categoryItems.flatMap((item) => item.categories || []))]
-      .sort((left, right) => left.localeCompare(right, 'zh-Hans-CN')),
+    types: IMPORTANT_EVENT_TYPES.filter(value => types.has(value)),
+    categories: [...categories].sort(eventTextOrder.compare),
   }
 }
 
@@ -331,13 +345,14 @@ export function filterImportantEvents(items, {
 } = {}) {
   const normalizedQuery = String(query).trim().toLocaleLowerCase()
   const nowTimestamp = now.getTime()
-  return (Array.isArray(items) ? items : [])
-    .filter((item) => {
-      const timestamp = deadlineTimestamp(item.primary_deadline)
-      if (timestamp === null
-        || !IMPORTANT_EVENT_TYPES.includes(item.event_type)
-        || !['contest_ddl', 'school_notice'].includes(item.source_type)) return false
-      const haystack = [
+  const matches = []
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!supportedImportantEvent(item) || !matchesImportantEventScope(item, type, source)
+      || (category !== 'all' && !item.categories?.includes(category))) continue
+    const timestamp = deadlineTimestamp(item.primary_deadline)
+    if (timestamp === null || !(includeExpired || (timestamp >= nowTimestamp && !item.archived))) continue
+    if (normalizedQuery) {
+      const matchingText = [
         item.name,
         item.organizer,
         item.level,
@@ -353,17 +368,10 @@ export function filterImportantEvents(items, {
         ...(item.categories || []),
         ...(item.tags || []),
       ].filter(Boolean).join(' ').toLocaleLowerCase()
-      return (!normalizedQuery || haystack.includes(normalizedQuery))
-        && (type === 'all' || item.event_type === type)
-        && (category === 'all' || item.categories?.includes(category))
-        && (source === 'all'
-          || (source === 'school' && item.source_type === 'school_notice')
-          || (source === 'public' && item.source_type !== 'school_notice'))
-        && (includeExpired || (timestamp >= nowTimestamp && !item.archived))
-    })
-    .sort((left, right) => (
-      (deadlineTimestamp(left.primary_deadline) ?? Number.POSITIVE_INFINITY)
-        - (deadlineTimestamp(right.primary_deadline) ?? Number.POSITIVE_INFINITY)
-      || String(left.name).localeCompare(String(right.name), 'zh-Hans-CN')
-    ))
+      if (!matchingText.includes(normalizedQuery)) continue
+    }
+    matches.push({ item, timestamp })
+  }
+  return matches.sort((left, right) => left.timestamp - right.timestamp
+    || eventTextOrder.compare(String(left.item.name), String(right.item.name))).map(({ item }) => item)
 }

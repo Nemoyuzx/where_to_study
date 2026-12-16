@@ -89,10 +89,15 @@ test('language and official-login back actions use the same compact rounded shap
     ['view/QMPlusConnectionView.ets','qmplus.login.close']]){
     const action=buttons(read(file)).find(button=>button.chain.includes(`.id('${id}')`))
     assert.ok(action,id)
-    assert.ok(compact(action.chain).includes('.height(ControlMetrics.height)'),id)
-    assert.ok(compact(action.chain).includes('.borderRadius(ControlMetrics.height/2)'),id)
-    assert.ok(compact(action.chain).includes('.backgroundColor(AppTheme.surfaceVariant())'),id)
-    assert.ok(compact(action.chain).includes('.fontColor(AppTheme.primary())'),id)
+    const chain=compact(action.chain)
+    assert.ok(chain.includes(".constraintSize({minHeight:ControlMetrics.height,maxWidth:'30%'})"),id)
+    assert.ok(chain.includes('.labelStyle({maxLines:2})'),id)
+    assert.ok(chain.includes('.padding({left:10,right:10,top:4,bottom:4})'),id)
+    assert.doesNotMatch(chain,/\.height\(/,id)
+    assert.equal(action.modifiers.filter(modifier=>modifier.startsWith('.borderRadius(')).length,1,id)
+    assert.ok(chain.includes('.borderRadius(ControlMetrics.height/2)'),id)
+    assert.ok(chain.includes('.backgroundColor(AppTheme.surfaceVariant())'),id)
+    assert.ok(chain.includes('.fontColor(AppTheme.primary())'),id)
   }
 })
 

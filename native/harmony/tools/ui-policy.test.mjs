@@ -44,22 +44,28 @@ function scrollAttributes(source) {
   return result;
 }
 
-test('every user scroll has explicit boundary feedback, including short content', () => {
+test('interactive scrollers provide boundary feedback and measurement containers disable it', () => {
   let count = 0;
   for (const file of files(views)) {
     for (const component of scrollAttributes(readFileSync(file, 'utf8'))) {
       const label = `${file}:${component.line} ${component.kind}`;
+      if (/\.enableScrollInteraction\(false\)/.test(component.attributes)) {
+        assert.match(component.attributes, /\.edgeEffect\(EdgeEffect\.None\)/, label);
+        continue;
+      }
       assert.match(component.attributes, /\.edgeEffect\(EdgeEffect\.(?:Spring|Fade),\s*\{\s*alwaysEnabled:\s*true\s*\}\)/, label);
       count++;
     }
   }
   assert.ok(count >= 20, 'Inventory must cover the real page, calendar and dialog scrollers');
 });
-test('calendar feedback does not add spring displacement to month detail or timeline gestures', () => {
+test('phone day and week timelines spring vertically while month details keep fade feedback', () => {
   const mobile = read('calendar/MobileTeachingCalendarView.ets');
   const timeline = mobile.slice(mobile.indexOf('Scroll(interactive ? this.timelineScroller'), mobile.indexOf(".id('calendar.mobile.timeline-scroll')"));
   const details = mobile.slice(mobile.indexOf('List({ space: 0, scroller: interactive ?'), mobile.indexOf(".id('calendar.mobile.month-page."));
-  for (const code of [timeline, details]) assert.match(code, /\.edgeEffect\(EdgeEffect\.Fade, \{ alwaysEnabled: true \}\)/);
+  assert.match(timeline, /\.scrollable\(ScrollDirection\.Vertical\)/);
+  assert.match(timeline, /\.edgeEffect\(EdgeEffect\.Spring, \{ alwaysEnabled: true \}\)/);
+  assert.match(details, /\.edgeEffect\(EdgeEffect\.Fade, \{ alwaysEnabled: true \}\)/);
   assert.match(details, /\.enableScrollInteraction\(interactive && this\.monthDetailsScrollEnabled\)/);
   assert.match(mobile, /\.parallelGesture\(/);
 });
@@ -74,4 +80,48 @@ test('QM settings put the trailing disclosure and connection before credential o
   assert.match(qm, /\}\.layoutWeight\(1\)[\s\S]*?\.id\('settings.qmplus.details-toggle'\)/);
   assert.match(qm, /if \(this\.qmPlusSession\.savedLoginAvailable \? this\.qmPlusSession\.autoFillEnabled : this\.session\.qmPlusSaveLoginSelected\) \{/);
   assert.match(qm, /DisclosureClip\(\{ expanded: this\.session\.qmplusDetailsExpanded \}\)/);
+});
+test('classroom results share room cards without detailed schedules or historical evidence', () => {
+  const planner = read('PlannerView.ets');
+  const results = planner.slice(planner.indexOf('  resultsSurface() {'), planner.indexOf('  summarySurface() {'));
+  assert.match(results, /this\.model\.text\(this\.model\.classroomResultSource\(\)\)/);
+  assert.match(planner, /@Computed\s+get visibleRooms\(\): Classroom\[\]\s*\{\s*return this\.model\.matchingRooms\(\)/);
+  assert.equal((planner.match(/this\.model\.matchingRooms\(\)/g) || []).length, 1);
+  assert.match(results, /ForEach\(this\.visibleRooms,/);
+  assert.match(results, /this\.classroomRow\(room\)/);
+  assert.doesNotMatch(results, /教室全天安排|forecastRoom\(|expandedForecastRoom|slot\.start.*slot\.end/);
+  assert.doesNotMatch(planner, /sampleDates|sample_count|参考日期|历史预测，非实时数据。/);
+});
+test('classroom dates use a horizontally scrollable weekday strip', () => {
+  const planner = read('PlannerView.ets');
+  assert.match(planner, /'周一', '周二', '周三', '周四', '周五', '周六', '周日'/);
+  const strip = planner.slice(planner.indexOf('  classroomDateStrip() {'), planner.indexOf('  campusSegment() {'));
+  assert.match(strip, /ForEach\(this\.model\.classroomDateOptions\(\)/);
+  assert.match(strip, /\.scrollable\(ScrollDirection\.Horizontal\)/);
+  assert.doesNotMatch(planner, /\bSelect\(/);
+  assert.doesNotMatch(strip, /DatePickerDialog|\+' · '/);
+});
+test('past-period control sits with slot actions and only appears for today', () => {
+  const planner = read('PlannerView.ets');
+  const slots = planner.slice(planner.indexOf('  slotSurface() {'), planner.indexOf('  todayCoursesSurface() {'));
+  assert.match(slots, /FlexWrap\.Wrap/);
+  assert.match(slots, /'选中空闲'[\s\S]*'清空'[\s\S]*classroomForecastDate\.length === 0[\s\S]*'排除已过节次'/);
+  assert.match(slots, /\.accessibilitySelected\(this\.model\.excludePastClassroomSlots\)/);
+  assert.match(slots, /\.enabled\(!this\.model\.isPastClassroomSlot\(slot\.index\)\)/);
+});
+test('service hours keep separate campus and category strips together by the title', () => {
+  const source = read('CampusServicesView.ets');
+  const strips = source.slice(source.indexOf('  serviceFilters('), source.indexOf('  serviceHeader() {'));
+  const header = source.slice(source.indexOf('  serviceHeader() {'), source.indexOf('  serviceCard('));
+  assert.match(strips, /\.id\('services.campus-filter'\)/);
+  assert.match(strips, /\.id\('services.category-filter'\)/);
+  assert.match(strips, /\.scrollable\(ScrollDirection\.Horizontal\)/);
+  assert.match(header, /this\.model\.text\('服务时间'\)[\s\S]*this\.serviceFilters\(true\)/);
+  assert.match(header, /if \(this\.panelWidth < 600\) \{\s*this\.serviceFilters\(false\)/);
+  const page = source.slice(source.indexOf('  build() {'));
+  assert.match(page, /this\.serviceHeader\(\)[\s\S]*this\.chooseDate\(\)[\s\S]*TextInput\(/);
+  assert.match(page, /this\.openOnlyFilter\(\)/);
+  assert.match(source, /CampusServiceHours\.currentMinute\(now\)/);
+  assert.doesNotMatch(source, /customMinute|showTimePickerDialog|查询时间|当前时间|选择地点/);
+  assert.match(page, /this\.serviceCard\(entry\)[\s\S]*this\.openOfficialPage\(\)/);
 });

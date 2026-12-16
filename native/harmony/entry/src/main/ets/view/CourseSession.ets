@@ -7,6 +7,8 @@ export class CourseSession {
   @Trace showsOtherQMplusTerms: boolean = false;
   @Trace visibleQMActivities: number = 40;
   @Trace visibleCloudAssignments: number = 40;
+  @Trace assignmentSearchText: string = '';
+  @Trace visibleAssignmentQueryCount: number = 50;
   @Trace selectedCourseSource: string = '';
   @Trace selectedCourseID: string = '';
   @Trace expandedCourseKeys: string[] = [];

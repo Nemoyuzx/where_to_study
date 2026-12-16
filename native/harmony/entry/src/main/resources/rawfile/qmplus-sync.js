@@ -178,8 +178,8 @@
     globalThis.WTSQmCancel = () => { job.cancelled = true; job.controller?.abort(); };
     let configurationWaits = 0;
     const warn = code => { result.partial = true; if (result.warnings.length < 40 && !result.warnings.includes(code)) result.warnings.push(code); };
-    const check = () => {
-      if (job.cancelled || Date.now() - started >= 120000) throw new Error('QM_CANCELLED_OR_TIMEOUT');
+    const check = (finishingTimeout = false) => {
+      if (job.cancelled || (!finishingTimeout && Date.now() - started >= 120000)) throw new Error('QM_CANCELLED_OR_TIMEOUT');
       if (location.origin !== origin) throw new Error('QM_ORIGIN_REQUIRED');
       const kind = classifyQMplusPage();
       if (kind === 'error') throw new Error('QM_ERROR_PAGE');
@@ -247,7 +247,7 @@
       }
       result.courses = list.slice(0,100).filter(c => /^(?:EBU|BBC)/.test(text(c.fullname))).map(c => ({id:String(c.id),name:text(c.fullname),short_name:text(c.shortname),url:safeURL(c.viewurl||`/course/view.php?id=${c.id}`),start_at:epoch(c.startdate),end_at:epoch(c.enddate),current_term_status:currentTermStatus(c, options.now || Date.now())}));
       const selected = result.courses.filter(c => c.current_term_status === 'current');
-      if (!selected.length) return result;
+      if (!selected.length) return finishSnapshot();
       // Discover the complete current-course catalogue before spending the
       // bounded flight on detail pages. Never request calendar or Timeline.
       const emitted = new Set();
@@ -303,12 +303,17 @@
       }
       return finishSnapshot();
     } catch (e) {
-      if (result.courses.length && e.message === 'QM_CANCELLED_OR_TIMEOUT' && !job.cancelled) { warn('QM_SYNC_TIMEOUT_PARTIAL'); return finishSnapshot(); }
+      if (result.courses.length && Date.now() - started >= 120000 && !job.cancelled) {
+        // Only waive the elapsed-time check for serialization. The page may
+        // have navigated or lost its session while the last request timed out.
+        warn('QM_SYNC_TIMEOUT_PARTIAL');
+        try { return finishSnapshot(true); } catch (error) { e = error; }
+      }
       return fail(/^[A-Z0-9_]+$/.test(e.message||'')?e.message:'QM_SYNC_FAILED');
     }
     finally { if (globalThis.__wtsQmFlight === job) { delete globalThis.__wtsQmFlight; delete globalThis.WTSQmCancel; } }
-    function finishSnapshot() {
-      check();
+    function finishSnapshot(finishingTimeout = false) {
+      check(finishingTimeout);
       if (new TextEncoder().encode(JSON.stringify(result)).byteLength > maxBytes && result.activities.length) {
         // Bound temporary allocations to logarithmic serialization passes,
         // rather than encoding the whole snapshot once for every dropped row.

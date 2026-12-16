@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.text.TextUtils
+import android.util.AttributeSet
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -47,7 +48,7 @@ internal fun courseDirectoryRow(context: MainActivity, key: String, name: String
             val labels = teachers + listOfNotNull(
                 counts.pending?.let { context.getString(R.string.course_pending_count, it) },
                 counts.submitted?.let { context.getString(R.string.course_submitted_count, it) }, termLabel)
-            if (labels.isNotEmpty()) addView(CourseChipFlow(context).apply {
+            if (labels.isNotEmpty()) addView(ChipFlowLayout(context).apply {
                 labels.forEach { label -> addView(TextView(context).apply {
                     text = label; UiText.preserveRawText(this); textSize = 12f; includeFontPadding = false
                     setThemeTextColor(::courseTintText); background = themedRoundedBackground(context, ::courseTintSurface, radius = 6)
@@ -82,9 +83,13 @@ internal fun courseDirectoryRow(context: MainActivity, key: String, name: String
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { marginStart = context.dp(52) })
 }
 
-/** Let real font-scale/long teacher labels wrap without changing the app's typography or control metrics. */
-private class CourseChipFlow(context: Context) : ViewGroup(context) {
-    private val gap = context.dp(4)
+/** Wrap labels or controls without shrinking their text at large font scales. */
+internal class ChipFlowLayout @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    gapDp: Int = 4,
+) : ViewGroup(context, attrs) {
+    private val gap = context.dp(gapDp)
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val available = MeasureSpec.getSize(widthMeasureSpec).coerceAtLeast(1)
         var x = 0; var y = 0; var lineHeight = 0

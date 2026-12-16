@@ -3,12 +3,14 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use crate::color_theme::{ColorTheme, ThemeEditor};
 use chrono::{Datelike, NaiveDate};
 use where_to_study_lib::academic::{self, ExamSchedule, GradeReport, GradeTerms};
-use where_to_study_lib::config::today_in_app_tz;
+use where_to_study_lib::config::{now_in_app_clock, today_in_app_tz};
 use where_to_study_lib::models::{
     AssignmentDeadlineItem, ClassroomStatus, ClassroomsCacheResponse, Course, HolidaysResponse,
     ImportantEventItem, ImportantEventsResponse, ScheduleResponse, ShuttleBusResponse,
 };
-use where_to_study_lib::public_queries::{ImportantEventFilter, ImportantEventSourceFilter};
+use where_to_study_lib::public_queries::{
+    first_remaining_classroom_slot, ImportantEventFilter, ImportantEventSourceFilter,
+};
 use zeroize::Zeroizing;
 
 const TERM_VALIDITY_WEEKS: i64 = 26;
@@ -29,6 +31,24 @@ pub enum QuerySection {
     Grades,
     Exams,
     Assignments,
+    ServiceHours,
+    Forecast,
+}
+
+impl QuerySection {
+    pub const ORDER: [Self; 7] = [
+        Self::Shuttle,
+        Self::Events,
+        Self::Grades,
+        Self::Exams,
+        Self::Assignments,
+        Self::ServiceHours,
+        Self::Forecast,
+    ];
+
+    pub fn is_campus(self) -> bool {
+        matches!(self, Self::ServiceHours | Self::Forecast)
+    }
 }
 
 pub struct App {
@@ -57,6 +77,7 @@ pub struct App {
     pub room_scroll: usize,
     pub selected_slots: Vec<usize>,
     pub all_slots_selected: bool,
+    pub planner_skip_past: bool,
     pub calendar_month: NaiveDate,
     pub login_account: String,
     pub login_password: Zeroizing<String>,
@@ -93,6 +114,7 @@ pub struct App {
     pub query_favorites_only: bool,
     pub query_event_cursor: usize,
     pub query_scroll: usize,
+    pub campus_queries: crate::campus_query::CampusQueries,
     request_sequence: u64,
     pending_schedule: Option<u64>,
     pending_classrooms: Option<u64>,
@@ -132,6 +154,7 @@ impl App {
             room_scroll: 0,
             selected_slots: (0..14).collect(),
             all_slots_selected: true,
+            planner_skip_past: false,
             calendar_month: NaiveDate::from_ymd_opt(today.year(), today.month(), 1)
                 .unwrap_or(today),
             login_account: String::new(),
@@ -169,6 +192,7 @@ impl App {
             query_favorites_only: false,
             query_event_cursor: 0,
             query_scroll: 0,
+            campus_queries: Default::default(),
             request_sequence: 0,
             pending_schedule: None,
             pending_classrooms: None,
@@ -257,11 +281,12 @@ impl App {
         let Ok(start) = NaiveDate::parse_from_str(&schedule.term_start_date, "%Y-%m-%d") else {
             return vec![];
         };
+        let includes_lessons = self.schedule_week_on(date).is_some();
         let mut courses: Vec<&Course> = schedule
             .courses
             .iter()
             .filter(|course| {
-                (academic::is_exam(course) || self.schedule_week_on(date).is_some())
+                (includes_lessons || academic::is_exam(course))
                     && academic::occurs_on(course, date, start)
             })
             .collect();
@@ -445,7 +470,15 @@ impl App {
         true
     }
 
-    pub fn matching_rooms(&self) -> Vec<&ClassroomStatus> {
+    pub fn planner_first_slot(&self) -> usize {
+        if self.planner_skip_past {
+            first_remaining_classroom_slot(now_in_app_clock().time())
+        } else {
+            0
+        }
+    }
+
+    pub fn matching_rooms(&self, first_slot: usize) -> Vec<&ClassroomStatus> {
         let Some(cache) = self.classrooms.as_ref() else {
             return vec![];
         };
@@ -456,16 +489,26 @@ impl App {
         else {
             return vec![];
         };
+        let selected = self
+            .selected_slots
+            .iter()
+            .filter(|&&slot| slot >= first_slot);
+        if !self.all_slots_selected
+            && !self.selected_slots.is_empty()
+            && selected.clone().next().is_none()
+        {
+            return Vec::new();
+        }
         let mut rooms: Vec<&ClassroomStatus> = campus
             .rooms
             .iter()
             .filter(|room| self.selected_buildings.contains(&room.building))
             .filter(|room| {
-                self.all_slots_selected
-                    || self
-                        .selected_slots
-                        .iter()
-                        .all(|slot| room.available_slots.contains(slot))
+                (first_slot == 0 || room.available_slots.iter().any(|&slot| slot >= first_slot))
+                    && (self.all_slots_selected
+                        || selected
+                            .clone()
+                            .all(|slot| room.available_slots.contains(slot)))
             })
             .collect();
         rooms.sort_by(|a, b| a.building.cmp(&b.building).then(a.room.cmp(&b.room)));
@@ -850,7 +893,11 @@ impl App {
         let item = self.selected_query_event().ok_or_else(|| {
             where_to_study_lib::error::ServiceError::new("当前没有可收藏的事件。")
         })?;
-        where_to_study_lib::public_queries::toggle_favorite_event(&mut self.favorite_events, &item)
+        let wanted = !self.is_favorite(&item);
+        let (favorites, _) =
+            where_to_study_lib::public_queries::try_set_favorite_event(&item, wanted)?;
+        self.favorite_events = favorites;
+        Ok(wanted)
     }
 }
 
@@ -1108,19 +1155,21 @@ mod tests {
         let mut app = App::new(false);
         app.classrooms = Some(sample_classrooms());
         app.available_buildings = app.building_names();
-        assert!(app.matching_rooms().is_empty());
+        assert!(app.matching_rooms(0).is_empty());
 
         app.select_all_buildings();
-        assert_eq!(app.matching_rooms().len(), 2);
+        assert_eq!(app.matching_rooms(0).len(), 2);
 
         app.selected_buildings = vec!["教1".to_string()];
-        assert_eq!(app.matching_rooms().len(), 1);
+        assert_eq!(app.matching_rooms(0).len(), 1);
 
         app.selected_buildings = app.available_buildings.clone();
         app.all_slots_selected = false;
         app.selected_slots = vec![0, 1];
-        assert_eq!(app.matching_rooms().len(), 1);
-        assert_eq!(app.matching_rooms()[0].room, "101");
+        assert_eq!(app.matching_rooms(0).len(), 1);
+        assert_eq!(app.matching_rooms(0)[0].room, "101");
+        assert_eq!(app.matching_rooms(1)[0].room, "101");
+        assert!(app.matching_rooms(2).is_empty());
     }
 
     #[test]

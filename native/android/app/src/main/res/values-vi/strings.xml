@@ -7,7 +7,6 @@
     <string name="cellular_assist_description">"Nếu yêu cầu qua Wi-Fi thất bại, ứng dụng thử dữ liệu di động; có thể phát sinh cước. Chỉ các yêu cầu chỉ đọc có thể lặp lại an toàn mới được thử thêm một lần. Mật khẩu đăng nhập không được gửi lại và lưu lượng web QMplus vẫn do hệ thống xử lý."</string>
     <string name="cellular_assist_save_failed">"Không lưu được cài đặt dữ liệu di động. Hãy thử lại. Nếu tắt không thành công, việc chuyển sang dữ liệu di động vẫn dừng trong phiên này."</string>
     <string name="cellular_assist_title">"Dùng dữ liệu di động để cải thiện việc tải dữ liệu"</string>
-    <string name="classroom_source_format">"Nguồn: API học vụ di động trực tiếp · %1$s"</string>
     <string name="course_assignments_not_loaded">"Chưa tải bài tập môn học; bạn có thể làm mới trong phần tra cứu bài tập."</string>
     <string name="course_detail_assignments">"Bài tập đã đồng bộ"</string>
     <string name="course_detail_back">"Quay lại"</string>

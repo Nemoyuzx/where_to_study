@@ -103,14 +103,18 @@ final class QMplusSnapshotTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = QMplusStore(defaults: defaults, allowsCredentialStorage: false)
         let seed = try XCTUnwrap(store.beginSynchronization())
-        store.receive(try payload(), request: seed)
+        store.receive(try payload(status: "not submitted"), request: seed)
         let prior = store.snapshot
+        XCTAssertEqual(store.displaySnapshot?.activities.first?.status, "not submitted")
         XCTAssertTrue(store.beginConnectionOwner(quiet: false))
         let context = store.currentConnectionContext
         XCTAssertTrue(store.acceptOfficialPageStatus(.guest, context: context))
         XCTAssertFalse(store.canSynchronize)
+        XCTAssertNil(store.displaySnapshot?.activities.first?.status)
+        XCTAssertEqual(store.displaySnapshot?.activities.first?.url, prior?.activities.first?.url)
         XCTAssertTrue(store.acceptOfficialPageStatus(.authenticated, context: context))
         XCTAssertTrue(store.canSynchronize)
+        XCTAssertNil(store.displaySnapshot?.activities.first?.status)
         let late = try XCTUnwrap(store.beginSynchronization())
         XCTAssertTrue(store.acceptOfficialPageStatus(.error, context: context))
         XCTAssertFalse(store.canSynchronize)
@@ -824,7 +828,7 @@ final class QMplusSnapshotTests: XCTestCase {
 
     private func payload(partial: Bool = false, title: String = "Synthetic quiz", schema: Int = 1,
                          activityURL: String = "https://qmplus.qmul.ac.uk/mod/quiz/view.php?id=2",
-                         due: String? = nil, fetchedAt: String = "2026-10-03T12:00:00.000Z") throws -> Data {
+                         due: String? = nil, fetchedAt: String = "2026-10-03T12:00:00.000Z", status: String = "unknown") throws -> Data {
         try JSONSerialization.data(withJSONObject: [
             "schema_version": schema, "source": "qmplus", "fetched_at": fetchedAt,
             "ok": true, "partial": partial, "warnings": partial ? ["QM_DETAIL_PARTIAL"] : [],
@@ -833,7 +837,7 @@ final class QMplusSnapshotTests: XCTestCase {
                          "start_at": NSNull(), "end_at": NSNull(), "current_term_status": "unknown"]],
             "activities": [["id": "2", "course_id": "1", "title": title, "kind": "quiz", "url": activityURL,
                             "due_at": due as Any? ?? NSNull(), "opens_at": NSNull(), "closes_at": NSNull(),
-                            "cutoff_at": NSNull(), "time_limit_seconds": NSNull(), "status": "unknown",
+                            "cutoff_at": NSNull(), "time_limit_seconds": NSNull(), "status": status,
                             "detail_status": "available", "raw_time_text": "No deadline published"]]
         ])
     }

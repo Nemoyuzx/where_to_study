@@ -20,6 +20,12 @@ export struct GradeQueryView {
       this.model.gradeTermID;
   }
 
+  private termIndex(): number {
+    if (this.model.gradeTermID.length === 0) { return 0; }
+    const index: number = this.model.gradeTerms.findIndex((term: AcademicTerm) => term.id === this.model.gradeTermID);
+    return index < 0 ? -1 : index + 1;
+  }
+
   private recordTypeName(): string {
     return this.model.text(this.model.gradeRecordType === '1' ? '最好成绩' :
       this.model.gradeRecordType === '0' ? '首次成绩' : '全部记录');
@@ -49,7 +55,7 @@ export struct GradeQueryView {
             Text(this.model.text('前往个人账户')).fontSize(13).fontColor(AppTheme.primary())
           }
         }
-        .type(ButtonType.Normal).height(ControlMetrics.height)
+        .type(ButtonType.Normal).constraintSize({ minHeight: ControlMetrics.height })
         .padding({ left: 12, right: 12 }).borderRadius(8)
         .backgroundColor(AppTheme.surfaceVariant())
         .accessibilityText(this.model.text('前往个人账户'))
@@ -57,31 +63,45 @@ export struct GradeQueryView {
       } else {
         Column({ space: 10 }) {
           Row({ space: 8 }) {
-          Select(this.termOptions())
-            .height(ControlMetrics.height)
-            .backgroundColor(AppTheme.inputSurface())
-            .borderRadius(8)
-            .border({ width: 1, radius: 8, color: AppTheme.border() })
-            .value(this.termName()).layoutWeight(1).font({ size: 15 })
-            .enabled(!this.model.gradeLoading && this.model.gradeTerms.length > 0)
-            .id('query.grades.term')
-            .onSelect((index: number) => {
-              this.model.selectGradeTerm(index === 0 ? '' : this.model.gradeTerms[index - 1].id);
-            })
-          Button(this.model.text(this.model.gradeLoading ? '正在查询成绩…' : '刷新成绩'))
-            .height(ControlMetrics.height)
+            Select(this.termOptions())
+              .height(ControlMetrics.height)
+              .backgroundColor(AppTheme.inputSurface())
+              .borderRadius(8)
+              .border({ width: 1, radius: 8, color: AppTheme.border() })
+              .selected(this.termIndex()).value(this.termName()).layoutWeight(1).font({ size: 15 })
+              .enabled(!this.model.gradeLoading && this.model.gradeTerms.length > 0)
+              .id('query.grades.term')
+              .onSelect((index: number) => {
+                if (index === 0) { this.model.selectGradeTerm(''); }
+                const term: AcademicTerm | undefined = this.model.gradeTerms[index - 1];
+                if (term !== undefined) { this.model.selectGradeTerm(term.id); }
+              })
+            Button() {
+              if (this.model.gradeLoading) {
+                LoadingProgress().height(19).width(19).color(AppTheme.primary())
+              } else {
+                SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(16).fontColor([AppTheme.primary()])
+              }
+            }
+            .type(ButtonType.Normal).width(ControlMetrics.height).height(ControlMetrics.height)
+            .responseRegion({ x: -6, y: -6, width: 44, height: 44 })
+            .borderRadius(8).backgroundColor(AppTheme.surfaceVariant())
+            .accessibilityText(this.model.text(this.model.gradeLoading ? '正在查询成绩…' : '刷新成绩'))
             .id('query.grades.refresh').enabled(!this.model.gradeLoading)
             .onClick(() => this.model.loadGrades(true))
-          }.width('100%').alignItems(VerticalAlign.Center)
+          }.width('100%').constraintSize({ minHeight: 44 }).alignItems(VerticalAlign.Center)
           Select([{ value: this.model.text('最好成绩') }, { value: this.model.text('首次成绩') },
             { value: this.model.text('全部记录') }])
             .height(ControlMetrics.height)
             .backgroundColor(AppTheme.inputSurface())
             .borderRadius(8)
             .border({ width: 1, radius: 8, color: AppTheme.border() })
+            .selected(['1', '0', ''].indexOf(this.model.gradeRecordType))
             .value(this.recordTypeName()).width('100%').font({ size: 15 })
             .enabled(!this.model.gradeLoading).id('query.grades.type')
-            .onSelect((index: number) => this.model.selectGradeRecordType(['1', '0', ''][index]))
+            .onSelect((index: number) => {
+              if (index >= 0 && index <= 2) { this.model.selectGradeRecordType(['1', '0', ''][index]); }
+            })
         }.width('100%').alignItems(HorizontalAlign.Start)
         if (this.model.gradeError.length > 0) {
           Text(this.model.text(this.model.gradeError))
@@ -103,7 +123,7 @@ export struct GradeQueryView {
                 .fontSize(15).fontColor(AppTheme.secondaryText()).id('query.grades.empty')
               if (this.model.gradeTermID.length > 0) {
                 Button(this.model.text('查看全部学期'))
-                  .height(ControlMetrics.height)
+                  .constraintSize({ minHeight: ControlMetrics.height })
                   .onClick(() => this.model.selectGradeTerm(''))
               }
             } else {

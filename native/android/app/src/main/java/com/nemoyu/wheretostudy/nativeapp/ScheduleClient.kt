@@ -326,6 +326,8 @@ class SjdScheduleClient(
 
 object SjdScheduleParser {
     private val shanghai = TimeZone.getTimeZone("Asia/Shanghai")
+    private val bracketedParity = Regex("\\(([单双])\\)|\\[([单双])]")
+    private val weekNotes = Regex("\\[[^]]*]|\\([^)]*\\)")
 
     fun parse(
         current: JSONObject,
@@ -435,17 +437,31 @@ object SjdScheduleParser {
 
     private fun weekNumbers(raw: JSONObject): List<Int> {
         val details = raw.opt("classWeekDetails").stringValue()
-        val explicit = integers(details)
-        if (explicit.isNotEmpty()) return explicit.distinct().sorted()
-        val text = raw.opt("classWeek").stringValue()
-            .replace("周", "").replace(" ", "").replace("，", ",")
-        val odd = text.contains("单")
-        val even = text.contains("双")
-        val weeks = text.split(',').flatMap { item ->
-            val numbers = integers(item)
-            if (numbers.size >= 2) (numbers[0]..numbers[1]).toList() else numbers
+        val entries = compactWeeks(details).removeSurrounding("[", "]").split(',', '，', '、').filter(String::isNotEmpty)
+        val explicit = entries.map(::teachingWeek)
+        if (explicit.isNotEmpty() && explicit.all { it != null }) return explicit.filterNotNull().distinct().sorted()
+        return expandWeeks(raw.opt("classWeek").stringValue()).ifEmpty { expandWeeks(details) }
+    }
+
+    private fun compactWeeks(text: String): String =
+        text.filterNot { it.isWhitespace() || it == '第' || it == '周' }
+
+    private fun teachingWeek(text: String): Int? = text.toIntOrNull()?.takeIf { it in 1..53 }
+
+    private fun expandWeeks(text: String): List<Int> {
+        val weeks = compactWeeks(text).split(',', '，', '、').flatMap { segment ->
+            val normalized = segment.replace('（', '(').replace('）', ')').replace('【', '[').replace('】', ']')
+                .replace('－', '-').replace('–', '-').replace('—', '-')
+            val item = weekNotes.replace(bracketedParity.replace(normalized) { it.groupValues[1] + it.groupValues[2] }, "")
+            val odd = item.contains("单")
+            val even = item.contains("双")
+            val clean = item.replace("单", "").replace("双", "")
+            val start = teachingWeek(clean.substringBefore('-'))
+            val end = teachingWeek(clean.substringAfter('-'))
+            if (start == null || end == null || (odd && even)) emptyList()
+            else (start..end).filter { (!odd || it % 2 == 1) && (!even || it % 2 == 0) }
         }
-        return weeks.distinct().filter { (!odd || it % 2 == 1) && (!even || it % 2 == 0) }.sorted()
+        return weeks.distinct().sorted()
     }
 
     private fun slots(raw: JSONObject): Pair<Int, Int>? {

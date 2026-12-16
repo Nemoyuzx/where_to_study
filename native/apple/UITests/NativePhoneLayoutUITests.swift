@@ -1,0 +1,143 @@
+import XCTest
+import UIKit
+
+@MainActor
+final class NativePhoneLayoutUITests: XCTestCase {
+    func testLargeTextPortraitKeepsAllFiveTabsReachable() throws {
+        try requirePhone()
+        let app = start(language: "en", orientation: .portrait, textSize: "UICTContentSizeCategoryAccessibilityXL")
+        defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
+        let pages = [
+            ("Empty Rooms", "screen.planner", "planner"),
+            ("Academic Calendar", "screen.calendar", "calendar"),
+            ("Courses", "screen.courses", "courses"),
+            ("Search", "screen.information-queries", "queries"),
+            ("Settings", "screen.settings", "settings")
+        ]
+        let tabBar = app.tabBars.firstMatch
+        XCTAssertTrue(tabBar.waitForExistence(timeout: 10))
+        for (tabName, screenID, attachment) in pages {
+            tab(tabName, in: app).tap()
+            XCTAssertTrue(app.descendants(matching: .any)[screenID].firstMatch.waitForExistence(timeout: 5))
+            attach(app, "portrait-accessible-\(attachment)")
+        }
+        XCTAssertTrue(app.staticTexts["Settings"].exists)
+        XCTAssertTrue(tab("Empty Rooms", in: app).isHittable)
+        tab("Empty Rooms", in: app).tap()
+        XCTAssertTrue(app.descendants(matching: .any)["screen.planner"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testChineseWeekdayStripCanReachTheLastDayAndShowForecastCards() throws {
+        try requirePhone()
+        let app = start(language: "zh-Hans", orientation: .portrait)
+        defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
+        let strip = app.descendants(matching: .any)["planner.query-date"].firstMatch
+        XCTAssertTrue(strip.waitForExistence(timeout: 7))
+        let labels = ["今天", "周二", "周三", "周四", "周五", "周六", "周日", "周一"]
+        for label in labels { XCTAssertTrue(strip.buttons[label].exists, label) }
+        let monday = strip.buttons["周一"]
+        if !monday.isHittable {
+            let viewport = app.scrollViews["planner.query-days-scroll"]
+            XCTAssertTrue(viewport.exists)
+            let start = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.5))
+            let end = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+            start.press(forDuration: 0.02, thenDragTo: end)
+        }
+        XCTAssertTrue(monday.isHittable)
+        monday.tap()
+        XCTAssertTrue(monday.isSelected)
+        attach(app, "portrait-forecast-weekdays-zh")
+
+        let building = app.buttons["教1"].firstMatch
+        reveal(building, in: app.scrollViews.firstMatch, app: app)
+        XCTAssertTrue(building.isHittable)
+        building.tap()
+        let result = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Atlas 501")).firstMatch
+        reveal(result, in: app.scrollViews.firstMatch, app: app)
+        XCTAssertTrue(result.isHittable)
+        XCTAssertTrue(app.staticTexts["推测"].exists)
+        XCTAssertFalse(app.buttons["planner.skip-past-periods"].exists)
+        attach(app, "portrait-forecast-result-zh")
+    }
+
+    func testLandscapeServiceSearchKeepsFiltersAndTabNavigationReachable() throws {
+        try requirePhone()
+        let app = start(language: "en", orientation: .landscapeLeft, textSize: "UICTContentSizeCategoryAccessibilityXL")
+        defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
+        tab("Search", in: app).tap()
+        let services = app.segmentedControls["queries.mode"].buttons["Service Hours"]
+        XCTAssertTrue(services.waitForExistence(timeout: 8))
+        services.tap()
+        let viewport = app.scrollViews["screen.information-queries"]
+        XCTAssertTrue(viewport.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Information Search"].exists)
+        let search = app.textFields["services.search"]
+        reveal(search, in: viewport, app: app)
+        XCTAssertTrue(search.isHittable)
+        search.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        search.typeText("Cypress")
+        attach(app, "landscape-service-keyboard-accessible")
+        search.typeText("\n")
+        let keyboardDismissal = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
+        XCTAssertEqual(XCTWaiter.wait(for: [keyboardDismissal], timeout: 5), .completed)
+        let coffee = app.staticTexts["Cypress Coffee"]
+        reveal(coffee, in: viewport, app: app)
+        XCTAssertTrue(coffee.exists)
+        XCTAssertFalse(app.staticTexts["Arbor Hall"].exists)
+        attach(app, "landscape-service-result-accessible")
+        tab("Settings", in: app).tap()
+        XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].firstMatch.waitForExistence(timeout: 5))
+        attach(app, "landscape-settings-accessible")
+    }
+
+    private func requirePhone() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone layout matrix")
+        continueAfterFailure = false
+    }
+
+    private func start(language: String, orientation: UIDeviceOrientation, textSize: String = "UICTContentSizeCategoryL") -> XCUIApplication {
+        XCUIDevice.shared.orientation = orientation
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-test-campus-queries", "-UIPreferredContentSizeCategoryName", textSize]
+        app.launchEnvironment["WHERE_TO_STUDY_UI_LANGUAGE"] = language
+        app.launch()
+        let size = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            orientation.isLandscape ? app.frame.width > app.frame.height : app.frame.height > app.frame.width
+        }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [size], timeout: 8), .completed)
+        return app
+    }
+
+    private func tab(_ name: String, in app: XCUIApplication) -> XCUIElement {
+        let button = app.tabBars.buttons[name].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 5), name)
+        XCTAssertTrue(button.isHittable, name)
+        XCTAssertTrue(app.frame.insetBy(dx: -1, dy: -1).contains(button.frame), "\(name): \(button.frame)")
+        return button
+    }
+
+    private func reveal(_ target: XCUIElement, in viewport: XCUIElement, app: XCUIApplication) {
+        for _ in 0..<8 {
+            if target.exists && target.isHittable { return }
+            let bar = app.tabBars.firstMatch
+            let keyboard = app.keyboards.firstMatch
+            let visible = viewport.frame.intersection(app.frame)
+            var bottom = bar.exists ? min(visible.maxY, bar.frame.minY) : visible.maxY
+            if keyboard.exists && keyboard.frame.minY > visible.minY { bottom = min(bottom, keyboard.frame.minY) }
+            guard bottom - visible.minY > 50 else { return }
+            let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: visible.midX - app.frame.minX,
+                dy: bottom - app.frame.minY - 18))
+            let end = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: visible.midX - app.frame.minX,
+                dy: visible.minY - app.frame.minY + 25))
+            start.press(forDuration: 0.02, thenDragTo: end)
+        }
+    }
+
+    private func attach(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

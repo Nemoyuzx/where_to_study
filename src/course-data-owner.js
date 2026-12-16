@@ -1,7 +1,7 @@
 // One app-lifetime owner for course/assignment DTOs. Secrets and browser state
 // never enter this store, localStorage or diagnostics.
 import {AssignmentSeen} from './assignment-seen.js'
-import {isQmplusCourse,isQmplusAssessmentActivity} from './course-domain.js'
+import {assignmentDay,isQmplusCourse,isQmplusAssessmentActivity} from './course-domain.js'
 const noticeSources=['ucloud','qmplus']
 const newSummary=()=>({count:0,preview:[],latest:null,consumed:null})
 // Native publications have a validated RFC3339 fetched_at. Retain nanoseconds
@@ -69,9 +69,24 @@ export class CourseDataOwner {
     const items=source==='ucloud'?value?.assignments:value?.activities
     if(!Array.isArray(items))return
     const eligible=(items||[]).filter(item=>source==='ucloud'||(['assignment','quiz'].includes(item.kind)&&isQmplusAssessmentActivity(item)&&value.courses?.some(course=>course.id===item.course_id&&course.current_term_status==='current'&&isQmplusCourse(course))))
-    const identity=item=>source==='ucloud'?item.id:`${item.course_id}:${item.kind}:${item.id}`
     const summary=this.noticeSummaries[source]
     const native=this.nativeNotices||Array.isArray(value.new_assignment_ids)
+    // Native catalogues before class-scoped notices returned plain assignment IDs.
+    // Accept those only if exactly one class can own that legacy notice.
+    const nativeIDs = new Set(native ? value.new_assignment_ids || [] : [])
+    const owners = new Map()
+    if (source === 'ucloud') for (const item of eligible) {
+      const key = item.course_id ? JSON.stringify([item.course_id, item.id]) : item.id
+      if (!owners.has(item.id)) owners.set(item.id, key)
+      else if (owners.get(item.id) !== key) owners.set(item.id, null)
+    }
+    const identity = item => {
+      if (source !== 'ucloud') return `${item.course_id}:${item.kind}:${item.id}`
+      if (!item.course_id) return item.id
+      const key = JSON.stringify([item.course_id, item.id])
+      if (!nativeIDs.has(key) && nativeIDs.has(item.id) && owners.get(item.id) === key) return item.id
+      return key
+    }
     const stamp=native?publicationStamp(value.fetched_at):null
     // A retired cached DTO must never regrow the current replay-key set. Clock
     // regressions fail closed for notices; the course DTO remains displayable.
@@ -79,7 +94,7 @@ export class CourseDataOwner {
     if(native)summary.latest=stamp
     const current=new Set(eligible.map(item=>`${source}:${identity(item)}`))
     for(const key of this.notified)if(key.startsWith(`${source}:`)&&!current.has(key))this.notified.delete(key)
-    const ids=new Set(native?(value.new_assignment_ids||[]):this.browserSeen.observe(source,String(source==='ucloud'?this.cloudKey:this.qmKey),this.term,eligible.map(identity),{restore}))
+    const ids=native ? nativeIDs : new Set(this.browserSeen.observe(source,String(source==='ucloud'?this.cloudKey:this.qmKey),this.term,eligible.map(identity),{restore,legacyOwners:owners}))
     if(native) {
       if(summary.consumed===stamp)return
       if(ids.size)summary.consumed=stamp
@@ -147,8 +162,8 @@ export class CourseDataOwner {
     const value=await this.ensureCloud(options)
     if(!this.live||revision!==this.cloudRevision)throw new Error('账户已更改，请重新获取。')
     return {source:'https://ucloud.bupt.edu.cn/uclass/',items:(value.assignments||[]).filter(item=>{
-      const date=String(item.deadline||'').slice(0,10)
-      return date>=start&&date<=end
+      const date=assignmentDay(item.deadline)
+      return date!==null&&date>=start&&date<=end
     })}
   }
   reloadQM(changed=false) {

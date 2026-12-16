@@ -1,4 +1,5 @@
 // 与 iOS 端 PrivacyPolicyView.swift 对应的应用内隐私声明页。
+import { LengthMetrics } from '@kit.ArkUI';
 import { AppTheme } from '../common/AppTheme';
 import { AppContext } from '../store/AppContext';
 import { AppModel } from '../model/AppModel';
@@ -67,7 +68,7 @@ export struct PrivacyPolicyView {
             .width('100%')
 
           this.privacySection('账户与教务请求 / Account and academic requests',
-            '学号和密码保存在操作系统的受保护凭据存储中。保存有效凭据且开启自动学期检测后，启动时会自动刷新一次个人课表以校验学期号和第一周周一。你主动请求课表、空教室或作业时也会按对应用途通过 HTTPS 使用凭据。课表和空教室请求发送到 jwglweixin.bupt.edu.cn；平台允许时还可能自动刷新当天空教室。维护者无法读取凭据，设置接口也不会返回密码。\n\nCredentials stay in protected OS storage. With valid saved credentials and automatic term detection enabled, the app refreshes the personal schedule once at launch to verify the term identifier and first Monday. Credentials are also used over HTTPS for schedules, classrooms, or assignments you request. Schedule and classroom requests go to jwglweixin.bupt.edu.cn; supported platforms may refresh today\u2019s classrooms automatically. The maintainer cannot read credentials, and settings APIs never return a password.')
+            '学号和密码保存在操作系统的受保护凭据存储中。保存有效凭据且开启自动学期检测后，启动时会自动刷新一次个人课表以校验学期号和第一周周一。你主动请求课表、当天空教室或作业时也会按对应用途通过 HTTPS 使用凭据。课表和当天空教室请求发送到 jwglweixin.bupt.edu.cn；平台允许时还可能自动刷新当天空教室。维护者无法读取凭据，设置接口也不会返回密码。\n\nCredentials stay in protected OS storage. With valid saved credentials and automatic term detection enabled, the app refreshes the personal schedule once at launch to verify the term identifier and first Monday. Credentials are also used over HTTPS for schedules, today’s classrooms, or assignments you request. Requests for personal schedules and today’s classrooms go to jwglweixin.bupt.edu.cn. Supported platforms may refresh today’s classrooms automatically. The maintainer cannot read credentials, and settings APIs never return a password.')
           this.privacySection('本地数据 / Local data',
             '课表、空教室、校区、学期和开关缓存在设备上；收藏会把完整日程快照保存在本机，不上传或跨设备同步。受支持系统的课程小组件只读取本地课表快照。“清除本地数据”会移除凭据、缓存、收藏、偏好和应用管理的提醒。\n\nSchedules, classroom results, campus, term, and preferences are cached locally. Favorites keep complete event snapshots on this device and are neither uploaded nor synchronized. Course widgets on supported systems read only a local snapshot. Clear local data removes credentials, caches, favorites, preferences, and app-managed reminders.')
           this.privacySection('成绩与考试 / Grades and exams',
@@ -76,6 +77,8 @@ export struct PrivacyPolicyView {
             '应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。\n\nThe app may retrieve pinned holiday-calendar data through unpkg; Android may read the OS holiday calendar when permitted. Requests contain only CN and year. iOS marks rest days only from authoritative rest-day data.')
           this.privacySection('天气、黄历与公开活动 / Weather, almanac, and public events',
             'UAPI 按所选校区对应行政区提供天气与基础黄历，不读取 GPS；Timeless 可补充宜忌。where-to-study.cn 从北京邮电大学后勤部公开通知解析班车状态和时刻表。公开活动优先读取 GitHub 上的 Contest DDL，where-to-study.cn 镜像仅在数据更新时间较新时使用，两者不可用时改用原有备用 API。校内竞赛通知由服务器脚本从学校内部网站公开通知页提取整理。用户还可选择公开 HTTPS JSON 自定义日程源；这些公开查询请求不附带个人数据。各类别均有独立开关，所有显示数据仅供参考。\n\nUAPI provides district-level campus weather and base almanac data without GPS; Timeless may add advice. where-to-study.cn parses shuttle status and timetables from public BUPT Logistics Department notices. Public events use Contest DDL on GitHub first; the where-to-study.cn mirror is selected only when its generated data is newer, and the existing API is a fallback if both fail. Campus notices are extracted by a server-side script from public pages on the university’s internal website. Users may also select a public HTTPS JSON custom feed. These public-data requests contain no personal data. Each category has its own switch, and displayed data is for reference only.')
+          this.privacySection('服务时间与其它日期空教室 / Service hours and classroom forecasts',
+            '这两项功能只通过 HTTPS 从 where-to-study.cn 读取公开数据。按个人课表筛选在本机完成，请求不上传个人课表、学号或密码。服务时间和空教室预测仅供参考。\n\nBoth features read public data from where-to-study.cn over HTTPS. The app applies your personal schedule filter on your device. These requests send no personal timetable, student number or password. Service hours and classroom forecasts are for reference only.')
           this.privacySection('云课堂作业 / UCloud assignments',
             '密码仅通过 HTTPS 提交给 auth.bupt.edu.cn，一次性票据换取内存令牌后从 apiucloud.bupt.edu.cn 读取课程与作业。应用不读取浏览器 Cookie，不向 UCloud API 发送密码；票据、Cookie 和令牌只在内存。经有界字段校验的课程、作业及获取时间可保存在应用私有缓存，先显示缓存，再由同一请求 owner 静默刷新；失败保留上次成功资料，时间不会冒充当前刷新。缓存只用原 ASSET 凭据内随机、非秘密标识绑定，不写账号、密码或其摘要，也不写 HTML；真实凭据编辑或清除本地数据会先失效旧作用域并按序删除缓存，完全相同资料重存不旋转标识。安全标识迁移或缓存写入失败不会宣称重启缓存已更新。\n\nThe password is submitted only to auth.bupt.edu.cn over HTTPS; an in-memory ticket/token permits course and assignment reads from apiucloud.bupt.edu.cn. Browser cookies are not read, and tickets, cookies and tokens remain in memory. Bounded, validated course/assignment DTOs and their fetch times may be cached in private app storage: cached data appears first, then the same request owner refreshes silently. Failure preserves last-good data and its original timestamp. The cache uses a random non-secret binding inside the original ASSET credential record, not an account, password, credential digest or HTML. Credential edits and local clearing invalidate the old scope and serially remove its cache; identical resaves preserve it. A scope migration or write failure is not reported as updated restart storage.')
           this.privacySection('QMplus 独立连接 / Independent QMplus connection',
@@ -94,13 +97,16 @@ export struct PrivacyPolicyView {
             '请按 SECURITY.md 报告安全问题；隐私问题可在 GitHub 提交不含敏感信息的 Issue。请勿公开账号、密码、令牌或个人课表。\n\nFollow SECURITY.md for security reports. Open only non-sensitive privacy issues on GitHub, and never publish credentials, tokens, or personal schedules.')
 
           Button() {
-            Row({ space: 8 }) {
+            Flex({ alignItems: ItemAlign.Center, justifyContent: FlexAlign.Center,
+              space: { main: LengthMetrics.vp(8) } }) {
               SymbolGlyph($r('sys.symbol.arrow_up_right'))
                 .fontSize(16)
                 .fontColor([AppTheme.text()])
+                .flexShrink(0)
               Text(this.policyText('在 GitHub 查看完整声明 / Full policy on GitHub'))
                 .fontSize(14)
                 .fontColor(AppTheme.text())
+                .flexShrink(1)
             }
           }
           .type(ButtonType.Normal)
@@ -108,7 +114,8 @@ export struct PrivacyPolicyView {
           .border({ radius: 6, width: 1, color: AppTheme.border() })
           .backgroundColor(AppTheme.background())
           .width('100%')
-          .height(36)
+          .constraintSize({ minHeight: 36 })
+          .padding({ left: 12, right: 12, top: 5, bottom: 5 })
           .onClick(() => {
             try {
               AppContext.get().openLink(PrivacyPolicyView.githubURL);

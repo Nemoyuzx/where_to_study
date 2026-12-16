@@ -46,7 +46,7 @@ final class TeachingCloudCourseTests: XCTestCase {
         let session = CoursesViewSession()
         XCTAssertEqual(session.selectedMode, .currentCourses)
         XCTAssertFalse(session.showsOtherQMplusTerms)
-        XCTAssertEqual(InformationQueryMode.allCases, [.shuttle, .importantEvents])
+        XCTAssertEqual(InformationQueryMode.allCases, [.shuttle, .importantEvents, .services])
         XCTAssertEqual(CourseQueryMode.allCases, [.currentCourses, .assignments, .grades, .exams])
         for mode in CourseQueryMode.allCases {
             XCTAssertNotEqual(AppLocalization.string(mode.titleKey, language: .english), mode.titleKey)

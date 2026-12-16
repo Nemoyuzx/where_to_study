@@ -53,6 +53,9 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     @Published private(set) var isSyncing = false
     @Published private(set) var isPartial = false
     @Published private(set) var isRetainingPreviousSnapshot = false
+    var displaySnapshot: QMplusSnapshot? {
+        isPartial || isRetainingPreviousSnapshot ? snapshot?.hidingSubmissionStatuses() : snapshot
+    }
     @Published private(set) var statusKey = "QMplus 尚未连接"
     @Published private(set) var currentHost = "qmplus.qmul.ac.uk"
     @Published private(set) var canSynchronize = false
@@ -563,6 +566,7 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
 
     private func pauseForManualContinuation() {
         guard hasActiveConnection else { return }
+        isRetainingPreviousSnapshot = snapshot != nil
         #if DEBUG
         traceMicrosoftRouteForQA(popupWebView ?? webView)
         #endif
@@ -628,6 +632,7 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     }
 
     private func showVerification() {
+        isRetainingPreviousSnapshot = snapshot != nil
         statusKey = "请在官方窗口完成验证码或 MFA，完成后将继续同步。"
         currentHost = (popupWebView ?? webView)?.url?.host ?? currentHost
         presentExistingConnection(stopAutofill: false, verificationRequired: true)
@@ -1535,6 +1540,7 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
                                   context: QMplusLoginSynchronizationGate.Context) -> Bool {
         guard featureEnabled, hasActiveAuthenticationRecognition, loginGate.accepts(context) else { return false }
         canSynchronize = state == .authenticated && mainHTTPFailureCode == nil
+        if state == .guest { isRetainingPreviousSnapshot = snapshot != nil }
         if state == .error || mainHTTPFailureCode != nil {
             if isSyncing { endPendingSync(stopLoading: false) }
             canSynchronize = false

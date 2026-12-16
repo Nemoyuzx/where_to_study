@@ -12,17 +12,19 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
+private data class ClassroomRefreshAttempt(val day: String, val result: Result<ClassroomsCache>)
+
 private object ClassroomRefreshProcessState {
-    private val registry = GenerationSingleFlight<ClassroomsCache> { LocalDataInvalidatedException() }
+    private val registry = GenerationSingleFlight<ClassroomRefreshAttempt> { LocalDataInvalidatedException() }
 
     fun isRefreshing(): Boolean = registry.isRunning()
 
     fun join(
         generation: Long,
-        completion: (Result<ClassroomsCache>) -> Unit,
+        completion: (Result<ClassroomRefreshAttempt>) -> Unit,
     ): GenerationSingleFlightRegistration = registry.join(generation, completion)
 
-    fun complete(token: Long, result: Result<ClassroomsCache>) {
+    fun complete(token: Long, result: Result<ClassroomRefreshAttempt>) {
         registry.complete(token, result)
     }
 
@@ -102,23 +104,35 @@ class ClassroomRepository(
             }
             return
         }
+        val requestedDay = today()
         val current = cache
-        if (!force && current?.targetDate == today()) {
+        if (!force && current?.targetDate == requestedDay) {
             mainHandler.post {
                 if (!closed.get()) onComplete(if (LocalDataCoordinator.isCurrent(refreshGeneration)) Result.success(current)
                     else Result.failure(LocalDataInvalidatedException()))
             }
             return
         }
-        val joinedCompletion: (Result<ClassroomsCache>) -> Unit = { result ->
+        val joinedCompletion: (Result<ClassroomRefreshAttempt>) -> Unit = completion@{ completed ->
             if (!closed.get()) {
+                val attempt = completed.getOrNull()
+                if (attempt != null && attempt.day < requestedDay) {
+                    mainHandler.post {
+                        if (!closed.get()) {
+                            if (LocalDataCoordinator.isCurrent(refreshGeneration)) refresh(force, onComplete)
+                            else onComplete(Result.failure(LocalDataInvalidatedException()))
+                        }
+                    }
+                    return@completion
+                }
+                val result = attempt?.result ?: Result.failure(checkNotNull(completed.exceptionOrNull()))
                 // Completion runs on the fetch worker. Only the UI callback is
                 // posted to main; it must never wait for another repository's IO lock.
                 val publication = result.fold(
                     onSuccess = { fetched -> runCatching {
                         LocalDataCoordinator.withCurrent(refreshGeneration) {
                             check(!closed.get()) { "空教室获取服务已关闭。" }
-                            cache = fetched
+                            if (fetched.targetDate == today()) cache = fetched
                             fetched
                         }
                     } },
@@ -143,10 +157,16 @@ class ClassroomRepository(
         ownedRefreshToken.set(registration.token)
         try {
             worker.execute {
+                val now = Date()
+                val day = today(now)
                 val result = runCatching {
                     if (closed.get()) {
                         throw ClassroomClientException("空教室获取服务已关闭。")
                     }
+                    val cachedForDay = if (force) null else LocalDataCoordinator.withCurrent(refreshGeneration) {
+                        store.load()?.takeIf { it.targetDate == day }
+                    }
+                    if (cachedForDay != null) return@runCatching cachedForDay
                     val credentials = LocalDataCoordinator.withCurrent(refreshGeneration) {
                         credentialStore.load()
                     }
@@ -160,8 +180,7 @@ class ClassroomRepository(
                             retryable = false,
                         )
                     }
-                    val now = Date()
-                    client.fetchAt(checkNotNull(credentials), today(now), now).also { fetched ->
+                    client.fetchAt(checkNotNull(credentials), day, now).also { fetched ->
                         if (closed.get()) {
                             throw ClassroomClientException("空教室获取服务已关闭。")
                         }
@@ -172,7 +191,7 @@ class ClassroomRepository(
                     }
                 }
                 val delivered = if (LocalDataCoordinator.isCurrent(refreshGeneration)) {
-                    result
+                    Result.success(ClassroomRefreshAttempt(day, result))
                 } else {
                     Result.failure(LocalDataInvalidatedException())
                 }
@@ -211,7 +230,7 @@ class ClassroomRepository(
         worker.shutdownNow()
     }
 
-    private fun completeRefresh(token: Long, result: Result<ClassroomsCache>) {
+    private fun completeRefresh(token: Long, result: Result<ClassroomRefreshAttempt>) {
         if (ownedRefreshToken.compareAndSet(token, NO_REFRESH_TOKEN)) {
             ClassroomRefreshProcessState.complete(token, result)
         }

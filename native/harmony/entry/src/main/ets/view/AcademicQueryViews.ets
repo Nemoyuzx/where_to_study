@@ -5,16 +5,16 @@ import { AcademicTerm, ExamArrangement } from '../common/AcademicModels';
 import { AssignmentDeadlineItem, CalendarDailyInfoSources } from '../net/CalendarDailyInfoClient';
 import { AppContext } from '../store/AppContext';
 import { LengthMetrics } from '@kit.ArkUI';
+import { CourseSession } from './CourseSession';
 
 @ComponentV2
 export struct AssignmentQueryView {
   @Consumer('appModel') model: AppModel = new AppModel();
   @Event onOpenSettings: () => void = () => {};
-  @Local searchText: string = '';
-  @Local visibleCount: number = 50;
+  @Param session: CourseSession = new CourseSession();
 
   private filtered(): AssignmentDeadlineItem[] {
-    const search: string = this.searchText.trim().toLowerCase();
+    const search: string = this.session.assignmentSearchText.trim().toLowerCase();
     return this.model.assignmentCatalog.filter((item: AssignmentDeadlineItem): boolean =>
       [item.title, item.courseName ?? '', item.status ?? '', item.deadline].join(' ').toLowerCase().includes(search));
   }
@@ -31,7 +31,7 @@ export struct AssignmentQueryView {
             Text(this.model.text('前往个人账户')).fontSize(13).fontColor(AppTheme.primary())
           }
         }
-        .type(ButtonType.Normal).height(ControlMetrics.height)
+        .type(ButtonType.Normal).constraintSize({ minHeight: ControlMetrics.height })
         .padding({ left: 12, right: 12 }).borderRadius(8)
         .backgroundColor(AppTheme.surfaceVariant())
         .accessibilityText(this.model.text('前往个人账户'))
@@ -39,7 +39,7 @@ export struct AssignmentQueryView {
       } else {
         Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) } }) {
           Button(this.model.text(this.model.assignmentCatalogLoading ? '正在同步云课堂作业…' : '刷新作业'))
-            .height(ControlMetrics.height).enabled(!this.model.assignmentCatalogLoading)
+            .constraintSize({ minHeight: ControlMetrics.height }).enabled(!this.model.assignmentCatalogLoading)
             .id('query.assignments.refresh').onClick(() => this.model.loadAssignmentCatalog(true))
           Button() {
             Row({ space: 6 }) {
@@ -47,7 +47,7 @@ export struct AssignmentQueryView {
               Text(this.model.text('打开教学云平台')).fontSize(13).fontColor(AppTheme.primary())
             }
           }
-            .type(ButtonType.Normal).height(ControlMetrics.height)
+            .type(ButtonType.Normal).constraintSize({ minHeight: ControlMetrics.height })
             .padding({ left: 12, right: 12 }).borderRadius(8)
             .backgroundColor(AppTheme.surfaceVariant())
             .accessibilityText(this.model.text('打开教学云平台'))
@@ -56,12 +56,15 @@ export struct AssignmentQueryView {
               try { AppContext.get().openLink(CalendarDailyInfoSources.assignments); } catch (e) {}
             })
         }.width('100%')
-        TextInput({ text: this.searchText, placeholder: this.model.text('搜索课程或作业') })
+        TextInput({ text: this.session.assignmentSearchText, placeholder: this.model.text('搜索课程或作业') })
           .height(ControlMetrics.height).width('100%').id('query.assignments.search')
           .fontSize(ControlMetrics.inputFontSize).placeholderFont({ size: ControlMetrics.inputFontSize })
           .padding({ left: 16, right: 16, top: 0, bottom: 0 }).align(Alignment.Center)
           .backgroundColor(AppTheme.inputSurface()).borderRadius(8).border({ width: 1, radius: 8, color: AppTheme.border() })
-          .onChange((value: string) => { this.searchText = value; this.visibleCount = 50; })
+          .onChange((value: string) => {
+            this.session.assignmentSearchText = value;
+            this.session.visibleAssignmentQueryCount = 50;
+          })
         if (this.model.assignmentCatalogError.length > 0) {
           Text(this.model.text(this.model.assignmentCatalogError)).fontSize(14).fontColor(AppTheme.danger())
           if (this.model.assignmentCatalogFetchedAt.length > 0) {
@@ -77,7 +80,7 @@ export struct AssignmentQueryView {
             Text(this.model.text('暂无匹配的课程作业 DDL。')).fontSize(15).fontColor(AppTheme.secondaryText())
               .id('query.assignments.empty')
           }
-          ForEach(this.filtered().slice(0, this.visibleCount), (item: AssignmentDeadlineItem) => {
+          ForEach(this.filtered().slice(0, this.session.visibleAssignmentQueryCount), (item: AssignmentDeadlineItem) => {
             Column({ space: 8 }) {
               Text(item.title).fontSize(17).fontWeight(FontWeight.Bold).fontColor(AppTheme.text())
               if (item.courseName !== null) {
@@ -89,9 +92,10 @@ export struct AssignmentQueryView {
               }
             }.width('100%').padding(16).borderRadius(12).backgroundColor(AppTheme.surface())
               .alignItems(HorizontalAlign.Start)
-          }, (item: AssignmentDeadlineItem) => item.id + '|' + item.deadline)
-          if (this.filtered().length > this.visibleCount) {
-            Button(this.model.text('加载更多')).height(ControlMetrics.height).onClick(() => { this.visibleCount += 50; })
+          }, (item: AssignmentDeadlineItem) => item.key())
+          if (this.filtered().length > this.session.visibleAssignmentQueryCount) {
+            Button(this.model.text('加载更多')).constraintSize({ minHeight: ControlMetrics.height })
+              .onClick(() => { this.session.visibleAssignmentQueryCount += 50; })
           }
         } else if (this.model.assignmentCatalogError.length === 0) {
           Text(this.model.text('点击刷新以查询，切换页面保留上次结果。')).fontSize(14).fontColor(AppTheme.secondaryText())
@@ -122,7 +126,7 @@ export struct ExamQueryView {
             Text(this.model.text('前往个人账户')).fontSize(13).fontColor(AppTheme.primary())
           }
         }
-        .type(ButtonType.Normal).height(ControlMetrics.height)
+        .type(ButtonType.Normal).constraintSize({ minHeight: ControlMetrics.height })
         .padding({ left: 12, right: 12 }).borderRadius(8)
         .backgroundColor(AppTheme.surfaceVariant())
         .accessibilityText(this.model.text('前往个人账户'))
@@ -131,12 +135,16 @@ export struct ExamQueryView {
         if (this.model.examTerms.length > 0) {
           Select(this.termOptions()).height(ControlMetrics.height).width('100%')
             .backgroundColor(AppTheme.inputSurface()).borderRadius(8).border({ width: 1, radius: 8, color: AppTheme.border() })
+            .selected(this.model.examTerms.findIndex((term: AcademicTerm) => term.id === this.model.examQueryTermID))
             .value(this.model.examTerms.find((term: AcademicTerm) => term.id === this.model.examQueryTermID)?.name ?? this.model.examQueryTermID)
             .enabled(!this.model.examQueryLoading).id('query.exams.term')
-            .onSelect((index: number) => this.model.selectExamQueryTerm(this.model.examTerms[index].id))
+            .onSelect((index: number) => {
+              const term: AcademicTerm | undefined = this.model.examTerms[index];
+              if (term !== undefined) { this.model.selectExamQueryTerm(term.id); }
+            })
         }
         Button(this.model.text(this.model.examQueryLoading ? '正在查询考试…' : '刷新考试'))
-          .height(ControlMetrics.height).enabled(!this.model.examQueryLoading).id('query.exams.refresh')
+          .constraintSize({ minHeight: ControlMetrics.height }).enabled(!this.model.examQueryLoading).id('query.exams.refresh')
           .onClick(() => this.model.loadExamQuery(true))
         if (this.model.examQueryError.length > 0) {
           Text(this.model.text(this.model.examQueryError)).fontSize(14).fontColor(AppTheme.danger())

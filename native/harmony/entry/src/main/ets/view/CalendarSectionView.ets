@@ -16,12 +16,13 @@ import { QMPlusSession } from './QMPlusSession';
 export struct CalendarSectionView {
   @Consumer('appModel') model: AppModel = new AppModel();
   @Param containerWidth: number = 390;
+  @Param compactLandscape: boolean = false;
   @Param qmPlusSession: QMPlusSession = new QMPlusSession();
   @Param hasPhoneNavigation: boolean = false;
   @Param phoneNavigationGlobalTop: number = -1;
   @Param phoneNavigationGlobalBottom: number = -1;
   @Event onOpenCourse: (source: string, id: string) => boolean = () => false;
-  @Local session: TeachingCalendarSession = new TeachingCalendarSession();
+  @Param session: TeachingCalendarSession = new TeachingCalendarSession();
   private viewportPreloader: CalendarViewportPreloadController =
     new CalendarViewportPreloadController();
 
@@ -62,7 +63,7 @@ export struct CalendarSectionView {
         .padding({ left: 16, right: 16, top: 6, bottom: 6 })
         .id('calendar.exam.status')
       Column() {
-    if (AdaptiveLayoutPolicy.useExpandedCalendar(this.containerWidth)) {
+    if (!this.compactLandscape && AdaptiveLayoutPolicy.useExpandedCalendar(this.containerWidth)) {
       ExpandedTeachingCalendarView({ session: this.session, qmPlusSession: this.qmPlusSession, onOpenCourse: this.onOpenCourse })
     } else {
       MobileTeachingCalendarView({ session: this.session, qmPlusSession: this.qmPlusSession,

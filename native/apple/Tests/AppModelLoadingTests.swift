@@ -302,7 +302,7 @@ private struct LoadingFixture {
     let defaults: UserDefaults
     let snapshot = ScheduleSnapshot(
         termID: "2026-2027-1", termStartDate: "2026-09-07",
-        fetchedAt: "2026-09-05T08:00:00Z", courses: []
+        fetchedAt: "2026-09-05T08:00:00Z", courses: [], accountKey: CourseDeletionLogic.accountKey("old-account")
     )
     let scheduleStore: BlockingLoadingScheduleStore
     let classroomStore = LoadingClassroomStore(cache: SampleData.classrooms())

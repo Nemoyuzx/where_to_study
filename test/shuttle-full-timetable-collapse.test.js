@@ -19,6 +19,7 @@ const animated={exports:{}}
 new Function('require','module','exports',transformSync(readFileSync(new URL('../src/AnimatedDisclosure.jsx',import.meta.url),'utf8'),
   {loader:'jsx',jsx:'automatic',format:'cjs',target:'es2022'}).code)(name=>dependencies[name],animated,animated.exports)
 dependencies['./AnimatedDisclosure.jsx']=animated.exports.default
+dependencies['./CampusQueries.jsx']={ServiceHours:()=>null}
 const module={exports:{}}
 const code=transformSync(source,{loader:'jsx',jsx:'automatic',format:'cjs',target:'es2022'}).code
 new Function('require','module','exports',code)(name=>{

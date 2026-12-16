@@ -1,5 +1,6 @@
 use clap::{Parser, Subcommand};
 
+mod campus;
 mod commands;
 mod credentials;
 mod output;
@@ -11,7 +12,7 @@ mod output;
     about = "Where To Study 命令行客户端 - 北邮课表与空教室查询",
     long_about = "Where To Study 命令行客户端
 
-基于与桌面版相同的数据源，支持个人课表、考试、成绩、课程作业、空教室、节假日、班车与重要事件查询。
+支持个人课表、考试、成绩、课程作业、指定日期空教室、校园服务开放时间、节假日、班车与重要事件查询。
 支持 macOS 与 Linux，账号密码保存在当前用户专属的本地配置文件中。"
 )]
 struct Cli {
@@ -123,7 +124,53 @@ enum Commands {
         /// 节次筛选，如 1-3,5（默认全部空闲节次）
         #[arg(long)]
         slots: Option<String>,
+        /// 排除今天北京时间已经结束的节次
+        #[arg(long)]
+        skip_past: bool,
         /// 以 JSON 输出
+        #[arg(long)]
+        json: bool,
+    },
+    /// 查询食堂和校园服务开放时间（常规安排参考，无需登录）
+    #[command(name = "service-hours", visible_alias = "dining")]
+    ServiceHours {
+        /// 校区：01 西土城 / 04 沙河
+        #[arg(long, default_value = "01", value_parser = ["01", "04", "西土城", "沙河"])]
+        campus: String,
+        /// 北京日期 YYYY-MM-DD（今天至未来第 6 天）
+        #[arg(long)]
+        date: Option<String>,
+        /// 北京时间 HH:MM（默认当前时间）
+        #[arg(long)]
+        time: Option<String>,
+        /// 按场所、位置或服务关键词搜索
+        #[arg(long)]
+        search: Option<String>,
+        /// 只显示参考状态为开放的服务
+        #[arg(long)]
+        open_only: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// 查询空教室（免登录，仅在同一学期的教学周内提供推测）
+    #[command(visible_alias = "forecast")]
+    ClassroomForecast {
+        /// 校区：01 西土城 / 04 沙河
+        #[arg(long, default_value = "01", value_parser = ["01", "04", "西土城", "沙河"])]
+        campus: String,
+        /// 北京日期 YYYY-MM-DD（默认今天，未来最多 7 天）
+        #[arg(long)]
+        date: Option<String>,
+        /// 要求每个所选节次均显示空闲，例如 1-3,5
+        #[arg(long)]
+        slots: Option<String>,
+        /// 排除今天北京时间已经结束的节次
+        #[arg(long)]
+        skip_past: bool,
+        /// 按教学楼或教室名搜索
+        #[arg(long)]
+        search: Option<String>,
+        /// 以 JSON 输出，教室的来源为 estimated 或 observed
         #[arg(long)]
         json: bool,
     },
@@ -208,8 +255,45 @@ async fn main() {
             campus,
             building,
             slots,
+            skip_past,
             json,
-        } => commands::classrooms(campus, building, slots, json).await,
+        } => commands::classrooms(campus, building, slots, skip_past, json).await,
+        Commands::ServiceHours {
+            campus,
+            date,
+            time,
+            search,
+            open_only,
+            json,
+        } => {
+            campus::service_hours(
+                &campus,
+                date.as_deref(),
+                time.as_deref(),
+                search.as_deref(),
+                open_only,
+                json,
+            )
+            .await
+        }
+        Commands::ClassroomForecast {
+            campus,
+            date,
+            slots,
+            search,
+            skip_past,
+            json,
+        } => {
+            campus::classroom_forecast(
+                &campus,
+                date.as_deref(),
+                slots.as_deref(),
+                search.as_deref(),
+                skip_past,
+                json,
+            )
+            .await
+        }
         Commands::Holidays { year, json } => commands::holidays(year, json).await,
         Commands::Shuttle { json } => commands::shuttle(json).await,
         Commands::Events {
@@ -332,6 +416,74 @@ mod tests {
             Cli::try_parse_from(["where-to-study-cli", "classrooms", "--date", "2026-09-01",])
                 .is_err()
         );
+    }
+
+    #[test]
+    fn both_classroom_commands_accept_skip_past() {
+        assert!(matches!(
+            Cli::try_parse_from(["wts", "classrooms", "--skip-past"])
+                .unwrap()
+                .command,
+            Commands::Classrooms {
+                skip_past: true,
+                ..
+            }
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "wts",
+                "classroom-forecast",
+                "--date",
+                "2026-12-15",
+                "--skip-past"
+            ])
+            .unwrap()
+            .command,
+            Commands::ClassroomForecast {
+                skip_past: true,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn campus_queries_expose_date_campus_time_period_and_search_filters() {
+        let hours = Cli::try_parse_from([
+            "wts",
+            "dining",
+            "--campus",
+            "西土城",
+            "--date",
+            "2026-12-15",
+            "--time",
+            "12:30",
+            "--search",
+            "食堂",
+            "--open-only",
+            "--json",
+        ])
+        .unwrap();
+        assert!(matches!(hours.command, Commands::ServiceHours {
+            time: Some(time), date: Some(date), open_only: true, json: true, ..
+        } if time == "12:30" && date == "2026-12-15"));
+        let forecast = Cli::try_parse_from([
+            "wts",
+            "classroom-forecast",
+            "--campus",
+            "04",
+            "--date",
+            "2026-12-16",
+            "--slots",
+            "1-3,5",
+            "--search",
+            "综合",
+        ])
+        .unwrap();
+        assert!(matches!(forecast.command, Commands::ClassroomForecast {
+            campus, slots: Some(slots), search: Some(search), ..
+        } if campus == "04" && slots == "1-3,5" && search == "综合"));
+        assert!(Cli::try_parse_from(["wts", "forecast", "--campus", "99"]).is_err());
+        assert!(Cli::try_parse_from(["wts", "service-hours", "--password", "fixture"]).is_err());
     }
 
     #[test]

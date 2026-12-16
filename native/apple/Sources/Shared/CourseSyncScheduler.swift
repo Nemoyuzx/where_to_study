@@ -320,7 +320,7 @@ enum CourseSyncPolicy {
     ) -> [Date] {
         var dates: [Date] = []
         for item in cloudItems {
-            if let parsed = AssignmentDeadlineParser.parseAssignmentDate(item.deadline) {
+            if let parsed = item.deadlineDate {
                 dates.append(parsed)
             }
         }

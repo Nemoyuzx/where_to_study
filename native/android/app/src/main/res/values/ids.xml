@@ -73,6 +73,7 @@
     <item name="information_query_mode_switch" type="id" />
     <item name="information_query_mode_thumb" type="id" />
     <item name="information_query_shuttle_tab" type="id" />
+    <item name="information_query_service_hours_tab" type="id" />
     <item name="information_query_events_tab" type="id" />
     <item name="information_query_grades_tab" type="id" />
     <item name="information_query_exams_tab" type="id" />
@@ -91,6 +92,7 @@
     <item name="information_query_shuttle_notice_link" type="id" />
     <item name="information_query_shuttle_source_link" type="id" />
     <item name="information_query_shuttle_scroll" type="id" />
+    <item name="information_query_service_hours_scroll" type="id" />
     <item name="information_query_shuttle_source_footer" type="id" />
     <item name="information_query_shuttle_routes" type="id" />
     <item name="information_query_search" type="id" />

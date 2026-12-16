@@ -114,7 +114,7 @@ export struct CalendarDailyInfoCards {
       if (this.assignments().length > 0) {
         ForEach(this.assignments(), (item: AssignmentDeadlineItem) => {
           this.assignmentRow(item)
-        }, (item: AssignmentDeadlineItem) => 'assignment.' + this.date() + '.' + item.id)
+        }, (item: AssignmentDeadlineItem) => 'assignment.' + this.date() + '.' + item.key())
       } else {
         Text(this.model.text(this.model.assignmentUnavailableByDate.get(this.date()) ??
           '当天暂无课程作业 DDL'))

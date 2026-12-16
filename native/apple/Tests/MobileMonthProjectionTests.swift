@@ -56,9 +56,11 @@ final class MobileMonthProjectionTests: XCTestCase {
         let result = try await MobileMonthProjectionWorker().build(input: input)
         let day = try XCTUnwrap(result.first { $0.dateKey == "2026-09-07" })
         let holiday = try XCTUnwrap(day.holiday)
+        let assignments = try XCTUnwrap(input.assignmentsByDate[day.dateKey])
+        let assignmentIDs = assignments.map { "\(day.dateKey)-assignment-\($0.teachingCloudDisplayID.eventID)" }
 
         XCTAssertEqual(day.events.map(\.id), [
-            "holiday-\(holiday.id)", "2026-09-07-assignment-assignment", "2026-09-07-assignment-short",
+            "holiday-\(holiday.id)", assignmentIDs[0], assignmentIDs[1],
             "2026-09-07-school-school", "2026-09-07-public-contest", "course-early", "course-late"
         ])
         XCTAssertEqual(day.events.map(\.categoryKey), [
@@ -69,12 +71,12 @@ final class MobileMonthProjectionTests: XCTestCase {
         XCTAssertEqual(day.allDayEvents, [
             CalendarAllDayEvent(id: "2026-09-07-holiday-\(holiday.id)", title: "休 示例假期", kind: .holiday),
             CalendarAllDayEvent(
-                id: "2026-09-07-assignment-assignment", title: "提交作业", time: "23:59",
-                kind: .assignment, destinationURL: CalendarDeadlineSources.assignments
+                id: assignmentIDs[0], title: "提交作业", time: "23:59",
+                kind: .assignment, destinationURL: CalendarDeadlineSources.assignments, assignmentItem: assignments[0]
             ),
             CalendarAllDayEvent(
-                id: "2026-09-07-assignment-short", title: "待公布时间", time: "待定",
-                kind: .assignment, destinationURL: CalendarDeadlineSources.assignments
+                id: assignmentIDs[1], title: "待公布时间",
+                kind: .assignment, destinationURL: CalendarDeadlineSources.assignments, assignmentItem: assignments[1]
             ),
             CalendarAllDayEvent(
                 id: "2026-09-07-school-school", title: school.name, time: "18:00",

@@ -2,7 +2,7 @@
 // 五个一级页面可导航、示例模式（review-demo）展示本地数据、
 // 日历四视图切换与月视图展开收起。
 import { describe, it, expect, beforeAll } from '@ohos/hypium';
-import { Driver, ON, MatchPattern, Component, Point } from '@ohos.UiTest';
+import { Driver, ON, MatchPattern, Component, DisplayRotation, Point } from '@ohos.UiTest';
 import AbilityDelegatorRegistry from '@ohos.app.ability.abilityDelegatorRegistry';
 import { display } from '@kit.ArkUI';
 import { PhoneNavigationLayout } from '../../../main/ets/common/DeviceState';
@@ -107,6 +107,14 @@ async function phoneNavigationGeometry(driver: Driver): Promise<number[]> {
 async function expectText(driver: Driver, text: string, message: string): Promise<void> {
   const component: Component | null = await findText(driver, text);
   expect(component !== null).assertTrue();
+}
+
+async function calendarComponent(driver: Driver, id: string): Promise<Component | null> {
+  try {
+    return await driver.findComponent(ON.id(id));
+  } catch (e) {
+    return null;
+  }
 }
 
 async function expectPhoneNavigationBottomClearance(driver: Driver): Promise<void> {
@@ -245,11 +253,13 @@ export default function primaryNavigationSmokeTest() {
       await calendarTab?.click();
       await driver.delayMs(1500);
       // 周视图标题同时包含公历周和教学周。
-      const weekTitle: Component | null = await findTextPattern(
-        driver, '公历第', MatchPattern.CONTAINS);
-      expect(weekTitle !== null).assertTrue();
-      const weekText: string = weekTitle !== null ? await weekTitle.getText() : '';
-      expect(weekText.includes('教学周')).assertTrue();
+      const weekMetadata: Component | null = await calendarComponent(driver, 'calendar.mobile.week-metadata');
+      if (weekMetadata === null) {
+        const weekTitle: Component | null = await findTextPattern(driver, '公历第', MatchPattern.CONTAINS);
+        expect(weekTitle !== null).assertTrue();
+        const weekText: string = weekTitle !== null ? await weekTitle.getText() : '';
+        expect(weekText.includes('教学周')).assertTrue();
+      }
       // 日视图
       const dayMode: Component | null = await findText(driver, '日');
       expect(dayMode !== null).assertTrue();
@@ -286,15 +296,15 @@ export default function primaryNavigationSmokeTest() {
         Math.round(size.x * 0.82), Math.round(size.y * 0.42), 1000);
       await driver.delayMs(700);
       expect(await driver.findComponent(ON.id(monthPageID(originalDate))) !== null).assertTrue();
-      // 点击同一个图标收起并重新展开，验证两个稳定档位。
+      // 短窗口直接露出选中周和详情，其余窗口保留原来的中间档位。
       const expandedHandle: Component = await driver.findComponent(
         ON.id('calendar.mobile.month-handle.0'));
       await expandedHandle.click();
       await driver.delayMs(500);
-      const collapsedHandle: Component = await driver.findComponent(
-        ON.id('calendar.mobile.month-handle.1'));
+      const collapsedHandle: Component | null = await calendarComponent(driver, 'calendar.mobile.month-handle.1') ??
+        await calendarComponent(driver, 'calendar.mobile.month-handle.2');
       expect(collapsedHandle !== null).assertTrue();
-      await collapsedHandle.click();
+      await collapsedHandle?.click();
       await driver.delayMs(500);
       expect(await driver.findComponent(ON.id('calendar.mobile.month-handle.0')) !== null)
         .assertTrue();
@@ -307,6 +317,61 @@ export default function primaryNavigationSmokeTest() {
       expect(yearHint !== null).assertTrue();
       const januaryLabel: Component | null = await findText(driver, '1月');
       expect(januaryLabel !== null).assertTrue();
+    });
+
+    it('calendar_timeline_remains_visible_and_vertical_swipes_stay_in_the_week_after_rotation', 0, async () => {
+      await launchApp(true);
+      const driver: Driver = Driver.create();
+      const original: DisplayRotation = await driver.getDisplayRotation();
+      const today: DateParts = StrictDates.todayParts();
+      const monday: DateParts = StrictDates.addDays(today, 1 - StrictDates.weekdayMonday1(today));
+      const sunday: DateParts = StrictDates.addDays(monday, 6);
+      const firstID: string = 'calendar.mobile.date-strip.' + StrictDates.formatDateParts(monday);
+      const lastID: string = 'calendar.mobile.date-strip.' + StrictDates.formatDateParts(sunday);
+      try {
+        await (await driver.findComponent(ON.id('navigation.calendar'))).click();
+        await driver.delayMs(600);
+        const weekMode: Component | null = await findText(driver, '周');
+        expect(weekMode !== null).assertTrue();
+        await weekMode?.click();
+        for (const rotation of [DisplayRotation.ROTATION_0, DisplayRotation.ROTATION_90]) {
+          await driver.setDisplayRotation(rotation);
+          await driver.delayMs(1000);
+          const mobile: Component | null = await calendarComponent(driver, 'calendar.mobile.timeline-scroll');
+          const timeline: Component | null = mobile ??
+            await calendarComponent(driver, 'calendar.expanded.timeline-scroll');
+          expect(timeline !== null).assertTrue();
+          if (timeline === null) { continue; }
+          const bounds = await timeline.getBounds();
+          const screen: Point = await driver.getDisplaySize();
+          expect(bounds.bottom > bounds.top).assertTrue();
+          expect(bounds.right <= screen.x).assertTrue();
+          if (mobile !== null) {
+            const first: Component | null = await calendarComponent(driver, firstID);
+            const last: Component | null = await calendarComponent(driver, lastID);
+            expect(first !== null && last !== null).assertTrue();
+            if (first !== null && last !== null) {
+              const firstBounds = await first.getBounds();
+              const lastBounds = await last.getBounds();
+              expect(firstBounds.right <= lastBounds.left).assertTrue();
+              expect(lastBounds.right <= screen.x).assertTrue();
+            }
+            const nav: Component | null = await calendarComponent(driver, 'phone_navigation');
+            const visibleBottom: number = nav === null ? bounds.bottom : Math.min(bounds.bottom, (await nav.getBounds()).top);
+            const visibleHeight: number = visibleBottom - bounds.top;
+            expect(visibleHeight > 0).assertTrue();
+            if (visibleHeight > 80) {
+              const x: number = Math.round((bounds.left + bounds.right) / 2);
+              await driver.swipe(x, Math.round(bounds.top + visibleHeight * 0.8),
+                x, Math.round(bounds.top + visibleHeight * 0.25), 800);
+              await driver.delayMs(350);
+              expect(await calendarComponent(driver, firstID) !== null).assertTrue();
+            }
+          }
+        }
+      } finally {
+        await driver.setDisplayRotation(original);
+      }
     });
 
     it('query_page_is_a_primary_navigation_destination', 0, async () => {

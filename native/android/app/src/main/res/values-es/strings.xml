@@ -7,7 +7,6 @@
     <string name="cellular_assist_description">"Intenta usar datos móviles si falla una solicitud por Wi-Fi; pueden aplicarse cargos. Solo se reintenta una vez una solicitud de solo lectura que pueda repetirse de forma segura. No se reenvían contraseñas de inicio de sesión y la web de QMplus sigue gestionada por el sistema."</string>
     <string name="cellular_assist_save_failed">"No se pudo guardar el ajuste de datos móviles. Reinténtalo. Si falla la desactivación, el uso alternativo de datos móviles se detiene igualmente durante esta sesión."</string>
     <string name="cellular_assist_title">"Usar datos móviles para mejorar la descarga"</string>
-    <string name="classroom_source_format">"Fuente: API académica móvil en tiempo real · %1$s"</string>
     <string name="course_assignments_not_loaded">"Aún no se han obtenido las tareas; puedes actualizarlas manualmente desde su consulta."</string>
     <string name="course_detail_assignments">"Tareas sincronizadas"</string>
     <string name="course_detail_back">"Volver"</string>

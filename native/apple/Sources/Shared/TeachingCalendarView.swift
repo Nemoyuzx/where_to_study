@@ -1840,9 +1840,9 @@ struct TeachingCalendarView: View {
         }
         let assignmentEvents = snapshot.assignments.map { assignment in
             DesktopMonthEvent(
-                id: "\(dateKey)|assignment|\(assignment.id)",
+                id: "\(dateKey)|assignment|\(assignment.teachingCloudDisplayID.eventID)",
                 title: assignment.title,
-                time: deadlineTime(assignment.deadline),
+                time: assignment.deadlineTime,
                 kind: .assignment
             )
         }
@@ -1944,7 +1944,7 @@ struct TeachingCalendarView: View {
         let publicDeadlines = snapshot.publicDeadlines
         let deadlineEvents: [CalendarMonthDeadlineEvent] = assignments.map { item in
             CalendarMonthDeadlineEvent(
-                id: "assignment-\(item.id)",
+                id: "assignment-\(item.teachingCloudDisplayID.eventID)",
                 title: item.title,
                 categoryKey: "课程作业 DDL",
                 agendaKind: .assignment,
@@ -2752,13 +2752,13 @@ struct TeachingCalendarView: View {
             Label("课程作业 DDL", systemImage: "checklist")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(AppTheme.assignment)
-            ForEach(items) { item in
+            ForEach(items, id: \.teachingCloudDisplayID) { item in
                 Link(destination: CalendarDeadlineSources.assignments) {
                     HStack(alignment: .top, spacing: 8) {
                         Text(item.title)
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(deadlineTime(item.deadline))
+                        Text(item.deadlineTime ?? model.localized("时间待定"))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(theme.secondaryText)
                     }
@@ -2950,7 +2950,7 @@ struct TeachingCalendarView: View {
                         .foregroundStyle(theme.secondaryText)
                 }
             } else {
-                ForEach(items) { item in
+                ForEach(items, id: \.teachingCloudDisplayID) { item in
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "doc.text")
                             .foregroundStyle(theme.primary)
@@ -2966,7 +2966,7 @@ struct TeachingCalendarView: View {
                             .foregroundStyle(theme.secondaryText)
                         }
                         Spacer(minLength: 8)
-                        Text(deadlineTime(item.deadline))
+                        Text(item.deadlineTime ?? model.localized("时间待定"))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(theme.secondaryText)
                     }
@@ -3538,9 +3538,9 @@ struct TeachingCalendarView: View {
         }
         let assignmentEvents = assignments.map { assignment in
             CalendarAllDayEvent(
-                id: "\(dateKey)-assignment-\(assignment.id)",
+                id: "\(dateKey)-assignment-\(assignment.teachingCloudDisplayID.eventID)",
                 title: assignment.title,
-                time: deadlineTime(assignment.deadline),
+                time: assignment.deadlineTime,
                 kind: .assignment,
                 destinationURL: CalendarDeadlineSources.assignments,
                 assignmentItem: assignment

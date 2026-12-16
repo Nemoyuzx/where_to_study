@@ -145,7 +145,8 @@ class QmplusSnapshotCodecTest {
     }
 
     @Test fun primaryDestinationsPartitionPublicQueriesAndKeepAllPrivateFunctions() {
-        assertEquals(listOf(InformationQueryMode.SHUTTLE, InformationQueryMode.IMPORTANT_EVENTS), InformationQueryMode.queryModes)
+        assertEquals(listOf(InformationQueryMode.SHUTTLE, InformationQueryMode.IMPORTANT_EVENTS,
+            InformationQueryMode.SERVICE_HOURS), InformationQueryMode.queryModes)
         assertEquals(InformationQueryMode.COURSES, InformationQueryMode.courseModes.first())
         assertTrue(InformationQueryMode.courseModes.containsAll(listOf(InformationQueryMode.GRADES, InformationQueryMode.EXAMS,
             InformationQueryMode.ASSIGNMENTS)))

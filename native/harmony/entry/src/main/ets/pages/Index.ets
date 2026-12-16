@@ -1,6 +1,6 @@
 import { AppModel } from '../model/AppModel';
 import { AppLaunchConfiguration } from '../model/LaunchSupport';
-import { RootView } from '../view/RootView';
+import { RootBackHandler, RootView } from '../view/RootView';
 import { AppTheme } from '../common/AppTheme';
 import { PrivacyConsentStore } from '../store/PrivacyConsentStore';
 import { PrivacyConsentView } from '../view/PrivacyConsentView';
@@ -25,6 +25,7 @@ struct Index {
   @Local privacyConsentPersistenceFailed: boolean = false;
   @Local acceptingPrivacyConsent: boolean = false;
   private readonly privacyConsentStore: PrivacyConsentStore = new PrivacyConsentStore();
+  private readonly backHandler: RootBackHandler = new RootBackHandler();
   private readonly themeModeProbe: DarkModeProbe = new DarkModeProbe();
 
   aboutToAppear(): void {
@@ -69,10 +70,18 @@ struct Index {
     });
   }
 
+  onBackPress(): boolean {
+    if (this.showingPrivacyPolicy) {
+      this.showingPrivacyPolicy = false;
+      return true;
+    }
+    return this.backHandler.action?.() ?? false;
+  }
+
   build() {
     Stack() {
       if (this.privacyConsentPhase === PrivacyConsentPhase.accepted) {
-        RootView()
+        RootView({ backHandler: this.backHandler })
       } else if (this.showingPrivacyPolicy) {
         PrivacyPolicyView({
           onClose: (): void => {

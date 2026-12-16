@@ -51,9 +51,10 @@ export default function courseLogicTest() {
       expect(AppSectionInfo.all[2]).assertEqual(AppSection.courses);
       expect(AppSectionInfo.title(AppSection.courses)).assertEqual('课程');
       expect(AppSectionInfo.accessibilityId(AppSection.courses)).assertEqual('navigation.courses');
-      expect(QueryPageContract.tabs.length).assertEqual(2);
+      expect(QueryPageContract.tabs.length).assertEqual(3);
       expect(QueryPageContract.tabs[0]).assertEqual(QueryPageTab.shuttle);
       expect(QueryPageContract.tabs[1]).assertEqual(QueryPageTab.events);
+      expect(QueryPageContract.tabs[2]).assertEqual(QueryPageTab.services);
       expect(CoursePageContract.tabs.length).assertEqual(4);
       expect(CoursePageContract.tabs[0]).assertEqual(CoursePageTab.current);
       expect(CoursePageContract.tabs[1]).assertEqual(CoursePageTab.grades);

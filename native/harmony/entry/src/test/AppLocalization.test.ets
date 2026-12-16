@@ -3,9 +3,36 @@ import {
   AppLanguage, AppLanguageInfo, AppLocalization
 } from '../main/ets/common/AppLocalization';
 import { AppMeta } from '../main/ets/common/AppMeta';
+import { AppLocalizationCatalog } from '../main/ets/common/AppLocalizationCatalog';
 
 export default function appLocalizationTest() {
   describe('AppLocalizationTest', () => {
+    it('classroom_past_period_filter_has_a_label_for_every_language', 0, () => {
+      const key: string = '排除已过节次';
+      expect(AppLocalization.text(key, AppLanguage.english, 'en-US')).assertEqual('Skip past periods');
+      for (const language of AppLanguageInfo.all) {
+        if (language === AppLanguage.system || language === AppLanguage.simplifiedChinese ||
+          language === AppLanguage.english) { continue; }
+        expect((AppLocalizationCatalog.text(key, language) ?? '').length > 0).assertTrue();
+      }
+    });
+    it('campus_service_and_classroom_forecast_labels_are_available_for_every_language', 0, () => {
+      const keys: string[] = ['服务时间', '查询日期', '搜索地点', '仅看开放',
+        '按常规时段估算，以现场和学校通知为准。', '开放中', '未开放', '待确认', '常规时段', '仅供参考',
+        '暂无匹配地点', '服务时间暂不可用', '食堂', '商铺', '体育场馆', '生活场馆', '其它日期空教室',
+        '空教室预测', '推测', '真实数据', '暂无预测数据', '空教室预测暂不可用',
+        '法定节假日不提供预测', '空闲', '占用', '未知', '教室全天安排', '仅工作日', '查看官网', '明天'];
+      for (const key of keys) {
+        expect(AppLocalization.text(key, AppLanguage.english, 'en-US') !== key).assertTrue();
+        for (const language of AppLanguageInfo.all) {
+          if (language === AppLanguage.system || language === AppLanguage.simplifiedChinese ||
+            language === AppLanguage.english) { continue; }
+          expect((AppLocalizationCatalog.text(key, language) ?? '').length > 0).assertTrue();
+        }
+      }
+      expect(AppLocalization.text('推测', AppLanguage.english, 'en-US')).assertEqual('Estimated');
+      expect(AppLocalization.text('真实数据', AppLanguage.english, 'en-US')).assertEqual('Observed');
+    });
     it('system_language_resolves_to_supported_language', 0, () => {
       expect(AppLanguageInfo.all.length).assertEqual(14);
       expect(AppLanguageInfo.resolved(AppLanguage.system, 'zh-Hans-CN'))

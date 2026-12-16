@@ -13,6 +13,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScheduleLogicTest {
+    @Test fun mixedParityUsesEachPartAndExplicitWeeksTakePrecedence() {
+        fun weeks(text: String, details: String = ""): List<Int> {
+            val course = JSONObject().put("courseName", "Demo").put("classWeek", text)
+                .put("classWeekDetails", details).put("classTime", "1030405").put("weekDay", "1")
+            val curriculum = JSONObject().put("code", 1).put("data",
+                org.json.JSONArray().put(JSONObject().put("item", org.json.JSONArray().put(course))))
+            return SjdScheduleParser.parse(JSONObject("""{"code":1,"data":[{}]}"""), curriculum,
+                "2026-2027-1", "2026-09-07", "2026-08-24T12:00:00+08:00").courses.first().weekNumbers
+        }
+        assertEquals((1..6).toList(), weeks("1-5(单),2-6(双)"))
+        assertEquals(listOf(1, 3, 5, 6), weeks("1-5（单），6周，5"))
+        assertEquals(listOf(2, 4, 6), weeks("2-6双"))
+        assertEquals(listOf(5, 7), weeks("1-5(单),2-6(双)", "7,5,7"))
+        assertEquals((1..6).toList(), weeks("", "1-5(单),2-6(双)"))
+        assertEquals((1..17 step 2).toList(), weeks("", "1-17单"))
+        assertEquals(listOf(1, 3), weeks("2–6", "[第1周、 第3周， 第1周]"))
+        assertEquals(listOf(2, 3, 4), weeks("2-4", "5,54"))
+        assertEquals(listOf(2, 3, 4), weeks("", "1-999999999999999999,2-4"))
+        assertEquals(listOf(9, 10), weeks("9-10", "2-6"))
+    }
+
     @Test
     fun appLanguagePreferenceOffersSystemAndAllThirteenSupportedLanguages() {
         assertEquals(

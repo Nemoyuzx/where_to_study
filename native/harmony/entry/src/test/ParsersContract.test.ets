@@ -69,6 +69,41 @@ export default function parsersContractTest() {
       expect(parsed.termStartDate).assertEqual('2026-08-31');
     });
 
+    it('schedule_week_parity_is_local_to_each_segment_and_explicit_details_keep_precedence', 0, () => {
+      const fixture: string = sjdCurriculumText
+        .replace('"classWeek": "1-18"', '"classWeek": "1-5(单),2-6（双），8,9-10单,5-3"')
+        .replace(/"classWeekDetails": ",1[^"]*"/, '"classWeekDetails": ""');
+      const actual: ScheduleSnapshot = SJDScheduleParser.parse(sjdCurrentWeekText, fixture,
+        '2026-2027-1', '2026-08-31', '2026-08-24T12:00:00+08:00');
+      const mixed: Course | undefined = actual.courses.find((course: Course): boolean =>
+        course.weekText.includes('1-5(单)'));
+      expect(mixed?.weekNumbers.join(',')).assertEqual('1,2,3,4,5,6,8,9');
+      const explicit: ScheduleSnapshot = SJDScheduleParser.parse(sjdCurrentWeekText,
+        fixture.replace('"classWeekDetails": ""', '"classWeekDetails": ",3,7,3,"'),
+        '2026-2027-1', '2026-08-31', '2026-08-24T12:00:00+08:00');
+      expect(explicit.courses.find((course: Course): boolean =>
+        course.weekText.includes('1-5(单)'))?.weekNumbers.join(',')).assertEqual('3,7');
+    });
+
+    it('schedule_expands_details_ranges_when_class_week_is_empty_and_prefers_complete_valid_lists', 0, () => {
+      const fixture: string = sjdCurriculumText.replace('"classWeek": "1-18"', '"classWeek": ""')
+        .replace(/"classWeekDetails": ",1[^"]*"/, '"classWeekDetails": ""');
+      const weeks: (compact: string, details: string) => string = (compact: string, details: string): string => {
+        const payload: string = fixture.replace('"classWeek": ""', '"classWeek": "' + compact + '"')
+          .replace('"classWeekDetails": ""', '"classWeekDetails": "' + details + '"');
+        const parsed: ScheduleSnapshot = SJDScheduleParser.parse(sjdCurrentWeekText, payload,
+          '2026-2027-1', '2026-08-31', '2026-08-24T12:00:00+08:00');
+        return parsed.courses.find((course: Course): boolean =>
+          course.weekText === (compact.length > 0 ? compact : details))?.weekNumbers.join(',') ?? '';
+      };
+      expect(weeks('', '1-5(单),2-6(双)')).assertEqual('1,2,3,4,5,6');
+      expect(weeks('', '1–7【单】、2—6（双）')).assertEqual('1,2,3,4,5,6,7');
+      expect(weeks('', '1-4(第9周另行安排),1-99999999999999999999')).assertEqual('1,2,3,4');
+      expect(weeks('1-6', '[第4周，2、4]')).assertEqual('2,4');
+      expect(weeks('5-7', '1-4')).assertEqual('5,6,7');
+      expect(weeks('5-7', '2,54')).assertEqual('5,6,7');
+    });
+
     it('schedule_parser_reads_top_info_and_infers_start_from_week_zero', 0, () => {
       const parsed: ScheduleSnapshot = SJDScheduleParser.parse(
         sjdBeforeFirstWeekText, sjdCurriculumText,

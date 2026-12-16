@@ -25,7 +25,7 @@ export class CalendarCourseworkProjection {
     const matches: UCloudCourse[] = courses.filter((course: UCloudCourse): boolean => item.courseID !== null ?
       course.id === item.courseID : item.courseName !== null && item.courseName.trim().length > 0 &&
         course.name?.trim() === item.courseName.trim());
-    return new CalendarCourseworkItem('ucloud.' + item.id, item.title, item.deadline, 'ucloud',
+    return new CalendarCourseworkItem('ucloud.' + item.key(), item.title, item.deadline, 'ucloud',
       matches.length === 1 ? matches[0].id : null, 'assignment', CourseCloudScope.submissionCounts([item]).pending > 0);
   }
 
@@ -104,18 +104,9 @@ export class CalendarDeadlineMoments {
     return result;
   }
   static minute(date: string, deadline: string): number | null {
-    const local: RegExpMatchArray | null = deadline.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/);
-    if (local !== null) {
-      const hour: number = Number(local[2]); const minute: number = Number(local[3]);
-      return local[1] === date && StrictDates.parseDateString(date) !== null && hour < 24 && minute < 60 &&
-        (local[4] === undefined || Number(local[4]) < 60) ? hour * 60 + minute : null;
-    }
-    const epoch: number | null = CalendarDeadlineMoments.timestamp(deadline);
-    if (epoch === null) { return null; }
-    const clock: Date = new Date(epoch + SHANGHAI_OFFSET_MS);
-    const shanghaiDate: string = StrictDates.formatDateParts(StrictDates.partsFromEpochDay(
-      Math.floor((epoch + SHANGHAI_OFFSET_MS) / 86400000)));
-    return shanghaiDate === date ? clock.getUTCHours() * 60 + clock.getUTCMinutes() : null;
+    const local: string | null = StrictDates.normalizeAssignmentDeadline(deadline);
+    return local !== null && local.substring(0, 10) === date ?
+      Number(local.substring(11, 13)) * 60 + Number(local.substring(14, 16)) : null;
   }
 
   static groups(date: string, items: CalendarCourseworkItem[]): CalendarDeadlineMoment[] {

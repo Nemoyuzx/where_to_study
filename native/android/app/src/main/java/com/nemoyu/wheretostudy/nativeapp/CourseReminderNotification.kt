@@ -152,7 +152,8 @@ internal object CourseReminderScheduler {
     @Synchronized
     fun reconcile(context: Context, nowMillis: Long = System.currentTimeMillis(), force: Boolean = false,
         isActive: () -> Boolean = { !Thread.currentThread().isInterrupted },
-        platform: CourseReminderPlatform = CourseReminderPlatform()): Boolean = runCatching {
+        platform: CourseReminderPlatform = CourseReminderPlatform(),
+        recoverRegistered: Boolean = true): Boolean = runCatching {
         if (DailyCourseNotificationRuntimeMode.isUiTesting) return@runCatching true
         if (!isActive()) return@runCatching false
         val app = context.applicationContext
@@ -169,6 +170,10 @@ internal object CourseReminderScheduler {
         val generation = LocalDataCoordinator.snapshot()
         val drafts = LocalDataCoordinator.withCurrent(generation) { platform.drafts(app) }
         if (!isActive() || !LocalDataCoordinator.isCurrent(generation)) return@runCatching false
+        if (recoverRegistered && state.token.isNotEmpty() && CourseReminderPlanning.registeredDue(
+                drafts, state.registered, state.keys, state.scheduledAt, nowMillis, state.delivered)) {
+            return@runCatching deliver(app, state.token, state.scheduledAt, nowMillis, isActive, platform = platform)
+        }
         val batch = CourseReminderPlanning.nextBatch(drafts, nowMillis, state.delivered)
         val keys = batch.mapTo(mutableSetOf(), CourseReminderDraft::key)
         val at = batch.firstOrNull()?.fireAtMillis ?: 0L
@@ -234,7 +239,7 @@ internal object CourseReminderScheduler {
         if (isActive() && executionGate.isCurrent(revision) && LocalDataCoordinator.isCurrent(generation)) {
             // Successful processing replaces both alarms together. Any late backup carries
             // the old token and is rejected even if the OS already queued its broadcast.
-            reconcile(app, nowMillis, force = true, isActive = isActive, platform = platform)
+            reconcile(app, nowMillis, force = true, isActive = isActive, platform = platform, recoverRegistered = false)
         }
         true
     }.getOrElse { scheduleRecovery(context, nowMillis, isActive = isActive) }

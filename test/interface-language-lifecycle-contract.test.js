@@ -33,7 +33,9 @@ test('Harmony query session retains only UI state and a bounded scoped public sh
   const query = read('native/harmony/entry/src/main/ets/view/QueryView.ets')
   const session = read('native/harmony/entry/src/main/ets/view/QuerySession.ets')
   assert.match(root, /@Local querySession: QuerySession = new QuerySession\(\)/)
-  assert.equal((root.match(/QueryView\(\{ session: this\.querySession,/g) || []).length, 3)
+  const queryViews = [...root.matchAll(/QueryView\(\{([^{}]*)\}\)/g)]
+  assert.equal(queryViews.length, 3)
+  for (const [, parameters] of queryViews) assert.match(parameters, /\bsession: this\.querySession\b/)
   assert.match(query, /@Param session: QuerySession = new QuerySession\(\)/)
   assert.match(query, /private loadShuttle\(force: boolean = false\): void \{\s*void this\.session\.loadShuttle\(this\.shuttleClient, this\.model\.isSampleMode\(\), force\)/)
   assert.match(query, /\.onClick\(\(\) => this\.loadShuttle\(true\)\)/)

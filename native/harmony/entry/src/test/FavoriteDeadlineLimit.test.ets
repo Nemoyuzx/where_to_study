@@ -10,12 +10,14 @@ import { ClassroomStoring } from '../main/ets/store/ClassroomStore';
 import { HolidayStoring } from '../main/ets/store/HolidayStore';
 import { CourseRemovalStoring } from '../main/ets/store/CourseRemovalStore';
 import { CourseDTOCacheStore } from '../main/ets/store/CourseDTOCacheStore';
+import { DateParts, StrictDates } from '../main/ets/common/StrictDates';
 import { PreferencesStore } from '../main/ets/store/PreferencesStore';
 import { ScheduleFetching } from '../main/ets/net/SjdScheduleClient';
 import { ClassroomFetching } from '../main/ets/net/SjdClassroomClient';
 import { HolidayFetching } from '../main/ets/net/HolidayClient';
 import { CampusWeather, WeatherFetching } from '../main/ets/net/DailyInfoClient';
 import { AssignmentDeadlineFetching } from '../main/ets/net/UCloudAssignmentClient';
+import { CampusPublicClient, CampusServiceHours, RoomForecast } from '../main/ets/net/CampusPublicClient';
 import { GradeFetching, ExamFetching } from '../main/ets/net/SjdGradeClient';
 import { CalendarImporting } from '../main/ets/calendar/CalendarImporter';
 import { CalendarImportResult } from '../main/ets/calendar/CalendarImportLogic';
@@ -190,13 +192,18 @@ export function testModel(preferences: RecordingFavoritePreferences,
   scheduler: DailyCourseNotificationScheduling = new FavoriteReminderScheduler(),
   schedules: ScheduleStoring = new FavoriteSchedules(),
   credentials: CredentialStoring = new FavoriteCredentials(),
-  courseDTOStore: CourseDTOCacheStore = new CourseDTOCacheStore()): AppModel {
+  courseDTOStore: CourseDTOCacheStore = new CourseDTOCacheStore(),
+  scheduleClient: ScheduleFetching = new FavoriteScheduleClient(),
+  forecastFetch: (campus: string, date: string) => Promise<RoomForecast> = CampusPublicClient.forecast,
+  classroomToday: () => DateParts = StrictDates.todayParts,
+  classroomCurrentMinute: () => number = (): number => CampusServiceHours.currentMinute(Date.now())): AppModel {
   return new AppModel(AppRuntimeMode.live(), credentials, schedules,
-    new FavoriteScheduleClient(), new FavoriteClassrooms(), new FavoriteClassroomClient(),
+    scheduleClient, new FavoriteClassrooms(), new FavoriteClassroomClient(),
     new FavoriteHolidays(), new FavoriteHolidayClient(), new FavoriteCalendarImporter(),
     scheduler, 'favorite-limit-tests', new FavoriteWeatherClient(),
     new FavoriteAssignmentClient(), preferences, new FavoriteCourseRemovals(),
-    new FavoriteGradeClient(), new FavoriteExamClient(), courseDTOStore);
+    new FavoriteGradeClient(), new FavoriteExamClient(), courseDTOStore, forecastFetch, classroomToday,
+    classroomCurrentMinute);
 }
 
 export default function favoriteDeadlineLimitTest() {

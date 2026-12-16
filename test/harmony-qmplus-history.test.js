@@ -59,13 +59,16 @@ test('history selection lives in the root-owned course session and changes no ca
   assert.doesNotMatch(disappear,/showsOtherQMplusTerms/)
 })
 test('course header and tabs stay compact while each source keeps count, time and failure status below its body',()=>{
-  const header=view.slice(view.indexOf('  build()'),view.indexOf('      Scroll(this.contentScroller)'))
-  assert.match(header,/Column\(\{ space: 8 \}\)/)
-  assert.match(header,/PageTitle\([\s\S]*?this\.tabPicker\(\)/)
+  const header=view.slice(view.indexOf('  build()'),view.indexOf('      ForEach([this.scrollOwner()]'))
+  assert.match(header,/Column\(\{ space: this\.contentHeight < 440 \? 4 : 8 \}\)/)
+  assert.match(header,/PageTitle\([\s\S]*?this\.tabPicker\(this\.tabStyle\(\)\)/)
   assert.doesNotMatch(header,/overviewCount|overview\.count|QMplus EBU|CourseStatus/)
   const tab=view.slice(view.indexOf('  tabLabel('),view.indexOf('  currentCoursesContent()'))
   assert.match(tab,/constraintSize\(\{ minHeight: ControlMetrics\.height \}\)/)
-  assert.doesNotMatch(tab,/\.height\(|maxLines|textOverflow|clip\(/)
+  assert.match(tab,/style !== CourseTabStyle\.iconsOnly[\s\S]*?\.maxLines\(1\)/)
+  assert.match(tab,/\.accessibilityText\(this\.model\.text\(CoursePageContract\.title\(tab\)\)\)/)
+  assert.doesNotMatch(tab,/\.height\(|textOverflow|clip\(/)
+  assert.match(view,/private tabStyle\(\)[\s\S]*?measureText\([\s\S]*?CoursePageContract\.iconOnlyTabs\(this\.tabPickerWidth, maximumWidth, false\)/)
   for(const [start,end,list,status] of [['  cloudCourseSection()','  courseBookIcon()','ForEach(this.cloudCourseGroups()','Text(this.cloudCourseStatus())'],
     ['  qmPlusSection()','  qmPlusCourseRow(','ForEach(this.visibleQMPlusCourses()','Text(this.qmPlusCourseStatus())']]){
     const section=view.slice(view.indexOf(start),view.indexOf(end))

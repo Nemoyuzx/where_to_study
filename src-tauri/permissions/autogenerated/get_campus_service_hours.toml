@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-campus-service-hours"
+description = "Enables the get_campus_service_hours command without any pre-configured scope."
+commands.allow = ["get_campus_service_hours"]
+
+[[permission]]
+identifier = "deny-get-campus-service-hours"
+description = "Denies the get_campus_service_hours command without any pre-configured scope."
+commands.deny = ["get_campus_service_hours"]

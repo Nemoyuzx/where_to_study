@@ -7,6 +7,47 @@ import Security
 #endif
 
 final class LocalDataClearTests: XCTestCase {
+    @MainActor
+    func testCalendarRefreshUsesSavedAccountAndDoesNotAdoptAnUnownedOrForeignSchedule() async throws {
+        struct Client: ScheduleFetching {
+            func fetch(credentials: Credentials, fallbackTermID: String, fallbackTermStartDate: String) async throws -> ScheduleSnapshot {
+                let course = Course(id: "fixture", name: credentials.account, teacher: "", room: "", weekText: "1-3",
+                    weekNumbers: [1, 2, 3], examWeekNumbers: [], weekday: 1, startSlot: 0, endSlot: 1,
+                    sectionText: "", timeRange: "08:00-09:35")
+                return .init(termID: fallbackTermID, termStartDate: fallbackTermStartDate,
+                             fetchedAt: "2026-09-01T01:00:00Z", courses: [course])
+            }
+        }
+        let suite = "OwnedSchedule.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: directory) }
+        defaults.set(false, forKey: "automaticTermDetectionEnabled")
+        defaults.set("2026-2027-1", forKey: "termID")
+        defaults.set("2026-09-07", forKey: "termStartDate")
+        let credentials = InMemoryCredentialStore(credentials: .init(account: "fixture-A", password: "test-only"))
+        let cache = FileScheduleStore(fileURL: directory.appendingPathComponent("schedule.json"))
+        try cache.save(Self.schedule)
+        func makeModel() -> AppModel {
+            AppModel(credentialStore: credentials, scheduleStore: cache, scheduleClient: Client(),
+                classroomStore: InMemoryClassroomStore(cache: nil),
+                holidayStore: InMemoryHolidayStore(snapshot: Self.holidays(year: Calendar.shanghai.component(.year, from: .now))),
+                dailyCourseNotificationScheduler: NoopNotificationScheduler(), now: { Self.scheduleNow }, defaults: defaults)
+        }
+        let model = makeModel()
+        XCTAssertNil(model.schedule)
+        model.account = "fixture-B"
+        model.password = "another-test-only-password"
+        model.refreshSchedule()
+        for _ in 0..<100 where model.isRefreshingSchedule { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(model.schedule?.courses.first?.name, "fixture-A")
+        XCTAssertEqual(try credentials.load()?.account, "fixture-A")
+        XCTAssertEqual(try cache.load()?.accountKey, CourseDeletionLogic.accountKey("fixture-A"))
+        XCTAssertEqual(makeModel().schedule?.courses.first?.name, "fixture-A")
+        try credentials.save(.init(account: "fixture-B", password: "another-test-only-password"))
+        XCTAssertNil(makeModel().schedule)
+    }
+
     #if os(macOS)
     @MainActor
     func testSilentCredentialRefusalPausesAcademicDataUntilReauthorization() async throws {
@@ -229,7 +270,8 @@ final class LocalDataClearTests: XCTestCase {
         }
         let date = StrictContractDateParser.date(from: "2026-09-07")!
         let course = Course(id: "course", name: "Course", teacher: "Teacher", room: "Room", weekText: "1-2周", weekNumbers: [1, 2], examWeekNumbers: [], weekday: 1, startSlot: 0, endSlot: 1, sectionText: "1-2节", timeRange: "08:00-09:50")
-        let raw = ScheduleSnapshot(termID: "2026-2027-1", termStartDate: "2026-09-07", fetchedAt: "fixture", courses: [course])
+        let raw = ScheduleSnapshot(termID: "2026-2027-1", termStartDate: "2026-09-07", fetchedAt: "fixture",
+                                   courses: [course], accountKey: CourseDeletionLogic.accountKey("a"))
         let schedules = RecordingScheduleStore(schedule: raw)
         let deletions = FileCourseDeletionStore(fileURL: directory.appendingPathComponent("deletions.json"))
         let credentials = InMemoryCredentialStore(credentials: Credentials(account: "a", password: "academic"))
@@ -266,7 +308,8 @@ final class LocalDataClearTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let date = StrictContractDateParser.date(from: "2026-09-07")!
         let course = Course(id: "course", name: "Course", teacher: "Teacher", room: "Room", weekText: "1周", weekNumbers: [1], examWeekNumbers: [], weekday: 1, startSlot: 0, endSlot: 1, sectionText: "1-2节", timeRange: "08:00-09:50")
-        let raw = ScheduleSnapshot(termID: "2026-2027-1", termStartDate: "2026-09-07", fetchedAt: "fixture", courses: [course])
+        let raw = ScheduleSnapshot(termID: "2026-2027-1", termStartDate: "2026-09-07", fetchedAt: "fixture",
+                                   courses: [course], accountKey: CourseDeletionLogic.accountKey("a"))
         let model = AppModel(credentialStore: InMemoryCredentialStore(credentials: Credentials(account: "a", password: "academic")),
                              scheduleStore: InMemoryScheduleStore(schedule: raw), courseDeletionStore: FailingCourseDeletionStore(),
                              classroomStore: InMemoryClassroomStore(cache: nil), holidayStore: InMemoryHolidayStore(snapshot: nil),
@@ -284,7 +327,8 @@ final class LocalDataClearTests: XCTestCase {
         defaults.set(true, forKey: DailyCourseNotificationSettings.enabledKey)
         let date = StrictContractDateParser.date(from: "2026-09-07")!
         let course = Course(id: "course", name: "Course", teacher: "Teacher", room: "Room", weekText: "1周", weekNumbers: [1], examWeekNumbers: [], weekday: 1, startSlot: 0, endSlot: 1, sectionText: "1-2节", timeRange: "08:00-09:50")
-        let raw = ScheduleSnapshot(termID: "2026-2027-1", termStartDate: "2026-09-07", fetchedAt: "fixture", courses: [course])
+        let raw = ScheduleSnapshot(termID: "2026-2027-1", termStartDate: "2026-09-07", fetchedAt: "fixture",
+                                   courses: [course], accountKey: CourseDeletionLogic.accountKey("a"))
         let deletion = CourseDeletion(account: "a", termID: raw.termID, course: course, date: date, scope: .course)
         let records = RecoverableCourseDeletionStore(records: [deletion])
         let scheduler = CourseDeletionNotificationRecorder()
@@ -538,13 +582,13 @@ final class LocalDataClearTests: XCTestCase {
             termID: "2025-2026-2",
             termStartDate: "2026-03-02",
             fetchedAt: "2026-07-01T00:00:00Z",
-            courses: []
+            courses: [], accountKey: CourseDeletionLogic.accountKey("fixture-account")
         )
         let currentSchedule = ScheduleSnapshot(
             termID: "2026-2027-1",
             termStartDate: "2026-09-07",
             fetchedAt: "2026-08-24T13:00:00Z",
-            courses: []
+            courses: [], accountKey: CourseDeletionLogic.accountKey("fixture-account")
         )
 
         let oldSuiteName = "RejectOldAutomaticSchedule.\(UUID().uuidString)"
@@ -552,7 +596,7 @@ final class LocalDataClearTests: XCTestCase {
         defer { oldDefaults.removePersistentDomain(forName: oldSuiteName) }
         let oldStore = RecordingScheduleStore(schedule: oldSchedule)
         let oldModel = AppModel(
-            credentialStore: InMemoryCredentialStore(credentials: nil),
+            credentialStore: InMemoryCredentialStore(credentials: .init(account: "fixture-account", password: "fixture-password")),
             scheduleStore: oldStore,
             classroomStore: InMemoryClassroomStore(cache: nil),
             holidayStore: InMemoryHolidayStore(snapshot: Self.holidays(year: year)),
@@ -571,7 +615,7 @@ final class LocalDataClearTests: XCTestCase {
         let currentDefaults = try XCTUnwrap(UserDefaults(suiteName: currentSuiteName))
         defer { currentDefaults.removePersistentDomain(forName: currentSuiteName) }
         let currentModel = AppModel(
-            credentialStore: InMemoryCredentialStore(credentials: nil),
+            credentialStore: InMemoryCredentialStore(credentials: .init(account: "fixture-account", password: "fixture-password")),
             scheduleStore: RecordingScheduleStore(schedule: currentSchedule),
             classroomStore: InMemoryClassroomStore(cache: nil),
             holidayStore: InMemoryHolidayStore(snapshot: Self.holidays(year: year)),
@@ -597,7 +641,7 @@ final class LocalDataClearTests: XCTestCase {
             termID: "2026-2027-1",
             termStartDate: "2026-09-07",
             fetchedAt: "2026-08-24T13:00:00Z",
-            courses: []
+            courses: [], accountKey: CourseDeletionLogic.accountKey("fixture-account")
         )
         let scheduleStore = RecordingScheduleStore(schedule: currentSchedule)
         let scheduleClient = RecordingScheduleClient(snapshot: currentSchedule)
@@ -638,7 +682,7 @@ final class LocalDataClearTests: XCTestCase {
             termID: "2026-2027-1",
             termStartDate: "2026-09-07",
             fetchedAt: "2026-08-24T13:00:00Z",
-            courses: []
+            courses: [], accountKey: CourseDeletionLogic.accountKey("fixture-account")
         )
         let scheduleStore = RecordingScheduleStore(schedule: nil)
         let scheduleClient = RecordingScheduleClient(snapshot: liveSchedule)
@@ -689,7 +733,7 @@ final class LocalDataClearTests: XCTestCase {
             termID: "2026-2027-1",
             termStartDate: "2026-09-07",
             fetchedAt: "2026-08-24T13:00:00Z",
-            courses: []
+            courses: [], accountKey: CourseDeletionLogic.accountKey("new-account")
         )
         let scheduleClient = RecordingScheduleClient(snapshot: liveSchedule)
         let model = AppModel(
@@ -738,7 +782,7 @@ final class LocalDataClearTests: XCTestCase {
             termID: "2025-2026-2",
             termStartDate: "2026-03-02",
             fetchedAt: "2026-07-01T00:00:00Z",
-            courses: []
+            courses: [], accountKey: CourseDeletionLogic.accountKey("first-account")
         )
         let scheduleClient = RecordingScheduleClient(snapshot: liveSchedule)
         let model = AppModel(
@@ -936,9 +980,11 @@ final class LocalDataClearTests: XCTestCase {
         let credentialStore = InMemoryCredentialStore(
             credentials: Credentials(account: "fixture-account", password: "fixture-password")
         )
+        var savedSchedule = Self.schedule
+        savedSchedule.accountKey = CourseDeletionLogic.accountKey("fixture-account")
         let model = AppModel(
             credentialStore: credentialStore,
-            scheduleStore: InMemoryScheduleStore(schedule: Self.schedule),
+            scheduleStore: InMemoryScheduleStore(schedule: savedSchedule),
             classroomStore: InMemoryClassroomStore(cache: Self.classrooms),
             holidayStore: InMemoryHolidayStore(snapshot: Self.holidays(
                 year: Calendar.shanghai.component(.year, from: .now)
@@ -963,7 +1009,7 @@ final class LocalDataClearTests: XCTestCase {
 
         XCTAssertFalse(model.isSampleMode)
         XCTAssertEqual(model.account, "fixture-account")
-        XCTAssertEqual(model.schedule, Self.schedule)
+        XCTAssertEqual(model.schedule, savedSchedule)
         XCTAssertEqual(model.classroomsCache, Self.classrooms)
         XCTAssertEqual(
             try credentialStore.load(),
@@ -1048,7 +1094,9 @@ final class LocalDataClearTests: XCTestCase {
             directoryURL: directory.appendingPathComponent("holidays", isDirectory: true)
         )
         let year = Calendar.shanghai.component(.year, from: .now)
-        try scheduleStore.save(Self.schedule)
+        var savedSchedule = Self.schedule
+        savedSchedule.accountKey = CourseDeletionLogic.accountKey("fixture-account")
+        try scheduleStore.save(savedSchedule)
         try classroomStore.save(Self.classrooms)
         try holidayStore.save(Self.holidays(year: year))
 
@@ -1095,9 +1143,9 @@ final class LocalDataClearTests: XCTestCase {
                 try credentialStore.load(),
                 Credentials(account: "fixture-account", password: "fixture-password")
             )
-            XCTAssertEqual(model.schedule, Self.schedule)
+            XCTAssertEqual(model.schedule, savedSchedule)
             XCTAssertEqual(model.classroomsCache, Self.classrooms)
-            XCTAssertEqual(try scheduleStore.load(), Self.schedule)
+            XCTAssertEqual(try scheduleStore.load(), savedSchedule)
             XCTAssertEqual(try classroomStore.load(), Self.classrooms)
             XCTAssertEqual(defaults.string(forKey: "termStartDate"), "")
         }
@@ -1464,7 +1512,7 @@ private struct InMemoryHolidayStore: HolidayStoring {
     func clear() throws {}
 }
 
-private struct NoopNotificationScheduler: DailyCourseNotificationScheduling {
+struct NoopNotificationScheduler: DailyCourseNotificationScheduling {
     func authorizationStatus(timeout _: Duration) async throws -> DailyCourseNotificationAuthorization { .denied }
     func requestAuthorization(timeout _: Duration) async throws -> Bool { false }
     func replacePending(

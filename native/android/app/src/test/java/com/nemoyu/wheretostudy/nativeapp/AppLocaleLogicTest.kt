@@ -6,10 +6,17 @@ import java.util.TimeZone
 import java.text.SimpleDateFormat
 import org.junit.Assert.*
 import org.junit.Test
+import org.json.JSONObject
 
 class AppLocaleLogicTest {
     @Test fun knownChromeCatalogUsesDistinctCompiledResourceIDs() {
-        assertEquals(1429, NativeUiTextCatalog.resources.size)
+        fun dictionary(name: String) = JSONObject(requireNotNull(javaClass.getResource("/$name.json")).readText())
+        val listed = dictionary("android-resources")
+        val knownKeys = listed.keys().asSequence().map { listed.getJSONObject(it).getString("key") }
+        val sourceKeys = dictionary("ui-source").keys().asSequence()
+        val formatted = Regex("%|\\{[A-Za-z_]")
+        assertEquals((knownKeys + sourceKeys).filterNot(formatted::containsMatchIn).toSet(),
+            NativeUiTextCatalog.resources.keys)
         assertEquals(R.string.qmplus_no_courses, NativeUiTextCatalog.resources["暂无当前学期课程。"])
         assertTrue("其他／学期未确认的课程" in NativeUiTextCatalog.resources)
         assertFalse("EBU 课程" in NativeUiTextCatalog.resources)

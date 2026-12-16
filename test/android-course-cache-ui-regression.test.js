@@ -30,5 +30,7 @@ test('language success waits for readiness and fences two haptic pulses',()=>{
 test('system network assistance has its own settings surface',()=>{
   const settings=read('SettingsPage.kt')
   assert.match(settings,/tag = "settings\.network-assistance"[\s\S]*"系统网络辅助"/)
-  assert.match(settings,/if \(savedCredentials != credentials\) \{\s*activity\.clearCalendarAssignmentData\(\)/)
+  assert.match(settings,/val credentialsChanged = CredentialUpdateLogic\.changesStoredFields\(savedCredentials, credentials\)/)
+  assert.match(settings,/if \(credentialsChanged\) \{\s*activity\.clearAcademicGrades\(\)\s*activity\.clearCalendarAssignmentData\(\)/)
+  assert.doesNotMatch(settings,/savedCredentials != credentials/)
 })

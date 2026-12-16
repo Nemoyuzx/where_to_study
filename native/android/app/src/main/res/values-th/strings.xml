@@ -7,7 +7,6 @@
     <string name="cellular_assist_description">"เมื่อคำขอผ่าน Wi-Fi ล้มเหลว อาจลองใช้เครือข่ายมือถือซึ่งอาจมีค่าใช้จ่าย ระบบจะลองอีกครั้งเพียงครั้งเดียวเฉพาะคำขออ่านอย่างเดียวที่ปลอดภัยต่อการลองซ้ำ ไม่ส่งรหัสผ่านลงชื่อเข้าใช้อีก และระบบยังจัดการการเชื่อมต่อเว็บ QMplus"</string>
     <string name="cellular_assist_save_failed">"บันทึกการตั้งค่าข้อมูลมือถือไม่ได้ โปรดลองอีกครั้ง หากปิดไม่สำเร็จ ระบบยังหยุดสลับไปใช้ข้อมูลมือถือในช่วงใช้งานนี้"</string>
     <string name="cellular_assist_title">"ใช้ข้อมูลมือถือเพื่อปรับปรุงการดึงข้อมูล"</string>
-    <string name="classroom_source_format">"แหล่งข้อมูล: API ระบบการศึกษาบนมือถือแบบสด · %1$s"</string>
     <string name="course_assignments_not_loaded">"ยังไม่ได้ดึงงานรายวิชา สามารถรีเฟรชเองในหน้าค้นหางาน"</string>
     <string name="course_detail_assignments">"งานที่ซิงค์แล้ว"</string>
     <string name="course_detail_back">"กลับ"</string>

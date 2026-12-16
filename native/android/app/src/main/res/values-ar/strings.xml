@@ -7,7 +7,6 @@
     <string name="cellular_assist_description">"جرّب بيانات الهاتف عند فشل طلب Wi-Fi؛ قد تُطبق رسوم بيانات. تُعاد المحاولة مرة واحدة فقط للطلبات المخصصة للقراءة التي يمكن تكرارها بأمان. لا تُعاد كلمات مرور الدخول، وتبقى حركة QMplus على الويب تحت إدارة النظام."</string>
     <string name="cellular_assist_save_failed">"تعذّر حفظ إعداد بيانات الهاتف. حاول مجددًا. إذا فشل الإيقاف، تتوقف محاولة الجلب عبر بيانات الهاتف لهذه الجلسة رغم ذلك."</string>
     <string name="cellular_assist_title">"استخدام بيانات الهاتف لتحسين الجلب"</string>
-    <string name="classroom_source_format">"المصدر: واجهة الشؤون الأكاديمية المباشرة · %1$s"</string>
     <string name="course_assignments_not_loaded">"لم تُجلب الواجبات بعد. حدّثها يدويًا من عرض الواجبات."</string>
     <string name="course_detail_assignments">"الواجبات المتزامنة"</string>
     <string name="course_detail_back">"عودة"</string>

@@ -7,7 +7,6 @@
     <string name="cellular_assist_description">"При сбое Wi-Fi попробуйте мобильные данные; возможны расходы на трафик. Резервная попытка выполняется один раз лишь для безопасно повторяемых запросов чтения. Пароли не отправляются повторно, а веб-трафик QMplus остаётся под управлением системы."</string>
     <string name="cellular_assist_save_failed">"Не удалось сохранить настройку мобильных данных. Повторите попытку. Даже при сбое отключения мобильный резерв на этот сеанс прекращается."</string>
     <string name="cellular_assist_title">"Использовать мобильную сеть для загрузки данных"</string>
-    <string name="classroom_source_format">"Источник: актуальный API учебного отдела · %1$s"</string>
     <string name="course_assignments_not_loaded">"Задания ещё не загружены. Обновите их вручную в разделе заданий."</string>
     <string name="course_detail_assignments">"Синхронизированные задания"</string>
     <string name="course_detail_back">"Назад"</string>

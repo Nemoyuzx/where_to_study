@@ -3,6 +3,7 @@ import SwiftUI
 enum InformationQueryMode: String, QueryDestinationMode {
     case shuttle
     case importantEvents
+    case services
 
     var id: String { rawValue }
 
@@ -10,6 +11,7 @@ enum InformationQueryMode: String, QueryDestinationMode {
         switch self {
         case .shuttle: "bus"
         case .importantEvents: "calendar.badge.exclamationmark"
+        case .services: "clock"
         }
     }
 
@@ -17,6 +19,7 @@ enum InformationQueryMode: String, QueryDestinationMode {
         switch self {
         case .shuttle: "班车查询"
         case .importantEvents: "重要事件"
+        case .services: "服务时间"
         }
     }
 }
@@ -254,6 +257,9 @@ enum InformationQueryErrorLocalization {
 struct InformationQueriesView: View {
     @Environment(\.appTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var calendarDeadlines: CalendarDeadlineStore
     @ObservedObject private var shuttleStore: ShuttleBusStore
@@ -280,15 +286,27 @@ struct InformationQueriesView: View {
         )
     }
 
+    private var showsPageTitle: Bool {
+        #if os(iOS)
+        // Service hours already has a heading. In a short phone landscape
+        // viewport, keep the search controls above the floating tab bar.
+        return selectedMode != .services || verticalSizeClass != .compact
+        #else
+        return true
+        #endif
+    }
+
     var body: some View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    PageTitle(
-                        eyebrow: "Where To Study",
-                        title: model.localized("信息查询"),
-                        compact: proxy.size.height < 560
-                    )
+                    if showsPageTitle {
+                        PageTitle(
+                            eyebrow: "Where To Study",
+                            title: model.localized("信息查询"),
+                            compact: proxy.size.height < 560
+                        )
+                    }
                     InformationQueryModePicker(
                         selection: animatedModeSelection,
                         language: model.appLanguage,
@@ -347,6 +365,12 @@ struct InformationQueriesView: View {
             shuttleContent
         case .importantEvents:
             importantEventsContent
+        case .services:
+            if let fixture = AppLaunchConfiguration.campusQueryFixture {
+                CampusServiceHoursView(client: fixture.client, clock: { fixture.now }, allowsSampleHours: true)
+            } else {
+                CampusServiceHoursView()
+            }
         }
     }
 

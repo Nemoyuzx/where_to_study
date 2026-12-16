@@ -95,17 +95,15 @@ enum CourseBusinessCacheValidation {
         for row in items {
             try keys(row, allowed: ["id", "title", "courseName", "deadline", "status", "courseID"],
                      required: ["id", "title", "deadline"])
+            let courseID = try text(row["courseID"], maximum: 128, nonempty: true, optional: true)
             guard let id = try text(row["id"], maximum: 256, nonempty: true),
                   let deadline = try text(row["deadline"], maximum: 64, nonempty: true),
                   StrictContractDateParser.date(from: String(deadline.prefix(10))) != nil,
                   AssignmentDeadlineParser.isValidCachedDeadline(deadline),
-                  keysSeen.insert([id, deadline]).inserted else { throw CocoaError(.fileReadCorruptFile) }
-            // The canonical client deduplicates by (id, deadline), not title,
-            // course name or a guessed endpoint-specific numeric ID format.
+                  keysSeen.insert([courseID ?? "", id, deadline]).inserted else { throw CocoaError(.fileReadCorruptFile) }
             try text(row["title"], maximum: 2048, nonempty: true)
             try text(row["courseName"], maximum: 2048, optional: true)
             try text(row["status"], maximum: 512, optional: true)
-            try text(row["courseID"], maximum: 128, nonempty: true, optional: true)
         }
     }
 

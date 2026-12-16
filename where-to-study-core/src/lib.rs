@@ -4,6 +4,8 @@ pub mod academic;
 pub mod assignments;
 #[path = "../../src-tauri/src/auth.rs"]
 pub mod auth;
+#[path = "../../src-tauri/src/campus_info.rs"]
+pub mod campus_info;
 #[path = "../../src-tauri/src/classrooms.rs"]
 pub mod classrooms;
 #[path = "../../src-tauri/src/config.rs"]

@@ -818,11 +818,12 @@ class SettingsPage internal constructor(
                     savedCredentials,
                     credentials,
                 )
+                val credentialsChanged = CredentialUpdateLogic.changesStoredFields(savedCredentials, credentials)
                 val persist: () -> Credentials = {
                     credentials.also {
                         credentialStore.save(credentials)
-                        if (savedCredentials != credentials) activity.clearAcademicGrades()
-                        if (savedCredentials != credentials) {
+                        if (credentialsChanged) {
+                            activity.clearAcademicGrades()
                             activity.clearCalendarAssignmentData()
                         }
                         preferences.campusID = AppMetadata.campuses[selectedCampusIndex].id
@@ -844,7 +845,7 @@ class SettingsPage internal constructor(
                     }
                 } else {
                     credentialTransactionStarted = true
-                    if (savedCredentials != credentials) {
+                    if (credentialsChanged) {
                         LocalDataCoordinator.clear {
                             scheduleRepository.invalidatePendingCredentialRequests()
                             persist()
@@ -2131,9 +2132,8 @@ class SettingsPage internal constructor(
         text = when (AppLocale.resolvedLanguage(activity)) {
             AppLanguage.ENGLISH -> body.substringAfter("\n\n", body)
             AppLanguage.SIMPLIFIED_CHINESE -> body
-            // Keep the revised QMplus disclosure current without replacing it
-            // with an older catalog paragraph. Its bilingual text is the fallback.
-            else -> if (body.startsWith("QMplus 与北邮教务账号独立。")) body
+            else -> if (body.startsWith("QMplus 与北邮教务账号独立。") ||
+                body.startsWith("服务时间与其它日期空教室预测")) body
                 else activity.uiText(body.substringBefore("\n\n"))
         }
         // This disclosure already carries its current translation. Generic
@@ -2154,6 +2154,9 @@ class SettingsPage internal constructor(
         "节假日数据 / Holiday data" to
             ("应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。\n\n" +
                 "The app may retrieve pinned holiday-calendar data through unpkg; Android may read the OS holiday calendar when permitted. Requests contain only CN and year. iOS marks rest days only from authoritative rest-day data."),
+        "服务时间与空教室预测 / Service hours and classroom forecasts" to
+            ("服务时间与其它日期空教室预测通过 HTTPS 从 where-to-study.cn 的公开接口获取。服务时间的校区、分类、搜索和日期筛选在本机进行。预测请求的查询参数仅包含你选定的校区和日期。个人课表只在本机参与筛选，查询不会上传账号、密码或个人课表。营业状态根据常规时段和北京时间当前时刻估算，空教室预测根据历史样本生成，两者均仅供参考。\n\n" +
+                "Service hours and classroom forecasts for other dates come from public HTTPS endpoints on where-to-study.cn. Campus, category, search, and date filters for service hours run on your device. A forecast request includes only the selected campus and date as query parameters. Personal schedules are used locally for filtering. These queries do not upload account details, passwords, or personal schedules. Estimated opening status uses standard hours and the current Beijing time. Classroom forecasts use historical observations. Both are for reference only."),
         "天气、黄历与公开活动 / Weather, almanac, and public events" to
             ("UAPI 按校区行政区提供天气与基础黄历，不读取 GPS；Timeless 可补充宜忌。公开活动优先读取 GitHub 上的 Contest DDL，where-to-study.cn 镜像仅在数据更新时间较新时使用，两者不可用时改用原有备用 API；校内竞赛通知另有来源。这些公开请求均不附带个人凭据。自定义日程只向用户填写的 HTTPS 地址发送无凭据 GET，拒绝重定向、本机和私有/保留 IP 字面量，响应上限 2 MiB。所有显示数据仅供参考。\n\n" +
                 "UAPI provides district-level weather and base almanac data without GPS. Timeless may add advice. Public events use Contest DDL on GitHub first; the where-to-study.cn mirror is selected only when its generated data is newer, and the existing API is a fallback if both fail. Campus contest notices have a separate source. These public requests carry no personal credentials. Custom schedules use credential-free GET requests only to the user-provided HTTPS URL, reject redirects, localhost, and literal private/reserved IPs, and limit responses to 2 MiB. Displayed data is for reference only."),

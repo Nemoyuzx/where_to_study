@@ -9,6 +9,30 @@ import UIKit
 #endif
 
 final class ScheduleLogicTests: XCTestCase {
+    func testWeekParityIsAppliedPerRangeAndExplicitWeeksTakePrecedence() throws {
+        let input = Data(#"{"code":1,"data":[{"item":[{"courseName":"Mixed","classWeek":"1-5(单),2-6(双)","classTime":"1030405","weekDay":"1"},{"courseName":"Explicit","classWeek":"1-5(单)，2-6(双)","classWeekDetails":"7,9","classTime":"1030405","weekDay":"1"},{"courseName":"Single","classWeek":"1-5（单周），8周","classTime":"1030405","weekDay":"1"}]}]}"#.utf8)
+        let schedule = try SJDScheduleParser.parse(currentData: Data(#"{"code":1,"data":[{}]}"#.utf8), curriculumData: input,
+            fallbackTermID: "2026-2027-1", fallbackTermStartDate: "2026-09-07")
+        let weeks = Dictionary(uniqueKeysWithValues: schedule.courses.map { ($0.name, $0.weekNumbers) })
+        XCTAssertEqual(weeks, ["Mixed": [1, 2, 3, 4, 5, 6], "Explicit": [7, 9], "Single": [1, 3, 5, 8]])
+    }
+
+    func testRangesInWeekDetailsFallBackAfterWeekTextAndExplicitListsStillWin() throws {
+        let input = Data(#"""
+        {"code":1,"data":[{"item":[
+          {"courseName":"Details range","classWeek":"","classWeekDetails":"1—16","classTime":"1030405","weekDay":"1"},
+          {"courseName":"Details parity","classWeek":"　","classWeekDetails":"1－7[周]（单周）、2–6【双周】","classTime":"1030405","weekDay":"1"},
+          {"courseName":"Week text","classWeek":"2-4","classWeekDetails":"1-16","classTime":"1030405","weekDay":"1"},
+          {"courseName":"Explicit list","classWeek":"1-16","classWeekDetails":"[第2周,第9周、第2周]","classTime":"1030405","weekDay":"1"}
+        ]}]}
+        """#.utf8)
+        let schedule = try SJDScheduleParser.parse(currentData: Data(#"{"code":1,"data":[{}]}"#.utf8), curriculumData: input,
+            fallbackTermID: "2026-2027-1", fallbackTermStartDate: "2026-09-07")
+        let weeks = Dictionary(uniqueKeysWithValues: schedule.courses.map { ($0.name, $0.weekNumbers) })
+        XCTAssertEqual(weeks, ["Details range": Array(1...16), "Details parity": Array(1...7),
+                               "Week text": [2, 3, 4], "Explicit list": [2, 9]])
+    }
+
     private func fixtureData(_ name: String) throws -> Data {
         let repositoryRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()

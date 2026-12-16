@@ -63,6 +63,10 @@ internal object CourseReminderPlanning {
         return future.filter { it.fireAtMillis == next }
     }
 
+    fun registeredDue(drafts: List<CourseReminderDraft>, registered: Boolean, keys: Set<String>,
+        scheduledAt: Long, nowMillis: Long, delivered: Set<String>): Boolean =
+        registered && deliverable(drafts, keys, scheduledAt, nowMillis, delivered).isNotEmpty()
+
     fun deliverable(drafts: List<CourseReminderDraft>, keys: Set<String>, scheduledAt: Long,
         nowMillis: Long, delivered: Set<String>): List<CourseReminderDraft> = drafts.filter {
         it.key in keys && it.key !in delivered && it.fireAtMillis == scheduledAt &&

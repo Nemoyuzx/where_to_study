@@ -10,6 +10,47 @@ protocol QueryDestinationMode: CaseIterable, Identifiable, Hashable {
     var titleKey: String { get }
 }
 
+#if os(iOS)
+// UIKit's segmented control consumes a horizontal drag inside a scroll view.
+// Buttons let the scroll view pan when the full set of labels does not fit.
+struct ScrollableQuerySegments<Value: Hashable>: View {
+    @Environment(\.appTheme) private var theme
+    @Binding var selection: Value
+    let options: [(value: Value, title: String)]
+    let label: String
+    let identifier: String
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.value) { option in
+                let selected = option.value == selection
+                Button {
+                    selection = option.value
+                } label: {
+                    Text(option.title)
+                        .font(.subheadline.weight(selected ? .semibold : .regular))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 11)
+                        .frame(minHeight: 44)
+                        .foregroundStyle(selected ? theme.primary : theme.text)
+                        .background(selected ? theme.primary.opacity(0.12) : .clear, in: Capsule())
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .id(option.value)
+            }
+        }
+        .padding(2)
+        .background(theme.surfaceVariant, in: Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
+    }
+}
+#endif
+
 struct InformationQueryModePicker: View {
     @Binding var selection: InformationQueryMode
     let language: AppLanguage

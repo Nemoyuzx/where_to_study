@@ -7,7 +7,6 @@
     <string name="cellular_assist_description">"Try mobile data when a Wi-Fi request fails; data charges may apply. Only safely retryable read-only requests fall back once. Login passwords are never resent, and QMplus web traffic remains managed by the system."</string>
     <string name="cellular_assist_save_failed">"Unable to save the mobile-data setting. Please retry. If disabling fails, mobile-data fallback still stops for this session."</string>
     <string name="cellular_assist_title">"Use Mobile Data to Improve Fetching"</string>
-    <string name="classroom_source_format">"Source: live Academic Affairs API · %1$s"</string>
     <string name="course_assignments_not_loaded">"Assignments not fetched yet. Refresh them explicitly in the assignments view."</string>
     <string name="course_detail_assignments">"Synced Assignments"</string>
     <string name="course_detail_back">"Back"</string>

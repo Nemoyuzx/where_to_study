@@ -3,7 +3,7 @@ import { uiDateLocale } from './ui-languages.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarClock, ClipboardList, ExternalLink, RefreshCw, Settings2, ChevronDown } from 'lucide-react'
 import { filterAssignmentQueries } from './query-domain.js'
-import {courseActivityKey} from './course-domain.js'
+import {assignmentTime,courseActivityKey} from './course-domain.js'
 import {useCourseData} from './use-course-data.js'
 
 // Kept mounted across Query segments. Opening/changing a segment never logs in;
@@ -63,7 +63,7 @@ export default function PrivateQueriesPanel({ kind, enabled, command, language, 
       {available != null && !filtered.length && <p className="query-grade-status">{text('暂无符合条件的记录。', 'No matching records.')}</p>}
       <div className="query-grade-list">{filtered.slice(0, limit).map(item => <article className="query-grade-card" key={assignments?courseActivityKey(item):item.id}>
         <header><strong>{assignments ? item.title : item.name}</strong></header>
-        {assignments ? <><p>{item.course_name}</p><strong>{item.deadline}</strong><small>{item.status || (text('状态未提供', 'Status not provided'))}</small></>
+        {assignments ? <><p>{item.course_name}</p><strong>{assignmentTime(item.deadline)}</strong><small>{item.status || (text('状态未提供', 'Status not provided'))}</small></>
           : <><p>{item.date || (text('日期待定', 'Date pending'))} · {item.start_time ? `${item.start_time}–${item.end_time}` : item.time_text || (text('时间待定', 'Time pending'))}</p><small>{item.room || (text('地点待定', 'Room pending'))}{item.seat ? ` · ${text('座位', 'Seat')} ${item.seat}` : ''}</small></>}
       </article>)}</div>
       {limit < filtered.length && <button type="button" className="query-action-button" onClick={() => setLimit(v => v + 30)}><ChevronDown size={16}/>{text('加载更多', 'Show more')}</button>}

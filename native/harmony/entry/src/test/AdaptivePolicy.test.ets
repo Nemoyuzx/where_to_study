@@ -36,6 +36,26 @@ export default function adaptivePolicyTest() {
       expect(AdaptiveLayoutPolicy.useSidebarFor(430, DeviceFoldState.folded)).assertFalse();
     });
 
+    it('phone_navigation_gives_five_items_room_and_uses_only_unconsumed_system_insets', 0, () => {
+      for (const width of [280, 320, 360, 390, 430, 520, 699]) {
+        const bar: number = PhoneNavigationLayout.barWidth(width);
+        expect(bar <= width - 24 && (bar - 28) / 5 >= 44).assertTrue();
+      }
+      expect(PhoneNavigationLayout.bottomOffset(28, 28)).assertEqual(0);
+      expect(PhoneNavigationLayout.bottomOffset(34, 20)).assertEqual(14);
+      expect(PhoneNavigationLayout.bottomOffset(28, 0)).assertEqual(28);
+    });
+    it('short_landscape_uses_a_scrollable_rail_with_five_independent_targets', 0, () => {
+      expect(PhoneNavigationLayout.useRail(320, 570)).assertFalse();
+      expect(PhoneNavigationLayout.useRail(569, 320)).assertTrue();
+      expect(PhoneNavigationLayout.useRail(810, 390)).assertTrue();
+      expect(PhoneNavigationLayout.useRail(790, 690)).assertFalse();
+      for (const height of [244, 262, 320, 390, 430]) {
+        const item: number = PhoneNavigationLayout.railItemHeight(height);
+        expect(item >= 44 && item * 5 + 24 <= height).assertTrue();
+      }
+      expect(PhoneNavigationLayout.railItemHeight(120)).assertEqual(44);
+    });
     it('phone_navigation_uses_device_inset_with_28vp_minimum', 0, () => {
       expect(PhoneNavigationLayout.bottomMarginFor(0)).assertEqual(28);
       expect(PhoneNavigationLayout.bottomMarginFor(10, 24)).assertEqual(28);

@@ -17,7 +17,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
         .constraints([
             Constraint::Length(5),
             Constraint::Min(6),
-            Constraint::Length(4),
+            Constraint::Length(6),
         ])
         .split(chunks[0]);
 
@@ -84,19 +84,25 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
     frame.render_widget(building_list, filter_chunks[1]);
 
     // Slots summary
-    let slots_text = if app.all_slots_selected {
+    let first_slot = app.planner_first_slot();
+    let slots_text = if app.all_slots_selected && app.planner_skip_past {
+        "全部未结束节次".to_string()
+    } else if app.all_slots_selected {
         "全部节次".to_string()
     } else {
         let labels: Vec<String> = app
             .selected_slots
             .iter()
+            .filter(|&&slot| slot >= first_slot)
             .map(|slot| (slot + 1).to_string())
             .collect();
         format!("节次：{}", labels.join(","))
     };
+    let past_label = if app.planner_skip_past { "开" } else { "关" };
     let slots_para = Paragraph::new(format!(
         "{slots_text}
-[1-9,0,-,=,[,]] 第1-14节 · [a] 全选 · [c] 清空"
+[1-9,0,-,=,[,]] 第1-14节 · [a] 全选 · [c] 清空
+[p] 排除已过节次（{past_label}）"
     ))
     .block(theme.card_block().borders(Borders::ALL).title("节次筛选"))
     .wrap(Wrap { trim: false });
@@ -104,7 +110,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
     frame.render_widget(slots_para, filter_chunks[2]);
 
     // Right: results
-    let rooms = app.matching_rooms();
+    let rooms = app.matching_rooms(first_slot);
     let room_count = rooms.len();
     let mut items = vec![];
     if rooms.is_empty() {
@@ -131,6 +137,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
             let slots: Vec<String> = room
                 .available_slots
                 .iter()
+                .filter(|&&slot| slot >= first_slot)
                 .map(|slot| (slot + 1).to_string())
                 .collect();
             items.push(ListItem::new(format!(

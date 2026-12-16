@@ -85,3 +85,9 @@ Rust 命令运行共享契约与后端单元测试；Apple 脚本运行 macOS �
 
 除上述尚无成功结果的 `exam_schedule.status="failed"` 空值外，所有 `fetched_at` 字段统一使用不含小数秒的 RFC 3339 格式，例如
 `2026-01-05T08:00:00+08:00`。各平台写入和读取缓存时都必须执行同一约束。
+
+### 其它日期空教室
+
+- `classroom-teaching-windows.json` 和 `classroom-teaching-breaks.json` 按北京时间记录闭区间。客户端只在当天与目标日同属一个已核对的教学时段、且两天均不放假时提供推测，最多向后七天。未维护的学期不推算，今天的真实观测不受影响。
+- 参照[北邮秋季校历](https://www.bupt.edu.cn/__local/3/B5/13/F655587564A7D0F91A7FF8922E9_1DCE96C2_381F2.jpg)与[春季校历](https://www.bupt.edu.cn/__local/0/AA/1A/1A33DA60EB1C4F7F42261856244_95056596_3446F.jpg)，取各年级共同上课的保守范围，避开开学差异、期末考试与小学期实践。上述日期是产品对预测可用范围的限制。放假日期只记录在该范围内的[2026 年](https://www.beijing.gov.cn/zhengce/zhengcefagui/202511/t20251104_4258873.html)与[2027 年](https://www.gov.cn/zhengce/content/202611/content_7085101.htm)法定假期，服务端另标的假日也禁止预测。
+- 更新时应同时维护 Apple、Android、鸿蒙的本地副本，并运行 `node --test test/campus-queries.test.js`。个人课表用于筛选节次，不决定学校教学周。服务时间沿用独立的常规开放时段判断。

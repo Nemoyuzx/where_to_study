@@ -123,13 +123,14 @@ export class CourseDTOCacheStore {
         this.keys(row, ['id', 'title', 'course_name', 'course_id', 'deadline', 'status']);
         const id: string = this.text(row['id'], false, 256) as string;
         const deadline: string = this.text(row['deadline'], false, 64) as string;
-        if (id.length === 0 || ids.has(id) || StrictDates.parseDateString(deadline.substring(0, 10)) === null ||
-          !/^\d{4}-\d{2}-\d{2}[ T](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/.test(deadline)) {
+        if (id.length === 0 || StrictDates.normalizeAssignmentDeadline(deadline) === null) {
           throw new Error('COURSE_CACHE_ASSIGNMENT_ID_TIME');
         }
-        ids.add(id);
-        assignments.push(new AssignmentDeadlineItem(id, this.text(row['title']) as string,
-          this.text(row['course_name'], true), deadline, this.text(row['status'], true), this.text(row['course_id'], true, 128)));
+        const item: AssignmentDeadlineItem = new AssignmentDeadlineItem(id, this.text(row['title']) as string,
+          this.text(row['course_name'], true), deadline, this.text(row['status'], true), this.text(row['course_id'], true, 128));
+        if (ids.has(item.key())) { throw new Error('COURSE_CACHE_ASSIGNMENT_ID_TIME'); }
+        ids.add(item.key());
+        assignments.push(item);
       }
     }
     return new CourseDTOCache(scope, courses, assignments, this.time(raw['courses_fetched_at']), this.time(raw['assignments_fetched_at']));

@@ -754,16 +754,35 @@ export class UCloudAssignmentClient implements AssignmentDeadlineFetching {
         item.status, courseID));
   }
 
-  private static merge(items: AssignmentDeadlineItem[]): AssignmentDeadlineItem[] {
+  static merge(items: AssignmentDeadlineItem[]): AssignmentDeadlineItem[] {
     const merged: Map<string, AssignmentDeadlineItem> = new Map<string, AssignmentDeadlineItem>();
-    const count: number = Math.min(items.length, UCloudAssignmentClient.maximumAssignments);
-    for (let index = 0; index < count; index++) {
-      const item: AssignmentDeadlineItem = items[index];
-      const key: string = item.id + '\u001F' + item.deadline;
+    const bounded: AssignmentDeadlineItem[] = items.slice(0, UCloudAssignmentClient.maximumAssignments);
+    for (const item of bounded) {
+      if (item.courseID === null) { continue; }
+      const key: string = item.key();
       const existing: AssignmentDeadlineItem | undefined = merged.get(key);
-      if (existing === undefined || (existing.courseID === null && item.courseID !== null) ||
-        (existing.courseID === item.courseID && existing.courseName === null && item.courseName !== null)) {
+      if (existing === undefined || (existing.courseName === null && item.courseName !== null)) {
         merged.set(key, item);
+      }
+    }
+    const known: Map<string, AssignmentDeadlineItem[]> = new Map<string, AssignmentDeadlineItem[]>();
+    for (const item of merged.values()) {
+      const siblings: AssignmentDeadlineItem[] = known.get(item.deadlineKey()) ?? [];
+      siblings.push(item);
+      known.set(item.deadlineKey(), siblings);
+    }
+    for (const item of bounded) {
+      if (item.courseID !== null) { continue; }
+      const siblings: AssignmentDeadlineItem[] = known.get(item.deadlineKey()) ?? [];
+      const matches: AssignmentDeadlineItem[] = item.courseName === null ? siblings :
+        siblings.filter((candidate: AssignmentDeadlineItem): boolean =>
+          candidate.courseName === null || candidate.courseName === item.courseName);
+      if (matches.length === 1 && matches[0].courseName === null && item.courseName !== null) {
+        const match: AssignmentDeadlineItem = matches[0];
+        merged.set(match.key(), new AssignmentDeadlineItem(match.id, match.title, item.courseName, match.deadline,
+          match.status, match.courseID));
+      } else if (matches.length === 0 && !merged.has(item.key())) {
+        merged.set(item.key(), item);
       }
     }
     const result: AssignmentDeadlineItem[] = [];
