@@ -54,9 +54,9 @@ struct AssignmentQueryView: View {
                 Text(model.localized("课程作业 DDL")).font(.title2.bold())
                 Spacer()
                 Button {
-                    Task { await store.loadAssignmentQuery(sampleMode: model.isSampleMode, force: true) }
+                    Task { await model.refreshTeachingCloudAssignments(in: store) }
                 } label: { Label(model.localized("刷新"), systemImage: "arrow.clockwise") }
-                    .disabled(store.isLoadingAssignmentQuery)
+                    .disabled(store.isRefreshingAssignmentQuery)
                     .accessibilityIdentifier("assignments.refresh")
             }
             TextField(model.localized("搜索课程或作业"), text: $session.query)

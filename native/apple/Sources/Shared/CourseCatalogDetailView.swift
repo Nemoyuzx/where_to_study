@@ -96,9 +96,9 @@ private struct CourseCatalogDetailView: View {
                 Text(model.localized("本课已同步作业")).font(.headline)
                 Spacer()
                 Button(model.localized("刷新教学云作业")) {
-                    Task { await assignments.loadAssignmentQuery(sampleMode: model.isSampleMode, force: true) }
+                    Task { await model.refreshTeachingCloudAssignments(in: assignments) }
                 }
-                .disabled(assignments.isLoadingAssignmentQuery)
+                .disabled(assignments.isRefreshingAssignmentQuery)
                 .accessibilityIdentifier("course-detail.refresh-assignments")
             }
             if assignments.isLoadingAssignmentQuery { ProgressView() }

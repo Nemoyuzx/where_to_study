@@ -40,16 +40,6 @@ final class QMplusStore: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     @Published private(set) var automaticLoginDiagnostic: String?
     private var manualContinuationRequested = false
     @Published private(set) var snapshot: QMplusSnapshot?
-    // Keep the original cache intact. A retained deadline is still useful,
-    // but its submission status may predate a submission on the website.
-    var displaySnapshot: QMplusSnapshot? {
-        guard isRetainingPreviousSnapshot, var display = snapshot else { return snapshot }
-        for index in display.activities.indices where display.activities[index].kind == .assignment {
-            display.activities[index].status = nil
-        }
-        return display
-    }
-
     @Published private(set) var isSyncing = false
     @Published private(set) var isPartial = false
     @Published private(set) var isRetainingPreviousSnapshot = false

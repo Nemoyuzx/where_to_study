@@ -404,11 +404,12 @@ final class CourseSyncScheduler: ObservableObject {
     private var onMFARequiredHandler: (@MainActor (CourseSyncSource, String) -> Void)?
     private var onScheduleIOSBackgroundRefreshHandler: (@MainActor (Date?) -> Void)?
 
+    private var manualTeachingCloudGeneration: UInt64?
     private var activeSyncTask: Task<Bool, Never>?
     private var activeSyncID: UUID?
     private var activeSyncWasBackground = false
     private var activeSyncRanQMplusPassively = false
-    private var pendingForegroundTrigger: CourseSyncTrigger?
+    private var pendingForegroundTriggers: [(waiterID: UUID?, trigger: CourseSyncTrigger)] = []
     private var activeSyncWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
     private var cancelledSyncWaiters: Set<UUID> = []
     private var generation: UInt64 = 0
@@ -562,7 +563,7 @@ final class CourseSyncScheduler: ObservableObject {
         activeSyncID = nil
         activeSyncWasBackground = false
         activeSyncRanQMplusPassively = false
-        pendingForegroundTrigger = nil
+        pendingForegroundTriggers.removeAll()
         activeSyncWaiters.removeAll()
         cancelledSyncWaiters.removeAll()
         isSyncing = false
@@ -649,12 +650,37 @@ final class CourseSyncScheduler: ObservableObject {
             .max()
         CourseAutoSyncSettings.saveLastSuccessfulSyncAt(nil, for: source, defaults: defaults)
         didNotifyMFAForEpisode.remove(source)
+        cachedDeadlines.removeAll()
         rescheduleTimer()
+    }
+
+    // Assignment buttons refresh only their own source. Keep their result in
+    // the same pause/backoff state machine as automatic and settings syncs.
+    func runManualTeachingCloudSync(_ refresh: @MainActor () async -> CourseSyncSourceOutcome) async {
+        guard !Task.isCancelled, !isSystemSleeping,
+              manualTeachingCloudGeneration != sourceGeneration(for: .teachingCloud) else { return }
+        bumpSourceGeneration(for: .teachingCloud)
+        let owner = sourceGeneration(for: .teachingCloud)
+        manualTeachingCloudGeneration = owner
+        defer {
+            if manualTeachingCloudGeneration == owner {
+                manualTeachingCloudGeneration = nil
+                rescheduleTimer()
+            }
+        }
+        let result = await refresh()
+        guard !Task.isCancelled, owner == sourceGeneration(for: .teachingCloud) else { return }
+        guard applyOutcome(result, for: .teachingCloud, now: nowProvider()),
+              let collectDeadlinesHandler else { return }
+        let owners = sourceGenerations
+        let deadlines = await collectDeadlinesHandler()
+        guard !Task.isCancelled, owners == sourceGenerations else { return }
+        cachedDeadlines = deadlines
     }
 
     func recordExternalSyncSuccess(for source: CourseSyncSource, fetchedAt: Date? = nil) {
         let runGeneration = generation
-        let expectedSourceGeneration = sourceGeneration(for: source)
+        let expectedSourceGenerations = sourceGenerations
         let timestamp = fetchedAt ?? nowProvider()
         switch source {
         case .teachingCloud:
@@ -669,11 +695,11 @@ final class CourseSyncScheduler: ObservableObject {
         recordSuccessfulSyncTimestamp(timestamp, for: source)
         Task { @MainActor [weak self] in
             guard let self, self.generation == runGeneration,
-                  self.sourceGeneration(for: source) == expectedSourceGeneration else { return }
+                  self.sourceGenerations == expectedSourceGenerations else { return }
             if let collectDeadlinesHandler = self.collectDeadlinesHandler {
                 let deadlines = await collectDeadlinesHandler()
                 guard self.generation == runGeneration,
-                      self.sourceGeneration(for: source) == expectedSourceGeneration else { return }
+                      self.sourceGenerations == expectedSourceGenerations else { return }
                 self.cachedDeadlines = deadlines
             }
             self.rescheduleTimer()
@@ -688,9 +714,7 @@ final class CourseSyncScheduler: ObservableObject {
                 await self?.triggerSync(.foregroundReturn)
             }
         } else if !isForeground && wasForeground {
-            if pendingForegroundTrigger != .manual {
-                pendingForegroundTrigger = nil
-            }
+            pendingForegroundTriggers.removeAll { $0.trigger != .manual }
             rescheduleTimer()
             #if os(iOS)
             onScheduleIOSBackgroundRefreshHandler?(nextScheduledSyncAt)
@@ -746,12 +770,7 @@ final class CourseSyncScheduler: ObservableObject {
                 || (isAppForeground
                     && !trigger.isBackgroundExecution
                     && (activeSyncWasBackground || activeSyncRanQMplusPassively))
-            if qualifiesForForegroundFollowUp {
-                if pendingForegroundTrigger != .manual {
-                    pendingForegroundTrigger = trigger
-                }
-            }
-            return await awaitFlight(flightID: flightID)
+            return await awaitFlight(flightID: flightID, followUp: qualifiesForForegroundFollowUp ? trigger : nil)
         }
         let now = nowProvider()
         let needsForegroundAuthRecovery = trigger.isEntryTrigger
@@ -786,40 +805,31 @@ final class CourseSyncScheduler: ObservableObject {
     }
 
     private func finishFlight(flightID: UUID, runGeneration: UInt64, succeeded: Bool) {
-        let waiters: [CheckedContinuation<Bool, Never>]
-        if activeSyncID == flightID {
-            waiters = Array(activeSyncWaiters.values)
-            activeSyncTask = nil
-            activeSyncID = nil
-            activeSyncWasBackground = false
-            activeSyncRanQMplusPassively = false
-            activeSyncWaiters.removeAll()
-            cancelledSyncWaiters.removeAll()
-            isSyncing = false
-        } else {
-            waiters = []
-        }
-        if generation == runGeneration, let followUp = pendingForegroundTrigger {
-            pendingForegroundTrigger = nil
-            if followUp == .manual || isAppForeground {
-                // Launch the foreground follow-up in an independent Task so an
-                // expiring background task can complete immediately without
-                // cancelling the foreground refresh.
-                Task { @MainActor [weak self] in
-                    guard let self, self.generation == runGeneration else { return }
-                    guard followUp == .manual || self.isAppForeground else {
-                        self.rescheduleTimer()
-                        return
-                    }
-                    await self.triggerSync(followUp)
+        guard generation == runGeneration, activeSyncID == flightID else { return }
+        let waiters = Array(activeSyncWaiters.values)
+        let followUp = pendingForegroundTriggers.first(where: { $0.trigger == .manual })?.trigger
+            ?? pendingForegroundTriggers.last(where: { $0.waiterID != nil })?.trigger
+            ?? pendingForegroundTriggers.last?.trigger
+        activeSyncTask = nil
+        activeSyncID = nil
+        activeSyncWasBackground = false
+        activeSyncRanQMplusPassively = false
+        pendingForegroundTriggers.removeAll()
+        activeSyncWaiters.removeAll()
+        cancelledSyncWaiters.removeAll()
+        isSyncing = false
+
+        if let followUp, followUp == .manual || isAppForeground {
+            // The foreground refresh must survive the background waiter's expiration.
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == runGeneration else { return }
+                guard followUp == .manual || self.isAppForeground else {
+                    self.rescheduleTimer()
+                    return
                 }
-                for continuation in waiters {
-                    continuation.resume(returning: succeeded)
-                }
-                return
+                await self.triggerSync(followUp)
             }
-        }
-        if generation == runGeneration {
+        } else {
             rescheduleTimer()
         }
         for continuation in waiters {
@@ -834,12 +844,14 @@ final class CourseSyncScheduler: ObservableObject {
         activeSyncID = nil
         activeSyncWasBackground = false
         activeSyncRanQMplusPassively = false
+        pendingForegroundTriggers.removeAll()
         cancelledSyncWaiters.removeAll()
         isSyncing = false
         task?.cancel()
+        rescheduleTimer()
     }
 
-    private func awaitFlight(flightID: UUID) async -> Bool {
+    private func awaitFlight(flightID: UUID, followUp: CourseSyncTrigger? = nil) async -> Bool {
         if Task.isCancelled {
             cancelAbandonedFlightIfIdle(flightID: flightID)
             return false
@@ -857,10 +869,14 @@ final class CourseSyncScheduler: ObservableObject {
                     return
                 }
                 self.activeSyncWaiters[waiterID] = continuation
+                if let followUp {
+                    self.pendingForegroundTriggers.append((waiterID, followUp))
+                }
             }
         } onCancel: {
             Task { @MainActor [weak self] in
                 guard let self, self.activeSyncID == flightID else { return }
+                self.pendingForegroundTriggers.removeAll { $0.waiterID == waiterID }
                 if let continuation = self.activeSyncWaiters.removeValue(forKey: waiterID) {
                     // Cancel the underlying flight only when no other caller (e.g. a
                     // shared foreground surface) is still awaiting it.
@@ -887,7 +903,8 @@ final class CourseSyncScheduler: ObservableObject {
         let now = nowProvider()
         var anySynced = false
 
-        if let syncTeachingCloudHandler,
+        if manualTeachingCloudGeneration != sourceGeneration(for: .teachingCloud),
+           let syncTeachingCloudHandler,
            CourseSyncPolicy.shouldRunSource(
                state: teachingCloudState,
                trigger: trigger,
@@ -937,12 +954,8 @@ final class CourseSyncScheduler: ObservableObject {
                 }
                 // If QMplus ran passively while the app returned to foreground mid-flight
                 // and ended in authExpired (not MFA), schedule one foreground catch-up.
-                if qmplusRanPassively,
-                   isAppForeground,
-                   isAuthExpired(qmplusState),
-                   pendingForegroundTrigger == nil
-                {
-                    pendingForegroundTrigger = .foregroundReturn
+                if qmplusRanPassively, isAppForeground, isAuthExpired(qmplusState) {
+                    pendingForegroundTriggers.append((nil, .foregroundReturn))
                 }
             }
         }
@@ -950,9 +963,12 @@ final class CourseSyncScheduler: ObservableObject {
         guard !Task.isCancelled, generation == runGeneration else { return false }
 
         if let collectDeadlinesHandler {
+            let deadlineSourceGenerations = sourceGenerations
             let deadlines = await collectDeadlinesHandler()
             guard !Task.isCancelled, generation == runGeneration else { return false }
-            cachedDeadlines = deadlines
+            if sourceGenerations == deadlineSourceGenerations {
+                cachedDeadlines = deadlines
+            }
         }
         let finishedAt = nowProvider()
         if trigger.isEntryTrigger {
@@ -981,7 +997,7 @@ final class CourseSyncScheduler: ObservableObject {
             }
         }
 
-        let didSync: Bool
+        var didSync = false
         switch outcome {
         case let .synced(fetchedAt):
             setState(.ready, for: source)
@@ -994,6 +1010,7 @@ final class CourseSyncScheduler: ObservableObject {
         case .cacheHit, .skipped:
             didSync = false
         case let .authExpired(message):
+            guard !state(for: source).requiresMFA else { break }
             setState(.pausedAuthExpired(since: now, message: message), for: source)
             if source == .teachingCloud {
                 CourseAutoSyncSettings.setTeachingCloudAuthPause(requiresMFA: false, defaults: defaults)
@@ -1009,6 +1026,7 @@ final class CourseSyncScheduler: ObservableObject {
             }
             didSync = false
         case let .networkError(message):
+            guard !state(for: source).requiresMFA else { break }
             let previousFailures: Int
             if case let .backingOff(_, failures, _) = state(for: source) {
                 previousFailures = failures

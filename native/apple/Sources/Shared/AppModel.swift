@@ -204,6 +204,16 @@ enum HolidayDisplayLogic {
     }
 }
 
+extension CourseSyncPolicy {
+    static func teachingCloudOutcome(for result: AssignmentDeadlineResult, now: Date = .now) -> CourseSyncSourceOutcome {
+        if result.partial || result.retainingPrevious || !result.coversAllCourses {
+            return .networkError("教学云同步不完整，将稍后重试。")
+        }
+        let fetchedAt = QMplusSnapshotPolicy.utcDate(result.fetchedAt) ?? now
+        return result.fromCache ? .cacheHit(fetchedAt: fetchedAt) : .synced(fetchedAt: fetchedAt)
+    }
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     let navigation = PrimaryNavigationState()
@@ -467,14 +477,7 @@ final class AppModel: ObservableObject {
                 do {
                     // fetchAssignmentResult already refreshes current courses via accountWideItems().
                     let result = try await UCloudAssignmentClient.shared.fetchAssignmentResult(force: force)
-                    if result.partial || result.retainingPrevious {
-                        return .networkError("教学云同步不完整，将稍后重试。")
-                    }
-                    let fetchedAt = QMplusSnapshotPolicy.utcDate(result.fetchedAt) ?? self.now()
-                    if result.fromCache {
-                        return .cacheHit(fetchedAt: fetchedAt)
-                    }
-                    return .synced(fetchedAt: fetchedAt)
+                    return CourseSyncPolicy.teachingCloudOutcome(for: result, now: self.now())
                 } catch is CancellationError {
                     return .skipped
                 } catch {
@@ -527,6 +530,23 @@ final class AppModel: ObservableObject {
         guard !isSampleMode else { return }
         Task { @MainActor [weak self] in
             await self?.courseSync.triggerSync(.manual)
+        }
+    }
+
+    func refreshTeachingCloudAssignments(in store: CalendarDeadlineStore) async {
+        if isSampleMode {
+            await store.loadAssignmentQuery(sampleMode: true, force: true)
+            return
+        }
+        let requestAccount = account
+        let credentialRevision = assignmentCredentialRevision
+        let dataGeneration = localDataGeneration
+        func isCurrent() -> Bool {
+            account == requestAccount && assignmentCredentialRevision == credentialRevision
+                && localDataGeneration == dataGeneration && !isSampleMode
+        }
+        await courseSync.runManualTeachingCloudSync {
+            await store.loadAssignmentQuery(sampleMode: false, force: true, isCurrent: isCurrent)
         }
     }
 

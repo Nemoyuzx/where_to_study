@@ -25,6 +25,82 @@ final class AuthenticationSessionCacheTests: XCTestCase {
         XCTAssertEqual(count, 1)
     }
 
+    func testCancellingLastWaiterEndsRequestBeforeTheLoginReturns() async throws {
+        let cache = AuthenticationSessionCache<String>()
+        let loginStarted = expectation(description: "login started")
+        let loginCancelled = expectation(description: "login cancelled")
+        let loginReturning = expectation(description: "cancelled login returned a late result")
+        let requestFinished = expectation(description: "request finished while login is suspended")
+        let replacementStarted = expectation(description: "replacement login started while cancelled login is suspended")
+        let gate = SessionGate()
+        let request = Task {
+            defer { requestFinished.fulfill() }
+            return try await cache.perform(key: "same", login: {
+                await withTaskCancellationHandler {
+                    loginStarted.fulfill()
+                    await gate.wait()
+                    loginReturning.fulfill()
+                    return AuthenticationSession(value: "abandoned-token", expiresAt: .distantFuture)
+                } onCancel: {
+                    loginCancelled.fulfill()
+                }
+            }) { token in
+                XCTFail("Cancelled request must not run the authenticated operation")
+                return token
+            }
+        }
+
+        await fulfillment(of: [loginStarted], timeout: 2)
+        request.cancel()
+        await fulfillment(of: [requestFinished, loginCancelled], timeout: 2)
+
+        // Let a new caller start a fresh login while the cancelled login is still suspended.
+        let replacement = Task {
+            try await cache.perform(key: "same", login: {
+                replacementStarted.fulfill()
+                return AuthenticationSession(value: "replacement-token", expiresAt: .distantFuture)
+            }) { $0 }
+        }
+        await fulfillment(of: [replacementStarted], timeout: 2)
+        await gate.release()
+        await fulfillment(of: [loginReturning], timeout: 2)
+
+        do {
+            _ = try await request.value
+            XCTFail("Expected the cancelled request to throw")
+        } catch is CancellationError {}
+
+        let value = try await replacement.value
+        XCTAssertEqual(value, "replacement-token")
+        let cachedValue = try await cache.perform(key: "same", login: {
+            XCTFail("Expected to reuse the replacement login")
+            return AuthenticationSession(value: "unexpected-token", expiresAt: .distantFuture)
+        }) { $0 }
+        XCTAssertEqual(cachedValue, "replacement-token")
+    }
+
+    func testAlreadyCancelledRequestDoesNotUseCachedSession() async throws {
+        let cache = AuthenticationSessionCache<String>()
+        let probe = SessionProbe()
+        _ = try await cache.perform(key: "same", login: { await probe.login() }) { $0 }
+        let gate = SessionGate()
+        let request = Task {
+            await gate.wait()
+            return try await cache.perform(key: "same", login: { await probe.login() }) { token in
+                XCTFail("Cancelled request must not run the authenticated operation")
+                return token
+            }
+        }
+        request.cancel()
+        await gate.release()
+        do {
+            _ = try await request.value
+            XCTFail("Expected the cancelled request to throw")
+        } catch is CancellationError {}
+        let count = await probe.logins
+        XCTAssertEqual(count, 1)
+    }
+
     func testExplicitExpirationRetriesOnceAndEvictsFailedRetry() async throws {
         let cache = AuthenticationSessionCache<String>()
         let probe = SessionProbe()

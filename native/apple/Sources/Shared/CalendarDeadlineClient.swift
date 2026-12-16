@@ -203,17 +203,6 @@ struct AssignmentDeadlineItem: Codable, Identifiable, Equatable, Sendable {
         self.status = status
         self.courseID = courseID
     }
-
-    func hidingSubmissionStatus() -> AssignmentDeadlineItem {
-        AssignmentDeadlineItem(
-            id: id,
-            title: title,
-            courseName: courseName,
-            deadline: deadline,
-            status: nil,
-            courseID: courseID
-        )
-    }
 }
 
 protocol PublicDeadlineFetching: Sendable {
@@ -1753,14 +1742,8 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
             loginPageRequest.setValue("text/html", forHTTPHeaderField: "Accept")
             loginPageRequest.setValue(HolidayUserAgent.value(), forHTTPHeaderField: "User-Agent")
             let (loginData, loginResponse) = try await session.data(for: loginPageRequest)
-            let loginHTTP = try checkedHTTP(
-                loginResponse,
-                data: loginData,
-                maximumBytes: maximumLoginBytes,
-                label: "统一认证登录页",
-                expectedHost: "auth.bupt.edu.cn",
-                acceptedStatuses: 200 ... 299
-            )
+            try Task.checkCancellation()
+            let loginHTTP = try checkedLoginResponse(loginResponse, data: loginData, isSubmission: false)
             guard let html = String(data: loginData, encoding: .utf8),
                   let execution = parseExecution(html)
             else {
@@ -1788,16 +1771,15 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
             loginRequest.setValue(cookies, forHTTPHeaderField: "Cookie")
             loginRequest.setValue(casLoginURL.absoluteString, forHTTPHeaderField: "Referer")
             loginRequest.setValue(HolidayUserAgent.value(), forHTTPHeaderField: "User-Agent")
+            try Task.checkCancellation()
             let (loginResultData, loginResultResponse) = try await session.data(for: loginRequest)
-            let loginResultHTTP = try checkedHTTP(
-                loginResultResponse, data: loginResultData, maximumBytes: maximumLoginBytes,
-                label: "统一认证登录结果", expectedHost: "auth.bupt.edu.cn", acceptedStatuses: 200 ... 399
-            )
+            try Task.checkCancellation()
+            let loginResultHTTP = try checkedLoginResponse(loginResultResponse, data: loginResultData, isSubmission: true)
             let loginRedirect = loginResultHTTP.value(forHTTPHeaderField: "Location")
             guard let location = loginRedirect,
                   let ticket = ticket(from: location)
             else {
-                throw loginFailure(redirect: loginRedirect, data: loginResultData)
+                throw CalendarDeadlineError.authenticationRejected
             }
 
             let tokenURL = try trustedAPIURL(path: "/ykt-basics/oauth/token")
@@ -1813,7 +1795,9 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
                 "application/x-www-form-urlencoded",
                 forHTTPHeaderField: "Content-Type"
             )
+            try Task.checkCancellation()
             let (tokenData, tokenResponse) = try await session.data(for: tokenRequest)
+            try Task.checkCancellation()
             _ = try checkedHTTP(
                 tokenResponse,
                 data: tokenData,
@@ -1926,9 +1910,30 @@ actor UCloudAssignmentClient: AssignmentDeadlineFetching, TeachingCloudCourseFet
         return http
     }
 
+    static func checkedLoginResponse(
+        _ response: URLResponse, data: Data, isSubmission: Bool
+    ) throws -> HTTPURLResponse {
+        let label = isSubmission ? "统一认证登录结果" : "统一认证登录页"
+        let http = try checkedHTTP(
+            response, data: data, maximumBytes: maximumLoginBytes, label: label,
+            expectedHost: "auth.bupt.edu.cn", acceptedStatuses: 200 ... 403
+        )
+        let status = http.statusCode
+        if (status < 400 || status == 401 || status == 403),
+           loginFailure(redirect: http.value(forHTTPHeaderField: "Location"), data: data) == .verificationRequired {
+            throw CalendarDeadlineError.verificationRequired
+        }
+        guard status < (isSubmission ? 400 : 300) else {
+            throw CalendarDeadlineError.httpStatus(label: label, status: status)
+        }
+        return http
+    }
+
     static func loginFailure(redirect: String?, data: Data) -> CalendarDeadlineError {
-        let path = redirect.flatMap(URLComponents.init(string:))?.path.lowercased() ?? ""
-        if path.split(separator: "/").contains(where: { ["mfa", "captcha", "otp"].contains($0) }) {
+        if let redirect, let url = URL(string: redirect, relativeTo: casLoginURL)?.absoluteURL,
+           url.scheme == "https", url.host == casLoginURL.host, url.user == nil, url.password == nil,
+           url.port == nil || url.port == 443,
+           url.path.lowercased().split(separator: "/").contains(where: { ["mfa", "captcha", "otp"].contains($0) }) {
             return .verificationRequired
         }
         if let html = String(data: data, encoding: .utf8),
@@ -2729,20 +2734,20 @@ final class CalendarDeadlineStore: ObservableObject {
         await loadAssignments(dates: [date], sampleMode: sampleMode, force: force)
     }
 
-    func restoreCachedAssignments(sampleMode: Bool) async {
+    func restoreCachedAssignments(sampleMode: Bool, isCurrent: @MainActor () -> Bool = { true }) async {
         guard !sampleMode else { return }
         let revision = assignmentRevision
         await assignmentResetTask?.value
-        guard revision == assignmentRevision, let result = try? await assignmentClient.cachedAssignmentResult(),
-              revision == assignmentRevision, !Task.isCancelled, acceptsAssignmentResult(result) else { return }
-        installAssignmentResult(result, dates: [])
+        guard revision == assignmentRevision, isCurrent(), let result = try? await assignmentClient.cachedAssignmentResult(),
+              revision == assignmentRevision, isCurrent(), !Task.isCancelled, acceptsAssignmentResult(result) else { return }
+        installAssignmentResult(result, dates: [], preservingQueryError: result.retainingPrevious)
     }
 
     private func acceptsAssignmentResult(_ result: AssignmentDeadlineResult) -> Bool {
         result.scope.map { assignmentClient.isAssignmentScopeCurrent($0) } ?? true
     }
 
-    private func installAssignmentResult(_ result: AssignmentDeadlineResult, dates: [String]) {
+    private func installAssignmentResult(_ result: AssignmentDeadlineResult, dates: [String], preservingQueryError: Bool = false) {
         let uncertain = result.partial || result.retainingPrevious
         let items = uncertain ? result.items.map { $0.hidingSubmissionStatus() } : result.items
         let grouped = Dictionary(grouping: items, by: \.deadlineDay)
@@ -2763,9 +2768,11 @@ final class CalendarDeadlineStore: ObservableObject {
             } else { errors.removeValue(forKey: date) }
         }
         assignmentsByDate = next; assignmentUnavailableByDate = errors
-        assignmentQueryError = result.cachePersistenceFailed
-            ? "本次课程数据已读取，但本地缓存未更新。重启后可能显示此前缓存。"
-            : (result.partial ? "以下内容仅来自本机已同步缓存；未列出不代表已经提交或没有作业。" : "")
+        if !preservingQueryError || assignmentQueryError.isEmpty {
+            assignmentQueryError = result.cachePersistenceFailed
+                ? "本次课程数据已读取，但本地缓存未更新。重启后可能显示此前缓存。"
+                : (result.partial ? "以下内容仅来自本机已同步缓存；未列出不代表已经提交或没有作业。" : "")
+        }
     }
 
     private func hideUnconfirmedSubmissionStatuses() {
@@ -2826,25 +2833,27 @@ final class CalendarDeadlineStore: ObservableObject {
             }
             assignmentsByDate = updatedAssignments
             assignmentUnavailableByDate = updatedUnavailable
-            markRetainingPreviousAssignments()
         }
     }
 
-    func loadAssignmentQuery(sampleMode: Bool, force: Bool = false) async {
+    @discardableResult
+    func loadAssignmentQuery(
+        sampleMode: Bool, force: Bool = false, isCurrent: @MainActor () -> Bool = { true }
+    ) async -> CourseSyncSourceOutcome {
         let beforeReset = assignmentRevision
         await assignmentResetTask?.value
-        guard beforeReset == assignmentRevision, !isLoadingAssignmentQuery,
-              !isRefreshingAssignmentQuery,
-              force || !assignmentQueryAttempted else { return }
-        if !sampleMode { await restoreCachedAssignments(sampleMode: false) }
-        guard beforeReset == assignmentRevision, !isRefreshingAssignmentQuery else { return }
+        guard beforeReset == assignmentRevision, isCurrent(), !isLoadingAssignmentQuery,
+              !isRefreshingAssignmentQuery, !Task.isCancelled,
+              force || !assignmentQueryAttempted else { return .skipped }
+        if !sampleMode { await restoreCachedAssignments(sampleMode: false, isCurrent: isCurrent) }
+        guard beforeReset == assignmentRevision, isCurrent(), !isRefreshingAssignmentQuery, !Task.isCancelled else { return .skipped }
         assignmentQueryAttempted = true
         if sampleMode {
             let today = StrictContractDateParser.string(from: .now)
             assignmentQueryItems = SampleCalendarDeadlineBuilder.assignments(dates: [today])[today] ?? []
             assignmentQueryFetchedAt = SJDClassroomClient.timestamp()
             assignmentQueryError = ""
-            return
+            return .skipped
         }
         let requestRevision = assignmentRevision
         isRefreshingAssignmentQuery = true
@@ -2853,12 +2862,23 @@ final class CalendarDeadlineStore: ObservableObject {
         defer { if requestRevision == assignmentRevision { isLoadingAssignmentQuery = false; isRefreshingAssignmentQuery = false } }
         do {
             let result = try await assignmentClient.fetchAssignmentResult(force: force)
-            guard requestRevision == assignmentRevision, acceptsAssignmentResult(result) else { return }
+            guard requestRevision == assignmentRevision, isCurrent(),
+                  !Task.isCancelled, acceptsAssignmentResult(result) else { return .skipped }
             installAssignmentResult(result, dates: [])
+            return CourseSyncPolicy.teachingCloudOutcome(for: result)
+        } catch is CancellationError {
+            return .skipped
         } catch {
-            guard requestRevision == assignmentRevision else { return }
-            assignmentQueryError = "课程作业获取失败，请检查个人账户中的教学云密码或稍后重试。"
+            guard requestRevision == assignmentRevision, isCurrent(), !Task.isCancelled else { return .skipped }
+            let outcome = CourseSyncPolicy.classifyTeachingCloudError(error)
+            switch outcome {
+            case let .requiresMFA(message), let .authExpired(message):
+                assignmentQueryError = message
+            default:
+                assignmentQueryError = "课程作业获取失败，请检查个人账户中的教学云密码或稍后重试。"
+            }
             hideUnconfirmedSubmissionStatuses()
+            return outcome
         }
     }
 

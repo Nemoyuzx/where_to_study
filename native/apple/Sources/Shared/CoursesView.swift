@@ -170,35 +170,25 @@ struct CoursesView: View {
                     }
                     Spacer()
                     Button(model.localized("刷新")) {
-                        Task {
-                            let owner = loadKey.owner
-                            await assignmentStore.loadAssignmentQuery(sampleMode: model.isSampleMode, force: true)
-                            guard owner == loadKey.owner, !Task.isCancelled else { return }
-                            await teachingCloud.restoreCachedCourses(owner: owner, sampleMode: model.isSampleMode)
-                            let coursesSucceeded = await teachingCloud.load(owner: owner, sampleMode: model.isSampleMode, force: true)
-                            if !Task.isCancelled, owner == loadKey.owner, !model.isSampleMode,
-                               coursesSucceeded, assignmentStore.assignmentQueryError.isEmpty,
-                               !assignmentStore.hidesUnconfirmedSubmissionStatus {
-                                let fetchedAt = assignmentStore.assignmentQueryFetchedAt
-                                    .flatMap { QMplusSnapshotPolicy.utcDate($0) }
-                                    ?? teachingCloud.fetchedAt
-                                model.courseSync.recordExternalSyncSuccess(for: .teachingCloud, fetchedAt: fetchedAt)
-                            }
-                        }
+                        Task { await model.refreshTeachingCloudAssignments(in: assignmentStore) }
                     }.disabled(teachingCloud.isRefreshing || assignmentStore.isRefreshingAssignmentQuery)
                         .accessibilityIdentifier("courses.ucloud.refresh")
                 }
                 if model.isSampleMode {
                     Text(model.localized("示例课程，未连接教学云")).font(.caption).foregroundStyle(theme.secondaryText)
                 }
-                if teachingCloud.isLoading { ProgressView(model.localized("正在获取本学期课程…")) }
-                if !teachingCloud.errorMessage.isEmpty {
-                    Text(model.localized(teachingCloud.errorMessage)).foregroundStyle(theme.secondaryText)
-                    if teachingCloud.courses != nil {
+                if teachingCloud.isLoading || (teachingCloud.courses == nil && assignmentStore.isRefreshingAssignmentQuery) {
+                    ProgressView(model.localized("正在获取本学期课程…"))
+                }
+                let error = assignmentStore.assignmentQueryError.isEmpty
+                    ? teachingCloud.errorMessage : assignmentStore.assignmentQueryError
+                if !error.isEmpty {
+                    Text(model.localized(error)).foregroundStyle(theme.secondaryText)
+                    if teachingCloud.courses != nil && teachingCloud.isRetainingPreviousSnapshot {
                         Text(model.localized("当前展示上次成功获取的课程，请留意更新时间。"))
                             .font(.caption).foregroundStyle(theme.secondaryText)
                     }
-                    if teachingCloud.showsAccountAction {
+                    if teachingCloud.showsAccountAction || !assignmentStore.assignmentQueryError.isEmpty {
                         PersonalAccountQueryButton(identifier: "courses.ucloud.account")
                     }
                 }
@@ -223,9 +213,9 @@ struct CoursesView: View {
                                 }
                                 ForEach(assignments, id: \.teachingCloudDisplayID) { TeachingCloudCachedAssignmentRow(item: $0) }
                                 Button(model.localized("刷新教学云作业")) {
-                                    Task { await assignmentStore.loadAssignmentQuery(sampleMode: model.isSampleMode, force: true) }
+                                    Task { await model.refreshTeachingCloudAssignments(in: assignmentStore) }
                                 }
-                                .disabled(assignmentStore.isLoadingAssignmentQuery)
+                                .disabled(assignmentStore.isRefreshingAssignmentQuery)
                                 .accessibilityIdentifier("courses.ucloud.course.\(course.id).refresh-assignments")
                                 Text(model.localized("以下内容仅来自本机已同步缓存；未列出不代表已经提交或没有作业。"))
                                     .font(.caption).foregroundStyle(theme.secondaryText)
