@@ -122,15 +122,16 @@ final class TeachingCloudCourseStore: ObservableObject {
         }
     }
 
-    func load(owner nextOwner: String, sampleMode: Bool, force: Bool = false) async {
+    @discardableResult
+    func load(owner nextOwner: String, sampleMode: Bool, force: Bool = false) async -> Bool {
         if owner != nextOwner { invalidate(); owner = nextOwner }
         if sampleMode {
             courses = [TeachingCloudCourse(id: "sample-course", name: "示例课程（非真实课程）", teacherNames: ["示例教师"])]
-            return
+            return false
         }
         if attempted, !force, flight == nil {
             await restoreCachedCourses(owner: nextOwner, sampleMode: sampleMode)
-            return
+            return false
         }
         attempted = true
         let revision = generation
@@ -142,7 +143,7 @@ final class TeachingCloudCourseStore: ObservableObject {
         }
         guard revision == generation, owner == nextOwner, !Task.isCancelled else {
             if revision == generation, owner == nextOwner { attempted = false }
-            return
+            return false
         }
         let selected: Flight
         if let flight { selected = flight } else {
@@ -169,7 +170,7 @@ final class TeachingCloudCourseStore: ObservableObject {
                   flight?.id == selected.id,
                   accepts(result, owner: nextOwner) else {
                 if revision == generation, owner == nextOwner, flight?.id == selected.id { attempted = false }
-                return
+                return false
             }
             courses = result.courses
             fetchedAt = result.fetchedAt
@@ -177,12 +178,14 @@ final class TeachingCloudCourseStore: ObservableObject {
             errorMessage = result.cachePersistenceFailed
                 ? "本次课程数据已读取，但本地缓存未更新。重启后可能显示此前缓存。" : ""
             showsAccountAction = false
+            return !result.retainingPrevious
         } catch is CancellationError {
             // A cleared/switched owner must never publish a late result.
             if revision == generation, owner == nextOwner, flight?.id == selected.id { attempted = false }
+            return false
         } catch {
             guard revision == generation, owner == nextOwner, !Task.isCancelled,
-                  flight?.id == selected.id else { return }
+                  flight?.id == selected.id else { return false }
             if case CredentialStoreError.authorizationRequired = error {
                 errorMessage = CredentialStoreError.pausedMessage
                 showsAccountAction = true
@@ -194,6 +197,7 @@ final class TeachingCloudCourseStore: ObservableObject {
                 showsAccountAction = false
             }
             isRetainingPreviousSnapshot = courses != nil
+            return false
         }
     }
 

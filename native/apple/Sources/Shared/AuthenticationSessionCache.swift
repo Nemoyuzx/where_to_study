@@ -16,9 +16,18 @@ struct AuthenticationSession<Value: Sendable>: Sendable {
 /// tokens, cookies and credential fingerprints are never persisted or logged.
 /// A synchronous reset also invalidates an in-flight login before it can publish.
 final class AuthenticationSessionCache<Value: Sendable>: @unchecked Sendable {
+    private typealias Lease = (id: UUID, value: Value, generation: UUID)
+    private typealias Waiter = CheckedContinuation<Lease, Error>
+
     private struct Flight {
         let id: UUID
-        let task: Task<AuthenticationSession<Value>, Error>
+        let task: Task<Void, Never>
+        var waiters: [UUID: Waiter] = [:]
+
+        func cancel() {
+            task.cancel()
+            for waiter in waiters.values { waiter.resume(throwing: CancellationError()) }
+        }
     }
     private let lock = NSLock()
     private var key: String?
@@ -27,15 +36,15 @@ final class AuthenticationSessionCache<Value: Sendable>: @unchecked Sendable {
     private var cached: (id: UUID, session: AuthenticationSession<Value>)?
 
     func reset() {
-        let task = lock.withLock {
-            let task = flight?.task
+        let invalidated = lock.withLock {
+            let invalidated = flight
             key = nil
             generation = UUID()
             flight = nil
             cached = nil
-            return task
+            return invalidated
         }
-        task?.cancel()
+        invalidated?.cancel()
     }
 
     private func invalidate(id: UUID) {
@@ -48,42 +57,81 @@ final class AuthenticationSessionCache<Value: Sendable>: @unchecked Sendable {
         key nextKey: String,
         expectedGeneration: UUID?,
         login: @escaping @Sendable () async throws -> AuthenticationSession<Value>
-    ) async throws -> (id: UUID, value: Value, generation: UUID) {
-        let selection: (cached: (UUID, Value, UUID)?, flight: Flight?, generation: UUID) = try lock.withLock {
-            if let expectedGeneration, generation != expectedGeneration { throw CancellationError() }
-            if key != nextKey {
-                flight?.task.cancel()
-                flight = nil
-                cached = nil
-                key = nextKey
-                generation = UUID()
+    ) async throws -> Lease {
+        let waiterID = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (waiter: Waiter) in
+                var invalidated: Flight?
+                let immediate: Result<Lease, Error>? = lock.withLock {
+                    // The cancellation handler may run before this waiter is registered.
+                    if Task.isCancelled {
+                        return .failure(CancellationError())
+                    }
+                    if let expectedGeneration, generation != expectedGeneration {
+                        return .failure(CancellationError())
+                    }
+                    if key != nextKey {
+                        invalidated = flight
+                        flight = nil
+                        cached = nil
+                        key = nextKey
+                        generation = UUID()
+                    }
+                    if let cached, cached.session.expiresAt > Date() {
+                        return .success((cached.id, cached.session.value, generation))
+                    }
+                    if flight == nil {
+                        let flightID = UUID()
+                        let task = Task {
+                            let result: Result<AuthenticationSession<Value>, Error>
+                            do {
+                                try Task.checkCancellation()
+                                result = .success(try await login())
+                            } catch {
+                                result = .failure(error)
+                            }
+                            finishFlight(id: flightID, result: result)
+                        }
+                        flight = Flight(id: flightID, task: task)
+                    }
+                    flight?.waiters[waiterID] = waiter
+                    return nil
+                }
+                invalidated?.cancel()
+                if let immediate { waiter.resume(with: immediate) }
             }
-            if let cached, cached.session.expiresAt > Date() {
-                return ((cached.id, cached.session.value, generation), nil, generation)
-            }
-            if let flight { return (nil, flight, generation) }
-            let next = Flight(id: UUID(), task: Task { try await login() })
-            flight = next
-            return (nil, next, generation)
+        } onCancel: {
+            self.cancelWaiter(id: waiterID)
         }
-        if let cached = selection.cached { return cached }
-        guard let selected = selection.flight else { throw CancellationError() }
-        do {
-            let session = try await selected.task.value
-            return try lock.withLock {
-                guard key == nextKey, generation == selection.generation,
-                      flight?.id == selected.id || cached?.id == selected.id
-                else { throw CancellationError() }
-                cached = (selected.id, session)
-                flight = nil
-                return (selected.id, session.value, generation)
-            }
-        } catch {
-            lock.withLock {
-                if flight?.id == selected.id { flight = nil }
-            }
-            throw error
+    }
+
+    private func cancelWaiter(id: UUID) {
+        let (waiter, task): (Waiter?, Task<Void, Never>?) = lock.withLock {
+            guard let waiter = flight?.waiters.removeValue(forKey: id) else { return (nil, nil) }
+            guard let current = flight, current.waiters.isEmpty else { return (waiter, nil) }
+            flight = nil
+            return (waiter, current.task)
         }
+        task?.cancel()
+        waiter?.resume(throwing: CancellationError())
+    }
+
+    private func finishFlight(id: UUID, result: Result<AuthenticationSession<Value>, Error>) {
+        let completion: ([UUID: Waiter], Result<Lease, Error>)? = lock.withLock {
+            guard let current = flight, current.id == id else { return nil }
+            flight = nil
+            let lease: Result<Lease, Error>
+            switch result {
+            case .success(let session):
+                cached = (id, session)
+                lease = .success((id: id, value: session.value, generation: generation))
+            case .failure(let error):
+                lease = .failure(error)
+            }
+            return (current.waiters, lease)
+        }
+        guard let (waiters, outcome) = completion else { return }
+        for waiter in waiters.values { waiter.resume(with: outcome) }
     }
 
     func perform<Result: Sendable>(
@@ -96,6 +144,10 @@ final class AuthenticationSessionCache<Value: Sendable>: @unchecked Sendable {
             let lease = try await session(key: key, expectedGeneration: expectedGeneration, login: login)
             expectedGeneration = lease.generation
             do {
+                try Task.checkCancellation()
+                try lock.withLock {
+                    guard generation == lease.generation else { throw CancellationError() }
+                }
                 let result = try await operation(lease.value)
                 try Task.checkCancellation()
                 // Clearing data, changing accounts or entering demo mode must

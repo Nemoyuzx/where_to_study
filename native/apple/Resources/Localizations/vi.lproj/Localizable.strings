@@ -1,4 +1,8 @@
+" 等共 %d 项" = " (tổng %d mục)";
+"%@ 发现 %d 项新作业" = "%1$@ có %2$d bài tập mới";
+"%@ 发现新作业" = "Có bài tập mới trên %@";
 "%@，点击重试" = "%@. Chạm để thử lại";
+"%d 分钟" = "%d phút";
 "%d 门" = "%d môn học";
 "%d 门课" = "%d môn học";
 "%d 门课程" = "%d môn học";
@@ -6,6 +10,7 @@
 "API 、课程与竞赛返回的原始内容不会自动翻译。" = "Nội dung gốc từ API, môn học và cuộc thi không được tự động dịch.";
 "APP 备案：琼ICP备2026012322号-2A" = "Đăng ký ứng dụng: 琼ICP备2026012322号-2A";
 "GitHub 主源" = "Nguồn chính GitHub";
+"QMplus 上次同步" = "Đồng bộ QMplus gần nhất";
 "QMplus 会话与教务账号隔离；断开连接或清除本地数据会删除该会话和课程快照。" = "Phiên QMplus tách biệt với tài khoản học vụ. Ngắt kết nối hoặc xóa dữ liệu cục bộ sẽ xóa phiên và bản tóm tắt môn học của phiên đó.";
 "QMplus 会话核查超时，请在官方网页继续登录。" = "Hết thời gian kiểm tra phiên QMplus. Tiếp tục đăng nhập trên trang chính thức.";
 "QMplus 使用独立的官方网页登录，与北邮教务账号无关。" = "QMplus sử dụng trang đăng nhập chính thức riêng, độc lập với tài khoản học vụ BUPT.";
@@ -22,12 +27,15 @@
 "QMplus 微软账号" = "Tài khoản Microsoft cho QMplus";
 "QMplus 登录信息" = "Thông tin đăng nhập QMplus";
 "QMplus 登录信息已删除，但授权记录清理失败，请重试。" = "Thông tin đăng nhập QMplus đã được xóa nhưng không thể xóa bản ghi cấp quyền. Hãy thử lại.";
+"QMplus 登录已失效，后台同步已暂停。" = "Phiên đăng nhập QMplus đã hết hạn. Đồng bộ trong nền đã tạm dừng.";
 "QMplus 网页会话需要清理，请重新启动应用。" = "Cần xóa phiên web QMplus. Vui lòng khởi động lại ứng dụng.";
 "QMplus 自动填写已停止，请在官方网页手动完成登录或验证。" = "Đã dừng tự điền QMplus. Hãy tự hoàn tất đăng nhập hoặc xác minh trên trang chính thức.";
 "QMplus 自动填写已关闭，但保存的登录信息删除失败，请重试。" = "Tự động điền QMplus đã tắt, nhưng không xóa được thông tin đăng nhập đã lưu. Hãy thử lại.";
 "QMplus 自动填写已在本次使用中停用；下次启动请核对保存状态。" = "Tự động điền QMplus bị tắt cho phiên này. Hãy kiểm tra trạng thái lưu khi mở ứng dụng lần sau.";
 "QMplus 自动填写组件不可用，请手动登录。" = "Thành phần tự điền QMplus không khả dụng. Hãy đăng nhập thủ công.";
 "QMplus 课程与活动" = "Môn học và hoạt động QMplus";
+"QMplus 需要多因素认证" = "QMplus yêu cầu xác thực MFA";
+"QMplus 需要完成 MFA 验证，后台同步已暂停。" = "QMplus yêu cầu xác thực MFA. Đồng bộ trong nền đã tạm dừng.";
 "Quiz 开放区间不是固定考试时段。" = "Khoảng thời gian mở bài kiểm tra không phải giờ thi cố định.";
 "Where To Study 是独立开发的非官方客户端，不由北京邮电大学运营，也不代表学校官方立场。" = "Where To Study là ứng dụng không chính thức được phát triển độc lập. Ứng dụng không do BUPT vận hành và không đại diện cho quan điểm chính thức của trường.";
 "macOS 可在系统设置中选择可用网络或个人热点。本应用不提供强制蜂窝网络或双通道开关。" = "Trên macOS, hãy chọn mạng khả dụng hoặc Điểm truy cập cá nhân trong Cài đặt hệ thống. Ứng dụng này không có công tắc buộc dùng dữ liệu di động hoặc dùng đồng thời hai mạng.";
@@ -35,9 +43,11 @@
 "一" = "T2";
 "三" = "T4";
 "上一时间段" = "Giai đoạn trước";
+"上次成功同步" = "Đồng bộ thành công gần nhất";
 "下一时间段" = "Giai đoạn tiếp theo";
 "下一节" = "Tiết tiếp theo";
 "下一节 · %@" = "Tiết tiếp theo · %@";
+"下次预计同步" = "Lần đồng bộ dự kiến tiếp theo";
 "不同意，暂不使用" = "Không đồng ý, ngừng sử dụng";
 "与当天个人课程冲突" = "Trùng với lớp học của bạn hôm nay";
 "个人空闲节次" = "Tiết học còn trống của cá nhân";
@@ -45,6 +55,7 @@
 "个人课表获取失败怎么办？" = "Làm gì nếu không tải được lịch học?";
 "个人账户" = "Tài khoản cá nhân";
 "中号" = "Vừa";
+"临近截止日期时加快刷新" = "Tăng tốc làm mới gần hạn nộp";
 "主数据：Contest DDL" = "Dữ liệu chính: Contest DDL";
 "主色" = "Màu chính";
 "事件" = "Sự kiện";
@@ -58,6 +69,7 @@
 "仅在已核验的官方登录页自动选择精确匹配的已保存账号，并填写账号和密码，各步骤最多一次。未匹配的账号选择、MFA、验证码、保持登录、风险及协议确认仍须本人操作。" = "Chỉ trên trang đăng nhập chính thức đã được xác minh, ứng dụng mới tự chọn tài khoản khớp chính xác với tài khoản đã lưu và điền tên đăng nhập cùng mật khẩu, mỗi bước tối đa một lần. Việc chọn tài khoản không khớp, MFA, CAPTCHA, duy trì đăng nhập và xác nhận rủi ro hoặc điều khoản vẫn do bạn thực hiện.";
 "仅在当天有课时通知；课表更新或账号变更后会自动重排。" = "Chỉ thông báo vào ngày có lớp và tự lên lịch lại sau khi lịch học hoặc tài khoản thay đổi.";
 "仅工作日" = "Chỉ ngày trong tuần";
+"仅控制系统通知，不影响应用内新作业弹窗提醒。" = "Chỉ điều khiển thông báo hệ thống, không ảnh hưởng đến nhắc nhở bài tập mới trong ứng dụng.";
 "仅看开放" = "Chỉ nơi đang mở";
 "仅自动处理已核验且账号匹配的官方登录步骤；验证码和 MFA 由您完成。" = "Chỉ tự động xử lý các bước đăng nhập chính thức đã xác minh và khớp tài khoản. Bạn tự hoàn tất CAPTCHA và MFA.";
 "仅适用国院" = "Chỉ dành cho Khoa Quốc tế";
@@ -153,6 +165,9 @@
 "同意并继续" = "Đồng ý và tiếp tục";
 "后勤公告" = "Thông báo dịch vụ trường";
 "后勤部通知 · %@" = "Thông báo hậu cần · %@";
+"后台刷新间隔" = "Chu kỳ làm mới trong nền";
+"后台自动刷新" = "Tự động làm mới trong nền";
+"后台自动同步已暂停，请打开应用完成认证后恢复同步。" = "Tự động đồng bộ nền đã tạm dừng. Hãy mở ứng dụng để hoàn tất xác thực và tiếp tục.";
 "启动或获取/刷新课表后，会自动应用教务返回的学期与开学日期。" = "Khi mở ứng dụng hoặc tải/làm mới thời khóa biểu, học kỳ và ngày bắt đầu do hệ thống học vụ trả về sẽ được áp dụng tự động.";
 "启用 QMplus" = "Bật QMplus";
 "周" = "Tuần";
@@ -207,9 +222,12 @@
 "导入已收藏日程" = "Nhập sự kiện yêu thích";
 "导入系统日历" = "Nhập vào lịch hệ thống";
 "导航" = "Điều hướng";
+"将重试" = "Sẽ thử lại";
 "小号" = "Cỡ nhỏ";
 "小组件优先显示今日课程，空间充足时显示明日课程；两日合计不超过课程数量设置，大号最多 6 门。设置会应用到本机小组件。" = "Tiện ích hiện lớp hôm nay trước và thêm lớp ngày mai khi đủ chỗ; tổng của hai ngày không vượt giới hạn đã chọn, tối đa 6 môn ở cỡ lớn. Cài đặt áp dụng cho tiện ích trên thiết bị này.";
 "尚未保存 QMplus 登录资料。" = "Chưa lưu thông tin đăng nhập QMplus.";
+"尚未授予系统通知权限，请点击申请或重新开启开关以授权。" = "Chưa cấp quyền thông báo hệ thống. Hãy nhấn Yêu cầu hoặc bật lại công tắc để cấp quyền.";
+"尚未授予系统通知权限，请重新开启开关以申请权限。" = "Chưa cấp quyền thông báo hệ thống. Hãy bật lại công tắc để yêu cầu quyền.";
 "尚未授予通知权限，请重新开启提醒以申请权限" = "Chưa cấp quyền thông báo. Hãy tắt rồi bật lại lời nhắc để yêu cầu quyền.";
 "尚未获取个人课表" = "Chưa tải thời khóa biểu cá nhân";
 "展开日程" = "Mở rộng lịch trình";
@@ -227,11 +245,14 @@
 "已安排 %d 条课前提醒，重新打开应用时自动补充" = "Đã lên lịch %d lời nhắc trước giờ học; các lời nhắc sắp tới sẽ được bổ sung khi mở lại ứng dụng";
 "已安排未来 %d 个有课日的课程摘要" = "Đã lên lịch tóm tắt môn học cho %d ngày có lớp sắp tới";
 "已展开" = "Đã mở rộng";
+"已开启" = "Đã bật";
 "已批改" = "Đã chấm";
 "已折叠" = "Đã thu gọn";
+"已拒绝" = "Đã từ chối";
 "已提交" = "Đã nộp";
 "已提交 QMplus 官方登录步骤，正在等待页面确认…" = "Đã gửi bước đăng nhập chính thức của QMplus. Đang chờ trang xác nhận…";
 "已收起" = "Đã thu gọn";
+"已暂停" = "Đã tạm dừng";
 "已滚动" = "Đã cuộn";
 "已结束" = "Đã kết thúc";
 "已设置独立的教学云平台密码" = "Đã lưu mật khẩu riêng cho nền tảng học tập";
@@ -259,6 +280,7 @@
 "当前时段" = "Khoảng thời gian hiện tại";
 "当前时间" = "Giờ hiện tại";
 "当前时间（北京时间）" = "Giờ hiện tại ở Bắc Kinh";
+"当前有作业将在 24 小时内截止，已自动切换为每 10 分钟同步。" = "Có bài tập hết hạn trong vòng 24 giờ; đã tự động chuyển sang đồng bộ mỗi 10 phút.";
 "当前筛选没有本学期或学期未确认的课程。" = "Bộ lọc hiện tại không có môn thuộc học kỳ này hoặc môn chưa xác nhận học kỳ.";
 "当前筛选没有活动；不代表所有作业已完成。" = "Không có hoạt động phù hợp bộ lọc hiện tại; điều này không có nghĩa mọi bài tập đã hoàn thành.";
 "当前系统使用隔离临时会话，关闭应用后可能需要重新登录。" = "Hệ thống này dùng phiên tạm thời cách ly. Bạn có thể phải đăng nhập lại sau khi đóng ứng dụng.";
@@ -286,6 +308,7 @@
 "成绩获取失败，请检查账户或稍后重试。" = "Không tải được điểm. Hãy kiểm tra tài khoản hoặc thử lại sau.";
 "成绩记录" = "Bản ghi điểm";
 "截止时间" = "Thời hạn";
+"截止：%@" = "Hạn nộp: %@";
 "所选日期" = "Ngày đã chọn";
 "所选节次" = "Tiết đã chọn";
 "手动继续" = "Tiếp tục thủ công";
@@ -321,9 +344,12 @@
 "改用教务密码" = "Dùng mật khẩu học vụ";
 "教务密码" = "Mật khẩu học vụ";
 "教学%d周" = "Tuần học %d";
+"教学云上次同步" = "Đồng bộ Teaching Cloud gần nhất";
+"教学云后台同步已暂停，请确认账号密码或重新认证后恢复。" = "Đồng bộ nền Teaching Cloud đã tạm dừng. Hãy kiểm tra tài khoản hoặc xác thực lại để tiếp tục.";
 "教学云平台密码（选填）" = "Mật khẩu nền tảng học tập (không bắt buộc)";
 "教学云平台当前使用教务密码" = "Nền tảng học tập hiện dùng mật khẩu học vụ";
 "教学云本学期课程" = "Môn học học kỳ này trên nền tảng học tập";
+"教学云需要重新验证" = "Teaching Cloud cần xác thực lại";
 "教学周" = "Tuần học";
 "教学日历" = "Lịch học tập";
 "教学楼" = "Tòa nhà học";
@@ -335,6 +361,9 @@
 "整点" = "Giờ tròn";
 "断开 QMplus 并清除会话" = "Ngắt kết nối QMplus và xóa phiên";
 "新作业提醒" = "Thông báo bài tập mới";
+"新作业系统通知已关闭，应用内新作业提醒不受影响。" = "Đã tắt thông báo hệ thống cho bài tập mới; nhắc nhở trong ứng dụng không bị ảnh hưởng.";
+"新作业系统通知已开启。" = "Đã bật thông báo hệ thống cho bài tập mới.";
+"新作业通知" = "Thông báo bài tập mới";
 "无法保存 QMplus 登录信息，自动填写未启用。" = "Không lưu được thông tin đăng nhập QMplus; tự điền chưa được bật.";
 "无法保存本地偏好。" = "Không thể lưu tùy chọn trên thiết bị.";
 "无法同步公开活动或校内通知，请稍后重试。" = "Không đồng bộ được sự kiện công khai hoặc thông báo trong trường. Hãy thử lại sau.";
@@ -360,6 +389,7 @@
 "明天" = "Ngày mai";
 "明日" = "Ngày mai";
 "明日课程" = "Lớp ngày mai";
+"昨天" = "Hôm qua";
 "显示任课教师" = "Hiện giảng viên";
 "显示其他学期／历史课程" = "Hiện môn học kỳ khác / môn cũ";
 "显示已截止作业" = "Hiện bài tập quá hạn";
@@ -376,6 +406,7 @@
 "暂无本地空教室数据" = "Chưa có dữ liệu phòng học trống trên máy";
 "暂无本地课程，请在设置中获取/刷新个人课表" = "Chưa có môn học trên máy. Hãy tải hoặc làm mới thời khóa biểu cá nhân trong Cài đặt.";
 "暂无符合条件的课程作业" = "Không có bài tập phù hợp";
+"暂无记录" = "Chưa có dữ liệu";
 "暂无课程" = "Chưa có môn học";
 "暂无预测数据" = "Không có dữ liệu dự báo";
 "暂时无法核对最新时刻表。" = "Chưa thể xác minh lịch mới nhất.";
@@ -396,7 +427,9 @@
 "未公布" = "Chưa công bố";
 "未刷新的教学班" = "Lớp chưa cập nhật";
 "未同意隐私政策，无法使用应用" = "Chưa đồng ý với Chính sách quyền riêng tư";
+"未安排" = "Chưa lên lịch";
 "未开放" = "Đang đóng";
+"未授权" = "Chưa cấp quyền";
 "未提交" = "Chưa nộp";
 "未提供截止时间" = "Chưa cung cấp hạn nộp";
 "未来时段" = "Khoảng thời gian sắp tới";
@@ -452,6 +485,7 @@
 "正在同步 QMplus 课程与活动…" = "Đang đồng bộ môn học và hoạt động QMplus…";
 "正在同步活动截止信息…" = "Đang đồng bộ hạn chót sự kiện…";
 "正在同步竞赛、夏令营与黑客松…" = "Đang đồng bộ cuộc thi, chương trình hè và hackathon…";
+"正在同步课程与作业…" = "Đang đồng bộ môn học & bài tập…";
 "正在同步重要事件…" = "Đang đồng bộ sự kiện quan trọng…";
 "正在填写 QMplus 官方登录密码…" = "Đang điền mật khẩu đăng nhập QMplus trên trang chính thức…";
 "正在填写 QMplus 官方登录账号…" = "Đang điền tài khoản đăng nhập QMplus trên trang chính thức…";
@@ -521,6 +555,7 @@
 "生活场馆" = "Tiện ích sinh hoạt";
 "用于移动教务登录和查询课表、成绩及考试安排；可能与统一身份认证密码不同。部分账号的初始密码可能是八位出生日期（YYYYMMDD），请以本人实际设置为准。" = "Dùng để đăng nhập dịch vụ học vụ di động và tra thời khóa biểu, điểm, lịch thi; có thể khác mật khẩu đăng nhập tập trung. Với một số tài khoản, mật khẩu ban đầu có thể là ngày sinh 8 chữ số (YYYYMMDD); hãy dùng mật khẩu hiện tại của bạn.";
 "用于课程作业 DDL 查询，通常是统一身份认证密码；未单独设置时使用教务密码。已保存的独立密码留空不变；修改后请保存设置。" = "Dùng để tra hạn nộp bài tập, thường là mật khẩu đăng nhập tập trung; nếu không đặt riêng sẽ dùng mật khẩu học vụ. Để trống mật khẩu riêng đã lưu nếu không đổi; hãy lưu cài đặt sau khi sửa.";
+"申请通知权限" = "Yêu cầu quyền thông báo";
 "界面语言" = "Ngôn ngữ giao diện";
 "留空使用教务密码" = "Để trống để dùng mật khẩu học vụ";
 "登录与同步在后台完成，只在需要验证码或 MFA 时自动显示官方窗口。无法识别的页面会暂停，您可手动继续。" = "Đăng nhập và đồng bộ chạy trong nền. Cửa sổ chính thức chỉ tự động mở khi có CAPTCHA hoặc MFA. Trang không nhận diện được sẽ tạm dừng để bạn tiếp tục thủ công.";
@@ -561,6 +596,7 @@
 "空教室预测暂不可用" = "Chưa có dự báo phòng trống";
 "空闲" = "Trống";
 "空闲记录／有效样本" = "Số lần trống / mẫu hợp lệ";
+"立即同步课程与作业" = "Đồng bộ môn học & bài tập ngay";
 "站点镜像" = "Máy chủ gương của trang";
 "第 %@ 节" = "Tiết %@";
 "第 %lld 教学周" = "Tuần học thứ %lld";
@@ -575,12 +611,18 @@
 "第三方来源：北京邮电大学云课堂" = "Nguồn bên thứ ba: BUPT UCloud";
 "第三方来源：北京邮电大学后勤部公开通知，由 Where To Study 服务解析整理，仅供参考，请以官方原文为准。" = "Nguồn bên thứ ba: thông báo công khai của bộ phận hậu cần BUPT, do dịch vụ Where To Study phân tích và tổng hợp. Chỉ để tham khảo; hãy theo thông báo chính thức gốc.";
 "第三方来源：北邮云课堂" = "Nguồn bên thứ ba: BUPT UCloud";
+"等待重新认证" = "Chờ xác thực lại";
 "简体中文" = "Tiếng Trung Giản thể";
 "类型" = "Loại";
 "系统中没有可写入的默认日历。" = "Hệ thống không có lịch mặc định cho phép ghi.";
+"系统休眠暂停" = "Tạm dừng khi máy ngủ";
 "系统日历在同步期间发生变化，请重试。" = "Lịch hệ thống đã thay đổi trong lúc đồng bộ. Hãy thử lại.";
 "系统日历正在同步，请完成后再更换账号。" = "Lịch hệ thống đang đồng bộ. Hãy đổi tài khoản sau khi hoàn tất.";
 "系统网络辅助" = "Hỗ trợ mạng của hệ thống";
+"系统通知权限" = "Quyền thông báo hệ thống";
+"系统通知权限已拒绝，未开启新作业系统通知。请在系统设置中允许通知后重试。" = "Quyền thông báo hệ thống đã bị từ chối. Hãy bật thông báo trong Cài đặt hệ thống rồi thử lại.";
+"统一调度教学云与 QMplus。后台刷新由 iOS 系统按电量与使用习惯安排，教学云会话过期时可静默重登；返回前台时会补刷 QMplus。" = "Điều phối Teaching Cloud và QMplus. iOS tự lên lịch làm mới nền; Teaching Cloud có thể đăng nhập lại âm thầm khi hết hạn và QMplus sẽ đồng bộ bổ sung khi quay lại ứng dụng.";
+"统一调度教学云与 QMplus。开启后台刷新后，教学云优先复用有效会话，过期时可静默重登；遇到密码错误、验证码或 MFA 会自动暂停。" = "Điều phối Teaching Cloud và QMplus. Khi bật làm mới nền, Teaching Cloud ưu tiên dùng lại phiên hợp lệ và tự đăng nhập lại âm thầm khi hết hạn, tự tạm dừng nếu sai mật khẩu, gặp CAPTCHA hoặc MFA.";
 "考试" = "Kỳ thi";
 "考试 · 时间待定" = "Kỳ thi · Chưa xác định giờ";
 "考试与个人课表共享缓存，以学校公布的安排为准。" = "Lịch thi dùng chung bộ nhớ đệm với thời khóa biểu cá nhân; lịch do trường công bố là căn cứ chính thức.";
@@ -594,6 +636,7 @@
 "考试时间待定" = "Chưa xác định giờ thi";
 "联动查询" = "Tra cứu kết hợp";
 "联系维护者" = "Liên hệ người duy trì";
+"自动同步课程与作业" = "Tự động đồng bộ môn học & bài tập";
 "自动检测当前学期" = "Tự phát hiện học kỳ hiện tại";
 "自动登录已暂停，可选择“手动继续”查看官方页面。" = "Đăng nhập tự động đã tạm dừng. Chọn “Tiếp tục thủ công” để xem trang chính thức.";
 "自助售卖" = "Tự phục vụ";
@@ -675,12 +718,14 @@
 "调休工作日" = "Ngày làm bù";
 "账号已更改，获取课表后将重新安排摘要" = "Tài khoản đã thay đổi; tóm tắt sẽ được lên lịch lại sau khi tải thời khóa biểu";
 "账号已更改，获取课表后将重新安排课前提醒" = "Tài khoản đã thay đổi; lời nhắc trước giờ học sẽ được lên lịch lại sau khi tải thời khóa biểu";
+"距离作业截止不足 24 小时时，自动加快为每 10 分钟刷新一次。" = "Tự động tăng tốc thành mỗi 10 phút khi có bài tập sắp hết hạn trong vòng 24 giờ.";
 "跟随系统" = "Theo hệ thống";
 "转常规" = "Trở lại bình thường";
 "转自助" = "Chuyển sang tự phục vụ";
 "返回主登录页面" = "Quay lại trang đăng nhập chính";
 "返回真实数据" = "Quay lại dữ liệu thật";
 "还有待上课程" = "Vẫn còn lớp sắp tới";
+"进入应用时刷新" = "Làm mới khi mở ứng dụng";
 "进行中" = "Đang diễn ra";
 "进行中 · %@ 下课" = "Đang học · Kết thúc %@";
 "连接 QMplus" = "Kết nối QMplus";
@@ -698,6 +743,7 @@
 "部分课前提醒暂未安排，重新打开应用时重试" = "Một số lời nhắc trước giờ học chưa được lên lịch; mở lại ứng dụng để thử lại";
 "重新授权" = "Cấp lại quyền";
 "重新查看并选择" = "Xem và chọn lại";
+"重新连接" = "Kết nối lại";
 "重置筛选" = "Đặt lại bộ lọc";
 "重要事件" = "Sự kiện quan trọng";
 "重要事件暂不可用" = "Sự kiện quan trọng tạm không khả dụng";

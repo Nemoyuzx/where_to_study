@@ -814,6 +814,8 @@ struct SettingsView: View {
                 }
                 Divider()
                 PreClassReminderSettingsView(draft: reminderDraft)
+                Divider()
+                CourseAutoSyncSettingsView(scheduler: model.courseSync)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

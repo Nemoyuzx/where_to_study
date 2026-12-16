@@ -7,6 +7,7 @@ final class MobileAppDelegate: NSObject, UIApplicationDelegate {
         didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         DailyCourseNotificationCenterConfiguration.installForegroundDelegate()
+        IOSBackgroundCourseSyncCoordinator.shared.registerBackgroundTask()
         return true
     }
 }

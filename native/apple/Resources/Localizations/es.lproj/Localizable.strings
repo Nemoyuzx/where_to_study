@@ -1,4 +1,8 @@
+" 等共 %d 项" = " (%d en total)";
+"%@ 发现 %d 项新作业" = "%2$d nuevas tareas en %1$@";
+"%@ 发现新作业" = "Nueva tarea en %@";
 "%@，点击重试" = "%@. Pulsa para reintentar";
+"%d 分钟" = "%d min";
 "%d 门" = "%d cursos";
 "%d 门课" = "%d clases";
 "%d 门课程" = "%d cursos";
@@ -6,6 +10,7 @@
 "API 、课程与竞赛返回的原始内容不会自动翻译。" = "El contenido original de las API, cursos y concursos no se traduce automáticamente.";
 "APP 备案：琼ICP备2026012322号-2A" = "Registro de la app: 琼ICP备2026012322号-2A";
 "GitHub 主源" = "Fuente principal de GitHub";
+"QMplus 上次同步" = "Última sincronización de QMplus";
 "QMplus 会话与教务账号隔离；断开连接或清除本地数据会删除该会话和课程快照。" = "La sesión de QMplus está separada de la cuenta académica. Desconectar o borrar los datos locales elimina su sesión y la instantánea de cursos.";
 "QMplus 会话核查超时，请在官方网页继续登录。" = "La verificación de la sesión de QMplus agotó el tiempo. Continúa iniciando sesión en la web oficial.";
 "QMplus 使用独立的官方网页登录，与北邮教务账号无关。" = "QMplus utiliza su propio inicio de sesión web oficial, independiente de tu cuenta académica de BUPT.";
@@ -22,12 +27,15 @@
 "QMplus 微软账号" = "Cuenta de Microsoft de QMplus";
 "QMplus 登录信息" = "Datos de acceso de QMplus";
 "QMplus 登录信息已删除，但授权记录清理失败，请重试。" = "Se han eliminado los datos de acceso de QMplus, pero no se pudo borrar el registro de autorización. Inténtalo de nuevo.";
+"QMplus 登录已失效，后台同步已暂停。" = "La sesión de QMplus expiró. La sincronización en segundo plano está en pausa.";
 "QMplus 网页会话需要清理，请重新启动应用。" = "Es necesario borrar la sesión web de QMplus. Reinicia la aplicación.";
 "QMplus 自动填写已停止，请在官方网页手动完成登录或验证。" = "El autocompletado de QMplus se ha detenido. Completa manualmente el inicio de sesión o la verificación en el sitio oficial.";
 "QMplus 自动填写已关闭，但保存的登录信息删除失败，请重试。" = "El autocompletado de QMplus está desactivado, pero no se pudieron eliminar los datos de acceso guardados. Inténtalo de nuevo.";
 "QMplus 自动填写已在本次使用中停用；下次启动请核对保存状态。" = "El autocompletado de QMplus está desactivado durante esta sesión. Comprueba el estado guardado la próxima vez que abras la aplicación.";
 "QMplus 自动填写组件不可用，请手动登录。" = "El autocompletado de QMplus no está disponible. Inicia sesión manualmente.";
 "QMplus 课程与活动" = "Cursos y actividades de QMplus";
+"QMplus 需要多因素认证" = "QMplus requiere verificación MFA";
+"QMplus 需要完成 MFA 验证，后台同步已暂停。" = "QMplus requiere verificación MFA. La sincronización en segundo plano está en pausa.";
 "Quiz 开放区间不是固定考试时段。" = "El intervalo de disponibilidad de un cuestionario no es un horario fijo de examen.";
 "Where To Study 是独立开发的非官方客户端，不由北京邮电大学运营，也不代表学校官方立场。" = "Where To Study es un cliente no oficial desarrollado de forma independiente. No lo gestiona BUPT ni representa la postura oficial de la universidad.";
 "macOS 可在系统设置中选择可用网络或个人热点。本应用不提供强制蜂窝网络或双通道开关。" = "En macOS puedes seleccionar una red disponible o un punto de acceso personal en los ajustes del sistema. Esta aplicación no incluye un interruptor para forzar los datos móviles o el uso de dos redes a la vez.";
@@ -35,9 +43,11 @@
 "一" = "L";
 "三" = "X";
 "上一时间段" = "Periodo anterior";
+"上次成功同步" = "Última sincronización correcta";
 "下一时间段" = "Periodo siguiente";
 "下一节" = "Siguiente";
 "下一节 · %@" = "Siguiente · %@";
+"下次预计同步" = "Próxima sincronización";
 "不同意，暂不使用" = "Rechazar y dejar de usar";
 "与当天个人课程冲突" = "Coincide con una clase personal de hoy";
 "个人空闲节次" = "Periodos libres personales";
@@ -45,6 +55,7 @@
 "个人课表获取失败怎么办？" = "¿Qué hago si no carga mi horario?";
 "个人账户" = "Cuenta";
 "中号" = "Mediano";
+"临近截止日期时加快刷新" = "Acelerar cerca de la fecha límite";
 "主数据：Contest DDL" = "Fuente principal: Contest DDL";
 "主色" = "Principal";
 "事件" = "Eventos";
@@ -58,6 +69,7 @@
 "仅在已核验的官方登录页自动选择精确匹配的已保存账号，并填写账号和密码，各步骤最多一次。未匹配的账号选择、MFA、验证码、保持登录、风险及协议确认仍须本人操作。" = "Solo en páginas oficiales de inicio de sesión verificadas se selecciona automáticamente la cuenta guardada que coincide exactamente y se completan el usuario y la contraseña, con un máximo de un intento por paso. Las cuentas que no coincidan, MFA, CAPTCHA, mantener la sesión y las confirmaciones de riesgos o condiciones requieren tu intervención.";
 "仅在当天有课时通知；课表更新或账号变更后会自动重排。" = "Solo se notifica en días con clases; los avisos se reprograman al cambiar el horario o la cuenta.";
 "仅工作日" = "Solo entre semana";
+"仅控制系统通知，不影响应用内新作业弹窗提醒。" = "Controla solo las notificaciones del sistema; las alertas dentro de la app no se ven afectadas.";
 "仅看开放" = "Solo abiertos";
 "仅自动处理已核验且账号匹配的官方登录步骤；验证码和 MFA 由您完成。" = "Solo se automatizan pasos oficiales verificados para la cuenta coincidente. Tú completas el CAPTCHA y la MFA.";
 "仅适用国院" = "Solo para la Escuela Internacional";
@@ -153,6 +165,9 @@
 "同意并继续" = "Aceptar y continuar";
 "后勤公告" = "Avisos de servicios";
 "后勤部通知 · %@" = "Aviso del Departamento de Logística · %@";
+"后台刷新间隔" = "Intervalo en segundo plano";
+"后台自动刷新" = "Actualización automática en segundo plano";
+"后台自动同步已暂停，请打开应用完成认证后恢复同步。" = "La sincronización automática en segundo plano está en pausa. Abre la app para completar la verificación.";
 "启动或获取/刷新课表后，会自动应用教务返回的学期与开学日期。" = "Al iniciar o actualizar el horario, se aplican automáticamente el semestre y la fecha de inicio devueltos por el servicio académico.";
 "启用 QMplus" = "Activar QMplus";
 "周" = "Semana";
@@ -207,9 +222,12 @@
 "导入已收藏日程" = "Importar eventos favoritos";
 "导入系统日历" = "Importar al calendario del sistema";
 "导航" = "Navegación";
+"将重试" = "Reintentando";
 "小号" = "Pequeño";
 "小组件优先显示今日课程，空间充足时显示明日课程；两日合计不超过课程数量设置，大号最多 6 门。设置会应用到本机小组件。" = "Los widgets priorizan las clases de hoy y añaden las de mañana si hay espacio. Ambos días comparten el límite de cursos, hasta 6 en el widget grande. Los ajustes se aplican a este dispositivo.";
 "尚未保存 QMplus 登录资料。" = "No hay datos de acceso de QMplus guardados.";
+"尚未授予系统通知权限，请点击申请或重新开启开关以授权。" = "Aún no se ha concedido el permiso de notificaciones. Pulsa Solicitar o vuelve a activar el interruptor.";
+"尚未授予系统通知权限，请重新开启开关以申请权限。" = "No se concedió el permiso de notificaciones. Activa el interruptor de nuevo para solicitarlo.";
 "尚未授予通知权限，请重新开启提醒以申请权限" = "No se ha concedido permiso de notificaciones. Desactiva y vuelve a activar los recordatorios para solicitarlo.";
 "尚未获取个人课表" = "No se ha obtenido el horario personal";
 "展开日程" = "Expandir horario";
@@ -227,11 +245,14 @@
 "已安排 %d 条课前提醒，重新打开应用时自动补充" = "%d recordatorios antes de clase programados; al reabrir la app se añaden los próximos";
 "已安排未来 %d 个有课日的课程摘要" = "Resúmenes programados para %d próximos días de clase";
 "已展开" = "Expandido";
+"已开启" = "Activado";
 "已批改" = "Calificado";
 "已折叠" = "Contraído";
+"已拒绝" = "Denegado";
 "已提交" = "Entregado";
 "已提交 QMplus 官方登录步骤，正在等待页面确认…" = "Se ha enviado el paso de inicio de sesión oficial de QMplus. Esperando la confirmación de la página…";
 "已收起" = "Contraído";
+"已暂停" = "En pausa";
 "已滚动" = "Desplazado";
 "已结束" = "Finalizado";
 "已设置独立的教学云平台密码" = "Hay una contraseña independiente de la nube docente guardada";
@@ -259,6 +280,7 @@
 "当前时段" = "Periodo actual";
 "当前时间" = "Hora actual";
 "当前时间（北京时间）" = "Hora actual de Pekín";
+"当前有作业将在 24 小时内截止，已自动切换为每 10 分钟同步。" = "Hay una tarea que vence en menos de 24 horas; intervalo acelerado a 10 minutos.";
 "当前筛选没有本学期或学期未确认的课程。" = "No hay cursos actuales o de semestre sin confirmar que coincidan con el filtro.";
 "当前筛选没有活动；不代表所有作业已完成。" = "No hay actividades que coincidan; no significa que todas las tareas estén completadas.";
 "当前系统使用隔离临时会话，关闭应用后可能需要重新登录。" = "Este sistema utiliza una sesión temporal aislada. Puede que debas volver a iniciar sesión tras cerrar la app.";
@@ -286,6 +308,7 @@
 "成绩获取失败，请检查账户或稍后重试。" = "No se pudieron obtener las notas. Comprueba la cuenta o inténtalo más tarde.";
 "成绩记录" = "Registros de notas";
 "截止时间" = "Fecha límite";
+"截止：%@" = "Vence: %@";
 "所选日期" = "Fecha seleccionada";
 "所选节次" = "Periodos elegidos";
 "手动继续" = "Continuar manualmente";
@@ -321,9 +344,12 @@
 "改用教务密码" = "Usar contraseña académica";
 "教务密码" = "Contraseña académica";
 "教学%d周" = "Sem lec %d";
+"教学云上次同步" = "Última sincronización de Teaching Cloud";
+"教学云后台同步已暂停，请确认账号密码或重新认证后恢复。" = "La sincronización en segundo plano de Teaching Cloud está en pausa. Verifica tus credenciales o vuelve a iniciar sesión.";
 "教学云平台密码（选填）" = "Contraseña de la nube docente (opcional)";
 "教学云平台当前使用教务密码" = "La nube docente usa actualmente la contraseña académica";
 "教学云本学期课程" = "Cursos actuales de la nube docente";
+"教学云需要重新验证" = "Teaching Cloud requiere verificación";
 "教学周" = "Semanas lectivas";
 "教学日历" = "Calendario académico";
 "教学楼" = "Edificios";
@@ -335,6 +361,9 @@
 "整点" = "Hora";
 "断开 QMplus 并清除会话" = "Desconectar QMplus y borrar sesión";
 "新作业提醒" = "Aviso de nuevas tareas";
+"新作业系统通知已关闭，应用内新作业提醒不受影响。" = "Las notificaciones del sistema para nuevas tareas están desactivadas; las alertas en la app siguen activas.";
+"新作业系统通知已开启。" = "Las notificaciones del sistema para nuevas tareas están activadas.";
+"新作业通知" = "Notificaciones de nuevas tareas";
 "无法保存 QMplus 登录信息，自动填写未启用。" = "No se pudieron guardar los datos de acceso de QMplus. El autocompletado no está activado.";
 "无法保存本地偏好。" = "No se pudieron guardar las preferencias locales.";
 "无法同步公开活动或校内通知，请稍后重试。" = "No se pueden sincronizar los eventos públicos o avisos del campus. Inténtalo más tarde.";
@@ -360,6 +389,7 @@
 "明天" = "Mañana";
 "明日" = "Mañana";
 "明日课程" = "Clases de mañana";
+"昨天" = "Ayer";
 "显示任课教师" = "Mostrar docente";
 "显示其他学期／历史课程" = "Mostrar cursos de otros semestres / históricos";
 "显示已截止作业" = "Mostrar plazos pasados";
@@ -376,6 +406,7 @@
 "暂无本地空教室数据" = "No hay datos locales de aulas libres";
 "暂无本地课程，请在设置中获取/刷新个人课表" = "No hay clases locales. Obtén o actualiza tu horario en Ajustes.";
 "暂无符合条件的课程作业" = "No hay tareas coincidentes";
+"暂无记录" = "Sin registros";
 "暂无课程" = "No hay clases";
 "暂无预测数据" = "Sin datos de previsión";
 "暂时无法核对最新时刻表。" = "No se puede verificar el horario más reciente.";
@@ -396,7 +427,9 @@
 "未公布" = "No publicado";
 "未刷新的教学班" = "Clases sin actualizar";
 "未同意隐私政策，无法使用应用" = "Política de privacidad no aceptada";
+"未安排" = "No programado";
 "未开放" = "Cerrado";
+"未授权" = "No autorizado";
 "未提交" = "Sin entregar";
 "未提供截止时间" = "Fecha límite no indicada";
 "未来时段" = "Periodo próximo";
@@ -452,6 +485,7 @@
 "正在同步 QMplus 课程与活动…" = "Sincronizando cursos y actividades de QMplus…";
 "正在同步活动截止信息…" = "Sincronizando plazos de eventos…";
 "正在同步竞赛、夏令营与黑客松…" = "Sincronizando concursos, programas de verano y hackatones…";
+"正在同步课程与作业…" = "Sincronizando cursos y tareas…";
 "正在同步重要事件…" = "Sincronizando eventos importantes…";
 "正在填写 QMplus 官方登录密码…" = "Completando la contraseña del inicio de sesión oficial de QMplus…";
 "正在填写 QMplus 官方登录账号…" = "Completando la cuenta del inicio de sesión oficial de QMplus…";
@@ -521,6 +555,7 @@
 "生活场馆" = "Servicios del campus";
 "用于移动教务登录和查询课表、成绩及考试安排；可能与统一身份认证密码不同。部分账号的初始密码可能是八位出生日期（YYYYMMDD），请以本人实际设置为准。" = "Se usa para acceder al sistema académico móvil y obtener horarios, notas y exámenes. Puede diferir de la contraseña de identidad unificada. Algunas cuentas pueden usar inicialmente la fecha de nacimiento de ocho dígitos (YYYYMMDD); confirma tus ajustes reales.";
 "用于课程作业 DDL 查询，通常是统一身份认证密码；未单独设置时使用教务密码。已保存的独立密码留空不变；修改后请保存设置。" = "Se usa para los plazos de tareas, normalmente con la contraseña de identidad unificada. Si no se configura, se usa la contraseña académica. Deja vacía una contraseña independiente guardada para conservarla; guarda los ajustes tras cambiarla.";
+"申请通知权限" = "Solicitar permiso de notificaciones";
 "界面语言" = "Idioma de la interfaz";
 "留空使用教务密码" = "Dejar vacío para usar la contraseña académica";
 "登录与同步在后台完成，只在需要验证码或 MFA 时自动显示官方窗口。无法识别的页面会暂停，您可手动继续。" = "El inicio de sesión y la sincronización se realizan en segundo plano. La ventana oficial solo se abre automáticamente para CAPTCHA o MFA. Las páginas no reconocidas se pausan para que continúes manualmente.";
@@ -561,6 +596,7 @@
 "空教室预测暂不可用" = "Previsión de aulas no disponible";
 "空闲" = "Libre";
 "空闲记录／有效样本" = "Registros libres / muestras válidas";
+"立即同步课程与作业" = "Sincronizar cursos y tareas ahora";
 "站点镜像" = "Espejo del sitio";
 "第 %@ 节" = "Periodo %@";
 "第 %lld 教学周" = "Semana lectiva %lld";
@@ -575,12 +611,18 @@
 "第三方来源：北京邮电大学云课堂" = "Fuente de terceros: BUPT UCloud";
 "第三方来源：北京邮电大学后勤部公开通知，由 Where To Study 服务解析整理，仅供参考，请以官方原文为准。" = "Fuente de terceros: avisos públicos del Departamento de Logística de BUPT, procesados por el servicio Where To Study. Solo orientativo; consulta el aviso oficial.";
 "第三方来源：北邮云课堂" = "Fuente de terceros: BUPT UCloud";
+"等待重新认证" = "Esperando inicio de sesión";
 "简体中文" = "Chino simplificado";
 "类型" = "Tipo";
 "系统中没有可写入的默认日历。" = "No hay un calendario predeterminado que permita escritura.";
+"系统休眠暂停" = "En pausa por reposo";
 "系统日历在同步期间发生变化，请重试。" = "El calendario del sistema cambió durante la sincronización. Reinténtalo.";
 "系统日历正在同步，请完成后再更换账号。" = "El calendario del sistema se está sincronizando. Cambia la cuenta cuando termine.";
 "系统网络辅助" = "Asistencia de red del sistema";
+"系统通知权限" = "Permiso de notificaciones del sistema";
+"系统通知权限已拒绝，未开启新作业系统通知。请在系统设置中允许通知后重试。" = "Se denegó el permiso de notificaciones. Actívalo en los ajustes del sistema e inténtalo de nuevo.";
+"统一调度教学云与 QMplus。后台刷新由 iOS 系统按电量与使用习惯安排，教学云会话过期时可静默重登；返回前台时会补刷 QMplus。" = "Coordina Teaching Cloud y QMplus. iOS programa la actualización en segundo plano dinámicamente; Teaching Cloud puede volver a iniciar sesión en silencio y QMplus se actualiza al volver a primer plano.";
+"统一调度教学云与 QMplus。开启后台刷新后，教学云优先复用有效会话，过期时可静默重登；遇到密码错误、验证码或 MFA 会自动暂停。" = "Coordina Teaching Cloud y QMplus. Con la actualización en segundo plano activa, Teaching Cloud reutiliza sesiones válidas y puede volver a iniciar sesión en silencio al expirar, pausando ante errores de credenciales, CAPTCHA o MFA.";
 "考试" = "Examen";
 "考试 · 时间待定" = "Examen · Hora pendiente";
 "考试与个人课表共享缓存，以学校公布的安排为准。" = "Los exámenes comparten caché con el horario personal. Consulta la información publicada por la universidad.";
@@ -594,6 +636,7 @@
 "考试时间待定" = "Hora de examen pendiente";
 "联动查询" = "Búsqueda combinada";
 "联系维护者" = "Contactar con el responsable";
+"自动同步课程与作业" = "Sincronización automática de cursos y tareas";
 "自动检测当前学期" = "Detectar automáticamente el semestre actual";
 "自动登录已暂停，可选择“手动继续”查看官方页面。" = "El inicio de sesión automático está en pausa. Elige «Continuar manualmente» para ver la página oficial.";
 "自助售卖" = "Autoservicio";
@@ -675,12 +718,14 @@
 "调休工作日" = "Día laborable compensatorio";
 "账号已更改，获取课表后将重新安排摘要" = "La cuenta cambió; los resúmenes se reprogramarán después de obtener el horario";
 "账号已更改，获取课表后将重新安排课前提醒" = "La cuenta cambió; los recordatorios se reprogramarán después de obtener el horario";
+"距离作业截止不足 24 小时时，自动加快为每 10 分钟刷新一次。" = "Acelera automáticamente a cada 10 minutos cuando una tarea vence en menos de 24 horas.";
 "跟随系统" = "Sistema";
 "转常规" = "Inicio de la atención habitual";
 "转自助" = "Inicio del autoservicio";
 "返回主登录页面" = "Volver a la página principal de inicio de sesión";
 "返回真实数据" = "Volver a datos reales";
 "还有待上课程" = "Quedan clases";
+"进入应用时刷新" = "Actualizar al abrir la app";
 "进行中" = "Ahora";
 "进行中 · %@ 下课" = "Ahora · termina %@";
 "连接 QMplus" = "Conectar QMplus";
@@ -698,6 +743,7 @@
 "部分课前提醒暂未安排，重新打开应用时重试" = "No se pudieron programar algunos recordatorios; vuelve a abrir la app para reintentarlo";
 "重新授权" = "Volver a autorizar";
 "重新查看并选择" = "Revisar y elegir de nuevo";
+"重新连接" = "Reconectar";
 "重置筛选" = "Restablecer filtros";
 "重要事件" = "Eventos importantes";
 "重要事件暂不可用" = "Eventos importantes no disponibles";

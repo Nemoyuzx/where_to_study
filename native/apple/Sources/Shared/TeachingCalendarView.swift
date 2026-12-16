@@ -486,6 +486,8 @@ final class CalendarSnapshotInvalidationObserver: ObservableObject {
             deadlineStore.$publicByDate.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             deadlineStore.$customByDate.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             deadlineStore.$assignmentsByDate.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            deadlineStore.$isRetainingPreviousAssignments.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            deadlineStore.$isPartialAssignmentQuery.dropFirst().map { _ in () }.eraseToAnyPublisher(),
         ]
         cancellable = Publishers.MergeMany(scheduleChanges + presentationChanges + sourceChanges + deadlineChanges)
         // Published values arrive in willSet. Invalidate after the batch has
@@ -2933,7 +2935,7 @@ struct TeachingCalendarView: View {
     @ViewBuilder
     private var assignmentSummary: some View {
         let date = StrictContractDateParser.string(from: selectedDate)
-        let items = calendarDeadlines.assignmentsByDate[date] ?? []
+        let items = calendarDeadlines.displayAssignmentsByDate[date] ?? []
         VStack(alignment: .leading, spacing: 10) {
             Label("课程作业 DDL", systemImage: "checklist")
                 .font(.headline)
@@ -3439,8 +3441,8 @@ struct TeachingCalendarView: View {
         let cached = timelineSnapshotCache.value(for: key) { days.map(timelineDay) }
         return CourseDeadlineCalendarProjection.applying(to: cached, snapshot: qmplus.displaySnapshot,
             enabled: model.qmplusEnabled, showsOtherTerms: courseSession.showsOtherQMplusTerms,
-            assignments: CourseListEvidence.cachedAssignments(query: calendarDeadlines.assignmentQueryItems,
-                byDate: calendarDeadlines.assignmentsByDate))
+            assignments: CourseListEvidence.cachedAssignments(query: calendarDeadlines.displayAssignmentQueryItems,
+                byDate: calendarDeadlines.displayAssignmentsByDate))
     }
 
     private func timelineAllDayEvents(on date: Date) -> [CalendarAllDayEvent] {
@@ -3490,7 +3492,7 @@ struct TeachingCalendarView: View {
     }
 
     private func assignmentItems(on date: Date) -> [AssignmentDeadlineItem] {
-        calendarDeadlines.assignmentsByDate[StrictContractDateParser.string(from: date)] ?? []
+        calendarDeadlines.displayAssignmentsByDate[StrictContractDateParser.string(from: date)] ?? []
     }
 
     private func schoolNoticeItems(on date: Date) -> [PublicDeadlineItem] {
@@ -3593,7 +3595,7 @@ struct TeachingCalendarView: View {
         return days.map { day in
             let dateKey = StrictContractDateParser.string(from: day)
             let holidays = holidaysByDate[dateKey] ?? []
-            let assignments = calendarDeadlines.assignmentsByDate[dateKey] ?? []
+            let assignments = calendarDeadlines.displayAssignmentsByDate[dateKey] ?? []
             let publicItems = model.visibleDeadlineItems(
                 liveItems: calendarDeadlines.publicItems(for: dateKey),
                 favoriteItems: favoritesByDate[dateKey] ?? []
