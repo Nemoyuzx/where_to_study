@@ -50,8 +50,8 @@ const QMPLUS_DISPATCH: &str = r#"function sendIpcMessage(message) {
       customProtocolIpcFailed = true
     }"#;
 
-// Unmodified Tauri 2.12.1 source:
-// https://github.com/tauri-apps/tauri/blob/tauri-v2.12.1/crates/tauri/scripts/ipc-protocol.js
+// Unmodified Tauri 2.12.7 source:
+// https://github.com/tauri-apps/tauri/blob/tauri-v2.12.7/crates/tauri/scripts/ipc-protocol.js
 // Copyright and dual Apache-2.0/MIT SPDX notices are retained in each copy.
 // Update these copies and the byte pins together when changing Tauri versions.
 #[cfg(target_os = "linux")]
@@ -148,7 +148,7 @@ const STOCK_IPC_SCRIPT: &str = r#"// Copyright 2019-2024 Tauri Programme within 
 })()
 "#;
 
-// https://github.com/tauri-apps/tauri/blob/tauri-v2.12.1/crates/tauri/scripts/process-ipc-message-fn.js
+// https://github.com/tauri-apps/tauri/blob/tauri-v2.12.7/crates/tauri/scripts/process-ipc-message-fn.js
 #[cfg(target_os = "linux")]
 const STOCK_PROCESS_IPC_MESSAGE: &str = r#"// Copyright 2019-2024 Tauri Programme within The Commons Conservancy
 // SPDX-License-Identifier: Apache-2.0
