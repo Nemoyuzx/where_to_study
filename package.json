@@ -30,7 +30,7 @@
     "tauri:ios:build:signed": "./scripts/ios-build-signed.sh"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/api": "2.12.5",
     "jsqr": "1.4.0",
     "lucide-react": "^0.577.0",
     "qrcode-generator": "2.0.4",
