@@ -15,15 +15,17 @@ function section(start,end) {
 test('local clear distinguishes a pending WebView restart from failures before and after revocation',async()=>{
   const body=section('async function clearAllLocalData()', 'function clearAccountScopedViewState()')
   for (const outcome of ['restart','before','after','clear']) {
-    const state={cleared:false,removed:false,reset:false,message:''}
+    const state={cleared:false,removed:false,reset:false,classroomsRetired:false,message:''}
     const noop=()=>{}
     const env={
       languageTransition:{cancel:noop},courseDataOwner:{current:{clear:noop}},
+      todayAvailability:{reset(){state.classroomsRetired=true}},
       runTask:async (_,action)=>action(),savedCredentialState:{current:{account:'fixture',hasSavedPassword:true}},
       credentialStateRevision:{current:0},localDataClearRevision:{current:0},qmplusFeatureRevision:{current:0},
       setSettings:noop,autoFetchedScheduleKey:{current:''},qmplusFeatureWork:{current:null},
       command:async name=>{
         assert.equal(name,'clear_local_data')
+        assert.equal(state.classroomsRetired,true)
         if (['before','after'].includes(outcome)) throw Object.assign(new Error('failure'),{accountScopeCleared:outcome==='after'})
         return {cleared:true,restart_required:outcome==='restart'}
       },
@@ -38,6 +40,7 @@ test('local clear distinguishes a pending WebView restart from failures before a
     const success=outcome==='clear'||outcome==='restart'
     if(success) await work
     else await assert.rejects(work,/failure/)
+    assert.equal(state.classroomsRetired,true)
     assert.equal(env.savedCredentialState.current.hasSavedPassword,outcome==='before')
     assert.deepEqual([state.cleared,state.removed,state.reset],[outcome!=='before',success,success])
     assert.equal(state.message.includes('重新启动'),outcome==='restart')

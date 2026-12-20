@@ -231,7 +231,7 @@ private struct SampleClassroomStore: ClassroomStoring {
 }
 
 private struct SampleClassroomClient: ClassroomFetching {
-    func fetch(credentials _: Credentials, targetDate _: String) async throws -> ClassroomsCache {
+    func fetch(credentials _: Credentials, targetDate _: String, campusID _: String?) async throws -> ClassroomsCache {
         throw SampleDependencyError.unavailable
     }
 }

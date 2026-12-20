@@ -605,12 +605,13 @@ pub async fn classrooms(
     skip_past: bool,
     json: bool,
 ) -> ServiceResult<()> {
+    let requested_slots = slots
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .map(parse_slot_filter)
+        .transpose()?;
     let target_date = today_in_app_tz();
-    let campus_id = if campus.trim().is_empty() {
-        "01".to_string()
-    } else {
-        campus.trim().to_string()
-    };
+    let campus_id = campus;
     let request = classrooms_request(
         campus_id.clone(),
         target_date,
@@ -623,18 +624,13 @@ pub async fn classrooms(
         .find(|campus| campus.campus_id == campus_id)
         .ok_or_else(|| ServiceError::new(format!("响应中未找到校区 {campus_id} 的数据。")))?;
 
-    // Parse slot filter: "1-3,5" -> [1,2,3,5]
     let now = now_in_app_clock();
     let first_slot = if skip_past && now.date_naive() == target_date {
         first_remaining_classroom_slot(now.time())
     } else {
         0
     };
-    let slot_filter: Option<Vec<usize>> = match slots {
-        Some(text) if !text.trim().is_empty() => Some(parse_slot_filter(&text)?),
-        _ => None,
-    }
-    .map(|mut slots| {
+    let slot_filter = requested_slots.map(|mut slots| {
         slots.retain(|&slot| slot >= first_slot);
         slots
     });

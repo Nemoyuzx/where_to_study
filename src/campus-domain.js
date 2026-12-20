@@ -1,5 +1,5 @@
 import {shanghaiClockMinutes} from './query-domain.js'
-import {addDays, displayBuildingName, getCampusClassrooms, normalizeClassroomsCache, parseTimeMinutes} from './planner-domain.js'
+import {addDays, displayBuildingName, parseTimeMinutes} from './planner-domain.js'
 import teachingWindows from '../contracts/v1/classroom-teaching-windows.json' with {type:'json'}
 import breaks from '../contracts/v1/classroom-teaching-breaks.json' with {type:'json'}
 
@@ -16,24 +16,7 @@ export function classroomDays(today, holidays = new Set()) {
   return campusDates(today,7).filter(day => day <= term[1] && !off(day))
 }
 
-export function todayClassroomsCache(data, today, campusId) {
-  const cache = normalizeClassroomsCache(data)
-  const campus = cache?.target_date === today ? getCampusClassrooms(cache, campusId) : null
-  return campus && Array.isArray(campus.rooms) ? cache : null
-}
-
-export async function loadTodayClassrooms(command, {today, campusId, refresh, signal}) {
-  if (!refresh) {
-    const saved = await command('load_saved_classrooms').catch(() => null)
-    const cached = todayClassroomsCache(saved, today, campusId)
-    if (cached) return cached
-  }
-  signal?.throwIfAborted()
-  const data = await command('fetch_classrooms', {campus_id: campusId, target_date: today})
-  const cache = todayClassroomsCache(data, today, campusId)
-  if (!cache) throw new Error('当天空教室获取失败')
-  return cache
-}
+export {todayClassroomsCache, loadTodayClassrooms} from './today-classrooms.js'
 
 export function pastClassroomSlots(slots, now, skipPast, isForecast) {
   if (isForecast || !skipPast) return new Set()

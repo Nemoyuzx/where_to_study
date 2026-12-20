@@ -1,7 +1,7 @@
 import Foundation
 
 protocol ClassroomFetching: Sendable {
-    func fetch(credentials: Credentials, targetDate: String) async throws -> ClassroomsCache
+    func fetch(credentials: Credentials, targetDate: String, campusID: String?) async throws -> ClassroomsCache
 }
 
 enum ClassroomClientError: LocalizedError {
@@ -21,18 +21,33 @@ struct SJDClassroomClient: ClassroomFetching {
         api = SJDAPIClient(session: session)
     }
 
-    func fetch(credentials: Credentials, targetDate: String) async throws -> ClassroomsCache {
+    init(transport: any SJDHTTPTransport) {
+        api = SJDAPIClient(transport: transport)
+    }
+
+    func fetch(credentials: Credentials, targetDate: String, campusID: String? = nil) async throws -> ClassroomsCache {
         guard targetDate == Self.contractDate() else {
             throw ClassroomClientError.service("空教室实时接口仅支持当天查询。")
         }
+        if let campusID, !ClassroomDefaults.campuses.contains(where: { $0.id == campusID }) {
+            throw ClassroomClientError.service("未找到指定的校区信息。")
+        }
         return try await api.authenticated(credentials: credentials) { token in
-            async let xitucheng = api.classrooms(token: token, campusID: "01")
-            async let shahe = api.classrooms(token: token, campusID: "04")
-            let payloads = try await ["01": xitucheng, "04": shahe]
+            let payloads: [String: Data]
+            if let campusID {
+                payloads = [campusID: try await api.classrooms(token: token, campusID: campusID)]
+            } else {
+                async let xitucheng = api.classrooms(token: token, campusID: "01")
+                async let shahe = api.classrooms(token: token, campusID: "04")
+                payloads = try await ["01": xitucheng, "04": shahe]
+            }
+            let now = Date()
+            guard targetDate == Self.contractDate(now) else { throw CancellationError() }
             return try SJDClassroomParser.parse(
                 payloads: payloads,
                 targetDate: targetDate,
-                fetchedAt: Self.timestamp()
+                fetchedAt: Self.timestamp(now),
+                campusID: campusID
             )
         }
     }
@@ -72,9 +87,14 @@ enum SJDClassroomParser {
     static func parse(
         payloads: [String: Data],
         targetDate: String,
-        fetchedAt: String
+        fetchedAt: String,
+        campusID: String? = nil
     ) throws -> ClassroomsCache {
-        let campuses = try ClassroomDefaults.campuses.map { campus in
+        let selected = ClassroomDefaults.campuses.filter { campusID == nil || $0.id == campusID }
+        guard !selected.isEmpty else {
+            throw ClassroomClientError.service("未找到指定的校区信息。")
+        }
+        let campuses = try selected.map { campus in
             guard let data = payloads[campus.id] else {
                 throw ClassroomClientError.service("缺少\(campus.name)校区实时教室数据。")
             }
