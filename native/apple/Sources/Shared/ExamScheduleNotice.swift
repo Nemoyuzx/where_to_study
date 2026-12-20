@@ -1,7 +1,31 @@
 import SwiftUI
 
 extension ExamArrangement {
-    var isTimePending: Bool { date.isEmpty || startTime.isEmpty || endTime.isEmpty }
+    // The service sometimes sends only a range separator or repeats the date.
+    // Keep the original value in the snapshot and filter placeholders at display time.
+    var timeNote: String {
+        var note = timeText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !date.isEmpty && note.hasPrefix(date) { note.removeFirst(date.count) }
+        note = note.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "~～-–—·:：")))
+        switch note.lowercased() {
+        case "时间待定", "時間待定", "考试时间待定", "日期待定", "待定", "无时间", "無時間", "tbd", "time pending", "no time":
+            return ""
+        default: return note
+        }
+    }
+
+    func displayTime(language: AppLanguage) -> String {
+        if let start = AcademicTime.minute(startTime), let end = AcademicTime.minute(endTime), start < end {
+            let original = timeText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if original.contains(startTime) && original.contains(endTime) {
+                return date.isEmpty || original.contains(date) ? original : date + " " + original
+            }
+            let range = [date, startTime + "–" + endTime].filter { !$0.isEmpty }.joined(separator: " ")
+            return timeNote.isEmpty ? range : range + " · " + timeNote
+        }
+        return [date, AppLocalization.string("无时间", language: language), timeNote]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
 }
 
 extension ExamSchedule {
@@ -9,7 +33,7 @@ extension ExamSchedule {
         switch status {
         case "stale": return "考试安排使用缓存"
         case "failed": return "考试安排暂不可用"
-        default: return items.contains(where: \.isTimePending) ? "部分考试时间待定" : nil
+        default: return nil
         }
     }
 }
@@ -21,38 +45,12 @@ struct ExamScheduleNotice: View {
 
     var body: some View {
         if let title = exams.noticeTitleKey {
-            #if os(macOS)
             // The exam page already lists the individual entries and owns refresh.
             Label(model.localized(title), systemImage: "calendar.badge.exclamationmark")
                 .font(.callout)
                 .foregroundStyle(theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("schedule.exam-status")
-            #else
-            disclosure(title: title)
-            #endif
         }
     }
-
-    #if os(iOS)
-    private func disclosure(title: String) -> some View {
-        DisclosureGroup {
-            VStack(alignment: .leading, spacing: 6) {
-                if !exams.message.isEmpty { Text(model.localized(exams.message)) }
-                ForEach(exams.items.filter(\.isTimePending)) { exam in
-                    Text(exam.name + " · " + model.localized("时间待定") + (exam.timeText.isEmpty ? "" : " · " + exam.timeText))
-                }
-                Button(model.localized("刷新课表和考试")) { model.refreshSchedule() }
-                    .disabled(model.isRefreshingSchedule)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } label: {
-            Label(model.localized(title), systemImage: "calendar.badge.exclamationmark")
-        }
-        .font(.caption)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
-        .accessibilityIdentifier("schedule.exam-status")
-    }
-    #endif
 }

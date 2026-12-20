@@ -690,8 +690,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
   }
 
   courseTimeText(course: Course): string {
-    return course.eventKind === 'exam' && !ScheduleLogic.hasTime(course) ?
-      course.timeRange.replace('时间待定', this.text('时间待定')) : course.timeRange;
+    return course.eventKind === 'exam' && !ScheduleLogic.hasTime(course) ? this.text('无时间') : course.timeRange;
   }
 
   coursesOn(date: DateParts): Course[] {
@@ -2640,14 +2639,17 @@ export class AppModel implements CalendarViewportPreloadTarget {
   }
 
   examStatusMessage(): string {
-    const exams: ExamSchedule | null = this.schedule?.examSchedule ?? null;
-    if (exams === null) { return '刷新个人课表时同步考试安排。'; }
-    const pending: number = exams.items.filter((exam) => exam.date.length === 0).length;
+    const synced: ExamSchedule | null = this.schedule?.examSchedule ?? null;
+    const matchingTerm: boolean = synced !== null &&
+      (this.examQueryTermID.length === 0 || this.examQueryTermID === synced.termID);
+    const exams: ExamSchedule | null = this.examQuerySnapshot ?? (matchingTerm ? synced : null);
+    if (exams === null) { return ''; }
+    if (this.examQueryError.length > 0 || this.examQueryLoading ||
+      (this.examQuerySnapshot !== null && exams.items.length === 0 && exams.status === 'fresh')) { return ''; }
     const state: string = exams.status === 'stale' ? '考试刷新失败，正在显示此前安排。' :
       exams.status === 'failed' ? '考试安排暂时无法获取。' :
       exams.items.length === 0 ? '本学期暂无考试安排。' : '考试安排已同步。';
-    return this.text(state) + (pending > 0 ? '\n' + this.text('另有考试日期待定：') +
-      exams.items.filter((exam) => exam.date.length === 0).map((exam) => exam.name).join('、') : '');
+    return this.text(state);
   }
 
   async refreshSchedule(): Promise<void> {

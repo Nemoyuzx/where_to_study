@@ -171,12 +171,6 @@ struct RootView: View {
             if model.isSampleMode {
                 sampleModeBanner
             }
-            #if os(iOS)
-            if let exams = model.schedule?.examSchedule {
-                ExamScheduleNotice(exams: exams)
-            }
-            #endif
-
             Group {
             #if os(macOS)
             splitNavigation

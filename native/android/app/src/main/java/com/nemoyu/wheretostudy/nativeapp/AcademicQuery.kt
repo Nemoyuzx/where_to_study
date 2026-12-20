@@ -82,6 +82,23 @@ internal object AcademicScheduleLogic {
         return (start to end).takeIf { start < end }
     }
 
+    fun examTimeLabel(exam: ExamArrangement): String {
+        val start = minute(exam.startTime)
+        val end = minute(exam.endTime)
+        return if (start != null && end != null && start < end) "${exam.startTime}–${exam.endTime}" else "无时间"
+    }
+
+    fun examDateLabel(exam: ExamArrangement): String =
+        exam.date.ifBlank { if (examTimeLabel(exam) == "无时间") "" else "日期待定" }
+
+    fun examTimeNote(exam: ExamArrangement): String {
+        val raw = exam.timeText.replace("时间待定", "").replace("時間待定", "")
+        val note = if (examTimeLabel(exam) == "无时间" && exam.date.isNotBlank())
+            raw.replace(Regex("\\d{4}[-/年]\\d{1,2}[-/月]\\d{1,2}日?"), "") else raw
+        return note.replace("无时间", "").replace("無時間", "")
+            .trim { it.isWhitespace() || it in "-–—~～·:：/()（）" }
+    }
+
     fun courses(schedule: ScheduleSnapshot, date: Calendar, regular: List<Course>): List<Course> {
         val dateText = dateText(date)
         val exams = schedule.examSchedule?.takeIf { it.termID == schedule.termID && it.status != "failed" }
@@ -93,7 +110,7 @@ internal object AcademicScheduleLogic {
                     startSlot = -1, endSlot = -1, sectionText = "考试",
                     timeRange = if (minute(exam.startTime) != null && minute(exam.endTime) != null &&
                         minute(exam.startTime)!! < minute(exam.endTime)!!
-                    ) "${exam.startTime}-${exam.endTime}" else "时间待定",
+                    ) "${exam.startTime}-${exam.endTime}" else "无时间",
                     eventKind = "exam", eventDate = exam.date,
                     startTime = exam.startTime, endTime = exam.endTime,
                 )
@@ -125,9 +142,7 @@ internal object AcademicScheduleLogic {
     }
 
     fun statusText(schedule: ExamSchedule?): String = when (schedule?.status) {
-        "fresh" -> if (schedule.items.isEmpty()) "本学期暂无考试安排" else
-            if (schedule.items.any { it.date.isBlank() || minute(it.startTime) == null || minute(it.endTime) == null })
-                "部分考试日期或时间待定，请查看考试安排" else "考试安排已同步"
+        "fresh" -> if (schedule.items.isEmpty()) "本学期暂无考试安排" else "考试安排已同步"
         "stale" -> "考试安排刷新失败，正在显示本账号本学期的缓存"
         "failed" -> "考试安排获取失败，请重新刷新课表"
         else -> "尚未获取考试安排，请刷新课表"

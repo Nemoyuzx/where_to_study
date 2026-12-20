@@ -374,9 +374,9 @@ enum CalendarImportLogic {
             else { continue }
             let marker = eventMarker(termID: schedule.termID, courseID: exam.id, week: 0)
             guard markers.insert(marker).inserted else { continue }
-            let title = isAllDay ? "考试 · 时间待定 · \(exam.name)" : "考试 · \(exam.name)"
+            let title = isAllDay ? "考试 · 无时间 · \(exam.name)" : "考试 · \(exam.name)"
             drafts.append(CalendarEventDraft(marker: marker, title: title, location: exam.room,
-                notes: [exam.timeText, "由 Where To Study 导入", marker].filter { !$0.isEmpty }.joined(separator: "\n"),
+                notes: [exam.timeNote.isEmpty ? "" : exam.timeText, "由 Where To Study 导入", marker].filter { !$0.isEmpty }.joined(separator: "\n"),
                 startDate: start, endDate: end, isAllDay: isAllDay))
         }
 

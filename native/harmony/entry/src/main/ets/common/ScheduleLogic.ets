@@ -43,8 +43,7 @@ export class ScheduleLogic {
     const timed: boolean = AcademicTime.validInterval(exam.startTime, exam.endTime);
     return new Course(exam.id, exam.name, '', exam.room, '', [], [],
       StrictDates.weekdayMonday1(date), -1, -1, '考试',
-      timed ? exam.startTime + '-' + exam.endTime : '时间待定' +
-        (exam.timeText.length > 0 ? ' · ' + exam.timeText : ''), '', 'exam', exam.date,
+      timed ? exam.startTime + '-' + exam.endTime : '无时间', '', 'exam', exam.date,
       timed ? exam.startTime : '', timed ? exam.endTime : '');
   }
 

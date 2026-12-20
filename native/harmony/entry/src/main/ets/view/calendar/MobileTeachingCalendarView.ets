@@ -1484,7 +1484,7 @@ export struct MobileTeachingCalendarView {
     for (const course of this.coursesOn(day)) {
       if (course.eventKind === 'exam' && !ScheduleLogic.hasTime(course)) {
         result.push(new CalendarAllDayItem(course.id,
-          this.model.text('考试') + ' · ' + course.name + ' · ' + this.model.text('时间待定'),
+          this.model.text('考试') + ' · ' + course.name + ' · ' + this.model.text('无时间'),
           AppTheme.accent(), AppTheme.selection(), -1));
       }
     }

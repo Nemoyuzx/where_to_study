@@ -245,7 +245,7 @@ object TodayCourseWidgetLogic {
             val start = timeParts(upcoming.timeRange)?.first.orEmpty()
             return if (start.isEmpty()) "还有待上课程" else "下一节 · $start"
         }
-        if (courses.any { it.eventKind == "exam" && AcademicScheduleLogic.interval(it) == null }) return "考试时间待定"
+        if (courses.any { it.eventKind == "exam" && AcademicScheduleLogic.interval(it) == null }) return ""
         return "今日课程已结束"
     }
 

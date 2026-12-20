@@ -80,9 +80,19 @@ class AcademicQueryTest {
     }
     @Test fun pendingTimesNeverHideCoursesAndUndatedExamsNeverAppearToday() {
         val snapshot = schedule(exam(start = "", end = ""), exam(date = "").copy(id = "undated"))
+        assertEquals("考试安排已同步", AcademicScheduleLogic.statusText(snapshot.examSchedule))
         val courses = ScheduleLogic.courses(snapshot, day("2026-09-07"))
         assertEquals(2, courses.size)
         assertNull(AcademicScheduleLogic.interval(courses.last()))
+        assertEquals("无时间", courses.last().timeRange)
+        assertEquals("无时间", AcademicScheduleLogic.examTimeLabel(exam(start = "", end = "")))
+        assertEquals("", AcademicScheduleLogic.examDateLabel(exam(date = "", start = "", end = "")))
+        assertEquals("日期待定", AcademicScheduleLogic.examDateLabel(exam(date = "")))
+        assertEquals("2026-09-07", AcademicScheduleLogic.examDateLabel(exam(start = "", end = "")))
+        assertEquals("", AcademicScheduleLogic.examTimeNote(exam(start = "", end = "").copy(timeText = "2026-09-07 ~")))
+        assertEquals("", AcademicScheduleLogic.examTimeNote(exam(date = "", start = "", end = "").copy(timeText = "~")))
+        assertEquals("", AcademicScheduleLogic.examTimeNote(exam().copy(timeText = "~")))
+        assertEquals("另行通知", AcademicScheduleLogic.examTimeNote(exam(start = "", end = "").copy(timeText = "2026-09-07 时间待定 另行通知")))
         assertEquals(setOf(0, 1), ScheduleLogic.busySlots(snapshot, day("2026-09-07")))
     }
     @Test fun examinationsOutsideTeachingWeeksStillAppearWithoutInventingWeekNumber() {
@@ -126,6 +136,8 @@ class AcademicQueryTest {
         val widget = TodayCourseWidgetLogic.content(snapshot, start.timeInMillis)
         assertEquals(WidgetCoursePhase.IN_PROGRESS, widget.highlightedCoursePhase)
         val pending = ScheduleCalendarLogic.expand(schedule(exam(start = "", end = ""))).first { it.allDay }
+        assertTrue(pending.title.endsWith(" · 无时间"))
+        assertEquals("", pending.description)
         assertEquals("UTC", pending.timeZoneID)
         assertEquals(86_400_000L, pending.endsAtMillis - pending.startsAtMillis)
     }

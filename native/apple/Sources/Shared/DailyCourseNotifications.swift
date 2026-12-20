@@ -171,7 +171,7 @@ enum DailyCourseNotificationPlanner {
                 let location = course.room.isEmpty ? "" : " @ \(course.room)"
                 let kind = course.isExam ? AppLocalization.string("考试", language: language) + " · " : ""
                 let time = course.isExam && course.minuteInterval == nil
-                    ? AppLocalization.string("时间待定", language: language) : course.timeRange
+                    ? AppLocalization.string("无时间", language: language) : course.timeRange
                 return "\(kind)\(time) \(course.name)\(location)"
             }
             let date = StrictContractDateParser.string(from: day, calendar: calendar)

@@ -114,7 +114,7 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// 查询真实考试安排（包括日期或时间待定记录）
+    /// 查询真实考试安排（包括未提供日期或时间的记录）
     Exams {
         #[arg(long)]
         json: bool,

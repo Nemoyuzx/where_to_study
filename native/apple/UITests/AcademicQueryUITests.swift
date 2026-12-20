@@ -109,9 +109,15 @@ final class AcademicQueryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["示例课程作业"].waitForExistence(timeout: 10))
         app.buttons["assignments.refresh"].tap()
         XCTAssertTrue(app.staticTexts["示例课程作业"].waitForExistence(timeout: 5))
+        let examStatus = app.descendants(matching: .any)["schedule.exam-status"].firstMatch
+        XCTAssertFalse(examStatus.exists)
         capture("synthetic-assignment-query")
         app.segmentedControls.buttons["考试安排"].tap()
         XCTAssertTrue(app.staticTexts["示例考试（非真实安排）"].waitForExistence(timeout: 10))
+        XCTAssertFalse(examStatus.exists)
+        XCTAssertFalse(app.staticTexts["部分考试时间待定"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "· 无时间"))
+            .firstMatch.waitForExistence(timeout: 5))
         capture("synthetic-exam-query")
         let grades = app.segmentedControls.buttons["成绩查询"]
         XCTAssertTrue(grades.waitForExistence(timeout: 10))
@@ -120,6 +126,7 @@ final class AcademicQueryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["优秀"].exists)
         app.buttons["grades.refresh"].tap()
         XCTAssertTrue(app.staticTexts["示例课程（非真实成绩）"].waitForExistence(timeout: 5))
+        XCTAssertFalse(examStatus.exists)
         capture("synthetic-grades-query")
         navigate("calendar", title: "教学日历", in: app)
         let day = app.segmentedControls.buttons["日"].firstMatch
@@ -127,6 +134,7 @@ final class AcademicQueryUITests: XCTestCase {
         day.tap()
         XCTAssertTrue(app.staticTexts["示例考试（非真实安排）"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["数据挖掘"].exists)
+        XCTAssertFalse(examStatus.exists)
         capture("synthetic-exam-calendar")
     }
 
