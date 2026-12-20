@@ -248,6 +248,68 @@ pub fn minutes(value: &str) -> Option<i64> {
     ((h < 24 && m < 60) || (h == 24 && m == 0)).then_some(h * 60 + m)
 }
 
+pub fn exam_minutes(start: &str, end: &str) -> Option<(i64, i64)> {
+    let start = minutes(start)?;
+    let end = minutes(end)?;
+    (start < end && start < 1440).then_some((start, end))
+}
+
+pub fn exam_time_note<'a>(value: &'a str, date: &str) -> &'a str {
+    let note = value.trim();
+    let remainder = note.strip_prefix(date).unwrap_or(note);
+    let compact: String = remainder
+        .chars()
+        .filter(|c| {
+            !c.is_whitespace()
+                && !matches!(
+                    *c,
+                    '~' | '～'
+                        | '-'
+                        | '–'
+                        | '—'
+                        | '_'
+                        | '·'
+                        | ':'
+                        | '：'
+                        | ','
+                        | '，'
+                        | '、'
+                        | '.'
+                        | ';'
+                        | '；'
+                        | '/'
+                        | '／'
+                        | '('
+                        | ')'
+                        | '（'
+                        | '）'
+                )
+        })
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if matches!(
+        compact.as_str(),
+        "" | "时间待定"
+            | "時間待定"
+            | "日期待定"
+            | "日期和时间待定"
+            | "日期与时间待定"
+            | "日期或时间待定"
+            | "待定"
+            | "无时间"
+            | "無時間"
+            | "tbd"
+            | "timepending"
+            | "timetbd"
+            | "notime"
+            | "notimelisted"
+    ) {
+        ""
+    } else {
+        note
+    }
+}
+
 pub(crate) fn iso_date(value: &str) -> Option<NaiveDate> {
     let parsed = NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()?;
     (parsed.format("%Y-%m-%d").to_string() == value && (1900..=2200).contains(&parsed.year()))
@@ -403,20 +465,12 @@ pub fn parse_exams(payload: &Value, term: &str, key: &str) -> ServiceResult<Exam
             });
         }
     }
-    let unknown = items
-        .iter()
-        .filter(|e| e.date.is_empty() || e.start_time.is_empty())
-        .count();
     Ok(ExamSchedule {
         term_id: term.into(),
         account_key: key.into(),
         fetched_at: now_iso_string(),
         status: "fresh".into(),
-        message: if unknown > 0 {
-            format!("{unknown} 项考试日期或时间待定，请查看原始安排。")
-        } else {
-            String::new()
-        },
+        message: String::new(),
         items,
     })
 }
@@ -584,9 +638,7 @@ pub fn is_exam(course: &Course) -> bool {
 
 pub fn course_minutes(course: &Course) -> Option<(i64, i64)> {
     if is_exam(course) {
-        let start = minutes(course.start_time.as_deref()?)?;
-        let end = minutes(course.end_time.as_deref()?)?;
-        return (start < end && start < 1440).then_some((start, end));
+        return exam_minutes(course.start_time.as_deref()?, course.end_time.as_deref()?);
     }
     // Ordinary lessons use the verified period indices. Only examinations
     // override the standard timetable with exact clock times.
@@ -644,8 +696,8 @@ pub fn effective_schedule(schedule: &ScheduleResponse) -> ScheduleResponse {
             event_date: Some(exam.date.clone()),
             start_time: (!exam.start_time.is_empty()).then(|| exam.start_time.clone()),
             end_time: (!exam.end_time.is_empty()).then(|| exam.end_time.clone()),
-            time_range: if exam.start_time.is_empty() {
-                "时间待定".into()
+            time_range: if exam_minutes(&exam.start_time, &exam.end_time).is_none() {
+                "无时间".into()
             } else {
                 format!("{}-{}", exam.start_time, exam.end_time)
             },
@@ -914,13 +966,36 @@ mod tests {
         assert_eq!(result.items[0].room, "示例考场");
         assert_eq!(result.items[0].time_text, "另行通知");
         assert!(result.items[0].date.is_empty());
-        assert!(result.message.contains("待定"));
+        assert!(result.message.is_empty());
         assert_eq!(
             result.items[0].id,
             parse_exams(&payload, "2026-2027-1", "owner").unwrap().items[0].id
         );
     }
 
+    #[test]
+    fn exam_time_display_omits_placeholders_and_preserves_meaningful_school_notes() {
+        for value in [
+            "",
+            "~",
+            "～",
+            "时间待定",
+            "2026-09-07 ~",
+            "2026-09-07 时间待定",
+            "No time",
+        ] {
+            assert_eq!(exam_time_note(value, "2026-09-07"), "", "{value}");
+        }
+        for value in ["另行通知", "2026-09-07 具体时间待公布"] {
+            assert_eq!(exam_time_note(value, "2026-09-07"), value);
+        }
+        let raw = snapshot(vec![exam("missing-end", "2026-09-07", "09:30", "")]);
+        let projected = effective_schedule(&raw);
+        let course = projected.courses.iter().find(|item| is_exam(item)).unwrap();
+        assert_eq!(course.time_range, "无时间");
+        assert_eq!(course_minutes(course), None);
+        assert_eq!(raw.exam_schedule.unwrap().items[0].start_time, "09:30");
+    }
     #[test]
     fn projection_overrides_one_occurrence_without_mutating_raw_or_exam_peers() {
         let raw = snapshot(vec![

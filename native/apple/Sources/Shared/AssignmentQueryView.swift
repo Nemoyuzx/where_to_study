@@ -132,8 +132,11 @@ struct ExamQueryView: View {
             }
             if model.isRefreshingSchedule { ProgressView() }
             if let exams = model.schedule?.examSchedule {
-                Text(model.localized("学期") + "：" + exams.termID)
-                if !exams.message.isEmpty { Text(model.localized(exams.message)).foregroundStyle(theme.secondaryText) }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(model.localized("学期") + "：" + exams.termID)
+                    ExamScheduleNotice(exams: exams)
+                    if !exams.message.isEmpty { Text(model.localized(exams.message)).foregroundStyle(theme.secondaryText) }
+                }
                 if exams.items.isEmpty, exams.status != "failed" {
                     Text(model.localized("该学期暂无已公布考试安排")).foregroundStyle(theme.secondaryText)
                 }
@@ -141,7 +144,7 @@ struct ExamQueryView: View {
                     Surface {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(exam.name).font(.headline)
-                            Text(exam.timeText.isEmpty ? model.localized("考试时间待定") : exam.timeText)
+                            Text(exam.displayTime(language: model.appLanguage))
                             if !exam.room.isEmpty { Label(exam.room, systemImage: "mappin.and.ellipse") }
                             if !exam.seat.isEmpty { Text(model.localized("座位") + "：" + exam.seat) }
                         }

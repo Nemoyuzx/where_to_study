@@ -412,18 +412,9 @@ pub async fn exams(json: bool) -> ServiceResult<()> {
     if let Some(exams) = schedule.exam_schedule {
         for exam in exams.items {
             println!(
-                "考试 · {}  {}  {}  {}",
+                "考试 · {}  {}  {}",
                 exam.name,
-                if exam.date.is_empty() {
-                    "日期待定"
-                } else {
-                    &exam.date
-                },
-                if exam.start_time.is_empty() {
-                    format!("时间待定 · {}", exam.time_text)
-                } else {
-                    format!("{}-{}", exam.start_time, exam.end_time)
-                },
+                output::exam_arrangement_time(&exam),
                 exam.room
             );
         }
@@ -953,7 +944,51 @@ mod tests {
         assert!(courses_on_day(&schedule, date + chrono::Duration::days(7), 0).is_empty());
         schedule.courses[0].start_time = None;
         schedule.courses[0].end_time = None;
-        assert_eq!(output::course_time(&schedule.courses[0]), "全天 · 时间待定");
+        assert_eq!(output::course_time(&schedule.courses[0]), "无时间");
+    }
+
+    #[test]
+    fn exam_output_preserves_sync_failures_without_repeating_old_missing_time_summaries() {
+        let mut schedule = fixture_schedule();
+        schedule.exam_schedule = Some(academic::ExamSchedule {
+            status: "fresh".into(),
+            message: "1 项考试日期或时间待定，请查看原始安排。".into(),
+            items: vec![academic::ExamArrangement::default()],
+            ..Default::default()
+        });
+        assert_eq!(output::exam_status(&schedule), "考试安排已同步。");
+        let exams = schedule.exam_schedule.as_mut().unwrap();
+        exams.status = "stale".into();
+        exams.message = "正在显示此前缓存。".into();
+        assert_eq!(
+            output::exam_status(&schedule),
+            "考试安排为旧缓存。正在显示此前缓存。"
+        );
+        let exams = schedule.exam_schedule.as_mut().unwrap();
+        exams.status = "failed".into();
+        exams.message = "刷新重试。".into();
+        assert_eq!(
+            output::exam_status(&schedule),
+            "考试安排获取失败。刷新重试。"
+        );
+    }
+
+    #[test]
+    fn exam_output_omits_missing_date_if_the_time_is_also_unavailable() {
+        let mut exam = academic::ExamArrangement {
+            time_text: "~".into(),
+            ..Default::default()
+        };
+        assert_eq!(output::exam_arrangement_time(&exam), "无时间");
+        exam.date = "2026-09-14".into();
+        assert_eq!(output::exam_arrangement_time(&exam), "2026-09-14  无时间");
+        exam.date.clear();
+        exam.start_time = "09:30".into();
+        exam.end_time = "11:00".into();
+        assert_eq!(
+            output::exam_arrangement_time(&exam),
+            "日期待定  09:30-11:00"
+        );
     }
 
     #[test]

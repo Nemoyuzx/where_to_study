@@ -110,8 +110,8 @@ object ScheduleCalendarLogic {
                 val ends = if (allDay) (starts.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
                     else withTime(date, exam.endTime)
                 CalendarEventDraft(stableMarker(schedule.termID, "exam:${exam.id}", 1),
-                    "考试 · ${exam.name}" + if (allDay) " · 时间待定" else "", exam.room,
-                    exam.timeText, starts.timeInMillis, ends.timeInMillis,
+                    "考试 · ${exam.name}" + if (allDay) " · 无时间" else "", exam.room,
+                    AcademicScheduleLogic.examTimeNote(exam), starts.timeInMillis, ends.timeInMillis,
                     if (allDay) "UTC" else timeZoneID, allDay)
             }
         return (regular + exams)

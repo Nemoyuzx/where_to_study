@@ -292,26 +292,8 @@ impl App {
         courses
     }
 
-    pub fn exam_status(&self) -> String {
-        self.schedule
-            .as_ref()
-            .and_then(|schedule| schedule.exam_schedule.as_ref())
-            .map_or_else(
-                || "刷新课表时同步考试安排。".into(),
-                |exams| {
-                    let state = match exams.status.as_str() {
-                        "failed" => "考试安排获取失败",
-                        "stale" => "考试安排为旧缓存",
-                        _ if exams.items.is_empty() => "暂无考试安排",
-                        _ => "考试安排已同步",
-                    };
-                    format!("{state}。{}", exams.message)
-                },
-            )
-    }
-
     pub fn exam_agenda(&self, first: NaiveDate, days: i64) -> Vec<String> {
-        let mut lines = vec![self.exam_status()];
+        let mut lines = Vec::new();
         let Some(exams) = self
             .schedule
             .as_ref()
@@ -323,24 +305,29 @@ impl App {
             .items
             .iter()
             .filter(|exam| {
-                NaiveDate::parse_from_str(&exam.date, "%Y-%m-%d").map_or(true, |date| {
-                    date >= first && date < first + chrono::Duration::days(days)
-                })
+                NaiveDate::parse_from_str(&exam.date, "%Y-%m-%d")
+                    .is_ok_and(|date| date >= first && date < first + chrono::Duration::days(days))
             })
             .collect();
         items.sort_by_key(|exam| (&exam.date, &exam.start_time, &exam.name));
         for exam in items {
             lines.push(format!(
-                "考试 · {} {} · {} · {}",
-                if exam.date.is_empty() {
-                    "日期待定"
+                "{} · {} {} · {} · {}",
+                if exams.status == "stale" {
+                    "考试（旧缓存）"
                 } else {
-                    &exam.date
+                    "考试"
                 },
-                if exam.start_time.is_empty() {
-                    format!("时间待定 {}", exam.time_text)
-                } else {
+                exam.date,
+                if academic::exam_minutes(&exam.start_time, &exam.end_time).is_some() {
                     format!("{}-{}", exam.start_time, exam.end_time)
+                } else {
+                    let note = academic::exam_time_note(&exam.time_text, &exam.date);
+                    if note.is_empty() {
+                        "无时间".into()
+                    } else {
+                        format!("无时间 · {note}")
+                    }
                 },
                 exam.name,
                 exam.room
@@ -1147,7 +1134,16 @@ mod tests {
             academic::course_minutes(app.courses_on(late_day)[0]),
             Some((1325, 1380))
         );
-        assert!(app.exam_agenda(monday, 7).join("\n").contains("日期待定"));
+        let agenda = app.exam_agenda(monday, 7).join("\n");
+        assert!(agenda.contains("合成冲突考试"));
+        assert!(!agenda.contains("日期待定") && !agenda.contains("合成待定考试"));
+        assert!(app
+            .query_exams
+            .as_ref()
+            .unwrap()
+            .items
+            .iter()
+            .any(|exam| exam.date.is_empty()));
         raw.exam_schedule.as_mut().unwrap().status = "failed".into();
         raw.exam_schedule.as_mut().unwrap().items.clear();
         app.set_raw_schedule(raw.clone());

@@ -1,6 +1,7 @@
 // 系统日历导入的纯逻辑（计划/草稿/同步计划/标记），对应 iOS 端
 // CalendarImportLogic。无平台依赖，可被主机侧单元测试引用。
 import { Course, ScheduleSnapshot, SlotMetadata } from '../common/Models';
+import { AcademicTime } from '../common/AcademicModels';
 import { ScheduleLogic } from '../common/ScheduleLogic';
 import { StrictDates, DateParts } from '../common/StrictDates';
 import { Utf8 } from '../common/Utf8';
@@ -333,8 +334,10 @@ export class CalendarImportLogic {
         const marker: string = CalendarImportLogic.eventMarker(schedule.termID, exam.id, 0);
         if (markers.has(marker)) { continue; }
         markers.add(marker);
+        const detailLines: string[] = [timed ? '' : '无时间', AcademicTime.examTimeNote(exam),
+          '由 Where To Study 导入', marker].filter((line: string) => line.length > 0);
         drafts.push(new CalendarEventDraft(marker, '考试 · ' + exam.name, exam.room,
-          (timed ? exam.timeText : '时间待定 · ' + exam.timeText) + '\n由 Where To Study 导入\n' + marker,
+          detailLines.join('\n'),
           start, end, !timed));
       }
     }

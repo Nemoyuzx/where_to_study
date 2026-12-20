@@ -98,7 +98,7 @@ struct MacMenuBarView: View {
     }
 
     private func timeLabel(_ course: Course) -> String {
-        if course.isExam, course.minuteInterval == nil { return model.localized("时间待定") }
+        if course.isExam, course.minuteInterval == nil { return model.localized("无时间") }
         if !course.timeRange.isEmpty { return course.timeRange }
         guard
             SlotMetadata.defaults.indices.contains(course.startSlot),

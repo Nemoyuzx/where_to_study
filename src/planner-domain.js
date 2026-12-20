@@ -511,9 +511,16 @@ export function courseTimeBounds(course, slotMeta) {
   }
 }
 
-export function courseTimeLabel(course, slotMeta, pending = '时间待定') {
+export function courseTimeLabel(course, slotMeta, pending = '无时间') {
   const bounds = courseTimeBounds(course, slotMeta)
   return bounds.timed ? `${bounds.start}-${bounds.end}` : pending
+}
+
+export function examTimeNote(value, date = '') {
+  const note = String(value || '').trim()
+  const remainder = date && note.startsWith(date) ? note.slice(date.length) : note
+  const compact = remainder.toLowerCase().replace(/[\s~～\-–—_·:：,，、.;；/／()（）]+/g, '')
+  return /^(?:时间待定|時間待定|日期待定|日期和时间待定|日期与时间待定|日期或时间待定|待定|无时间|無時間|tbd|timepending|timetbd|notime|notimelisted)?$/.test(compact) ? '' : note
 }
 
 export function academicTimelineHours(courses, dates, slotMeta, termStartDate) {

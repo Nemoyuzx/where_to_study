@@ -1,7 +1,7 @@
 import { AppModel } from '../model/AppModel';
 import { AppTheme } from '../common/AppTheme';
 import { ControlMetrics } from '../common/ControlMetrics';
-import { AcademicTerm, ExamArrangement } from '../common/AcademicModels';
+import { AcademicTerm, AcademicTime, ExamArrangement } from '../common/AcademicModels';
 import { AssignmentDeadlineItem, CalendarDailyInfoSources } from '../net/CalendarDailyInfoClient';
 import { AppContext } from '../store/AppContext';
 import { LengthMetrics } from '@kit.ArkUI';
@@ -138,6 +138,10 @@ export struct ExamQueryView {
         Button(this.model.text(this.model.examQueryLoading ? '正在查询考试…' : '刷新考试'))
           .height(ControlMetrics.height).enabled(!this.model.examQueryLoading).id('query.exams.refresh')
           .onClick(() => this.model.loadExamQuery(true))
+        if (this.model.examStatusMessage().length > 0) {
+          Text(this.model.examStatusMessage()).fontSize(13).fontColor(AppTheme.secondaryText())
+            .id('query.exams.status')
+        }
         if (this.model.examQueryError.length > 0) {
           Text(this.model.text(this.model.examQueryError)).fontSize(14).fontColor(AppTheme.danger())
           if (this.model.examQuerySnapshot !== null) {
@@ -155,7 +159,7 @@ export struct ExamQueryView {
           ForEach(this.model.examQuerySnapshot?.items ?? [], (item: ExamArrangement) => {
             Column({ space: 8 }) {
               Text(item.name).fontSize(17).fontWeight(FontWeight.Bold).fontColor(AppTheme.text())
-              Text(item.timeText.length > 0 ? item.timeText : this.model.text('时间待定'))
+              Text(AcademicTime.examTimeDisplay(item, this.model.text('日期待定'), this.model.text('无时间')))
                 .fontSize(15).fontColor(AppTheme.primary())
               if (item.room.length > 0) { Text(this.model.text('考场：') + item.room).fontSize(14).fontColor(AppTheme.secondaryText()) }
               if (item.seat.length > 0) { Text(this.model.text('座位：') + item.seat).fontSize(14).fontColor(AppTheme.secondaryText()) }

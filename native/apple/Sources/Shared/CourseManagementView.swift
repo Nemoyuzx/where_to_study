@@ -66,7 +66,7 @@ struct CourseManagementModifier: ViewModifier {
                     if course.isExam { Text(model.localized("考试")).font(.caption.bold()) }
                     Text(course.name).font(.title2.weight(.semibold))
                     Text(StrictContractDateParser.string(from: date))
-                    Text(course.isExam && course.minuteInterval == nil ? model.localized("时间待定") + " · " + course.timeRange : course.timeRange)
+                    Text(course.isExam && course.minuteInterval == nil ? model.localized("无时间") : course.timeRange)
                     Text(course.room)
                     Text(course.teacher)
                     CourseDeletionControl(course: course, date: date) { showingDetail = false }

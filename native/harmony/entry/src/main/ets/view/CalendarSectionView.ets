@@ -9,7 +9,6 @@ import { TeachingCalendarSession } from './calendar/TeachingCalendarSession';
 import { CalendarMode, CalendarModeInfo } from './calendar/CalendarLogic';
 import { CalendarViewportPreloadController } from './calendar/CalendarViewportPreloadController';
 import { DateParts } from '../common/StrictDates';
-import { AppTheme } from '../common/AppTheme';
 import { QMPlusSession } from './QMPlusSession';
 
 @ComponentV2
@@ -57,10 +56,6 @@ export struct CalendarSectionView {
 
   build() {
     Column() {
-      Text(this.model.text(this.model.examStatusMessage()))
-        .fontSize(12).fontColor(AppTheme.secondaryText()).width('100%')
-        .padding({ left: 16, right: 16, top: 6, bottom: 6 })
-        .id('calendar.exam.status')
       Column() {
     if (AdaptiveLayoutPolicy.useExpandedCalendar(this.containerWidth)) {
       ExpandedTeachingCalendarView({ session: this.session, qmPlusSession: this.qmPlusSession, onOpenCourse: this.onOpenCourse })

@@ -32,6 +32,7 @@ pub fn course_time(course: &Course) -> String {
             end / 60,
             end % 60
         ),
+        None if academic::is_exam(course) => "无时间".into(),
         None => "全天 · 时间待定".into(),
     }
 }
@@ -46,22 +47,37 @@ pub fn exam_status(schedule: &ScheduleResponse) -> String {
                 _ if exams.items.is_empty() => "暂无考试安排",
                 _ => "考试安排已同步",
             };
-            let pending = exams
-                .items
-                .iter()
-                .filter(|exam| exam.date.is_empty())
-                .map(|exam| exam.name.as_str())
-                .collect::<Vec<_>>();
-            format!(
-                "{state}。{}{}",
-                exams.message,
-                if pending.is_empty() {
-                    String::new()
-                } else {
-                    format!(" 日期待定：{}", pending.join("、"))
-                }
-            )
+            let message = if matches!(exams.status.as_str(), "failed" | "stale") {
+                &exams.message
+            } else {
+                ""
+            };
+            format!("{state}。{message}")
         }
+    }
+}
+
+pub fn exam_arrangement_time(exam: &academic::ExamArrangement) -> String {
+    let timed = academic::exam_minutes(&exam.start_time, &exam.end_time).is_some();
+    let note = academic::exam_time_note(&exam.time_text, &exam.date);
+    let mut time = if timed {
+        format!("{}-{}", exam.start_time, exam.end_time)
+    } else {
+        "无时间".into()
+    };
+    if (!timed || exam.date.is_empty()) && !note.is_empty() {
+        time.push_str(" · ");
+        time.push_str(note);
+    }
+    let date = if exam.date.is_empty() && timed {
+        "日期待定"
+    } else {
+        &exam.date
+    };
+    if date.is_empty() {
+        time
+    } else {
+        format!("{date}  {time}")
     }
 }
 

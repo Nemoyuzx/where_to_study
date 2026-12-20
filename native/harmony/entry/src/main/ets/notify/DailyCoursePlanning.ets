@@ -114,7 +114,7 @@ export class DailyCourseNotificationPlanner {
         const location: string = course.room.length === 0 ? '' : ' @ ' + course.room;
         const kind: string = course.eventKind === 'exam' ? reminderText('考试', language) + ' · ' : '';
         const time: string = course.eventKind === 'exam' && !ScheduleLogic.hasTime(course) ?
-          reminderText('时间待定', language) : course.timeRange;
+          reminderText('无时间', language) : course.timeRange;
         entries.push(kind + time + ' ' + course.name + location);
       }
       const date: string = StrictDates.formatDateParts(day);

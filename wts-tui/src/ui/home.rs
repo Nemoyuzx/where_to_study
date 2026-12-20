@@ -41,7 +41,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     for course in &courses {
         let time = if where_to_study_lib::academic::is_exam(course) {
             where_to_study_lib::academic::course_minutes(course).map_or_else(
-                || "全天 · 时间待定".into(),
+                || "无时间".into(),
                 |(start, end)| {
                     format!(
                         "{:02}:{:02}-{:02}:{:02}",

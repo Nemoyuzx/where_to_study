@@ -5452,7 +5452,6 @@ input:disabled {
 .course-exam-badge { font-size: 0.8em; font-weight: 750; color: var(--error-text); background: var(--error-surface); border: 1px solid currentColor; border-radius: 4px; padding: 0 3px; }
 .month-entry.exam, .time-all-day-item.exam { color: var(--error-text); background: var(--error-surface); border-left: 3px solid var(--error-text); }
 .time-course-block.exam { border-left: 4px solid var(--error-text); }
-.exam-sync-notice { color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
 
 .query-section-header {
   align-items: center;

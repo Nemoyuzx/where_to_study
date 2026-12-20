@@ -771,7 +771,7 @@ struct MobileTeachingCalendarView: View {
                         Button {
                             if !presentCourseDeadline(item) { present(.day, on: day.date) }
                         } label: {
-                            Text("\(monthDayCompactFormatter.string(from: day.date)) · \(item.kind == .exam ? model.localized("考试 · 时间待定") + " · " : "")\(item.title)")
+                            Text("\(monthDayCompactFormatter.string(from: day.date)) · \(item.kind == .exam ? model.localized("考试 · 无时间") + " · " : "")\(item.title)")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(allDayEventTint(item.kind))
                                 .padding(.horizontal, 10)
@@ -1925,7 +1925,7 @@ struct MobileTeachingCalendarView: View {
                 .font(.headline)
                 .foregroundStyle(theme.text)
             detailRow("日期", fullDateFormatter.string(from: day))
-            detailRow("时间", course.isExam && course.minuteInterval == nil ? model.localized("时间待定") + " · " + course.timeRange : course.timeRange)
+            detailRow("时间", course.isExam && course.minuteInterval == nil ? model.localized("无时间") : course.timeRange)
             if !course.isExam { detailRow("节次", course.sectionText) }
             detailRow("地点", course.room.isEmpty ? "未标注" : course.room)
             if !course.isExam {

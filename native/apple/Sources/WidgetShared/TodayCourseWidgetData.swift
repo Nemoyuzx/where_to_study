@@ -429,7 +429,7 @@ enum TodayCourseWidgetData {
     ) -> String {
         guard !courses.isEmpty else { return emptyMessage(language: language) }
         if courses.allSatisfy({ $0.isExam && minuteRange(for: $0) == nil }) {
-            return language.text(chinese: "考试时间待定", english: "Exam time pending")
+            return language.text(chinese: "考试 · 无时间", english: "Exam · No time")
         }
         if let course = courses.first(where: {
             coursePhase($0, at: date, calendar: calendar) == .inProgress

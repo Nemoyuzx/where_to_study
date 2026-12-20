@@ -1409,13 +1409,13 @@ internal class InformationQueryPage(
                     text = exam.name; UiText.preserveRawText(this)
                     textSize = 17f; setTypeface(typeface, Typeface.BOLD); setThemeTextColor { Palette.text }
                 })
-                addView(eventDetailText(exam.date.ifBlank { "日期待定" }, 2))
-                val time = if (AcademicScheduleLogic.minute(exam.startTime) != null && AcademicScheduleLogic.minute(exam.endTime) != null)
-                    "${exam.startTime}–${exam.endTime}" else "时间待定"
-                addView(eventDetailText(time, 2))
+                val date = AcademicScheduleLogic.examDateLabel(exam)
+                if (date.isNotBlank()) addView(eventDetailText(activity.uiText(date), 2))
+                addView(eventDetailText(activity.uiText(AcademicScheduleLogic.examTimeLabel(exam)), 2))
                 if (exam.room.isNotBlank()) addView(eventDetailText(exam.room, 2))
                 if (exam.seat.isNotBlank()) addView(eventDetailText("座位：${exam.seat}", 2))
-                if (exam.timeText.isNotBlank()) addView(eventDetailText(exam.timeText, 3))
+                val note = AcademicScheduleLogic.examTimeNote(exam)
+                if (note.isNotBlank()) addView(eventDetailText(note, 3))
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dp(10) })
         }

@@ -105,8 +105,66 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
                 theme
                     .card_block()
                     .borders(Borders::ALL)
-                    .title("本周考试与待定安排 · 真实时间 · ↑↓ 浏览"),
+                    .title("本周考试 · 真实时间 · ↑↓ 浏览"),
             ),
         chunks[1],
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::{backend::TestBackend, Terminal};
+    use where_to_study_lib::{
+        academic::{ExamArrangement, ExamSchedule},
+        models::ScheduleResponse,
+    };
+
+    #[test]
+    fn week_agenda_shows_only_exams_with_dates_in_that_week() {
+        let today = today_in_app_tz();
+        let mut app = App::new(false);
+        let monday = today - Duration::days(i64::from(today.weekday().num_days_from_monday()));
+        app.schedule = Some(ScheduleResponse {
+            term_start_date: monday.to_string(),
+            exam_schedule: Some(ExamSchedule {
+                status: "fresh".into(),
+                message: "部分考试日期或时间待定".into(),
+                items: vec![
+                    ExamArrangement {
+                        name: "本周考试".into(),
+                        date: today.to_string(),
+                        time_text: "具体时间待公布".into(),
+                        ..Default::default()
+                    },
+                    ExamArrangement {
+                        name: "下周考试".into(),
+                        date: (today + Duration::days(7)).to_string(),
+                        ..Default::default()
+                    },
+                    ExamArrangement {
+                        name: "无日期考试".into(),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        terminal
+            .draw(|frame| draw(frame, frame.area(), &app, &crate::theme::LIGHT))
+            .unwrap();
+        let visible = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>()
+            .replace(' ', "");
+        assert!(visible.contains("本周考试") && visible.contains("具体时间待公布"));
+        assert!(!visible.contains("下周考试"));
+        assert!(!visible.contains("部分考试日期或时间待定") && !visible.contains("无日期考试"));
+    }
 }

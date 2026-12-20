@@ -1,6 +1,6 @@
 // 合成数据；不包含真实账户、成绩、考试或学校会话。
 import { describe, it, expect } from '@ohos/hypium';
-import { AcademicTerm, ExamArrangement, ExamSchedule, GradeOptions, GradeSnapshot } from '../main/ets/common/AcademicModels';
+import { AcademicTerm, AcademicTime, ExamArrangement, ExamSchedule, GradeOptions, GradeSnapshot } from '../main/ets/common/AcademicModels';
 import { Course, ScheduleSnapshot } from '../main/ets/common/Models';
 import { ScheduleLogic } from '../main/ets/common/ScheduleLogic';
 import { StrictDates, DateParts } from '../main/ets/common/StrictDates';
@@ -157,8 +157,27 @@ export default function academicQueryTest() {
       const schedule = snapshot([exam('pending', start, '', ''), exam('undated', '', '', '')]);
       const result = ScheduleLogic.effectiveCoursesOn(new DateParts(2026, 8, 31), schedule);
       expect(result.length).assertEqual(3);
+      expect(result.find((item: Course) => item.id === 'pending')?.timeRange).assertEqual('无时间');
       expect(MobileCalendarTimelineView.placeCourses(result).length).assertEqual(2);
       expect(ScheduleLogic.effectiveBusySlots(new DateParts(2026, 8, 31), schedule).size).assertEqual(4);
+    });
+
+    it('pending_exam_times_display_without_placeholder_or_repeating_the_summary', 0, () => {
+      const unknown = new ExamArrangement('unknown', '合成考试', '', '', '', '', '', '~');
+      const unknownNotes = new ExamArrangement('unknown-notes', '合成考试', '', '', '', '', '', '另行通知');
+      const undatedTimed = new ExamArrangement('undated-time', '合成考试', '', '09:20', '09:50', '', '', '09:20-09:50');
+      const timed = new ExamArrangement('timed', '合成考试', start, '09:20', '09:50', '', '', start + ' ~');
+      const dated = new ExamArrangement('dated', '合成考试', start, '', '', '', '', start + ' ~');
+      const notes = new ExamArrangement('notes', '合成考试', start, '', '', '', '', start + ' 时间待定 另行通知');
+      expect(AcademicTime.examTimeDisplay(unknown, '日期待定', '无时间')).assertEqual('无时间');
+      expect(AcademicTime.examTimeDisplay(unknownNotes, '日期待定', '无时间')).assertEqual('无时间 · 另行通知');
+      expect(AcademicTime.examTimeDisplay(undatedTimed, '日期待定', '无时间')).assertEqual('日期待定 · 09:20-09:50');
+      expect(AcademicTime.examTimeDisplay(timed, '日期待定', '无时间')).assertEqual(start + ' · 09:20-09:50');
+      expect(AcademicTime.examTimeDisplay(dated, '日期待定', '无时间')).assertEqual(start + ' · 无时间');
+      expect(AcademicTime.examTimeDisplay(notes, '日期待定', '无时间')).assertEqual(start + ' · 无时间 · 另行通知');
+      expect(AcademicTime.examTimeDisplay(dated, 'Date pending', 'No time')).assertEqual(start + ' · No time');
+      expect(AcademicTime.examTimeDisplay(dated, '日期待定', '無時間')).assertEqual(start + ' · 無時間');
+      expect(notes.timeText).assertEqual(start + ' 时间待定 另行通知');
     });
 
     it('exam_dates_outside_teaching_weeks_do_not_extend_teaching_week_numbers', 0, () => {
@@ -208,6 +227,7 @@ export default function academicQueryTest() {
       expect((timed?.endEpochMs ?? 0) - (timed?.startEpochMs ?? 0)).assertEqual(30 * 60000);
       const pending = drafts.find((draft: CalendarEventDraft) => draft.allDay);
       expect(pending !== undefined).assertTrue();
+      expect(pending?.notes.startsWith('无时间\n')).assertTrue();
       expect((pending?.endEpochMs ?? 0) - (pending?.startEpochMs ?? 0)).assertEqual(86400000);
       expect(CalendarImportLogic.schedulePlan(schedule).scope.endEpochMs >= (pending?.endEpochMs ?? 0)).assertTrue();
     });
@@ -227,7 +247,7 @@ export default function academicQueryTest() {
         new Date('2026-08-31T06:00:00+08:00').getTime(), 1);
       expect(requests.length).assertEqual(1);
       expect(requests[0].body.includes('合成普通课程')).assertFalse();
-      expect(requests[0].body.includes('考试 · 时间待定')).assertTrue();
+      expect(requests[0].body.includes('考试 · 无时间')).assertTrue();
     });
 
     it('public_query_and_private_course_tabs_have_independent_english_and_width_policies', 0, () => {
@@ -248,11 +268,18 @@ export default function academicQueryTest() {
     it('exam_queries_require_explicit_refresh_and_retain_same_term_on_failure', 0, async () => {
       const client = new ExamClient();
       const model = modelFor(new AcademicClient(), undefined, client);
+      model.schedule = snapshot([exam('calendar-pending', start, '', ''), exam('undated', '', '', '')]);
+      expect(model.examStatusMessage().includes('calendar-pending')).assertFalse();
+      expect(model.examStatusMessage().includes('undated')).assertFalse();
       expect(client.count).assertEqual(0);
       await model.loadExamQuery();
       expect(model.examQuerySnapshot?.termID).assertEqual(term);
+      expect(model.examStatusMessage().includes(model.text('考试安排已同步。'))).assertTrue();
+      expect(model.examStatusMessage().includes('query')).assertFalse();
+      expect(model.examStatusMessage().includes('calendar-pending')).assertFalse();
       model.selectExamQueryTerm('previous');
       expect(model.examQuerySnapshot).assertNull();
+      expect(model.examStatusMessage()).assertEqual('');
       expect(client.count).assertEqual(1);
       await model.loadExamQuery(true);
       model.selectExamQueryTerm(term);
@@ -262,6 +289,8 @@ export default function academicQueryTest() {
       await model.loadExamQuery(true);
       expect(model.examQuerySnapshot?.termID).assertEqual(term);
       expect(model.examQueryError.length > 0).assertTrue();
+      expect(model.examStatusMessage().includes('query')).assertFalse();
+      expect(model.examStatusMessage().includes(model.text('考试安排已同步。'))).assertFalse();
       model.resetGradeState();
       expect(model.examQuerySnapshot).assertNull();
     });

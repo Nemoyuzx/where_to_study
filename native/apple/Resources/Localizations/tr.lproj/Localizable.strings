@@ -302,6 +302,7 @@
 "整点" = "Saat";
 "断开 QMplus 并清除会话" = "QMplus bağlantısını kes ve oturumu temizle";
 "新作业提醒" = "Yeni ödev bildirimi";
+"无时间" = "Saat yok";
 "无法保存 QMplus 登录信息，自动填写未启用。" = "QMplus giriş bilgileri kaydedilemedi. Otomatik doldurma açık değil.";
 "无法保存本地偏好。" = "Yerel tercihler kaydedilemedi.";
 "无法同步公开活动或校内通知，请稍后重试。" = "Herkese açık etkinlikler veya kampüs duyuruları eşitlenemedi. Daha sonra deneyin.";
@@ -517,6 +518,7 @@
 "系统日历正在同步，请完成后再更换账号。" = "Sistem takvimi eşitleniyor. Tamamlandıktan sonra hesap değiştirin.";
 "系统网络辅助" = "Sistem ağ yardımı";
 "考试" = "Sınav";
+"考试 · 无时间" = "Sınav · Saat yok";
 "考试 · 时间待定" = "Sınav · Saat henüz belli değil";
 "考试与个人课表共享缓存，以学校公布的安排为准。" = "Sınavlar kişisel programla aynı önbelleği kullanır. Üniversitenin yayımladığı düzeni esas alın.";
 "考试安排" = "Sınavlar";

@@ -302,6 +302,7 @@
 "整点" = "Giờ tròn";
 "断开 QMplus 并清除会话" = "Ngắt kết nối QMplus và xóa phiên";
 "新作业提醒" = "Thông báo bài tập mới";
+"无时间" = "Không có giờ";
 "无法保存 QMplus 登录信息，自动填写未启用。" = "Không lưu được thông tin đăng nhập QMplus; tự điền chưa được bật.";
 "无法保存本地偏好。" = "Không thể lưu tùy chọn trên thiết bị.";
 "无法同步公开活动或校内通知，请稍后重试。" = "Không đồng bộ được sự kiện công khai hoặc thông báo trong trường. Hãy thử lại sau.";
@@ -517,6 +518,7 @@
 "系统日历正在同步，请完成后再更换账号。" = "Lịch hệ thống đang đồng bộ. Hãy đổi tài khoản sau khi hoàn tất.";
 "系统网络辅助" = "Hỗ trợ mạng của hệ thống";
 "考试" = "Kỳ thi";
+"考试 · 无时间" = "Kỳ thi · Không có giờ";
 "考试 · 时间待定" = "Kỳ thi · Chưa xác định giờ";
 "考试与个人课表共享缓存，以学校公布的安排为准。" = "Lịch thi dùng chung bộ nhớ đệm với thời khóa biểu cá nhân; lịch do trường công bố là căn cứ chính thức.";
 "考试安排" = "Lịch thi";

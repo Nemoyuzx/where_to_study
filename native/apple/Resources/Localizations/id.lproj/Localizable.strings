@@ -302,6 +302,7 @@
 "整点" = "Tepat jam";
 "断开 QMplus 并清除会话" = "Putuskan QMplus dan hapus sesi";
 "新作业提醒" = "Pemberitahuan tugas baru";
+"无时间" = "Tidak ada waktu";
 "无法保存 QMplus 登录信息，自动填写未启用。" = "Detail masuk QMplus tidak dapat disimpan; isi otomatis belum diaktifkan.";
 "无法保存本地偏好。" = "Tidak dapat menyimpan preferensi lokal.";
 "无法同步公开活动或校内通知，请稍后重试。" = "Acara publik atau pengumuman kampus tidak dapat disinkronkan. Coba lagi nanti.";
@@ -517,6 +518,7 @@
 "系统日历正在同步，请完成后再更换账号。" = "Kalender sistem sedang disinkronkan. Ganti akun setelah selesai.";
 "系统网络辅助" = "Bantuan jaringan sistem";
 "考试" = "Ujian";
+"考试 · 无时间" = "Ujian · Tidak ada waktu";
 "考试 · 时间待定" = "Ujian · Waktu belum ditetapkan";
 "考试与个人课表共享缓存，以学校公布的安排为准。" = "Ujian berbagi cache dengan jadwal pribadi. Ikuti pengaturan yang diumumkan kampus.";
 "考试安排" = "Jadwal ujian";

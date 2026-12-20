@@ -302,6 +302,7 @@
 "整点" = "Hora";
 "断开 QMplus 并清除会话" = "Desconectar QMplus y borrar sesión";
 "新作业提醒" = "Aviso de nuevas tareas";
+"无时间" = "Sin hora";
 "无法保存 QMplus 登录信息，自动填写未启用。" = "No se pudieron guardar los datos de acceso de QMplus. El autocompletado no está activado.";
 "无法保存本地偏好。" = "No se pudieron guardar las preferencias locales.";
 "无法同步公开活动或校内通知，请稍后重试。" = "No se pueden sincronizar los eventos públicos o avisos del campus. Inténtalo más tarde.";
@@ -517,6 +518,7 @@
 "系统日历正在同步，请完成后再更换账号。" = "El calendario del sistema se está sincronizando. Cambia la cuenta cuando termine.";
 "系统网络辅助" = "Asistencia de red del sistema";
 "考试" = "Examen";
+"考试 · 无时间" = "Examen · Sin hora";
 "考试 · 时间待定" = "Examen · Hora pendiente";
 "考试与个人课表共享缓存，以学校公布的安排为准。" = "Los exámenes comparten caché con el horario personal. Consulta la información publicada por la universidad.";
 "考试安排" = "Exámenes";

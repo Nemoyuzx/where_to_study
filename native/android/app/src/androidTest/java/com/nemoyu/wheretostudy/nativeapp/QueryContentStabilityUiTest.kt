@@ -208,10 +208,26 @@ class QueryContentStabilityUiTest {
         scenario.onActivity { activity -> activity.findViewById<View>(R.id.information_query_exams_tab).performClick() }
         settled(scenario)
         assertGaps(scenario)
+        scenario.onActivity { activity ->
+            val noTime = activity.uiText("无时间")
+            val examRows = descendants(activity.findViewById(R.id.information_query_exams_scroll))
+                .filter { it.tag == "academic.exam.row" }
+            assertTrue(text(examRows[1]).contains(noTime))
+            assertTrue(text(examRows[1]).contains("2026-12-22"))
+            assertFalse(text(examRows[0]).contains(noTime))
+            assertTrue(text(examRows[2]).contains(noTime))
+            assertFalse(text(examRows[2]).contains(activity.uiText("日期待定")))
+            assertFalse(text(examRows[2]).contains("~"))
+            assertFalse(text(header).contains(noTime))
+            assertFalse(text(activity.findViewById(R.id.information_query_page)).contains(activity.uiText("部分考试日期或时间待定，请查看考试安排")))
+        }
         capture("exams")
         scenario.onActivity { activity -> activity.findViewById<View>(R.id.information_query_assignments_tab).performClick() }
         settled(scenario)
         assertGaps(scenario)
+        scenario.onActivity { activity ->
+            assertFalse(text(activity.findViewById(R.id.information_query_page)).contains(activity.uiText("无时间")))
+        }
         capture("assignments-empty")
         val loaded = CountDownLatch(1)
         fixture.events.addObserver(loaded) { if (fixture.events.allAssignments() != null) loaded.countDown() }
@@ -339,7 +355,8 @@ class QueryContentStabilityUiTest {
                     listOf(ExamArrangement("one", "Synthetic exam / 合成考试示例", "2026-12-21", "10:07", "11:43",
                         "Synthetic room / 合成教室", "23", "2026-12-21 10:07–11:43"),
                         ExamArrangement("two", "Long exam title / 人工智能与复杂系统建模方法综合考试", "2026-12-22",
-                            "", "", "Synthetic room B / 合成教室 B")))))
+                            "", "", "Synthetic room B / 合成教室 B"),
+                        ExamArrangement("three", "Synthetic undated exam", "", "", "", "", timeText = "~")))))
         try {
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)
                 .putExtra(DailyCourseNotificationRuntimeMode.UI_TEST_INTENT_EXTRA, true)).use { scenario ->
