@@ -1549,7 +1549,11 @@ class MainActivity : Activity() {
     }
 
     private fun refreshClassroomsAtStartup() {
-        classroomRepository.refresh(force = false, onComplete = classroomCompletionCallback())
+        classroomRepository.refresh(
+            force = false,
+            campusID = plannerQueryState.campusID,
+            onComplete = classroomCompletionCallback(),
+        )
     }
 
     private fun refreshScheduleAtStartup() {

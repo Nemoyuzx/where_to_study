@@ -469,9 +469,9 @@ class PlannerPage(
         addView(campusControl())
         addView(spacer(activity, 6))
         addView(fetchButton())
-        classroomRepository.cache?.let { cache ->
+        classroomRepository.campus(queryState.campusID)?.let { campusCache ->
             addView(TextView(activity).apply {
-                text = activity.getString(R.string.classroom_source_format, cache.targetDate)
+                text = activity.getString(R.string.classroom_source_format, campusCache.targetDate)
                 textSize = 12f
                 setThemeTextColor { Palette.muted }
                 setPadding(0, activity.dp(4), 0, 0)
@@ -506,6 +506,13 @@ class PlannerPage(
                 activity.performControlHaptic(it)
                 queryState.selectCampus(campus.id)
                 selectedBuildings.clear()
+                if (activity.allowsAutomaticPageLoads() && classroomRepository.campus(campus.id) == null) {
+                    classroomRepository.refresh(
+                        force = false,
+                        campusID = campus.id,
+                        onComplete = activity.classroomCompletionCallback(userRequested = false),
+                    )
+                }
                 activity.refreshCurrentPage()
             }
             tab.layoutParams = LinearLayout.LayoutParams(
@@ -530,14 +537,15 @@ class PlannerPage(
     }
 
     private fun fetchButton(): LinearLayout = LinearLayout(activity).apply {
+        val refreshingCurrentCampus = classroomRepository.isRefreshing(queryState.campusID)
         id = R.id.planner_fetch_button
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER
         background = themedRoundedBackground(activity, { Palette.primaryFill }, radius = controlRadiusDp)
-        isClickable = !classroomRepository.isRefreshing
+        isClickable = !refreshingCurrentCampus
         isFocusable = true
-        isEnabled = !classroomRepository.isRefreshing
-        contentDescription = if (classroomRepository.isRefreshing) {
+        isEnabled = !refreshingCurrentCampus
+        contentDescription = if (refreshingCurrentCampus) {
             "正在获取当天空教室"
         } else {
             "获取空教室信息"
@@ -549,7 +557,7 @@ class PlannerPage(
             if (isCompact) ViewGroup.LayoutParams.WRAP_CONTENT else activity.dp(controlHeightDp),
         )
         val label = TextView(activity).apply {
-            text = if (classroomRepository.isRefreshing) {
+            text = if (refreshingCurrentCampus) {
                 "正在获取当天空教室…"
             } else {
                 "获取空教室信息"
@@ -566,7 +574,11 @@ class PlannerPage(
             label.text = activity.uiText("正在获取当天空教室…")
             contentDescription = activity.uiText("正在获取当天空教室")
             isEnabled = false
-            classroomRepository.refresh(force = true, onComplete = activity.classroomCompletionCallback(userRequested = true))
+            classroomRepository.refresh(
+                force = true,
+                campusID = queryState.campusID,
+                onComplete = activity.classroomCompletionCallback(userRequested = true),
+            )
         }
     }
 

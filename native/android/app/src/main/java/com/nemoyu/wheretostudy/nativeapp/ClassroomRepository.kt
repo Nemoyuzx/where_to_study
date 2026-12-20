@@ -7,31 +7,71 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 
 private object ClassroomRefreshProcessState {
-    private val registry = GenerationSingleFlight<ClassroomsCache> { LocalDataInvalidatedException() }
+    private const val ALL_CAMPUSES_KEY = "*"
+    private val registries = ConcurrentHashMap<String, GenerationSingleFlight<ClassroomsCache>>()
 
-    fun isRefreshing(): Boolean = registry.isRunning()
+    private fun keyFor(campusID: String?): String = campusID ?: ALL_CAMPUSES_KEY
 
-    fun join(
-        generation: Long,
-        completion: (Result<ClassroomsCache>) -> Unit,
-    ): GenerationSingleFlightRegistration = registry.join(generation, completion)
+    private fun registryFor(key: String): GenerationSingleFlight<ClassroomsCache> =
+        registries.computeIfAbsent(key) {
+            GenerationSingleFlight { LocalDataInvalidatedException() }
+        }
 
-    fun complete(token: Long, result: Result<ClassroomsCache>) {
-        registry.complete(token, result)
+    fun isRefreshing(campusID: String? = null): Boolean = if (campusID == null) {
+        registries.values.any { it.isRunning() }
+    } else {
+        registries[campusID]?.isRunning() == true ||
+            registries[ALL_CAMPUSES_KEY]?.isRunning() == true
     }
 
-    fun cancel(token: Long, error: Throwable) {
-        registry.cancel(token, error)
+    fun join(
+        campusID: String?,
+        generation: Long,
+        completion: (Result<ClassroomsCache>) -> Unit,
+    ): GenerationSingleFlightRegistration = registryFor(keyFor(campusID)).join(generation, completion)
+
+    fun complete(campusID: String?, token: Long, result: Result<ClassroomsCache>) {
+        registries[keyFor(campusID)]?.complete(token, result)
+    }
+
+    fun cancel(campusID: String?, token: Long, error: Throwable) {
+        registries[keyFor(campusID)]?.cancel(token, error)
     }
 
     fun invalidate() {
-        registry.invalidate()
+        registries.values.forEach { it.invalidate() }
+    }
+}
+
+internal object ClassroomCacheMergeLogic {
+    fun merge(existing: ClassroomsCache?, fetched: ClassroomsCache): ClassroomsCache {
+        if (existing == null || existing.targetDate != fetched.targetDate) {
+            return fetched
+        }
+        val byCampusID = LinkedHashMap<String, CampusClassrooms>()
+        existing.campuses.forEach { byCampusID[it.campusID] = it }
+        fetched.campuses.forEach { byCampusID[it.campusID] = it }
+        val knownOrder = AppMetadata.campuses.map(CampusMetadata::id)
+        val ordered = knownOrder.mapNotNull(byCampusID::get) +
+            byCampusID.values.filter { it.campusID !in knownOrder }
+        return fetched.copy(campuses = ordered)
+    }
+
+    fun hasCachedCoverage(cache: ClassroomsCache?, today: String, campusID: String?): Boolean {
+        if (cache == null || cache.targetDate != today) return false
+        return if (campusID != null) {
+            cache.campuses.any { it.campusID == campusID }
+        } else {
+            AppMetadata.campuses.all { expected ->
+                cache.campuses.any { it.campusID == expected.id }
+            }
+        }
     }
 }
 
@@ -45,7 +85,7 @@ class ClassroomRepository(
 ) {
     private val worker = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val ownedRefreshToken = AtomicLong(NO_REFRESH_TOKEN)
+    private val ownedRefreshTokens = ConcurrentHashMap<String, Long>()
     private val closed = AtomicBoolean(false)
     private var cacheRestored = !loadCachedData
     private val cacheRestoreCallbacks = mutableListOf<() -> Unit>()
@@ -81,17 +121,21 @@ class ClassroomRepository(
     val isRefreshing: Boolean
         get() = ClassroomRefreshProcessState.isRefreshing()
 
+    fun isRefreshing(campusID: String?): Boolean =
+        ClassroomRefreshProcessState.isRefreshing(campusID)
+
     fun campus(campusID: String): CampusClassrooms? = cache?.campuses
         ?.firstOrNull { it.campusID == campusID }
 
     fun refresh(
         force: Boolean,
+        campusID: String? = null,
         onComplete: (Result<ClassroomsCache>) -> Unit,
     ) {
         val refreshGeneration = LocalDataCoordinator.snapshot()
         if (!cacheRestored && !closed.get()) {
             whenCacheRestored {
-                if (LocalDataCoordinator.isCurrent(refreshGeneration)) refresh(force, onComplete)
+                if (LocalDataCoordinator.isCurrent(refreshGeneration)) refresh(force, campusID, onComplete)
                 else onComplete(Result.failure(LocalDataInvalidatedException()))
             }
             return
@@ -103,9 +147,10 @@ class ClassroomRepository(
             return
         }
         val current = cache
-        if (!force && current?.targetDate == today()) {
+        if (!force && ClassroomCacheMergeLogic.hasCachedCoverage(current, today(), campusID)) {
+            val cached = checkNotNull(current)
             mainHandler.post {
-                if (!closed.get()) onComplete(if (LocalDataCoordinator.isCurrent(refreshGeneration)) Result.success(current)
+                if (!closed.get()) onComplete(if (LocalDataCoordinator.isCurrent(refreshGeneration)) Result.success(cached)
                     else Result.failure(LocalDataInvalidatedException()))
             }
             return
@@ -118,8 +163,9 @@ class ClassroomRepository(
                     onSuccess = { fetched -> runCatching {
                         LocalDataCoordinator.withCurrent(refreshGeneration) {
                             check(!closed.get()) { "空教室获取服务已关闭。" }
-                            cache = fetched
-                            fetched
+                            val merged = ClassroomCacheMergeLogic.merge(cache, fetched)
+                            cache = merged
+                            merged
                         }
                     } },
                     onFailure = { Result.failure(it) },
@@ -134,13 +180,15 @@ class ClassroomRepository(
             }
         }
         val registration = ClassroomRefreshProcessState.join(
+            campusID,
             refreshGeneration,
             joinedCompletion,
         )
         if (!registration.shouldStart) {
             return
         }
-        ownedRefreshToken.set(registration.token)
+        val scopeKey = campusID ?: ALL_CAMPUSES_SCOPE_KEY
+        ownedRefreshTokens[scopeKey] = registration.token
         try {
             worker.execute {
                 val result = runCatching {
@@ -161,14 +209,21 @@ class ClassroomRepository(
                         )
                     }
                     val now = Date()
-                    client.fetchAt(checkNotNull(credentials), today(now), now).also { fetched ->
-                        if (closed.get()) {
-                            throw ClassroomClientException("空教室获取服务已关闭。")
-                        }
-                        LocalDataCoordinator.withCurrent(refreshGeneration) {
-                            check(credentialStore.load() == credentials) { "账号凭据已更新，请重新刷新空教室。" }
-                            store.save(fetched)
-                        }
+                    val fetched = client.fetchAt(
+                        credentials = checkNotNull(credentials),
+                        targetDate = today(now),
+                        now = now,
+                        campusIDs = campusID?.let(::listOf),
+                    )
+                    if (closed.get()) {
+                        throw ClassroomClientException("空教室获取服务已关闭。")
+                    }
+                    LocalDataCoordinator.withCurrent(refreshGeneration) {
+                        check(credentialStore.load() == credentials) { "账号凭据已更新，请重新刷新空教室。" }
+                        val existingOnDisk = runCatching { store.load() }.getOrNull()
+                        val merged = ClassroomCacheMergeLogic.merge(existingOnDisk ?: cache, fetched)
+                        store.save(merged)
+                        merged
                     }
                 }
                 val delivered = if (LocalDataCoordinator.isCurrent(refreshGeneration)) {
@@ -176,10 +231,11 @@ class ClassroomRepository(
                 } else {
                     Result.failure(LocalDataInvalidatedException())
                 }
-                completeRefresh(registration.token, delivered)
+                completeRefresh(campusID, registration.token, delivered)
             }
         } catch (_: RejectedExecutionException) {
             completeRefresh(
+                campusID,
                 registration.token,
                 Result.failure(ClassroomClientException("空教室获取服务已关闭。")),
             )
@@ -192,7 +248,7 @@ class ClassroomRepository(
 
     internal fun clearLocalDataCoordinated() {
         ClassroomRefreshProcessState.invalidate()
-        ownedRefreshToken.set(NO_REFRESH_TOKEN)
+        ownedRefreshTokens.clear()
         store.clear()
         cache = null
     }
@@ -201,9 +257,12 @@ class ClassroomRepository(
         if (!closed.compareAndSet(false, true)) return
         mainHandler.removeCallbacksAndMessages(null)
         cacheRestoreCallbacks.clear()
-        val token = ownedRefreshToken.getAndSet(NO_REFRESH_TOKEN)
-        if (token != NO_REFRESH_TOKEN) {
+        val pending = ownedRefreshTokens.entries.toList()
+        ownedRefreshTokens.clear()
+        pending.forEach { (scopeKey, token) ->
+            val campusScope = scopeKey.takeUnless { it == ALL_CAMPUSES_SCOPE_KEY }
             ClassroomRefreshProcessState.cancel(
+                campusScope,
                 token,
                 ClassroomClientException("空教室获取服务已关闭。"),
             )
@@ -211,14 +270,15 @@ class ClassroomRepository(
         worker.shutdownNow()
     }
 
-    private fun completeRefresh(token: Long, result: Result<ClassroomsCache>) {
-        if (ownedRefreshToken.compareAndSet(token, NO_REFRESH_TOKEN)) {
-            ClassroomRefreshProcessState.complete(token, result)
+    private fun completeRefresh(campusID: String?, token: Long, result: Result<ClassroomsCache>) {
+        val scopeKey = campusID ?: ALL_CAMPUSES_SCOPE_KEY
+        if (ownedRefreshTokens.remove(scopeKey, token)) {
+            ClassroomRefreshProcessState.complete(campusID, token, result)
         }
     }
 
     companion object {
-        private const val NO_REFRESH_TOKEN = 0L
+        private const val ALL_CAMPUSES_SCOPE_KEY = "*"
         private val shanghai = TimeZone.getTimeZone("Asia/Shanghai")
 
         fun today(date: Date = Date()): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
