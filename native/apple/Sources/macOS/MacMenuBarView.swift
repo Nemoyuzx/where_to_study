@@ -41,10 +41,10 @@ struct MacMenuBarView: View {
             model.refreshSchedule()
         }
         .disabled(model.isRefreshingSchedule)
-        Button(model.isRefreshingClassrooms ? "正在获取当天空教室…" : "获取当天空教室") {
+        Button(model.isRefreshingClassrooms(campusID: model.queryCampusID) ? "正在获取当天空教室…" : "获取当天空教室") {
             model.refreshClassrooms(force: true)
         }
-        .disabled(model.isRefreshingClassrooms)
+        .disabled(model.isRefreshingClassrooms(campusID: model.queryCampusID))
         Divider()
         Button("退出 Where To Study") {
             NSApplication.shared.terminate(nil)

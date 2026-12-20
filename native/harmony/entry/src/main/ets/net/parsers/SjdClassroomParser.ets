@@ -64,9 +64,10 @@ export class SJDClassroomParser {
     '综教-S', '综教-S楼'
   ];
 
-  static parse(payloads: Map<string, string>, targetDate: string, fetchedAt: string): ClassroomsCache {
+  static parse(payloads: Map<string, string>, targetDate: string, fetchedAt: string, campusID?: string): ClassroomsCache {
     const campuses: CampusClassrooms[] = [];
     for (const campus of ClassroomDefaults.campuses) {
+      if (campusID !== undefined && campus.id !== campusID) { continue; }
       const data: string | undefined = payloads.get(campus.id);
       if (data === undefined) {
         throw ClassroomClientError.service('缺少' + campus.name + '校区实时教室数据。');
@@ -78,6 +79,7 @@ export class SJDClassroomParser {
       campuses.push(SJDClassroomParser.parseCampus(
         campus.id, campus.name, JsonUtil.array(payload['data']), targetDate, fetchedAt));
     }
+    if (campuses.length === 0) { throw ClassroomClientError.service('未找到指定的校区信息。'); }
     return new ClassroomsCache(
       ClassroomDefaults.cacheVersion, targetDate, fetchedAt, true, 'sjd', campuses);
   }

@@ -1,6 +1,7 @@
 import { describe, it, expect } from '@ohos/hypium';
 import { AppModel } from '../main/ets/model/AppModel';
 import { AppRuntimeMode } from '../main/ets/model/AppRuntimeMode';
+import { StrictDates } from '../main/ets/common/StrictDates';
 import { ClassroomsCache, HolidaysSnapshot, ScheduleSnapshot } from '../main/ets/common/Models';
 import { ExamSchedule, GradeOptions, GradeSnapshot } from '../main/ets/common/AcademicModels';
 import { CourseRemovalRecord } from '../main/ets/common/CourseRemoval';
@@ -190,13 +191,16 @@ export function testModel(preferences: RecordingFavoritePreferences,
   scheduler: DailyCourseNotificationScheduling = new FavoriteReminderScheduler(),
   schedules: ScheduleStoring = new FavoriteSchedules(),
   credentials: CredentialStoring = new FavoriteCredentials(),
-  courseDTOStore: CourseDTOCacheStore = new CourseDTOCacheStore()): AppModel {
+  courseDTOStore: CourseDTOCacheStore = new CourseDTOCacheStore(),
+  classrooms: ClassroomStoring = new FavoriteClassrooms(),
+  classroomClient: ClassroomFetching = new FavoriteClassroomClient(),
+  classroomToday: () => string = (): string => StrictDates.formatDateParts(StrictDates.todayParts())): AppModel {
   return new AppModel(AppRuntimeMode.live(), credentials, schedules,
-    new FavoriteScheduleClient(), new FavoriteClassrooms(), new FavoriteClassroomClient(),
+    new FavoriteScheduleClient(), classrooms, classroomClient,
     new FavoriteHolidays(), new FavoriteHolidayClient(), new FavoriteCalendarImporter(),
     scheduler, 'favorite-limit-tests', new FavoriteWeatherClient(),
     new FavoriteAssignmentClient(), preferences, new FavoriteCourseRemovals(),
-    new FavoriteGradeClient(), new FavoriteExamClient(), courseDTOStore);
+    new FavoriteGradeClient(), new FavoriteExamClient(), courseDTOStore, classroomToday);
 }
 
 export default function favoriteDeadlineLimitTest() {

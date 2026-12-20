@@ -9,9 +9,9 @@ use std::io::{self, Stdout};
 use std::panic;
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use app::{App, QuerySection, Tab, TAB_LABELS};
+use app::{App, ClassroomRequest, QuerySection, Tab, TAB_LABELS};
 use chrono::Datelike;
 use crossterm::cursor::Show;
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -42,7 +42,7 @@ enum Message {
         result: ServiceResult<where_to_study_lib::models::ScheduleResponse>,
     },
     Classrooms {
-        request_id: u64,
+        request: ClassroomRequest,
         result: ServiceResult<where_to_study_lib::models::ClassroomsCacheResponse>,
     },
     Holidays {
@@ -228,6 +228,11 @@ fn run(
     tx: &mpsc::Sender<Message>,
 ) -> io::Result<()> {
     loop {
+        let day = today_in_app_tz();
+        app.synchronize_classroom_day(day);
+        if let Some(request) = app.next_automatic_classroom_request(day, Instant::now()) {
+            dispatch_classroom_request(app, tx, request);
+        }
         let theme = current_theme(app);
         terminal.draw(|frame| ui::draw(frame, app, &theme))?;
 
@@ -260,19 +265,13 @@ fn run(
                         Err(error) => app.set_error(error.message),
                     }
                 }
-                Message::Classrooms { request_id, result } => {
-                    if !app.finish_classrooms_request(request_id) {
-                        continue;
-                    }
-                    match result {
-                        Ok(cache) => {
-                            app.classrooms = Some(cache);
-                            app.available_buildings = app.building_names();
-                            app.select_all_buildings();
-                            app.set_status("空教室已刷新".to_string());
-                        }
-                        Err(error) => app.set_error(error.message),
-                    }
+                Message::Classrooms { request, result } => {
+                    app.finish_classrooms_request(
+                        request,
+                        result,
+                        today_in_app_tz(),
+                        Instant::now(),
+                    );
                 }
                 Message::Holidays { year, result } => match result {
                     Ok(response) => app.finish_holidays(year, Some(response)),
@@ -791,6 +790,7 @@ fn begin_credential_change(app: &mut App) {
     where_to_study_lib::classrooms::clear_session();
     where_to_study_lib::assignments::clear_cache();
     app.invalidate_data_requests();
+    app.clear_classrooms();
     app.credentials_changing = true;
 }
 
@@ -930,13 +930,7 @@ fn slot_key_index(ch: char) -> Option<usize> {
 }
 
 fn switch_campus(app: &mut App, campus_id: &str) {
-    if app.campus_id == campus_id {
-        return;
-    }
-    app.campus_id = campus_id.to_string();
-    app.available_buildings = app.building_names();
-    app.building_cursor = 0;
-    app.select_all_buildings();
+    app.select_classroom_campus(campus_id, today_in_app_tz());
 }
 
 fn shift_calendar_month(app: &mut App, tx: &mpsc::Sender<Message>, delta: i32) {
@@ -1149,31 +1143,39 @@ fn refresh_schedule(app: &mut App, tx: &mpsc::Sender<Message>) {
 }
 
 fn refresh_classrooms(app: &mut App, tx: &mpsc::Sender<Message>) {
-    let credentials = match require_credentials() {
-        Ok(credentials) => credentials,
-        Err(error) => {
-            app.set_error(error.message);
-            return;
-        }
-    };
-    let request_id = app.start_classrooms_request();
-    let campus_id = app.campus_id.clone();
+    if let Some(request) = app.start_classrooms_request(today_in_app_tz(), true, Instant::now()) {
+        dispatch_classroom_request(app, tx, request);
+    }
+}
+
+fn dispatch_classroom_request(app: &App, tx: &mpsc::Sender<Message>, request: ClassroomRequest) {
+    let session_epoch = where_to_study_lib::classrooms::session_epoch();
+    let account = app.saved_account.clone();
+    let scope = app.account_scope.clone();
     let tx = tx.clone();
     thread::spawn(move || {
-        let mut credentials = credentials;
-        let mut request = where_to_study_lib::models::ClassroomsRequest {
-            account: Some(std::mem::take(&mut credentials.account)),
-            password: Some(std::mem::take(&mut credentials.password)),
-            campus_id: Some(campus_id),
-            target_date: Some(today_in_app_tz().format("%Y-%m-%d").to_string()),
-        };
-        let result = block_on(where_to_study_lib::classrooms::fetch_all_classrooms(
-            &request,
-        ));
-        if let Some(password) = request.password.as_mut() {
-            password.zeroize();
-        }
-        let _ = tx.send(Message::Classrooms { request_id, result });
+        let result = (|| {
+            let credentials = require_credentials()?;
+            if credentials.account != account || credentials.account_scope != scope {
+                return Err(ServiceError::new("已保存的教务凭据已改变，请重新查询。"));
+            }
+            let payload = where_to_study_lib::models::ClassroomsRequest {
+                account: Some(credentials.account.clone()),
+                password: Some(credentials.password.clone()),
+                campus_id: Some(request.campus_id.clone()),
+                target_date: Some(request.day.to_string()),
+            };
+            let fetched = block_on(where_to_study_lib::classrooms::fetch_all_classrooms_at(
+                session_epoch,
+                &payload,
+            ));
+            academic_credentials_unchanged(&credentials)?;
+            if where_to_study_lib::classrooms::session_epoch() != session_epoch {
+                return Err(ServiceError::new("查询期间凭据已改变，请重新查询。"));
+            }
+            fetched
+        })();
+        let _ = tx.send(Message::Classrooms { request, result });
     });
 }
 

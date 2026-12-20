@@ -449,7 +449,7 @@ private final class LoadingClassroomClient: ClassroomFetching, @unchecked Sendab
     private let snapshot: ClassroomsCache
     init(snapshot: ClassroomsCache) { self.snapshot = snapshot }
     var callCount: Int { lock.withLock { calls } }
-    func fetch(credentials _: Credentials, targetDate _: String) async throws -> ClassroomsCache {
+    func fetch(credentials _: Credentials, targetDate _: String, campusID _: String?) async throws -> ClassroomsCache {
         lock.withLock { calls += 1 }
         return snapshot
     }

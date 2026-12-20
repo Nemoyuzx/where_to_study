@@ -470,12 +470,12 @@ export struct PlannerView {
         this.model.refreshClassrooms(true);
       })
 
-      if (this.model.classroomsCache !== null) {
-        Text(this.model.text(this.model.isSampleMode() ? '数据源：内置示例数据 · ' :
-          '数据源：移动教务实时接口 · ') +
-          this.model.classroomsCache.targetDate)
+      if (this.model.classroomFetchedAt().length > 0) {
+        Text(this.model.text('数据源：移动教务实时接口 · ') + this.model.text('更新时间：') +
+          this.model.classroomFetchedAt())
           .fontSize(12)
           .fontColor(AppTheme.secondaryText())
+          .width('100%')
           .margin({ top: 4 })
       }
     }
@@ -724,8 +724,12 @@ export struct PlannerView {
   resultsSurface() {
     Column() {
       this.sectionHeader($r('sys.symbol.checkmark_circle'), '空教室结果')
-      if (this.model.classroomsCache === null) {
-        this.emptyMessage('暂无本地空教室数据')
+      if (this.model.currentCampusClassroom() === null) {
+        if (this.model.isRefreshingClassrooms) {
+          this.emptyMessage('正在获取当天空教室…')
+        } else {
+          this.emptyMessage('暂无本地空教室数据')
+        }
       } else if (this.model.selectedBuildings.size === 0) {
         this.emptyMessage('未选择教学楼')
       } else if (this.model.selectedSlots.size === 0) {
@@ -804,7 +808,7 @@ export struct PlannerView {
           .vertical(true)
           .height(64)
           .color(AppTheme.border())
-        this.summaryItem('匹配教室', this.model.matchingRooms().length)
+        this.summaryItem('匹配教室', this.model.classroomResultsAvailable() ? this.model.matchingRooms().length : null)
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -817,7 +821,7 @@ export struct PlannerView {
   }
 
   @Builder
-  summaryItem(label: string, value: number) {
+  summaryItem(label: string, value: number | null) {
     Column({ space: 1 }) {
       Text(this.model.text(label))
         .fontSize(11.5)
@@ -826,7 +830,7 @@ export struct PlannerView {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
-      Text(value.toString())
+      Text(value === null ? '—' : value.toString())
         .fontSize(22)
         .fontWeight(FontWeight.Bold)
         .fontColor(AppTheme.text())

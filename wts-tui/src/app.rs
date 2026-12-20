@@ -1,17 +1,34 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::time::{Duration, Instant};
 
 use crate::color_theme::{ColorTheme, ThemeEditor};
 use chrono::{Datelike, NaiveDate};
 use where_to_study_lib::academic::{self, ExamSchedule, GradeReport, GradeTerms};
+use where_to_study_lib::classrooms::merge_classroom_snapshots;
 use where_to_study_lib::config::today_in_app_tz;
+use where_to_study_lib::error::ServiceResult;
 use where_to_study_lib::models::{
-    AssignmentDeadlineItem, ClassroomStatus, ClassroomsCacheResponse, Course, HolidaysResponse,
-    ImportantEventItem, ImportantEventsResponse, ScheduleResponse, ShuttleBusResponse,
+    AssignmentDeadlineItem, ClassroomStatus, ClassroomsCacheResponse, ClassroomsResponse, Course,
+    HolidaysResponse, ImportantEventItem, ImportantEventsResponse, ScheduleResponse,
+    ShuttleBusResponse,
 };
 use where_to_study_lib::public_queries::{ImportantEventFilter, ImportantEventSourceFilter};
 use zeroize::Zeroizing;
 
 const TERM_VALIDITY_WEEKS: i64 = 26;
+const CLASSROOM_RETRY_DELAY: Duration = Duration::from_secs(30);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClassroomRequest {
+    pub id: u64,
+    pub campus_id: String,
+    pub day: NaiveDate,
+}
+
+struct ClassroomError {
+    message: String,
+    occurred_at: Instant,
+}
 
 pub enum Tab {
     Home,
@@ -95,7 +112,10 @@ pub struct App {
     pub query_scroll: usize,
     request_sequence: u64,
     pending_schedule: Option<u64>,
-    pending_classrooms: Option<u64>,
+    pending_classrooms: BTreeMap<String, ClassroomRequest>,
+    classroom_day: NaiveDate,
+    classroom_visit: Option<String>,
+    classroom_errors: BTreeMap<String, ClassroomError>,
     pending_shuttle: Option<u64>,
     pending_events: Option<u64>,
     pending_grades: Option<u64>,
@@ -171,7 +191,10 @@ impl App {
             query_scroll: 0,
             request_sequence: 0,
             pending_schedule: None,
-            pending_classrooms: None,
+            pending_classrooms: BTreeMap::new(),
+            classroom_day: today,
+            classroom_visit: None,
+            classroom_errors: BTreeMap::new(),
             pending_shuttle: None,
             pending_events: None,
             pending_grades: None,
@@ -212,11 +235,7 @@ impl App {
         self.invalidate_data_requests();
         self.schedule = None;
         self.raw_schedule = None;
-        self.classrooms = None;
-        self.available_buildings.clear();
-        self.selected_buildings.clear();
-        self.building_cursor = 0;
-        self.room_scroll = 0;
+        self.clear_classrooms();
         self.course_deletions.clear();
         self.course_deletion_path = None;
         self.account_scope.clear();
@@ -445,15 +464,49 @@ impl App {
         true
     }
 
-    pub fn matching_rooms(&self) -> Vec<&ClassroomStatus> {
-        let Some(cache) = self.classrooms.as_ref() else {
-            return vec![];
-        };
-        let Some(campus) = cache
+    pub fn planner_classrooms_on(&self, date: NaiveDate) -> Option<&ClassroomsResponse> {
+        let day = date.to_string();
+        self.classrooms
+            .as_ref()
+            .filter(|cache| cache.target_date == day)?
             .campuses
             .iter()
-            .find(|campus| campus.campus_id == self.campus_id)
-        else {
+            .find(|campus| campus.campus_id == self.campus_id && campus.target_date == day)
+    }
+
+    pub fn planner_classroom_error(&self, date: NaiveDate) -> Option<&str> {
+        (date == self.classroom_day)
+            .then(|| self.classroom_errors.get(&self.campus_id))
+            .flatten()
+            .map(|error| error.message.as_str())
+    }
+
+    pub fn planner_classrooms_loading(&self, date: NaiveDate) -> bool {
+        date == self.classroom_day && self.pending_classrooms.contains_key(&self.campus_id)
+    }
+
+    pub fn clear_classrooms(&mut self) {
+        self.pending_classrooms.clear();
+        self.classroom_errors.clear();
+        self.classroom_visit = None;
+        self.classrooms = None;
+        self.available_buildings.clear();
+        self.selected_buildings.clear();
+        self.building_cursor = 0;
+        self.room_scroll = 0;
+    }
+
+    pub fn synchronize_classroom_day(&mut self, date: NaiveDate) -> bool {
+        if self.classroom_day == date {
+            return false;
+        }
+        self.clear_classrooms();
+        self.classroom_day = date;
+        true
+    }
+
+    pub fn matching_rooms(&self, date: NaiveDate) -> Vec<&ClassroomStatus> {
+        let Some(campus) = self.planner_classrooms_on(date) else {
             return vec![];
         };
         let mut rooms: Vec<&ClassroomStatus> = campus
@@ -472,16 +525,9 @@ impl App {
         rooms
     }
 
-    pub fn building_names(&self) -> Vec<String> {
+    pub fn building_names(&self, date: NaiveDate) -> Vec<String> {
         let mut names: Vec<String> = self
-            .classrooms
-            .as_ref()
-            .and_then(|cache| {
-                cache
-                    .campuses
-                    .iter()
-                    .find(|campus| campus.campus_id == self.campus_id)
-            })
+            .planner_classrooms_on(date)
             .map(|campus| {
                 campus
                     .rooms
@@ -493,6 +539,32 @@ impl App {
         names.sort();
         names.dedup();
         names
+    }
+
+    pub fn select_classroom_campus(&mut self, campus_id: &str, date: NaiveDate) {
+        self.synchronize_classroom_day(date);
+        if self.campus_id == campus_id {
+            return;
+        }
+        self.campus_id = campus_id.to_string();
+        self.classroom_visit = None;
+        self.available_buildings = self.building_names(date);
+        self.building_cursor = 0;
+        self.select_all_buildings();
+    }
+
+    fn update_classroom_buildings(&mut self, date: NaiveDate) {
+        let all_selected = self.selected_buildings == self.available_buildings;
+        self.available_buildings = self.building_names(date);
+        if all_selected {
+            self.selected_buildings = self.available_buildings.clone();
+        } else {
+            self.selected_buildings
+                .retain(|building| self.available_buildings.contains(building));
+        }
+        self.building_cursor = self
+            .building_cursor
+            .min(self.available_buildings.len().saturating_sub(1));
     }
 
     pub fn select_all_buildings(&mut self) {
@@ -560,11 +632,56 @@ impl App {
         request_id
     }
 
-    pub fn start_classrooms_request(&mut self) -> u64 {
-        let request_id = self.next_request_id();
-        self.pending_classrooms = Some(request_id);
-        self.sync_loading();
-        request_id
+    pub fn start_classrooms_request(
+        &mut self,
+        date: NaiveDate,
+        force: bool,
+        now: Instant,
+    ) -> Option<ClassroomRequest> {
+        self.synchronize_classroom_day(date);
+        if self.credentials_changing
+            || !self.credentials_saved
+            || self.planner_classrooms_loading(date)
+        {
+            return None;
+        }
+        if !force
+            && (self.planner_classrooms_on(date).is_some()
+                || self
+                    .classroom_errors
+                    .get(&self.campus_id)
+                    .is_some_and(|error| {
+                        now.saturating_duration_since(error.occurred_at) < CLASSROOM_RETRY_DELAY
+                    }))
+        {
+            return None;
+        }
+        let request = ClassroomRequest {
+            id: self.next_request_id(),
+            campus_id: self.campus_id.clone(),
+            day: date,
+        };
+        self.classroom_errors.remove(&self.campus_id);
+        self.pending_classrooms
+            .insert(self.campus_id.clone(), request.clone());
+        Some(request)
+    }
+
+    pub fn next_automatic_classroom_request(
+        &mut self,
+        date: NaiveDate,
+        now: Instant,
+    ) -> Option<ClassroomRequest> {
+        self.synchronize_classroom_day(date);
+        if self.selected_tab_index != 2 || self.credentials_changing || !self.credentials_saved {
+            self.classroom_visit = None;
+            return None;
+        }
+        if self.classroom_visit.as_deref() == Some(self.campus_id.as_str()) {
+            return None;
+        }
+        self.classroom_visit = Some(self.campus_id.clone());
+        self.start_classrooms_request(date, false, now)
     }
 
     pub fn finish_schedule_request(&mut self, request_id: u64) -> bool {
@@ -576,12 +693,68 @@ impl App {
         true
     }
 
-    pub fn finish_classrooms_request(&mut self, request_id: u64) -> bool {
-        if self.pending_classrooms != Some(request_id) {
+    pub fn finish_classrooms_request(
+        &mut self,
+        request: ClassroomRequest,
+        result: ServiceResult<ClassroomsCacheResponse>,
+        date: NaiveDate,
+        now: Instant,
+    ) -> bool {
+        self.synchronize_classroom_day(date);
+        if self.pending_classrooms.get(&request.campus_id) != Some(&request) || request.day != date
+        {
             return false;
         }
-        self.pending_classrooms = None;
-        self.sync_loading();
+        self.pending_classrooms.remove(&request.campus_id);
+        let day = date.to_string();
+        let cache = match result {
+            Ok(cache)
+                if cache.target_date == day
+                    && cache.campuses.iter().any(|campus| {
+                        campus.campus_id == request.campus_id && campus.target_date == day
+                    }) =>
+            {
+                cache
+            }
+            Ok(_) => {
+                self.classroom_errors.insert(
+                    request.campus_id,
+                    ClassroomError {
+                        message: "返回的空教室数据缺少所查询校区或日期不符。".into(),
+                        occurred_at: now,
+                    },
+                );
+                return true;
+            }
+            Err(error) => {
+                self.classroom_errors.insert(
+                    request.campus_id,
+                    ClassroomError {
+                        message: error.message,
+                        occurred_at: now,
+                    },
+                );
+                return true;
+            }
+        };
+        let fetched_times: BTreeMap<_, _> = cache
+            .campuses
+            .iter()
+            .filter(|campus| campus.target_date == day)
+            .map(|campus| (campus.campus_id.clone(), campus.fetched_at.clone()))
+            .collect();
+        let merged = merge_classroom_snapshots(self.classrooms.as_ref(), cache);
+        let mut selected_updated = false;
+        for campus in &merged.campuses {
+            if fetched_times.get(&campus.campus_id) == Some(&campus.fetched_at) {
+                self.classroom_errors.remove(&campus.campus_id);
+                selected_updated |= campus.campus_id == self.campus_id;
+            }
+        }
+        self.classrooms = Some(merged);
+        if selected_updated {
+            self.update_classroom_buildings(date);
+        }
         true
     }
 
@@ -632,7 +805,9 @@ impl App {
         self.grade_error = None;
         self.grade_cache.clear();
         self.pending_schedule = None;
-        self.pending_classrooms = None;
+        self.pending_classrooms.clear();
+        self.classroom_visit = None;
+        self.classroom_errors.clear();
         self.pending_shuttle = None;
         self.pending_events = None;
         self.sync_loading();
@@ -645,7 +820,6 @@ impl App {
 
     fn sync_loading(&mut self) {
         self.loading = self.pending_schedule.is_some()
-            || self.pending_classrooms.is_some()
             || self.pending_shuttle.is_some()
             || self.pending_events.is_some();
         self.loading |= self.pending_grades.is_some()
@@ -1075,6 +1249,87 @@ mod tests {
         }
     }
 
+    fn classroom_snapshot(date: NaiveDate, campus_id: &str, hour: u8) -> ClassroomsCacheResponse {
+        let mut snapshot = sample_classrooms();
+        snapshot.target_date = date.to_string();
+        snapshot.fetched_at = format!("{date}T{hour:02}:00:00+08:00");
+        let campus = &mut snapshot.campuses[0];
+        campus.target_date = snapshot.target_date.clone();
+        campus.fetched_at = snapshot.fetched_at.clone();
+        campus.campus_id = campus_id.into();
+        campus.rooms[0].building = format!("教学楼-{campus_id}");
+        snapshot
+    }
+
+    #[test]
+    fn classroom_requests_wait_for_login_load_each_campus_and_ignore_stale_data() {
+        let mut app = App::new(false);
+        let day = today_in_app_tz();
+        let now = Instant::now();
+        app.selected_tab_index = 2;
+        assert!(app.next_automatic_classroom_request(day, now).is_none());
+        assert!(app.start_classrooms_request(day, true, now).is_none());
+        app.credentials_saved = true;
+        let west = app.next_automatic_classroom_request(day, now).unwrap();
+        assert_eq!(west.campus_id, "01");
+        assert!(app.next_automatic_classroom_request(day, now).is_none());
+        app.select_classroom_campus("04", day);
+        let east = app.next_automatic_classroom_request(day, now).unwrap();
+        assert_eq!(east.campus_id, "04");
+        app.select_classroom_campus("01", day);
+        assert!(app.next_automatic_classroom_request(day, now).is_none());
+        assert!(app.finish_classrooms_request(
+            east,
+            Ok(classroom_snapshot(day, "04", 11)),
+            day,
+            now
+        ));
+        assert!(app.planner_classrooms_on(day).is_none());
+        assert!(app.available_buildings.is_empty());
+        assert!(app.finish_classrooms_request(
+            west,
+            Ok(classroom_snapshot(day, "01", 12)),
+            day,
+            now
+        ));
+        assert_eq!(app.planner_classrooms_on(day).unwrap().campus_id, "01");
+        assert!(app.selected_buildings.contains(&"教学楼-01".into()));
+        app.select_classroom_campus("04", day);
+        assert!(app.next_automatic_classroom_request(day, now).is_none());
+        let retry = app.start_classrooms_request(day, true, now).unwrap();
+        assert!(app.start_classrooms_request(day, true, now).is_none());
+        assert!(app.finish_classrooms_request(
+            retry,
+            Err(where_to_study_lib::error::ServiceError::new("offline")),
+            day,
+            now
+        ));
+        assert_eq!(app.planner_classroom_error(day), Some("offline"));
+        assert_eq!(
+            app.planner_classrooms_on(day).unwrap().fetched_at,
+            classroom_snapshot(day, "04", 11).fetched_at
+        );
+        app.select_classroom_campus("01", day);
+        assert!(app.planner_classroom_error(day).is_none());
+        let stale = app.start_classrooms_request(day, true, now).unwrap();
+        let tomorrow = day.succ_opt().unwrap();
+        let current = app.next_automatic_classroom_request(tomorrow, now).unwrap();
+        assert!(!app.finish_classrooms_request(
+            stale,
+            Ok(classroom_snapshot(day, "01", 13)),
+            tomorrow,
+            now
+        ));
+        assert!(app.planner_classrooms_on(tomorrow).is_none());
+        app.clear_account_data();
+        assert!(!app.finish_classrooms_request(
+            current,
+            Ok(classroom_snapshot(tomorrow, "01", 12)),
+            tomorrow,
+            now
+        ));
+    }
+
     #[test]
     fn schedule_week_rejects_dates_outside_the_term() {
         let mut app = App::new(false);
@@ -1106,21 +1361,22 @@ mod tests {
     #[test]
     fn matching_rooms_requires_explicit_buildings_and_slots() {
         let mut app = App::new(false);
+        let date = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
         app.classrooms = Some(sample_classrooms());
-        app.available_buildings = app.building_names();
-        assert!(app.matching_rooms().is_empty());
+        app.available_buildings = app.building_names(date);
+        assert!(app.matching_rooms(date).is_empty());
 
         app.select_all_buildings();
-        assert_eq!(app.matching_rooms().len(), 2);
+        assert_eq!(app.matching_rooms(date).len(), 2);
 
         app.selected_buildings = vec!["教1".to_string()];
-        assert_eq!(app.matching_rooms().len(), 1);
+        assert_eq!(app.matching_rooms(date).len(), 1);
 
         app.selected_buildings = app.available_buildings.clone();
         app.all_slots_selected = false;
         app.selected_slots = vec![0, 1];
-        assert_eq!(app.matching_rooms().len(), 1);
-        assert_eq!(app.matching_rooms()[0].room, "101");
+        assert_eq!(app.matching_rooms(date).len(), 1);
+        assert_eq!(app.matching_rooms(date)[0].room, "101");
     }
 
     #[test]

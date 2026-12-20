@@ -24,8 +24,12 @@ test('Tauri language changes keep the mounted page and do not own business fetch
   assert.doesNotMatch(app, /key=\{(?:uiLanguage|settings\.uiLanguage)\}/)
   const weather = app.slice(app.indexOf('if (!settings.weatherEnabled)'), app.indexOf('if (!settings.weatherEnabled)') + 470)
   assert.doesNotMatch(weather, /uiLanguage/)
-  const automaticSchedule = app.slice(app.indexOf('if (settingsSaving\n      || !settingsLoaded'), app.indexOf('if (settingsSaving\n      || !settingsLoaded') + 1000)
+  const automaticSchedule = app.match(/useEffect\(\(\) => \{\s*if \(settingsSaving\s*\|\| !settingsLoaded\s*\|\| !settings\.account\.trim\(\)[\s\S]*?\},\s*\[[^\]]*\]\)/)?.[0]
+  assert.ok(automaticSchedule?.includes('void loadSchedule()'))
   assert.doesNotMatch(automaticSchedule, /uiLanguage/)
+  const classroomRequest = app.match(/const todayAvailability = useTodayClassrooms\(command, \{[^}]+\}\)/)?.[0]
+  assert.ok(classroomRequest)
+  assert.doesNotMatch(classroomRequest, /uiLanguage/)
 })
 
 test('Harmony query session retains only UI state and a bounded scoped public shuttle snapshot', () => {

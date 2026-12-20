@@ -1602,13 +1602,17 @@ async fn fetch_classrooms(
     let classrooms = classrooms::fetch_all_classrooms_at(session_epoch, &payload)
         .await
         .map_err(|error| error.message)?;
-    LOCAL_DATA
-        .with_current_account(generation, || {
+    drop(payload);
+    tauri::async_runtime::spawn_blocking(move || {
+        LOCAL_DATA.with_current_account(generation, || {
             ensure_academic_credential_revision(credential_revision)?;
-            classrooms_store::save(&app, &account_scope, &classrooms).map_err(|error| error.message)
+            classrooms_store::merge_and_save(&app, &account_scope, classrooms)
+                .map_err(|error| error.message)
         })
-        .map_err(LocalDataAccessError::message)?;
-    Ok(classrooms)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(LocalDataAccessError::message)
 }
 
 #[tauri::command]
@@ -2229,7 +2233,7 @@ async fn fetch_today_classrooms_from_saved_settings(
     LOCAL_DATA
         .with_current_account(generation, || {
             ensure_academic_credential_revision(credential_revision)?;
-            classrooms_store::save(&app, &account_scope, &classrooms)
+            let merged = classrooms_store::merge_and_save(&app, &account_scope, classrooms)
                 .map_err(|error| error.message)?;
             let _ = app.emit(
                 "classrooms:auto-fetched",
@@ -2237,10 +2241,9 @@ async fn fetch_today_classrooms_from_saved_settings(
                     account_scope: account_scope.clone(),
                 },
             );
-            Ok(())
+            Ok(merged)
         })
-        .map_err(ScheduledClassroomRefreshError::from_local_data)?;
-    Ok(classrooms)
+        .map_err(ScheduledClassroomRefreshError::from_local_data)
 }
 
 #[cfg(not(mobile))]

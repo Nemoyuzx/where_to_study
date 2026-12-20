@@ -469,13 +469,14 @@ pub async fn classrooms(
     slots: Option<String>,
     json: bool,
 ) -> ServiceResult<()> {
+    let requested_slots = slots
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .map(parse_slot_filter)
+        .transpose()?;
     let mut credentials = require_credentials()?;
     let target_date = today_in_app_tz();
-    let campus_id = if campus.trim().is_empty() {
-        "01".to_string()
-    } else {
-        campus.trim().to_string()
-    };
+    let campus_id = campus;
     let request = ClassroomsRequest {
         account: Some(std::mem::take(&mut credentials.account)),
         password: Some(std::mem::take(&mut credentials.password)),
@@ -489,11 +490,7 @@ pub async fn classrooms(
         .find(|campus| campus.campus_id == campus_id)
         .ok_or_else(|| ServiceError::new(format!("响应中未找到校区 {campus_id} 的数据。")))?;
 
-    // Parse slot filter: "1-3,5" -> [1,2,3,5]
-    let slot_filter: Option<Vec<usize>> = match slots {
-        Some(text) if !text.trim().is_empty() => Some(parse_slot_filter(&text)?),
-        _ => None,
-    };
+    let slot_filter = requested_slots;
 
     let mut rooms: Vec<&where_to_study_lib::models::ClassroomStatus> = campus_data
         .rooms

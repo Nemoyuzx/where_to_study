@@ -1,7 +1,7 @@
 import Foundation
 
 protocol ClassroomFetching: Sendable {
-    func fetch(credentials: Credentials, targetDate: String) async throws -> ClassroomsCache
+    func fetch(credentials: Credentials, targetDate: String, campusID: String?) async throws -> ClassroomsCache
 }
 
 enum ClassroomClientError: LocalizedError {
@@ -21,18 +21,33 @@ struct SJDClassroomClient: ClassroomFetching {
         api = SJDAPIClient(session: session)
     }
 
-    func fetch(credentials: Credentials, targetDate: String) async throws -> ClassroomsCache {
+    init(transport: any SJDHTTPTransport) {
+        api = SJDAPIClient(transport: transport)
+    }
+
+    func fetch(credentials: Credentials, targetDate: String, campusID: String? = nil) async throws -> ClassroomsCache {
         guard targetDate == Self.contractDate() else {
             throw ClassroomClientError.service("空教室实时接口仅支持当天查询。")
         }
+        if let campusID, !ClassroomDefaults.campuses.contains(where: { $0.id == campusID }) {
+            throw ClassroomClientError.service("未找到指定的校区信息。")
+        }
         return try await api.authenticated(credentials: credentials) { token in
-            async let xitucheng = api.classrooms(token: token, campusID: "01")
-            async let shahe = api.classrooms(token: token, campusID: "04")
-            let payloads = try await ["01": xitucheng, "04": shahe]
+            let payloads: [String: Data]
+            if let campusID {
+                payloads = [campusID: try await api.classrooms(token: token, campusID: campusID)]
+            } else {
+                async let xitucheng = api.classrooms(token: token, campusID: "01")
+                async let shahe = api.classrooms(token: token, campusID: "04")
+                payloads = try await ["01": xitucheng, "04": shahe]
+            }
+            let now = Date()
+            guard targetDate == Self.contractDate(now) else { throw CancellationError() }
             return try SJDClassroomParser.parse(
                 payloads: payloads,
                 targetDate: targetDate,
-                fetchedAt: Self.timestamp()
+                fetchedAt: Self.timestamp(now),
+                campusID: campusID
             )
         }
     }
@@ -72,22 +87,29 @@ enum SJDClassroomParser {
     static func parse(
         payloads: [String: Data],
         targetDate: String,
-        fetchedAt: String
+        fetchedAt: String,
+        campusID: String? = nil
     ) throws -> ClassroomsCache {
-        let campuses = try ClassroomDefaults.campuses.map { campus in
+        let selected = ClassroomDefaults.campuses.filter { campusID == nil || $0.id == campusID }
+        guard !selected.isEmpty else {
+            throw ClassroomClientError.service("未找到指定的校区信息。")
+        }
+        let campuses = try selected.map { campus in
             guard let data = payloads[campus.id] else {
                 throw ClassroomClientError.service("缺少\(campus.name)校区实时教室数据。")
             }
             guard
                 let payload = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                SJDAPIClient.isSuccessful(payload)
+                SJDAPIClient.isSuccessful(payload),
+                let items = payload["data"] as? [[String: Any]],
+                !items.isEmpty
             else {
                 throw ClassroomClientError.service("\(campus.name)校区实时教室数据格式不正确。")
             }
-            return parseCampus(
+            return try parseCampus(
                 campusID: campus.id,
                 campusName: campus.name,
-                items: payload["data"] as? [Any] ?? [],
+                items: items,
                 targetDate: targetDate,
                 fetchedAt: fetchedAt
             )
@@ -108,12 +130,21 @@ enum SJDClassroomParser {
         items: [Any],
         targetDate: String,
         fetchedAt: String
-    ) -> CampusClassrooms {
+    ) throws -> CampusClassrooms {
         var roomMap: [String: RoomAccumulator] = [:]
+        var emptySlots: Set<Int> = []
+        var containsRoomLabels = false
         for case let item as [String: Any] in items {
             let nodeName = firstString(in: item, keys: ["NODENAME", "nodeName", "nodename"])
             guard let slot = nodeNameToSlot(nodeName) else { continue }
-            let classrooms = firstString(in: item, keys: ["CLASSROOMS", "classrooms", "Classrooms"])
+            guard let classrooms = (item["CLASSROOMS"] ?? item["classrooms"] ?? item["Classrooms"]) as? String else {
+                throw ClassroomClientError.service("实时教室数据格式不正确。")
+            }
+            if classrooms.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                emptySlots.insert(slot)
+                continue
+            }
+            containsRoomLabels = true
             for raw in classrooms.split(separator: ",").map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }) where !raw.isEmpty {
                 guard let parsed = parseClassroom(raw) else { continue }
                 let inferred = inferTeachingExperimentSide(
@@ -134,6 +165,9 @@ enum SJDClassroomParser {
                 accumulator.availableSlots.insert(slot)
                 roomMap[key] = accumulator
             }
+        }
+        guard !roomMap.isEmpty || (!containsRoomLabels && emptySlots.count == SlotMetadata.defaults.count) else {
+            throw ClassroomClientError.service("实时教室数据格式不正确。")
         }
         let rooms = roomMap.values.map { item in
             Classroom(

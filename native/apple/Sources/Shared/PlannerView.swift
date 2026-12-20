@@ -7,6 +7,27 @@ struct PlannerView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isWeatherExpanded = false
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var classroomDay = StrictContractDateParser.string(from: .now)
+
+    private struct TodayRefreshKey: Equatable {
+        let date: String
+        let campusID: String
+    }
+
+    private var todayRefreshKey: TodayRefreshKey? {
+        let campusID = model.queryCampusID
+        guard scenePhase == .active, model.shouldRefreshClassroomsAutomatically(on: classroomDay, campusID: campusID) else {
+            return nil
+        }
+        return TodayRefreshKey(date: classroomDay, campusID: campusID)
+    }
+
+    private var todayClassrooms: CampusClassrooms? {
+        guard let cache = model.classroomsCache else { return nil }
+        if model.isSampleMode { return cache.campuses.first { $0.campusID == model.queryCampusID } }
+        return cache.campus(model.queryCampusID, on: classroomDay)
+    }
 
     private var slotColumns: [GridItem] {
         [GridItem(
@@ -110,6 +131,22 @@ struct PlannerView: View {
         }
         .background(theme.background)
         .accessibilityIdentifier("screen.planner")
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            repeat {
+                let now = Date()
+                classroomDay = StrictContractDateParser.string(from: now)
+                let midnight = Calendar.shanghai.startOfDay(for: now)
+                guard let tomorrow = Calendar.shanghai.date(byAdding: .day, value: 1, to: midnight) else { return }
+                do { try await Task.sleep(for: .seconds(tomorrow.timeIntervalSince(now))) } catch { return }
+            } while !Task.isCancelled
+        }
+        .task(id: todayRefreshKey) { [key = todayRefreshKey] in
+            guard let key else { return }
+            await model.awaitInitialLocalData()
+            guard !Task.isCancelled, key == todayRefreshKey else { return }
+            model.refreshClassroomsIfNeeded(campusID: key.campusID)
+        }
         .task(id: "\(model.queryCampusID)-\(model.weatherEnabled)") {
             guard model.weatherEnabled else { return }
             await dailyInfo.loadWeather(
@@ -298,28 +335,34 @@ struct PlannerView: View {
                     model.refreshClassrooms()
                 } label: {
                     HStack(spacing: 8) {
-                        if model.isRefreshingClassrooms {
+                        if model.isRefreshingClassrooms(campusID: model.queryCampusID) {
                             ProgressView().controlSize(.small)
                         } else {
                             Image(systemName: "arrow.clockwise")
                         }
-                        Text(model.isRefreshingClassrooms ? "正在获取当天空教室…" : "获取空教室信息")
+                        Text(model.isRefreshingClassrooms(campusID: model.queryCampusID) ? "正在获取当天空教室…" : "获取空教室信息")
                     }
                     .foregroundStyle(theme.onPrimary)
                     .frame(maxWidth: .infinity, minHeight: 28)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(theme.primaryFill)
-                .disabled(model.isRefreshingClassrooms)
+                .disabled(model.isRefreshingClassrooms(campusID: model.queryCampusID))
 
                 if !model.classroomStatusMessage.isEmpty {
                     Text(model.localized(model.classroomStatusMessage))
                         .font(.caption)
                         .foregroundStyle(theme.secondaryText)
-                } else if let cache = model.classroomsCache {
-                    Text(model.isSampleMode
-                        ? "数据源：内置示例数据 · \(cache.targetDate)"
-                        : "数据源：移动教务实时接口 · \(cache.targetDate)")
+                }
+                if let campus = todayClassrooms, model.isSampleMode {
+                    Text("数据源：内置示例数据 · \(campus.targetDate)")
+                        .font(.caption)
+                        .foregroundStyle(theme.secondaryText)
+                } else if let campus = todayClassrooms {
+                    let raw = campus.fetchedAt
+                    let observed = raw.hasPrefix(campus.targetDate + "T") && raw.hasSuffix("+08:00")
+                        ? String(raw.prefix(16)).replacingOccurrences(of: "T", with: " ") : raw
+                    Text("\(model.localized("更新时间")) \(observed)")
                         .font(.caption)
                         .foregroundStyle(theme.secondaryText)
                 }
@@ -473,8 +516,9 @@ struct PlannerView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Label("空教室结果", systemImage: "checkmark.circle")
                     .font(.headline)
-                if model.classroomsCache == nil {
-                    emptyMessage("暂无本地空教室数据")
+                if todayClassrooms == nil {
+                    emptyMessage(model.isRefreshingClassrooms(campusID: model.queryCampusID)
+                                 ? "正在获取当天空教室…" : "暂无本地空教室数据")
                 } else if model.selectedBuildings.isEmpty {
                     emptyMessage("请选择教学楼")
                 } else if model.selectedSlots.isEmpty {
@@ -553,7 +597,7 @@ struct PlannerView: View {
         let values = [
             ("当天课程", model.todayCourses.count),
             ("个人空闲节次", freeSlots),
-            ("匹配教室", model.matchingRooms.count)
+            ("匹配教室", todayClassrooms != nil ? model.matchingRooms.count : nil)
         ]
 
         if dynamicTypeSize.isAccessibilitySize {
@@ -565,7 +609,7 @@ struct PlannerView: View {
                             .foregroundStyle(theme.secondaryText)
                             .accessibilityIdentifier("planner.summary.label.\(index)")
                         Spacer(minLength: 12)
-                        Text("\(item.1)")
+                        Text(item.1.map(String.init) ?? "—")
                             .font(.title2.bold().monospacedDigit())
                             .foregroundStyle(theme.text)
                     }
@@ -584,7 +628,7 @@ struct PlannerView: View {
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, minHeight: 30, alignment: .top)
                             .accessibilityIdentifier("planner.summary.label.\(index)")
-                        Text("\(item.1)")
+                        Text(item.1.map(String.init) ?? "—")
                             .font(.title2.bold().monospacedDigit())
                             .foregroundStyle(theme.text)
                     }

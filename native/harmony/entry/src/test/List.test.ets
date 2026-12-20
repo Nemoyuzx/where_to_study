@@ -40,6 +40,7 @@ import widgetFileQueueTest from './WidgetFileQueue.test';
 import academicQueryTest from './AcademicQuery.test';
 import authenticatedSessionTest from './AuthenticatedSession.test';
 import launchHydrationTest from './LaunchHydration.test';
+import classroomRefreshTest from './ClassroomRefresh.test';
 
 export default function testsuite() {
   strictDatesTest();
@@ -79,6 +80,7 @@ export default function testsuite() {
   academicQueryTest();
   authenticatedSessionTest();
   launchHydrationTest();
+  classroomRefreshTest();
   newAssignmentTrackerTest();
   newAssignmentNoticeTest();
   calendarDeadlineMomentsTest();

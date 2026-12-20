@@ -44,3 +44,43 @@ struct FileClassroomStore: ClassroomStoring {
             .appendingPathComponent("classrooms.json", isDirectory: false)
     }
 }
+
+
+extension ClassroomsCache {
+    func campus(_ campusID: String, on date: String) -> CampusClassrooms? {
+        guard targetDate == date else { return nil }
+        return campuses.first { $0.campusID == campusID && $0.targetDate == date }
+    }
+
+    static func merging(_ existing: ClassroomsCache?, with fetched: ClassroomsCache) -> ClassroomsCache {
+        guard let existing, existing.targetDate >= fetched.targetDate else { return fetched }
+        guard existing.targetDate == fetched.targetDate else { return existing }
+        // A live response must not inherit rooms from a demonstration snapshot.
+        guard existing.realtime == fetched.realtime else { return fetched }
+        let day = fetched.targetDate
+        let campuses = ClassroomDefaults.campuses.compactMap { campus -> CampusClassrooms? in
+            let previous = existing.campus(campus.id, on: day)
+            let incoming = fetched.campus(campus.id, on: day)
+            guard let previous, let incoming else { return incoming ?? previous }
+            return isLater(previous.fetchedAt, than: incoming.fetchedAt) ? previous : incoming
+        }
+        let latest = isLater(existing.fetchedAt, than: fetched.fetchedAt) ? existing : fetched
+        return ClassroomsCache(cacheVersion: latest.cacheVersion, targetDate: day, fetchedAt: latest.fetchedAt,
+                               realtime: latest.realtime, provider: latest.provider, campuses: campuses)
+    }
+
+    private static func isLater(_ left: String, than right: String) -> Bool {
+        if left == right { return false }
+        if left.count == 25, right.count == 25, left.hasSuffix("+08:00"), right.hasSuffix("+08:00") {
+            return left > right
+        }
+        let formatter = ISO8601DateFormatter()
+        func date(_ value: String) -> Date? {
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let date = formatter.date(from: value) { return date }
+            formatter.formatOptions = [.withInternetDateTime]
+            return formatter.date(from: value)
+        }
+        return (date(left) ?? .distantPast) > (date(right) ?? .distantPast)
+    }
+}

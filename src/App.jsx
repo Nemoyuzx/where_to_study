@@ -95,7 +95,6 @@ import {
   favoriteDeadlineKey,
   favoriteDeadlinesForDate,
   expandedMonthGridMetrics,
-  getCampusClassrooms,
   getWeekState,
   hasCalendarItemType,
   isValidAccountScope,
@@ -106,7 +105,6 @@ import {
   suggestTermForDate,
   termMatchesCurrentPeriod,
   msUntilNextShanghaiMidnight,
-  normalizeClassroomsCache,
   normalizeError,
   normalizeFavoriteDeadlines,
   nonHourlyCourseBoundaryMinutes,
@@ -128,6 +126,7 @@ import {
   yearCourseOpacity,
 } from './planner-domain.js'
 import QueryHub from './QueryHub.jsx'
+import {useTodayClassrooms} from './use-today-classrooms.js'
 import CourseHub, { CalendarAssignmentCourseDetail } from './CourseHub.jsx'
 import ColorThemeSettings, { useColorTheme } from './ColorThemeSettings.jsx'
 import { colorThemeHeatmap, resolvedColorTheme } from './color-themes.js'
@@ -653,7 +652,7 @@ function browserPreviewSchedule(termId = '2026-2027-1', termStartDate = '2026-08
   }
 }
 
-function browserPreviewClassrooms(targetDate = localDateString()) {
+function browserPreviewClassrooms(targetDate = shanghaiDateString()) {
   const rooms = [
     ['教1-101', '教1', '101', 80, [0, 1, 2, 3, 4, 5, 6, 7]],
     ['教1-203', '教1', '203', 60, [0, 1, 4, 5, 8, 9, 10, 11]],
@@ -1634,8 +1633,6 @@ function App() {
   const [courseEditError, setCourseEditError] = useState('')
   const courseEditRevisionRef = useRef(0)
   const courseEditBusyRef = useRef(false)
-  const [classroomsCache, setClassroomsCache] = useState(null)
-  const [classroomsCacheLoaded, setClassroomsCacheLoaded] = useState(false)
   const [selectedSlots, setSelectedSlots] = useState([])
   const [selectedBuildings, setSelectedBuildings] = useState([])
   const [minSeats, setMinSeats] = useState(0)
@@ -1677,7 +1674,6 @@ function App() {
   const [assignmentsLoadingDate, setAssignmentsLoadingDate] = useState('')
   const [assignmentsErrorByDate, setAssignmentsErrorByDate] = useState({})
   const [calendarSupplementRevision, setCalendarSupplementRevision] = useState(0)
-  const autoFetchedClassroomsDate = useRef('')
   const autoFetchedScheduleKey = useRef('')
   const calendarPopoverRef = useRef(null)
   const calendarGestureRef = useRef(null)
@@ -1716,6 +1712,16 @@ function App() {
   const activePageRef = useRef(activePage)
   const almanacByDateRef = useRef(almanacByDate)
   const todayDate = shanghaiDateString(now)
+  const canQueryClassrooms = !hasTauriRuntime() || savedCredentialState.current.hasSavedPassword
+  const todayAvailability = useTodayClassrooms(command, {
+    campusId: queryCampusId,
+    today: todayDate,
+    enabled: settingsLoaded && !settingsSaving && !loadingTasks.includes('clear-local-data') && canQueryClassrooms,
+    active: activePage === 'planner',
+    preview: !hasTauriRuntime(),
+    listen: hasTauriRuntime() ? listen : null,
+  })
+  const classrooms = todayAvailability.classrooms
   const todayYear = todayDate.slice(0, 4)
   const builtInDeadlineSourcesActive = builtInDeadlineSourcesEnabled(settings)
   const loading = loadingTasks[loadingTasks.length - 1] || ''
@@ -2164,46 +2170,28 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (!hasTauriRuntime()) return undefined
-
-    let unlistenFetched = null
-    let unlistenError = null
-
-    listen('classrooms:auto-fetched', (event) => {
-      const accountScope = event.payload?.account_scope
-      if (!isValidAccountScope(accountScope)) {
-        setClassroomsCache(null)
-        setError('空教室更新的账号作用域无效，已拒绝显示。')
-        return
-      }
-      const accountDataRevision = localDataClearRevision.current
-      command('load_saved_classrooms_for_scope', { account_scope: accountScope })
-        .then((data) => {
-          if (accountDataRevision !== localDataClearRevision.current) return
-          const nextCache = normalizeClassroomsCache(data)
-          if (nextCache) setClassroomsCache(nextCache)
-        })
-        .catch(() => {
-          if (accountDataRevision === localDataClearRevision.current) {
-            setClassroomsCache(null)
-          }
-        })
-    }).then((dispose) => {
-      unlistenFetched = dispose
+    if (!hasTauriRuntime() || classrooms || activePage !== 'planner') return
+    let live = true
+    const release = listen('classrooms:auto-fetch-error', event => {
+      if (live) setError(typeof event.payload === 'string' ? event.payload : '自动获取当天空教室失败。')
     })
-
-    listen('classrooms:auto-fetch-error', (event) => {
-      const message = typeof event.payload === 'string' ? event.payload : '自动获取当天空教室失败。'
-      setError(message)
-    }).then((dispose) => {
-      unlistenError = dispose
-    })
-
     return () => {
-      if (unlistenFetched) unlistenFetched()
-      if (unlistenError) unlistenError()
+      live = false
+      void release.then(dispose => dispose()).catch(() => {})
     }
-  }, [])
+  }, [classrooms, activePage])
+
+  useEffect(() => {
+    if (activePage !== 'planner') return
+    const update = () => setNow(new Date())
+    update()
+    document.addEventListener('visibilitychange', update)
+    window.addEventListener('focus', update)
+    return () => {
+      document.removeEventListener('visibilitychange', update)
+      window.removeEventListener('focus', update)
+    }
+  }, [activePage])
 
   useEffect(() => {
     const timer = window.setTimeout(
@@ -2461,10 +2449,6 @@ function App() {
     () => getWeekState(courses, activeTermStartDate, todayDate),
     [courses, activeTermStartDate, todayDate],
   )
-  const classrooms = useMemo(
-    () => getCampusClassrooms(classroomsCache, queryCampusId),
-    [classroomsCache, queryCampusId],
-  )
   const calendarWeekState = useMemo(
     () => getWeekState(courses, activeTermStartDate, calendarDate),
     [courses, activeTermStartDate, calendarDate],
@@ -2559,32 +2543,6 @@ function App() {
   }, [calendarDate, calendarView, now, todayDate, visibleCalendarDays, timelineHours])
 
   useEffect(() => {
-    let cancelled = false
-    const accountDataRevision = localDataClearRevision.current
-
-    command('load_saved_classrooms')
-      .then((data) => {
-        if (cancelled || accountDataRevision !== localDataClearRevision.current) return
-        const nextCache = normalizeClassroomsCache(data)
-        if (nextCache && nextCache.target_date === todayDate) {
-          setClassroomsCache(nextCache)
-        }
-      })
-      .catch((loadError) => {
-        if (!cancelled && accountDataRevision === localDataClearRevision.current) {
-          setError(loadError.message)
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setClassroomsCacheLoaded(true)
-      })
-
-    return () => {
-      cancelled = true
-    }
-  }, [todayDate])
-
-  useEffect(() => {
     if (settingsSaving
       || !settingsLoaded
       || !settings.account.trim()
@@ -2612,23 +2570,6 @@ function App() {
     settingsSaving,
     todayDate,
   ])
-
-  useEffect(() => {
-    if (settingsSaving || !settingsLoaded || !classroomsCacheLoaded || autoFetchedClassroomsDate.current === todayDate) {
-      return
-    }
-    if (classroomsCache?.target_date === todayDate) {
-      autoFetchedClassroomsDate.current = todayDate
-      return
-    }
-    if (!settings.account.trim() || !settings.hasSavedPassword) return
-
-    autoFetchedClassroomsDate.current = todayDate
-    void loadClassrooms().then((succeeded) => {
-      // Allow a later retry when the fetch fails.
-      if (!succeeded) autoFetchedClassroomsDate.current = ''
-    })
-  }, [classroomsCache, classroomsCacheLoaded, settings.account, settings.hasSavedPassword, settingsLoaded, settingsSaving, todayDate])
 
   function updateSetting(field, value) {
     if(field==='uiLanguage'){languageTransition.request(value);return}
@@ -2721,6 +2662,7 @@ function App() {
     const credentialsMayChange = Boolean(settings.password || settings.teachingCloudPassword
       || settings.clearTeachingCloudPassword || settings.account.trim() !== previousSavedCredential.account)
     if (credentialsMayChange) resetAssignmentCredentialCache()
+    if (settings.password || settings.account.trim() !== previousSavedCredential.account) todayAvailability.reset()
 
     try {
       const data = await command('save_saved_settings', settingsToPayload(settings))
@@ -2732,6 +2674,8 @@ function App() {
       if (accountChanged) {
         localDataClearRevision.current += 1
         clearAccountScopedViewState()
+      } else if (settings.password || savedCredential.hasSavedPassword !== previousSavedCredential.hasSavedPassword) {
+        todayAvailability.reset()
       }
       if (credentialsMayChange || accountChanged) {
         resetAssignmentCredentialCache()
@@ -2755,6 +2699,7 @@ function App() {
     } catch (saveError) {
       if (clearRevision !== localDataClearRevision.current) return
       if (credentialsMayChange) resetAssignmentCredentialCache()
+      if (settings.password) todayAvailability.reset()
       if (saveError.accountScopeCleared) {
         credentialStateRevision.current += 1
         localDataClearRevision.current += 1
@@ -3520,25 +3465,6 @@ function App() {
     return succeeded
   }
 
-  async function loadClassrooms() {
-    if (settingsSaving) return false
-    let succeeded = false
-    await runTask('classrooms', async () => {
-      const accountDataRevision = localDataClearRevision.current
-      const data = await command('fetch_classrooms', requestBody(settings, {
-        campus_id: queryCampusId,
-        target_date: todayDate,
-      }))
-      if (accountDataRevision !== localDataClearRevision.current) return
-      const nextCache = normalizeClassroomsCache(data)
-      if (nextCache) {
-        setClassroomsCache(nextCache)
-        succeeded = true
-      }
-    })
-    return succeeded
-  }
-
   async function loadWeather(campusId = queryCampusId) {
     const revision = weatherRevisionRef.current + 1
     weatherRevisionRef.current = revision
@@ -3864,6 +3790,7 @@ function App() {
     languageTransition.cancel()
     courseDataOwner.current.clear()
     await runTask('clear-local-data', async () => {
+      todayAvailability.reset()
       const previousSavedCredential = { ...savedCredentialState.current }
       credentialStateRevision.current += 1
       localDataClearRevision.current += 1
@@ -3919,7 +3846,7 @@ function App() {
     requestedCalendarSupplementRanges.current.clear()
     setCalendarSupplementRevision((current) => current + 1)
     setSchedule(null)
-    setClassroomsCache(null)
+    todayAvailability.reset()
     setAssignmentsByDate({})
     setCalendarAssignmentDetail(null)
     setCalendarDeadlineGroup(null)
@@ -3929,7 +3856,6 @@ function App() {
     setSelectedBuildings([])
     setUsePersonalSchedule(true)
     setCalendarImportedPath('')
-    autoFetchedClassroomsDate.current = ''
   }
 
   function resetAssignmentCredentialCache() {
@@ -4170,24 +4096,30 @@ function App() {
               <button
                 type="button"
                 className="planner-refresh-button"
-                onClick={loadClassrooms}
-                disabled={settingsSaving || !!loading}
+                onClick={() => {
+                  if (!canQueryClassrooms) setError(t('请先在设置中保存教务账号和密码。'))
+                  else todayAvailability.retry()
+                }}
+                disabled={!settingsLoaded || settingsSaving || todayAvailability.loading || loadingTasks.includes('clear-local-data')}
               >
-                {loading === 'classrooms' ? <Loader2 className="spin" size={17} /> : <RefreshCw size={17} />}
-                {loading === 'classrooms' ? t('正在获取当天空教室…') : t('获取空教室信息')}
+                {todayAvailability.loading ? <Loader2 className="spin" size={17} /> : <RefreshCw size={17} />}
+                {todayAvailability.loading ? t('正在获取当天空教室…') : t('获取空教室信息')}
               </button>
               {classrooms?.provider ? (
                 <p className="planner-source-note">
-                  {t('数据源')}：{t(classrooms.provider === 'sjd' ? '移动教务实时接口' : classrooms.provider === 'jray_public' ? 'Jraaay 公共实时数据' : '微信教务实时接口')} · {classroomsCache?.target_date || todayDate}
+                  {classrooms.provider === 'browser-preview' ? t('数据源：内置示例数据 · ') : `${t('数据源')}：${t(classrooms.provider === 'sjd' ? '移动教务实时接口' : '微信教务实时接口')} · `}<bdi>{assignmentTime(classrooms.fetched_at)}</bdi>
                 </p>
               ) : null}
+              {classrooms && todayAvailability.errorMessage && <p className="planner-source-note" role="alert">
+                {t(todayAvailability.errorMessage)}
+              </p>}
             </section>
 
             <PlannerSummary
               className="planner-summary-desktop"
               dayCoursesCount={plannerWeekState.dayCourses.length}
               freeSlotsCount={freeSlots.length}
-              matchingRoomsCount={needsBuildingSelection || needsSlotSelection ? 0 : filteredRooms.length}
+              matchingRoomsCount={!classrooms ? '—' : needsBuildingSelection || needsSlotSelection ? 0 : filteredRooms.length}
               t={t}
             />
 
@@ -4303,7 +4235,14 @@ function App() {
                 <h2>{t('空教室结果')}</h2>
               </div>
               <div className="room-list">
-                {needsBuildingSelection ? (
+                {!classrooms && todayAvailability.loading ? (
+                  <div className="query-loading" role="status"><Loader2 className="spin" size={17}/>{t('正在获取当天空教室…')}</div>
+                ) : !classrooms && todayAvailability.error ? (
+                  <div className="query-error" role="alert">{t(todayAvailability.errorMessage || '当天空教室获取失败')}
+                    <button type="button" onClick={todayAvailability.retry}>{t('重试')}</button></div>
+                ) : !classrooms ? (
+                  <div className="empty-state">{t('请先在设置中保存教务账号和密码。')}</div>
+                ) : needsBuildingSelection ? (
                   <div className="empty-state">{t('未选择教学楼')}</div>
                 ) : needsSlotSelection ? (
                   <div className="empty-state">{t('未选择节次')}</div>
@@ -4328,7 +4267,7 @@ function App() {
             className="planner-summary-mobile"
             dayCoursesCount={plannerWeekState.dayCourses.length}
             freeSlotsCount={freeSlots.length}
-            matchingRoomsCount={needsBuildingSelection || needsSlotSelection ? 0 : filteredRooms.length}
+            matchingRoomsCount={!classrooms ? '—' : needsBuildingSelection || needsSlotSelection ? 0 : filteredRooms.length}
             t={t}
           />
         </div>
