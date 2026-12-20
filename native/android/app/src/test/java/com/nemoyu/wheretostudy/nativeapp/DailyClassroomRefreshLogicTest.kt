@@ -8,21 +8,39 @@ import org.junit.Test
 
 class DailyClassroomRefreshLogicTest {
     @Test
-    fun foregroundRolloverClaimsTodayOnlyOnceWithEveryAutomaticRefreshConditionMet() {
-        val gate = PlannerClassroomRefreshGate("2026-12-14")
-        fun claim(day: String = "2026-12-15", showsToday: Boolean = true, allowed: Boolean = true,
-            sample: Boolean = false, cacheDay: String? = "2026-12-14"): Boolean =
-            gate.claim(day, showsToday, allowed, sample, cacheDay)
+    fun foregroundClaimsMissingCampusesIndependentlyAndRetriesAfterFailure() {
+        val initial = "2026-12-14"
+        val gate = PlannerClassroomRefreshGate(initial)
+        var now = 1000L
+        fun claim(campus: String = "01", day: String = initial, showsToday: Boolean = true,
+            allowed: Boolean = true, sample: Boolean = false, cacheDay: String? = null,
+            generation: Long = 0L): Boolean =
+            gate.claim(day, campus, showsToday, allowed, sample, cacheDay, generation, now)
 
-        assertEquals(false, claim(day = "2026-12-14"))
         assertEquals(false, claim(showsToday = false))
         assertEquals(false, claim(allowed = false))
         assertEquals(false, claim(sample = true))
-        assertEquals(false, claim(cacheDay = "2026-12-15"))
+        assertEquals(false, claim(cacheDay = initial))
         assertEquals(true, claim())
         assertEquals(false, claim())
-        assertEquals(false, claim(day = "2026-12-13"))
-        assertEquals(true, claim(day = "2026-12-16", cacheDay = null))
+        assertEquals(true, claim(campus = "04"))
+        gate.complete(initial, "01", 0L, succeeded = false, nowMillis = now)
+        gate.complete(initial, "04", 0L, succeeded = true, nowMillis = now)
+
+        assertEquals(false, claim())
+        assertEquals(false, claim(campus = "04", cacheDay = initial))
+        now += PlannerClassroomRefreshGate.retryDelayMillis
+        assertEquals(true, claim())
+        assertEquals(false, claim())
+
+        // Clearing local data invalidates the prior in-flight request and retry state.
+        assertEquals(true, claim(generation = 1))
+        gate.complete(initial, "01", 0L, succeeded = false, nowMillis = now)
+        assertEquals(false, claim(generation = 1))
+        assertEquals(true, claim(day = "2026-12-15", generation = 1))
+        assertEquals(false, claim(day = initial, generation = 1))
+        assertEquals(false, claim(day = "2026-12-15", generation = 1))
+        assertEquals(true, claim(campus = "04", day = "2026-12-15", generation = 1))
     }
 
     @Test
