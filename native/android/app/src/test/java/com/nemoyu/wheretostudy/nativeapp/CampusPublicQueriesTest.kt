@@ -250,10 +250,10 @@ class CampusPublicQueriesTest {
             day = "2026-12-15"
             assertNull(planner.forecastFor(day))
             assertNull(planner.forecastDate)
-            assertTrue(refreshGate.claim(day, showsToday = planner.forecastDate == null, allowsAutomaticRefresh = true,
-                usesSampleData = false, cachedDay = today))
-            assertFalse(refreshGate.claim(day, showsToday = true, allowsAutomaticRefresh = true,
-                usesSampleData = false, cachedDay = today))
+            assertTrue(refreshGate.claim(day, campusID = planner.campusID, showsToday = planner.forecastDate == null, allowsAutomaticRefresh = true,
+                usesSampleData = false, cachedDay = today, generation = 0L))
+            assertFalse(refreshGate.claim(day, campusID = planner.campusID, showsToday = true, allowsAutomaticRefresh = true,
+                usesSampleData = false, cachedDay = today, generation = 0L))
             publications.removeFirst().invoke()
             assertFalse(repo.forecast(request).loading)
             assertNull(repo.forecast(request).data)

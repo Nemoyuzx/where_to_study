@@ -32,6 +32,20 @@ class ClassroomResultsPresentationTest {
         assertEquals("推测", ClassroomResultsPresentation.sourceLabel(forecast = true))
     }
 
+    @Test
+    fun filteringRequiresEverySelectedPeriodAndSortsOnlyTheMatchingRooms() {
+        val selection = setOf(1, 2)
+        val rooms = listOf(
+            classroom(3), classroom(1), classroom(2).copy(availableSlots = listOf(1)),
+            classroom(4).copy(building = "教1"),
+        )
+        val buildings = setOf("主楼")
+        val matches = ClassroomResultsPresentation.matching(rooms, buildings, selection)
+        assertEquals(listOf("1", "3"), matches.map { it.id })
+        assertTrue(ClassroomResultsPresentation.matching(rooms, buildings, emptySet()).isEmpty())
+        assertTrue(ClassroomResultsPresentation.matching(rooms, emptySet(), selection).isEmpty())
+    }
+
     private fun classroom(index: Int) = Classroom(
         id = index.toString(),
         name = "主楼-${index.toString().padStart(3, '0')}",

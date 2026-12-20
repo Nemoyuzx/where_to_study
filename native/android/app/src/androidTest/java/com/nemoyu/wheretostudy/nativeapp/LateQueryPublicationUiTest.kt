@@ -294,7 +294,9 @@ class LateQueryPublicationUiTest {
                             check(pending.release.await(10, TimeUnit.SECONDS))
                         }
                         if (fails) throw ScheduleClientException("Synthetic request failed")
-                        if (path.contains("curriculum")) {
+                        if (path.contains("todayClassrooms")) {
+                            JSONObject("""{"code":"1","data":[{"NODENAME":"1","CLASSROOMS":"教3-201(60)"}]}""")
+                        } else if (path.contains("curriculum")) {
                             JSONObject("""{"code":"1","data":[{"semesterId":"2026-2027-1","item":[]}]}""")
                         } else JSONObject("""{"code":"1","data":[]}""")
                     }
