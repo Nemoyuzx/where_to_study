@@ -132,7 +132,7 @@ export function CalendarAssignmentCourseDetail({item,language,courseDataOwner,ha
     busy={source==='ucloud'&&(data.cloudBusy||!hasAcademicAccount)} error={source==='ucloud'?data.cloudError:''} onRefresh={source==='ucloud'?refresh:undefined} onClose={onClose}/>
 }
 
-export default function CourseHub({command,language,hasAcademicAccount,onOpenAccount,examSnapshot,qmplusEnabled = false,courseDataOwner}) {
+export default function CourseHub({command,language,hasAcademicAccount,onOpenAccount,examSnapshot,scheduleTermId,qmplusEnabled = false,courseDataOwner}) {
   const text=(zh,english,values)=>uiText(language,zh,english,values)
   const data=useCourseData(courseDataOwner)
   const {courses,qm,assignments:assignmentItems,cloudBusy:busy,cloudError:cloudError}=data
@@ -180,7 +180,7 @@ export default function CourseHub({command,language,hasAcademicAccount,onOpenAcc
   return <section className="course-hub">
     <div className="query-hub-segments" role="tablist" aria-label={text('课程服务', 'Course services')}>{tabs.map(([key,Icon,label])=><button role="tab" aria-selected={key===tab} className={key===tab?'active':''} key={key} onClick={()=>setTab(key)}><Icon size={17}/>{label}</button>)}</div>
     <GradesPanel command={command} language={language} enabled={tab==='grades'} hasAccount={hasAcademicAccount} onOpenAccount={onOpenAccount}/>
-    {['exams','assignments'].map(kind=><PrivateQueriesPanel key={kind} kind={kind} enabled={tab===kind} command={command} courseDataOwner={courseDataOwner} language={language} hasAccount={hasAcademicAccount} onOpenAccount={onOpenAccount} examSnapshot={examSnapshot} assignmentSnapshot={assignmentItems}/>)}
+    {['exams','assignments'].map(kind=><PrivateQueriesPanel key={kind} kind={kind} enabled={tab===kind} command={command} courseDataOwner={courseDataOwner} language={language} hasAccount={hasAcademicAccount} onOpenAccount={onOpenAccount} examSnapshot={examSnapshot} scheduleTermId={scheduleTermId} assignmentSnapshot={assignmentItems}/>)}
     {tab==='courses'&&<>
       <header className="query-section-header"><div><h2>{text('教学云平台课程', 'Teaching Cloud courses')}</h2>{courses!==null&&<small>{cloudCourses.length} {text('门', 'courses')}</small>}</div><button disabled={busy} onClick={()=>reload(true)}><RefreshCw size={16}/>{text('刷新', 'Refresh')}</button></header>
       {(error||cloudError)&&<p role="alert">{text(error||cloudError,error||cloudError)}</p>}{!hasAcademicAccount&&<button className="query-action-button" onClick={onOpenAccount}><Settings2 size={16}/>{text('前往个人账户', 'Configure academic account')}</button>}

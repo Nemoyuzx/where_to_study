@@ -10,6 +10,14 @@ function files(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry =>
     entry.isDirectory() ? files(join(directory, entry.name)) : entry.name.endsWith('.ets') ? [join(directory, entry.name)] : []);
 }
+
+test('exam arrangement notices belong only to the exam query panel', () => {
+  const examQuery = read('AcademicQueryViews.ets').split('export struct ExamQueryView')[1];
+  assert.match(examQuery, /Text\(this\.model\.examStatusMessage\(\)\)/);
+  assert.match(examQuery, /\.id\('query\.exams\.status'\)/);
+  const callers = files(views).filter(file => readFileSync(file, 'utf8').includes('examStatusMessage()'));
+  assert.deepEqual(callers, [join(views, 'AcademicQueryViews.ets')]);
+});
 // Preserve positions while excluding comments and quoted UI labels from the
 // component inventory. Fluent attributes are balanced independently of bodies.
 function codeOnly(source) {

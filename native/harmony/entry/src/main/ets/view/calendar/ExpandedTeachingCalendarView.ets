@@ -949,7 +949,7 @@ export struct ExpandedTeachingCalendarView {
     for (const course of this.coursesOn(day)) {
       if (course.eventKind === 'exam' && !ScheduleLogic.hasTime(course)) {
         result.push(new ExpandedAllDayItem(course.id, this.model.text('考试') + ' · ' + course.name,
-          this.model.text('时间待定'), AppTheme.accent(), AppTheme.selection()));
+          this.model.text('无时间'), AppTheme.accent(), AppTheme.selection()));
       }
     }
     for (const item of this.holidayItemsOn(day)) {

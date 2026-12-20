@@ -138,7 +138,11 @@ final class ScheduleSharingTests: XCTestCase {
         }
         try HostedMacInteraction.clickLabel("Select courses", in: host, window: window)
         let selection = try await capturedText(in: host, name: "apple-select-courses")
-        XCTAssertTrue(selection.localizedCaseInsensitiveContains("0 of 1 selected"), selection)
+        // Vision sometimes reads a standalone zero as a capital O. Verify both
+        // the count and the empty-selection action before selecting the course.
+        XCTAssertNotNil(selection.range(of: #"\b[0O] of 1 selected\b"#, options: .regularExpression), selection)
+        XCTAssertTrue(selection.contains("Select courses to share"), selection)
+        XCTAssertFalse(selection.contains("Copy text"), selection)
         try HostedMacInteraction.clickLabel("Select all", in: host, window: window)
         let selected = try await capturedText(in: host, name: "apple-selected-courses")
         XCTAssertTrue(selected.localizedCaseInsensitiveContains("1 of 1 selected"), selected)

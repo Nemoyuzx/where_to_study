@@ -20,6 +20,13 @@ final class ScheduleSharingUITests: XCTestCase {
         openSharing(in: app)
         let shareText = app.buttons["schedule-sharing.send-text"].firstMatch
         XCTAssertTrue(shareText.waitForExistence(timeout: 5))
+        for id in ["schedule-sharing.mode.share", "schedule-sharing.scope.entire-term",
+                   "schedule-sharing.send-text", "schedule-sharing.copy-text", "schedule-sharing.done"] {
+            let control = app.buttons[id].firstMatch
+            XCTAssertTrue(control.exists, id)
+            XCTAssertGreaterThanOrEqual(control.frame.height, 44, id)
+            XCTAssertGreaterThanOrEqual(control.frame.width, 44, id)
+        }
         attach("apple-ios-share-entire-term", app: app)
 
         app.buttons["schedule-sharing.scope.select-courses"].tap()

@@ -61,9 +61,6 @@ export struct CalendarSectionView {
   build() {
     Column() {
       Row({ space: 8 }) {
-        Text(this.model.text(this.model.examStatusMessage()))
-          .fontSize(12).fontColor(AppTheme.secondaryText()).layoutWeight(1)
-          .id('calendar.exam.status')
         Button(scheduleSharingTitle(this.model.resolvedLanguage()))
           .fontSize(13).fontWeight(FontWeight.Medium).fontColor(AppTheme.primary()).backgroundColor(AppTheme.surfaceVariant())
           .type(ButtonType.Normal).stateEffect(true).borderRadius(11)
@@ -74,6 +71,7 @@ export struct CalendarSectionView {
           .onClick(() => this.onShare())
       }
       .width('100%')
+      .justifyContent(FlexAlign.End)
       .padding({ left: 16, right: 16, top: 3, bottom: 3 })
       Column() {
     if (!this.compactLandscape && AdaptiveLayoutPolicy.useExpandedCalendar(this.containerWidth)) {

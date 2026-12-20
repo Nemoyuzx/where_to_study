@@ -224,31 +224,42 @@ fn draw_exams(frame: &mut Frame, chunks: &[Rect], app: &App, theme: &Theme) {
             items
                 .into_iter()
                 .flat_map(|exam| {
+                    let timed = where_to_study_lib::academic::exam_minutes(
+                        &exam.start_time,
+                        &exam.end_time,
+                    )
+                    .is_some();
+                    let time = if timed {
+                        format!("{}–{}", exam.start_time, exam.end_time)
+                    } else {
+                        "无时间".into()
+                    };
+                    let date = if exam.date.is_empty() && timed {
+                        "日期待定"
+                    } else {
+                        &exam.date
+                    };
+                    let date_time_place = [date, &time, &exam.room]
+                        .into_iter()
+                        .filter(|value| !value.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    let note =
+                        where_to_study_lib::academic::exam_time_note(&exam.time_text, &exam.date);
+                    let seat = if exam.seat.is_empty() {
+                        String::new()
+                    } else {
+                        format!("座位 {}", exam.seat)
+                    };
+                    let detail = [seat.as_str(), note]
+                        .into_iter()
+                        .filter(|value| !value.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" · ");
                     [
                         Line::from(Span::styled(exam.name.as_str(), theme.strong_text())),
-                        Line::from(format!(
-                            "{} · {} · {}",
-                            if exam.date.is_empty() {
-                                "日期待定"
-                            } else {
-                                &exam.date
-                            },
-                            if exam.start_time.is_empty() || exam.end_time.is_empty() {
-                                "时间待定".into()
-                            } else {
-                                format!("{}–{}", exam.start_time, exam.end_time)
-                            },
-                            exam.room
-                        )),
-                        Line::from(format!(
-                            "{}{}",
-                            if exam.seat.is_empty() {
-                                String::new()
-                            } else {
-                                format!("座位 {} · ", exam.seat)
-                            },
-                            exam.time_text
-                        )),
+                        Line::from(date_time_place),
+                        Line::from(detail),
                         Line::from(""),
                     ]
                 })
@@ -267,7 +278,11 @@ fn draw_exams(frame: &mut Frame, chunks: &[Rect], app: &App, theme: &Theme) {
                 } else {
                     ""
                 },
-                exams.message
+                if matches!(exams.status.as_str(), "stale" | "failed") {
+                    exams.message.as_str()
+                } else {
+                    ""
+                }
             )
         },
     );
@@ -790,9 +805,11 @@ mod tests {
         app.query_exams = Some(ExamSchedule {
             term_id: "2026-2027-1".into(),
             status: "fresh".into(),
+            message: "部分考试时间待定".into(),
             items: vec![
                 ExamArrangement {
                     name: "待定考试".into(),
+                    time_text: "具体安排待公布".into(),
                     ..Default::default()
                 },
                 ExamArrangement {
@@ -802,12 +819,29 @@ mod tests {
                     end_time: "11:43".into(),
                     ..Default::default()
                 },
+                ExamArrangement {
+                    name: "仅日期考试".into(),
+                    date: "2026-09-21".into(),
+                    time_text: "2026-09-21 ~".into(),
+                    ..Default::default()
+                },
+                ExamArrangement {
+                    name: "仅时间考试".into(),
+                    start_time: "12:00".into(),
+                    end_time: "14:00".into(),
+                    ..Default::default()
+                },
             ],
             ..Default::default()
         });
         let text = rendered_text(&mut app);
-        assert!(text.contains("日期待定"));
-        assert!(text.contains("时间待定"));
+        assert!(text.contains("日期待定·12:00–14:00"));
+        assert!(!text.contains("日期待定·无时间"));
+        assert!(text.contains("无时间"));
+        assert!(text.contains("具体安排待公布"));
+        assert!(!text.contains("部分考试时间待定"));
+        assert!(text.contains("2026-09-21·无时间"));
+        assert!(!text.contains('~'));
         assert!(text.contains("10:07–11:43"));
         assert!(text.contains("2026-2027-1"));
     }

@@ -365,6 +365,7 @@
 "新作业系统通知已关闭，应用内新作业提醒不受影响。" = "As notificações do sistema para novas tarefas estão desativadas; alertas no app continuam ativos.";
 "新作业系统通知已开启。" = "As notificações do sistema para novas tarefas estão ativadas.";
 "新作业通知" = "Notificações de novas tarefas";
+"无时间" = "Sem horário";
 "无法保存 QMplus 登录信息，自动填写未启用。" = "Não foi possível salvar os dados de login do QMplus. O preenchimento automático não foi ativado.";
 "无法保存本地偏好。" = "Não foi possível guardar as preferências locais.";
 "无法同步公开活动或校内通知，请稍后重试。" = "Não foi possível sincronizar atividades públicas ou avisos do campus. Tente novamente mais tarde.";
@@ -625,6 +626,7 @@
 "统一调度教学云与 QMplus。后台刷新由 iOS 系统按电量与使用习惯安排，教学云会话过期时可静默重登；返回前台时会补刷 QMplus。" = "Coordena Teaching Cloud e QMplus. O iOS agenda a atualização em segundo plano dinamicamente; o Teaching Cloud pode refazer login silenciosamente e o QMplus atualiza ao retornar ao primeiro plano.";
 "统一调度教学云与 QMplus。开启后台刷新后，教学云优先复用有效会话，过期时可静默重登；遇到密码错误、验证码或 MFA 会自动暂停。" = "Coordena Teaching Cloud e QMplus. Com a atualização em segundo plano ativa, o Teaching Cloud reutiliza sessões válidas e pode refazer o login silenciosamente ao expirar, pausando em caso de erro de senha, CAPTCHA ou MFA.";
 "考试" = "Prova";
+"考试 · 无时间" = "Prova · Sem horário";
 "考试 · 时间待定" = "Prova · Horário a confirmar";
 "考试与个人课表共享缓存，以学校公布的安排为准。" = "As provas compartilham o cache com a grade pessoal. Consulte a programação publicada pela universidade.";
 "考试安排" = "Consulta de provas";

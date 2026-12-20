@@ -129,7 +129,8 @@ final class AcademicQueryTests: XCTestCase {
         let timed = try XCTUnwrap(drafts.first { $0.title == "考试 · 合成考试" })
         XCTAssertEqual(Calendar.shanghai.component(.minute, from: timed.startDate), 20)
         let pending = try XCTUnwrap(drafts.first { $0.isAllDay })
-        XCTAssertTrue(pending.title.contains("时间待定"))
+        XCTAssertTrue(pending.title.contains("无时间"))
+        XCTAssertFalse(pending.notes.contains("2026-09-08 -"))
         XCTAssertEqual(Calendar.shanghai.dateComponents([.day], from: pending.startDate, to: pending.endDate).day, 1)
     }
 
@@ -142,7 +143,7 @@ final class AcademicQueryTests: XCTestCase {
         XCTAssertEqual(Set(projected.map(\.id)), ["exam", "pending"])
         XCTAssertNil(TodayCourseWidgetData.coursePhase(projected.first { $0.id == "pending" }!, at: day))
         let requests = DailyCourseNotificationPlanner.requests(for: snapshot, after: day)
-        XCTAssertTrue(requests.first?.body.contains("考试 · 时间待定") == true)
+        XCTAssertTrue(requests.first?.body.contains("考试 · 无时间") == true)
         XCTAssertFalse(requests.first?.body.contains("合成课程") == true)
     }
 
@@ -151,12 +152,30 @@ final class AcademicQueryTests: XCTestCase {
         XCTAssertNil(snapshot.examSchedule)
     }
 
-    func testExamNoticeOnlyAppearsForIncompleteTimesOrUnavailableData() throws {
+    func testExamDisplayTimePreservesDatesAndMeaningfulNotesWithoutPlaceholders() {
+        func missing(_ raw: String, date: String = "", language: AppLanguage = .simplifiedChinese) -> String {
+            ExamArrangement(id: "blank", name: "Signals", date: date, startTime: "", endTime: "",
+                            room: "", seat: "", timeText: raw).displayTime(language: language)
+        }
+        for raw in ["", " ~ ", "～", "—", "时间待定", "考试时间待定"] {
+            XCTAssertEqual(missing(raw), "无时间")
+        }
+        XCTAssertEqual(missing("~", date: "2026-09-03"), "2026-09-03 · 无时间")
+        XCTAssertEqual(missing("2026-09-03", date: "2026-09-03", language: .english), "2026-09-03 · No time")
+        XCTAssertEqual(missing("2026-09-03 时间待定", date: "2026-09-03"), "2026-09-03 · 无时间")
+        XCTAssertEqual(missing("另行通知"), "无时间 · 另行通知")
+        XCTAssertEqual(exam().displayTime(language: .simplifiedChinese), "2026-09-07 09:20-10:20")
+        let timed = ExamArrangement(id: "legacy", name: "Signals", date: "2026-09-07", startTime: "09:20",
+                                    endTime: "10:20", room: "", seat: "", timeText: "~")
+        XCTAssertEqual(timed.displayTime(language: .simplifiedChinese), "2026-09-07 09:20–10:20")
+    }
+
+    func testExamNoticeOnlyAppearsForStaleOrUnavailableData() throws {
         XCTAssertNil(schedule([]).examSchedule?.noticeTitleKey)
         XCTAssertNil(schedule([exam()]).examSchedule?.noticeTitleKey)
         for pending in [exam(date: ""), exam(start: ""), exam(end: "")] {
             var exams = try XCTUnwrap(schedule([exam("scheduled"), pending]).examSchedule)
-            XCTAssertEqual(exams.noticeTitleKey, "部分考试时间待定")
+            XCTAssertNil(exams.noticeTitleKey)
             exams.status = "stale"
             XCTAssertEqual(exams.noticeTitleKey, "考试安排使用缓存")
             exams.status = "failed"
@@ -203,7 +222,7 @@ final class AcademicQueryTests: XCTestCase {
 
     #if os(macOS)
     @MainActor
-    func testMacPendingNoticeRendersInsideExamListOnly() async throws {
+    func testMacMissingTimeAppearsOnlyOnAffectedExam() async throws {
         let model = AppLaunchConfiguration.makeModel()
         model.schedule = schedule([
             ExamArrangement(id: "pending", name: "Signals", date: "2026-09-03", startTime: "", endTime: "",
@@ -225,12 +244,11 @@ final class AcademicQueryTests: XCTestCase {
                                   assignmentStore: services.deadlines)
         let lines = try await renderExamFixture(courses, model: model, width: 720, name: "exams-en")
         let semester = try XCTUnwrap(lines.firstIndex { $0.contains("Semester") })
-        let notice = try XCTUnwrap(lines.firstIndex { $0.contains("exam times are pending") })
         let firstExam = try XCTUnwrap(lines.firstIndex { $0.contains("Signals") })
-        XCTAssertLessThan(semester, notice)
-        XCTAssertLessThan(notice, firstExam)
-        XCTAssertEqual(lines.filter { $0.contains("exam times are pending") }.count, 1)
-        XCTAssertTrue(lines.contains { $0.contains("2026-09-03") && $0.contains("Time pending") })
+        let time = try XCTUnwrap(lines.firstIndex { $0.contains("2026-09-03") && $0.contains("No time") })
+        XCTAssertLessThan(semester, firstExam)
+        XCTAssertLessThan(firstExam, time)
+        XCTAssertFalse(lines.contains { $0.contains("exam times are pending") })
         session.selectedMode = .grades
         let grades = try await renderExamFixture(courses, model: model, width: 720, name: "grades")
         XCTAssertTrue(grades.contains { $0.contains("Sample grades") })
@@ -240,9 +258,8 @@ final class AcademicQueryTests: XCTestCase {
         model.setAppLanguage(.simplifiedChinese)
         let chinese = try await renderExamFixture(courses, model: model, width: 1000, name: "exams-zh")
             .map { $0.replacingOccurrences(of: " ", with: "") }
-        let chineseNotice = try XCTUnwrap(chinese.firstIndex { $0.contains("部分考试时间待定") })
-        XCTAssertLessThan(try XCTUnwrap(chinese.firstIndex { $0.contains("2026-2027-1") }), chineseNotice)
-        XCTAssertLessThan(chineseNotice, try XCTUnwrap(chinese.firstIndex { $0.contains("Signals") }))
+        XCTAssertFalse(chinese.contains { $0.contains("时间待定") })
+        XCTAssertTrue(chinese.contains { $0.contains("2026-09-03") && $0.contains("无时间") })
     }
 
     @MainActor

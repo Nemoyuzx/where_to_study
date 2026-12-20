@@ -191,7 +191,7 @@ struct CalendarTimelineDay: Identifiable {
                 kind: holiday.type == "holiday" ? .holiday : .workday
             )
         }) + courses.filter { $0.isExam && $0.minuteInterval == nil }.map {
-            CalendarAllDayEvent(id: $0.id, title: $0.name, time: "考试 · 时间待定", kind: .exam)
+            CalendarAllDayEvent(id: $0.id, title: $0.name, time: "考试 · 无时间", kind: .exam)
         }
         deadlineMoments = CalendarDeadlineMomentLogic.moments(on: date, events: self.allDayEvents)
     }
@@ -782,7 +782,7 @@ struct CalendarTimelineView: View {
 
     private func allDayHeaderEventLabel(_ event: CalendarAllDayEvent) -> some View {
         HStack(spacing: 3) {
-            Text(event.kind == .exam ? model.localized("考试 · 时间待定") : event.time ?? model.localized("全天"))
+            Text(event.kind == .exam ? model.localized("考试 · 无时间") : event.time ?? model.localized("全天"))
                 .monospacedDigit()
             Text(event.title)
                 .lineLimit(1)

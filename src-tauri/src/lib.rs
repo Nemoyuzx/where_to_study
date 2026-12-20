@@ -2504,7 +2504,7 @@ fn course_time_label(course: &crate::models::Course) -> String {
                 course.start_time.as_deref().unwrap_or(""),
                 course.end_time.as_deref().unwrap_or("")
             ),
-            None => desktop_text("时间待定", "Time pending").into(),
+            None => desktop_text("无时间", "No time").into(),
         };
     }
     if !course.time_range.trim().is_empty() {

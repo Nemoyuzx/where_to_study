@@ -1877,7 +1877,7 @@ struct TeachingCalendarView: View {
             DesktopMonthEvent(
                 id: "\(dateKey)|course|\(course.id)",
                 title: course.name,
-                time: course.isExam && course.minuteInterval == nil ? model.localized("时间待定") : course.timeRange.split(separator: "-").first.map(String.init),
+                time: course.isExam && course.minuteInterval == nil ? model.localized("无时间") : course.timeRange.split(separator: "-").first.map(String.init),
                 kind: course.isExam ? .exam : .course
             )
         }

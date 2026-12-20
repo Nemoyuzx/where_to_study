@@ -104,14 +104,16 @@ object DailyCourseSummaryLogic {
         else -> DailyCourseStoppedAction.SCHEDULE_NEXT
     }
 
-    fun draft(schedule: ScheduleSnapshot?, nowMillis: Long): DailyCourseSummaryDraft? {
+    fun draft(schedule: ScheduleSnapshot?, nowMillis: Long, localize: (String) -> String = { it }): DailyCourseSummaryDraft? {
         schedule ?: return null
         val target = Calendar.getInstance(shanghai).apply { timeInMillis = nowMillis }
         val courses = ScheduleLogic.courses(schedule, target)
         if (courses.isEmpty()) return null
         val entries = courses.map { course ->
             val location = course.room.takeIf(String::isNotBlank)?.let { " @ $it" }.orEmpty()
-            "${if (course.eventKind == "exam") "考试 · " else ""}${course.timeRange} ${course.name}$location"
+            val kind = if (course.eventKind == "exam") "${localize("考试")} · " else ""
+            val time = if (course.eventKind == "exam") localize(course.timeRange) else course.timeRange
+            "$kind$time ${course.name}$location"
         }
         return DailyCourseSummaryDraft(
             title = "今日课程 · ${courses.size} 门",
@@ -593,6 +595,7 @@ class DailyCourseSummaryJobService : JobService() {
                         DailyCourseSummaryLogic.draft(
                             loadUsableSchedule(context),
                             nowMillis,
+                            AppLocale.wrap(context, AppPreferences(context).languageCode)::uiText,
                         )
                     }
                 }

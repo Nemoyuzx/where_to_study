@@ -293,7 +293,7 @@ struct TodayCourseWidgetCard: View {
 
     private func courseDetails(_ course: TodayCourseWidgetData.Course) -> String {
         var values = [course.isExam && course.startTime?.isEmpty != false
-                      ? language.text(chinese: "时间待定", english: "Time pending") : course.timeRange]
+                      ? language.text(chinese: "无时间", english: "No time") : course.timeRange]
         if family != .systemSmall, let sectionText = nonempty(course.sectionText) {
             values.append(sectionText)
         }

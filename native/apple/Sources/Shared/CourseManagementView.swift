@@ -70,7 +70,7 @@ struct CourseManagementModifier: ViewModifier {
                             .accessibilityLabel(ScheduleSharingCopy.text(model.appLanguage, "好友课表：\(source)", "Shared schedule: \(source)"))
                     }
                     Text(StrictContractDateParser.string(from: date))
-                    Text(course.isExam && course.minuteInterval == nil ? model.localized("时间待定") + " · " + course.timeRange : course.timeRange)
+                    Text(course.isExam && course.minuteInterval == nil ? model.localized("无时间") : course.timeRange)
                     Text(course.room)
                     Text(course.teacher)
                     CourseDeletionControl(course: course, date: date) { showingDetail = false }

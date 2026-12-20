@@ -3,12 +3,13 @@ import { uiDateLocale } from './ui-languages.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarClock, ClipboardList, ExternalLink, RefreshCw, Settings2, ChevronDown } from 'lucide-react'
 import { filterAssignmentQueries } from './query-domain.js'
+import { courseTimeBounds, examTimeNote } from './planner-domain.js'
 import {assignmentTime,courseActivityKey} from './course-domain.js'
 import {useCourseData} from './use-course-data.js'
 
 // Kept mounted across Query segments. Opening/changing a segment never logs in;
 // explicit retrieval uses the existing native, credential-scoped services.
-export default function PrivateQueriesPanel({ kind, enabled, command, language, hasAccount, onOpenAccount, examSnapshot, assignmentSnapshot, courseDataOwner }) {
+export default function PrivateQueriesPanel({ kind, enabled, command, language, hasAccount, onOpenAccount, examSnapshot, scheduleTermId, assignmentSnapshot, courseDataOwner }) {
   const text=(zh,english,values)=>uiText(language,zh,english,values)
   const assignments = kind === 'assignments'
   const shared=useCourseData(courseDataOwner)
@@ -57,15 +58,23 @@ export default function PrivateQueriesPanel({ kind, enabled, command, language, 
       {busy && <p role="status">{text('正在读取…', 'Loading…')}</p>}
       {error && <p role="alert">{error}</p>}
       {assignments&&shared.cacheWarning&&<p role="status">{text('本次课程数据已读取，但本地缓存未更新。重启后可能显示此前缓存。','Course data was loaded, but the local cache was not updated. A restart may show the previous cache.')}</p>}
-      {snapshotState === 'failed' && <p role="alert">{text('考试同步失败，请点击刷新重试；此状态不代表没有考试。', 'Exam synchronization failed. Refresh to retry; this is not an empty exam list.')}</p>}
+      {snapshotState === 'failed' && <p role="alert">{scheduleTermId && examSnapshot.term_id !== scheduleTermId
+        ? text('考试学期与手动课表学期不一致，请启用自动学期或更正设置。', 'The exam semester differs from the manual timetable semester. Enable automatic term detection or correct the settings.')
+        : text('考试同步失败，请点击刷新重试；此状态不代表没有考试。', 'Exam synchronization failed. Refresh to retry; this is not an empty exam list.')}</p>}
       {snapshotState === 'stale' && <p role="status">{text('正在显示此前缓存的考试安排，请刷新并以学校最新信息为准。', 'Showing a previously cached exam schedule. Refresh and confirm against the university service.')} {examSnapshot?.fetched_at}</p>}
       {available == null && !busy && <p className="query-grade-status">{text('点击“获取／刷新”读取数据，切换查询栏目不会重复登录。', 'Use Fetch / refresh to retrieve your data. Switching tabs will not log you in again.')}</p>}
       {available != null && !filtered.length && <p className="query-grade-status">{text('暂无符合条件的记录。', 'No matching records.')}</p>}
-      <div className="query-grade-list">{filtered.slice(0, limit).map(item => <article className="query-grade-card" key={assignments?courseActivityKey(item):item.id}>
+      <div className="query-grade-list">{filtered.slice(0, limit).map(item => {
+        const timed = !assignments && courseTimeBounds({ ...item, event_kind: 'exam' }, []).timed
+        const note = !assignments && (!item.date || !timed) ? examTimeNote(item.time_text, item.date) : ''
+        const date = !assignments && (item.date || (timed ? text('日期待定', 'Date pending') : ''))
+        return <article className="query-grade-card" key={assignments?courseActivityKey(item):item.id}>
         <header><strong>{assignments ? item.title : item.name}</strong></header>
         {assignments ? <><p>{item.course_name}</p><strong>{assignmentTime(item.deadline)}</strong><small>{item.status || (text('状态未提供', 'Status not provided'))}</small></>
-          : <><p>{item.date || (text('日期待定', 'Date pending'))} · {item.start_time ? `${item.start_time}–${item.end_time}` : item.time_text || (text('时间待定', 'Time pending'))}</p><small>{item.room || (text('地点待定', 'Room pending'))}{item.seat ? ` · ${text('座位', 'Seat')} ${item.seat}` : ''}</small></>}
-      </article>)}</div>
+          : <><p>{date && <>{date} · </>}{timed ? `${item.start_time}–${item.end_time}` : text('无时间', 'No time')}</p>
+            {note && <p>{note}</p>}
+            <small>{item.room || text('地点待定', 'Room pending')}{item.seat ? ` · ${text('座位', 'Seat')} ${item.seat}` : ''}</small></>}
+      </article>})}</div>
       {limit < filtered.length && <button type="button" className="query-action-button" onClick={() => setLimit(v => v + 30)}><ChevronDown size={16}/>{text('加载更多', 'Show more')}</button>}
       {(assignments?shared.fetchedAt:updated)&&<small>{text('更新于','Updated')} {new Intl.DateTimeFormat(uiDateLocale(language),{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Shanghai'}).format(new Date(assignments?shared.fetchedAt:updated))}</small>}
     </>}

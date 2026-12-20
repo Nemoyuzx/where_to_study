@@ -53,20 +53,20 @@ struct ScheduleSharingView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 8) {
+            VStack(spacing: 0) {
                 header
                 if openedSchedule == nil { modeStrip }
                 if let error { errorBanner(error) }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 12)
+            .padding(.top, 4)
+            .padding(.bottom, 5)
             .frame(maxWidth: 660)
             .frame(maxWidth: .infinity)
             .background(theme.background)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
                     if let openedSchedule {
                         scheduleDetail(openedSchedule)
                     } else {
@@ -122,8 +122,19 @@ struct ScheduleSharingView: View {
         }
     }
 
+    private func segmentBar<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 3, content: content)
+            .padding(.horizontal, 3)
+            .background {
+                RoundedRectangle(cornerRadius: 11)
+                    .fill(theme.primary.opacity(0.10))
+                    .padding(.vertical, 3)
+            }
+            .accessibilityElement(children: .contain)
+    }
+
     private var modeStrip: some View {
-        HStack(spacing: 4) {
+        segmentBar {
             segment(text("分享", "Share"), selected: mode == .share) { selectMode(.share) }
                 .accessibilityIdentifier("schedule-sharing.mode.share")
             segment(text("导入", "Import"), selected: mode == .importSchedule) { selectMode(.importSchedule) }
@@ -131,9 +142,6 @@ struct ScheduleSharingView: View {
             segment(text("好友", "Friends"), selected: mode == .friends) { selectMode(.friends) }
                 .accessibilityIdentifier("schedule-sharing.mode.friends")
         }
-        .padding(4)
-        .background(theme.primary.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
-        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("schedule-sharing.mode")
     }
 
@@ -143,11 +151,12 @@ struct ScheduleSharingView: View {
                 .font(.subheadline.weight(.semibold))
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 4)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, minHeight: 32)
         }
         .buttonStyle(SharingButtonStyle(foreground: selected ? theme.primary : theme.secondaryText,
-                                       background: selected ? theme.elevated : .clear, radius: 10))
+                                       background: selected ? theme.elevated : .clear, radius: 8, touchInset: 6))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -160,9 +169,10 @@ struct ScheduleSharingView: View {
     }
 
     private func panel<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 12, content: content)
+        VStack(alignment: .leading, spacing: 6, content: content)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
             .background(theme.surface, in: RoundedRectangle(cornerRadius: 14))
             .overlay {
                 RoundedRectangle(cornerRadius: 14).strokeBorder(theme.border.opacity(0.65))
@@ -173,22 +183,22 @@ struct ScheduleSharingView: View {
     private func iconButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.subheadline.weight(.semibold))
-                .frame(width: 44, height: 44)
+                .frame(width: 32, height: 32)
         }
-        .buttonStyle(SharingButtonStyle(foreground: theme.secondaryText, background: theme.primary.opacity(0.09), radius: 12))
+        .buttonStyle(SharingButtonStyle(foreground: theme.secondaryText, background: theme.primary.opacity(0.09), radius: 9, touchInset: 6))
         .accessibilityLabel(label)
     }
 
     private var primaryAction: SharingButtonStyle {
-        SharingButtonStyle(foreground: theme.onPrimary, background: theme.primaryFill)
+        SharingButtonStyle(foreground: theme.onPrimary, background: theme.primaryFill, touchInset: 4)
     }
 
     private var secondaryAction: SharingButtonStyle {
-        SharingButtonStyle(foreground: theme.primaryOnSoftSurface, background: theme.primary.opacity(0.10))
+        SharingButtonStyle(foreground: theme.primaryOnSoftSurface, background: theme.primary.opacity(0.10), touchInset: 4)
     }
 
     private var dangerAction: SharingButtonStyle {
-        SharingButtonStyle(foreground: AppTheme.danger, background: AppTheme.danger.opacity(0.10))
+        SharingButtonStyle(foreground: AppTheme.danger, background: AppTheme.danger.opacity(0.10), touchInset: 4)
     }
 
     private func status(_ title: String, icon: String, tint: Color) -> some View {
@@ -229,15 +239,12 @@ struct ScheduleSharingView: View {
                         .multilineTextAlignment(.trailing)
                         .accessibilityIdentifier("schedule-sharing.selection-count")
                 }
-                HStack(spacing: 4) {
+                segmentBar {
                     segment(text("整学期", "Entire term"), selected: includesEntireTerm) { selectScope(true) }
                         .accessibilityIdentifier("schedule-sharing.scope.entire-term")
                     segment(text("选择课程", "Select courses"), selected: !includesEntireTerm) { selectScope(false) }
                         .accessibilityIdentifier("schedule-sharing.scope.select-courses")
                 }
-                .padding(4)
-                .background(theme.primary.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
-                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("schedule-sharing.scope")
                 if let start = model.schedule?.termStartDate { startDate(start) }
                 if let shareCode {
@@ -340,12 +347,12 @@ struct ScheduleSharingView: View {
             if let weeks { Text(weeks).font(.caption).foregroundStyle(theme.secondaryText) }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.vertical, 8)
+        .padding(.vertical, 5)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 
     private func exportActions(_ code: String) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 0) {
             ShareLink(item: code) {
                 SharingActionLabel(text("分享文本", "Share text"), icon: "square.and.arrow.up")
             }
@@ -354,7 +361,7 @@ struct ScheduleSharingView: View {
 
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { exportSecondaryActions(code) }
-                VStack(spacing: 8) { exportSecondaryActions(code) }
+                VStack(spacing: 0) { exportSecondaryActions(code) }
             }
             if let qrPreview, qrPreview.code == code, let qrImage = qrImage(from: qrPreview.data) {
                 qrImage.resizable().interpolation(.none).scaledToFit()
@@ -756,8 +763,8 @@ private struct SharingActionLabel: View {
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, minHeight: 44)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, minHeight: 36)
     }
 }
 
@@ -767,6 +774,8 @@ private struct SharingButtonStyle: ButtonStyle {
     let foreground: Color
     let background: Color
     var radius: CGFloat = 10
+    // Keep the hit area outside the painted control, including when text wraps.
+    var touchInset: CGFloat = 0
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -777,7 +786,9 @@ private struct SharingButtonStyle: ButtonStyle {
                     .fill(theme.text.opacity(configuration.isPressed ? 0.1 : 0))
                     .allowsHitTesting(false)
             }
-            .contentShape(RoundedRectangle(cornerRadius: radius))
+            .padding(.vertical, touchInset)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
     }
 }
 

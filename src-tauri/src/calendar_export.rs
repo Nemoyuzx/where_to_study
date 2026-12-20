@@ -127,14 +127,14 @@ fn build_ics(schedule: &ScheduleResponse) -> ServiceResult<String> {
             let title = if timed.is_some() {
                 format!("考试 · {}", course.name)
             } else {
-                format!("考试 · 时间待定 · {}", course.name)
+                format!("考试 · 无时间 · {}", course.name)
             };
             let original = schedule
                 .exam_schedule
                 .as_ref()
                 .and_then(|snapshot| snapshot.items.iter().find(|item| item.id == course.id));
             let description = original
-                .map(|item| item.time_text.as_str())
+                .map(|item| academic::exam_time_note(&item.time_text, &item.date))
                 .unwrap_or_default();
             lines.extend([
                 format!("SUMMARY:{}", escape_ics_text(&title)),
@@ -432,7 +432,9 @@ mod tests {
         assert_eq!(ics.matches("BEGIN:VEVENT").count(), 3);
         assert!(ics.contains("DTSTART;VALUE=DATE:20260907\r\nDTEND;VALUE=DATE:20260908"));
         assert!(ics.contains("TRANSP:TRANSPARENT"));
-        assert!(ics.contains("SUMMARY:考试 · 时间待定 · 合成考试"));
+        assert!(ics.contains("SUMMARY:考试 · 无时间 · 合成考试"));
+        assert!(ics.contains("DESCRIPTION:\r\n"));
+        assert!(!ics.contains("DESCRIPTION:2026-09-07 -"));
         assert!(!ics.contains("undated"));
         assert!(ics.contains("DTSTART;TZID=Asia/Shanghai:20260907T080000"));
     }

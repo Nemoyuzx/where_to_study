@@ -145,9 +145,6 @@ fn status_line(app: &App) -> String {
     if app.loading {
         parts.push("加载中…".to_string());
     }
-    if app.schedule.is_some() && matches!(app.selected_tab_index, 0 | 1 | 3) {
-        parts.push(app.exam_status());
-    }
     let date = crate::date_today_label();
     let week = app
         .current_week()
@@ -171,6 +168,28 @@ mod tests {
     use super::*;
     use crate::color_theme::{channels, contrast, ColorTheme};
     use ratatui::{backend::TestBackend, Terminal};
+
+    #[test]
+    fn exam_summary_stays_out_of_the_shared_status_bar() {
+        use where_to_study_lib::academic::ExamSchedule;
+        use where_to_study_lib::models::ScheduleResponse;
+
+        let mut app = App::new(false);
+        for state in ["fresh", "stale", "failed"] {
+            app.schedule = Some(ScheduleResponse {
+                exam_schedule: Some(ExamSchedule {
+                    status: state.into(),
+                    message: "部分考试时间待定".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            });
+            for page in 0..6 {
+                app.selected_tab_index = page;
+                assert!(!status_line(&app).contains("考试"));
+            }
+        }
+    }
 
     #[test]
     fn teaching_cloud_deadlines_survive_failure_but_their_status_does_not() {

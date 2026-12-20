@@ -270,7 +270,7 @@ export class TodayCourseWidgetData {
     }
     if (courses.some((course: WidgetArchiveCourse) => course.eventKind === 'exam' &&
       TodayCourseWidgetData.minuteOf(course.timeRange, true) === null)) {
-      return TodayCourseWidgetData.text('考试时间待定', language);
+      return '';
     }
     return TodayCourseWidgetData.text('今日课程已结束', language);
   }
@@ -305,8 +305,11 @@ export class TodayCourseWidgetData {
   static courseDetails(course: WidgetArchiveCourse, prefs: WidgetCoursePreferences): string {
     const language: AppLanguage = AppLanguageInfo.normalize(prefs.language);
     const parts: string[] = [];
-    if (course.timeRange.length > 0) {
-      parts.push(course.timeRange.replace('时间待定', TodayCourseWidgetData.text('时间待定', language)));
+    if (course.eventKind === 'exam' && TodayCourseWidgetData.coursePhase(course, StrictDates.todayParts(), 0) ===
+      CoursePhase.timePending) {
+      parts.push(TodayCourseWidgetData.text('无时间', language));
+    } else if (course.timeRange.length > 0) {
+      parts.push(course.timeRange);
     }
     if (course.sectionText.length > 0) {
       parts.push(course.eventKind === 'exam' && language !== AppLanguage.simplifiedChinese ?

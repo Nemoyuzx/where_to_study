@@ -551,15 +551,22 @@ mod tests {
         ]));
         app.schedule = Some(ScheduleResponse {
             exam_schedule: Some(ExamSchedule {
+                status: "fresh".into(),
+                message: "部分考试日期或时间待定".into(),
                 items: vec![
                     ExamArrangement {
                         name: "本周考试".into(),
                         date: first.to_string(),
+                        time_text: "具体时间待公布".into(),
                         ..Default::default()
                     },
                     ExamArrangement {
                         name: "下周考试".into(),
                         date: next.to_string(),
+                        ..Default::default()
+                    },
+                    ExamArrangement {
+                        name: "无日期考试".into(),
                         ..Default::default()
                     },
                 ],
@@ -570,6 +577,8 @@ mod tests {
         key(&mut app, KeyCode::Char('a'));
         let current = render(&mut app, 80, 15);
         assert!(current.contains("本周作业") && current.contains("本周考试"));
+        assert!(current.contains("具体时间待公布"));
+        assert!(!current.contains("部分考试日期或时间待定") && !current.contains("无日期考试"));
         assert!(!current.contains("下周作业") && !current.contains("下周考试"));
         key(&mut app, KeyCode::Right);
         let upcoming = render(&mut app, 80, 15);

@@ -976,12 +976,14 @@
     <string name="ui_generated_3cf67584b60ed9">"Se ha enviado el paso de inicio de sesión oficial de QMplus. Esperando la confirmación de la página…"</string>
     <string name="ui_generated_d222d33eaa6802">"En un iPhone o iPad con conexión móvil puedes gestionar «Asistencia de conectividad» («Asistencia para Wi-Fi» en sistemas anteriores) en los ajustes del sistema. El uso de datos móviles cuando la señal Wi-Fi es débil depende del sistema, el modelo y las condiciones de la red."</string>
     <string name="ui_generated_f0b7ff331ab192">"No se han podido leer los datos del llavero. Se ha pausado la sincronización con el sistema académico y la plataforma docente en la nube. Vuelve a autorizar el acceso en Ajustes."</string>
+    <string name="ui_generated_25b3cd0f059c20">"Sin hora"</string>
     <string name="ui_generated_8fdb3689e1a572">"Esta aplicación no activa ni modifica automáticamente la asistencia de red del sistema y no garantiza el uso simultáneo de Wi-Fi y datos móviles. Los datos móviles o el punto de acceso personal pueden generar cargos adicionales; comprueba tu plan."</string>
     <string name="ui_generated_d111eaf886ff2e">"Consultar la guía oficial de Apple sobre asistencia de red"</string>
     <string name="ui_generated_3469cc9b84ec62">"Completando la contraseña del inicio de sesión oficial de QMplus…"</string>
     <string name="ui_generated_0f472efd10e9f7">"Completando la cuenta del inicio de sesión oficial de QMplus…"</string>
     <string name="ui_generated_1a61edb546454e">"Abriendo el inicio de sesión SSO oficial de QMplus…"</string>
     <string name="ui_generated_a16987f886401d">"Asistencia de red del sistema"</string>
+    <string name="ui_generated_c4adde202354a2">"Examen · Sin hora"</string>
     <string name="ui_generated_6a84698a4758f2">"Volver a autorizar"</string>
     <string name="ui_generated_2d3db33f2f2a98">"Antes de usar la aplicación, lee y acepta la Política de privacidad. La aplicación procesa los datos de cuenta que decidas proporcionar y puede actualizar automáticamente tu horario personal, las aulas libres de hoy y los datos públicos según tus ajustes. Consulta la política completa para obtener más información."</string>
     <string name="ui_generated_cf1c3b50baf4c5">"Solo en páginas oficiales de inicio de sesión verificadas se selecciona automáticamente la cuenta guardada que coincide exactamente y se completan el usuario y la contraseña, con un máximo de un intento por paso. Las cuentas que no coincidan, MFA, CAPTCHA, mantener la sesión y las confirmaciones de riesgos o condiciones requieren tu intervención."</string>

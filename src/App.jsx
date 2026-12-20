@@ -81,6 +81,7 @@ import {
   contractTimestamp,
   courseTimeBounds,
   courseTimeLabel,
+  examTimeNote,
   academicTimelineHours,
   createScheduleLookup,
   dateFromString,
@@ -153,10 +154,6 @@ const EN_TEXT = Object.freeze({
   '考试': 'Exam',
   '考试详情': 'Exam details',
   '考试安排来自学校教务服务，不支持本地删除。': 'Exam arrangements come from the university academic service and cannot be deleted locally.',
-  '考试安排同步失败，请刷新课表重试；课程已保留。': 'Exam synchronization failed. Refresh the timetable to retry; courses remain available.',
-  '考试学期与手动课表学期不一致，请启用自动学期或更正设置。': 'The exam semester differs from the manual timetable semester. Enable automatic term detection or correct the settings.',
-  '考试安排暂时未更新，正在显示本账号本学期的旧安排。': 'Exam updates are unavailable. Showing previously saved arrangements for this account and semester.',
-  '考试日期或时间待定，请以学校实际安排为准。': 'Some exam dates or times are pending. Refer to the university arrangements.',
   '课程详情': 'Course details',
   '关闭课程详情': 'Close course details',
   '选择删除范围': 'Choose deletion scope',
@@ -658,7 +655,7 @@ function browserPreviewSchedule(termId = '2026-2027-1', termStartDate = '2026-08
       { id: 'preview-course-4', name: '软件工程', teacher: '赵老师', room: '教4-101', week_text: '1-18', week_numbers: everyWeek, exam_week_numbers: [], weekday: 4, start_slot: 7, end_slot: 8, section_text: '8-9节', time_range: '14:45-16:20' },
       ...(examDemo ? [
         { id: 'preview-exam-1', name: '示例考试 / Demo exam', room: '示例考场', teacher: '', event_kind: 'exam', event_date: addDays(termStartDate, 8), start_time: '10:07', end_time: '11:43', time_range: '10:07-11:43', section_text: '示例座位 01', week_numbers: [], weekday: 2, start_slot: 2, end_slot: 4 },
-        { id: 'preview-exam-2', name: '待定考试 / Pending demo exam', room: '', teacher: '', event_kind: 'exam', event_date: addDays(termStartDate, 8), start_time: '', end_time: '', time_range: '时间待定', section_text: '', week_numbers: [], weekday: 2, start_slot: 0, end_slot: 0 },
+        { id: 'preview-exam-2', name: '待定考试 / Pending demo exam', room: '', teacher: '', event_kind: 'exam', event_date: addDays(termStartDate, 8), start_time: '', end_time: '', time_range: '无时间', section_text: '', week_numbers: [], weekday: 2, start_slot: 0, end_slot: 0 },
       ] : []),
     ],
   }
@@ -1135,10 +1132,10 @@ function SelectedDaySchedule({ date, weekState, slotMeta, language, t, onCourseS
           const bounds = courseTimeBounds(course, slotMeta)
           return (
             <article key={`${date}-${course.id}`}>
-              <time>{bounds.start || t('时间待定')}</time>
+              <time>{bounds.start || t('无时间')}</time>
               <div>
                 <button type="button" className="course-edit-link" onClick={() => onCourseSelect?.(course, date)}><strong><CourseName course={course} t={t} /></strong></button>
-                <span>{courseTimeLabel(course, slotMeta, t('时间待定'))} · {course.room || t('地点未标注')}</span>
+                <span>{courseTimeLabel(course, slotMeta, t('无时间'))} · {course.room || t('地点未标注')}</span>
               </div>
             </article>
           )
@@ -1569,10 +1566,10 @@ function CourseEditDialog({ selection, busy, error, onClose, onDelete, t, langua
     <CourseManagementDialog title={t('考试详情')} busy={false} onClose={onClose} t={t}>
       <div className="course-edit-summary">
         <h3><CourseName course={selection.course} t={t} /></h3>
-        <p>{formatUiCourseDate(selection.date, language)} · {courseTimeLabel(selection.course, slotMeta, t('时间待定'))}</p>
+        <p>{formatUiCourseDate(selection.date, language)} · {courseTimeLabel(selection.course, slotMeta, t('无时间'))}</p>
         <p>{selection.course.room || t('地点未标注')}</p>
         <p>{selection.course.section_text}</p>
-        {!bounds.timed ? <p>{selection.course.time_range}</p> : null}
+        {!bounds.timed && examTimeNote(selection.course.time_range, selection.date) ? <p>{examTimeNote(selection.course.time_range, selection.date)}</p> : null}
         <p>{t('考试安排来自学校教务服务，不支持本地删除。')}</p>
       </div>
     </CourseManagementDialog>
@@ -2522,7 +2519,7 @@ function App() {
         ...calendarStateFor(dateString).dayCourses
           .filter(course => course.event_kind === 'exam' && !courseTimeBounds(course, slotMeta).timed)
           .map(course => ({ key: `exam-${course.id}`, type: 'exam', label: course.name,
-            subtitle: [course.room, course.time_range].filter(Boolean).join(' · '), time: t('时间待定') })),
+            subtitle: [course.room, examTimeNote(course.time_range, dateString)].filter(Boolean).join(' · '), time: t('无时间') })),
       ])
     }
     return allDayEntriesByDate.get(dateString)
@@ -4180,7 +4177,7 @@ function App() {
             command={command} language={uiLanguage} hasAcademicAccount={!hasTauriRuntime() || settings.hasSavedPassword}
             courseDataOwner={courseDataOwner.current}
             qmplusEnabled={settings.qmplusEnabled}
-            examSnapshot={schedule?.exam_schedule} onOpenAccount={()=>setActivePage('settings')}
+            examSnapshot={schedule?.exam_schedule} scheduleTermId={schedule?.term_id} onOpenAccount={()=>setActivePage('settings')}
           /> : null}
 
           {activePage === 'planner' ? (
@@ -4321,7 +4318,7 @@ function App() {
                       <span>{course.teacher || t('教师未标注')}</span>
                     </div>
                     <div>
-                      <span>{course.time_range}</span>
+                      <span>{course.event_kind === 'exam' ? courseTimeLabel(course, slotMeta, t('无时间')) : course.time_range}</span>
                       <span>{course.room || t('地点未标注')}</span>
                     </div>
                   </article>
@@ -4444,9 +4441,6 @@ function App() {
               {calendarImportedPath ? (
                 <p className="calendar-export-note">{t('已生成日历文件并打开苹果日历：')}{calendarImportedPath}</p>
               ) : null}
-              {schedule?.exam_schedule?.status === 'failed' ? <p className="exam-sync-notice" role="status">{t(schedule.exam_schedule.term_id !== schedule.term_id ? '考试学期与手动课表学期不一致，请启用自动学期或更正设置。' : '考试安排同步失败，请刷新课表重试；课程已保留。')}</p> : null}
-              {schedule?.exam_schedule?.status === 'stale' ? <p className="exam-sync-notice" role="status">{t('考试安排暂时未更新，正在显示本账号本学期的旧安排。')}</p> : null}
-              {schedule?.exam_schedule?.items?.some(item => !item.date || !item.start_time) ? <details className="exam-sync-notice"><summary>{t('考试日期或时间待定，请以学校实际安排为准。')}</summary>{schedule.exam_schedule.items.filter(item => !item.date || !item.start_time).map(item => <p key={item.id}>{item.name} · {item.time_text || t('时间待定')} · {item.room || t('地点未标注')}</p>)}</details> : null}
 
               <div ref={calendarTransitionHostRef} className="calendar-transition-host">
                 {calendarView === 'day' || calendarView === 'week' ? (
@@ -4736,7 +4730,7 @@ function App() {
                               type: course.event_kind === 'exam' ? 'exam' : 'course',
                               course,
                               subtitle: [course.room, course.teacher].filter(Boolean).join(' · '),
-                              time: bounds.timed ? `${bounds.start}-${bounds.end}` : t('时间待定'),
+                              time: bounds.timed ? `${bounds.start}-${bounds.end}` : t('无时间'),
                             }
                           }),
                           ...supplementalEntries.map((item) => ({
@@ -5029,7 +5023,7 @@ function App() {
                         return (
                           <article key={`${calendarPopover.date}-${course.id}`}>
                             <button type="button" className="course-edit-link" onClick={() => openCourseDetails(course, calendarPopover.date)}><strong><CourseName course={course} t={t} /></strong></button>
-                            <span>{courseTimeLabel(course, slotMeta, t('时间待定'))}</span>
+                            <span>{courseTimeLabel(course, slotMeta, t('无时间'))}</span>
                             <small>{course.room || t('地点未标注')}</small>
                           </article>
                         )
