@@ -44,22 +44,28 @@ function scrollAttributes(source) {
   return result;
 }
 
-test('every user scroll has explicit boundary feedback, including short content', () => {
+test('interactive scrollers provide boundary feedback and measurement containers disable it', () => {
   let count = 0;
   for (const file of files(views)) {
     for (const component of scrollAttributes(readFileSync(file, 'utf8'))) {
       const label = `${file}:${component.line} ${component.kind}`;
+      if (/\.enableScrollInteraction\(false\)/.test(component.attributes)) {
+        assert.match(component.attributes, /\.edgeEffect\(EdgeEffect\.None\)/, label);
+        continue;
+      }
       assert.match(component.attributes, /\.edgeEffect\(EdgeEffect\.(?:Spring|Fade),\s*\{\s*alwaysEnabled:\s*true\s*\}\)/, label);
       count++;
     }
   }
   assert.ok(count >= 20, 'Inventory must cover the real page, calendar and dialog scrollers');
 });
-test('calendar feedback does not add spring displacement to month detail or timeline gestures', () => {
+test('phone day and week timelines spring vertically while month details keep fade feedback', () => {
   const mobile = read('calendar/MobileTeachingCalendarView.ets');
   const timeline = mobile.slice(mobile.indexOf('Scroll(interactive ? this.timelineScroller'), mobile.indexOf(".id('calendar.mobile.timeline-scroll')"));
   const details = mobile.slice(mobile.indexOf('List({ space: 0, scroller: interactive ?'), mobile.indexOf(".id('calendar.mobile.month-page."));
-  for (const code of [timeline, details]) assert.match(code, /\.edgeEffect\(EdgeEffect\.Fade, \{ alwaysEnabled: true \}\)/);
+  assert.match(timeline, /\.scrollable\(ScrollDirection\.Vertical\)/);
+  assert.match(timeline, /\.edgeEffect\(EdgeEffect\.Spring, \{ alwaysEnabled: true \}\)/);
+  assert.match(details, /\.edgeEffect\(EdgeEffect\.Fade, \{ alwaysEnabled: true \}\)/);
   assert.match(details, /\.enableScrollInteraction\(interactive && this\.monthDetailsScrollEnabled\)/);
   assert.match(mobile, /\.parallelGesture\(/);
 });
