@@ -4580,7 +4580,9 @@ function App() {
                         return (
                           <span key={slot.index} style={{ top: `${top}%`, height: `${height}%` }}>
                             <strong>{uiFormat(uiLanguage, '第 %1$s 节', [slot.label])}</strong>
-                            <small>{slot.start}-{slot.end}</small>
+                            <small aria-label={`${slot.start}–${slot.end}`}>
+                              <span>{slot.start}</span><span className="slot-range-dash">–</span><span>{slot.end}</span>
+                            </small>
                           </span>
                         )
                       })}
@@ -4640,6 +4642,8 @@ function App() {
                                   data-shared={course.sharedOwner ? 'true' : undefined}
                                   style={{ top: `${top}%`, height: `${height}%`, ...sharedLanes.get(dateString)?.[index] }}
                                   title={`${course.name} · ${bounds.start}-${bounds.end} · ${course.room || t('地点未标注')}`}
+                                  aria-label={[course.event_kind === 'exam' && t('考试'), course.name || t('课程名称未标注'),
+                                    `${bounds.start}-${bounds.end}`, course.room || t('地点未标注'), course.teacher].filter(Boolean).join(' · ')}
                                   onClick={(event) => {
                                     event.stopPropagation()
                                     chooseCalendarDate(dateString)

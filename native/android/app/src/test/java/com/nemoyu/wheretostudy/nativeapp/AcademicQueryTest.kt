@@ -95,6 +95,30 @@ class AcademicQueryTest {
         assertEquals("另行通知", AcademicScheduleLogic.examTimeNote(exam(start = "", end = "").copy(timeText = "2026-09-07 时间待定 另行通知")))
         assertEquals(setOf(0, 1), ScheduleLogic.busySlots(snapshot, day("2026-09-07")))
     }
+    @Test fun examNotesOmitDuplicateDatesAndTimesWithoutLosingOtherInformation() {
+        val pending = exam(date = "2026-12-21", start = "", end = "")
+        assertEquals("另行通知", AcademicScheduleLogic.examTimeNote(pending.copy(timeText = "2026-12-21 时间待定 · 另行通知")))
+        assertEquals("另行通知", AcademicScheduleLogic.examTimeNote(pending.copy(timeText = "2026-12-21 另行通知")))
+        assertEquals("2026-12-22 另行通知", AcademicScheduleLogic.examTimeNote(pending.copy(timeText = "2026-12-21 · 2026-12-22 另行通知")))
+        assertEquals("如无时间冲突，请准时到场", AcademicScheduleLogic.examTimeNote(pending.copy(
+            timeText = "2026-12-21 如无时间冲突，请准时到场")))
+        assertEquals("无时间冲突请准时到场", AcademicScheduleLogic.examTimeNote(pending.copy(timeText = "无时间冲突请准时到场")))
+        assertEquals("时间待定为下午", AcademicScheduleLogic.examTimeNote(pending.copy(timeText = "2026-12-21 时间待定为下午")))
+        assertEquals("另行通知", AcademicScheduleLogic.examTimeNote(pending.copy(timeText = "2026-12-21（无时间） · 另行通知")))
+        val timed = exam(date = "2026-12-21", start = "08:30", end = "10:00")
+        assertEquals("", AcademicScheduleLogic.examTimeNote(timed.copy(timeText = "08:30-10:00")))
+        assertEquals("", AcademicScheduleLogic.examTimeNote(timed.copy(timeText = "2026-12-21 08:30-10:00")))
+        assertEquals("", AcademicScheduleLogic.examTimeNote(timed.copy(timeText = "2026-12-21T08:30-10:00")))
+        assertEquals("另行通知", AcademicScheduleLogic.examTimeNote(timed.copy(timeText = "2026/12/21 8:30 至 10:00 · 另行通知")))
+        assertEquals("2026-12-22 09:00-11:00 另行通知", AcademicScheduleLogic.examTimeNote(timed.copy(
+            timeText = "2026-12-21 08:30-10:00 · 2026-12-22 09:00-11:00 另行通知")))
+        assertEquals("2026-12-22 08:30-10:00 另行通知", AcademicScheduleLogic.examTimeNote(timed.copy(
+            timeText = "2026-12-21 08:30-10:00 · 2026-12-22 08:30-10:00 另行通知")))
+        assertEquals("2026-12-22T08:30-10:00", AcademicScheduleLogic.examTimeNote(timed.copy(timeText = "2026-12-22T08:30-10:00")))
+        assertEquals("请于2026-12-21 08:30-10:00准时到场", AcademicScheduleLogic.examTimeNote(timed.copy(
+            timeText = "请于2026-12-21 08:30-10:00准时到场")))
+        assertEquals("2026-12-21 08:30-10:00", AcademicScheduleLogic.examTimeNote(timed.copy(date = "", timeText = "2026-12-21 08:30-10:00")))
+    }
     @Test fun examinationsOutsideTeachingWeeksStillAppearWithoutInventingWeekNumber() {
         val snapshot = schedule(exam(date = "2027-01-04"))
         assertEquals("exam", ScheduleLogic.courses(snapshot, day("2027-01-04")).single().eventKind)

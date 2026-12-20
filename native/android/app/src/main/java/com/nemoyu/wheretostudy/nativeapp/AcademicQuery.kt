@@ -51,6 +51,14 @@ internal data class AcademicGrades(
     val averageGradePoint: String?, val items: List<AcademicGrade>,
 )
 
+private val examDatePattern = Regex("(?<!\\d)(\\d{4})[-/年](\\d{1,2})[-/月](\\d{1,2})日?(?!\\d)")
+private val examTimeRangePattern = Regex("(?<!\\d)((?:[01]?\\d|2[0-3]):[0-5]\\d)\\s*[-–—~～至]\\s*((?:[01]?\\d|2[0-3]):[0-5]\\d)(?!\\d)")
+private val examPendingNotePattern = Regex("[（(]?(?:时间待定|時間待定|无时间|無時間)[）)]?(?=$|[-\\s–—~～·:：/,，;；、])")
+
+private fun normalizedExamDate(match: MatchResult): String =
+    "%s-%02d-%02d".format(Locale.ROOT, match.groupValues[1],
+        match.groupValues[2].toInt(), match.groupValues[3].toInt())
+
 internal object AcademicScheduleLogic {
     private val shanghai = TimeZone.getTimeZone("Asia/Shanghai")
     fun dateText(date: Calendar): String = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
@@ -92,11 +100,25 @@ internal object AcademicScheduleLogic {
         exam.date.ifBlank { if (examTimeLabel(exam) == "无时间") "" else "日期待定" }
 
     fun examTimeNote(exam: ExamArrangement): String {
-        val raw = exam.timeText.replace("时间待定", "").replace("時間待定", "")
-        val note = if (examTimeLabel(exam) == "无时间" && exam.date.isNotBlank())
-            raw.replace(Regex("\\d{4}[-/年]\\d{1,2}[-/月]\\d{1,2}日?"), "") else raw
-        return note.replace("无时间", "").replace("無時間", "")
-            .trim { it.isWhitespace() || it in "-–—~～·:：/()（）" }
+        fun isSeparator(char: Char): Boolean = char.isWhitespace() || char in "-–—~～·:：/,，;；、"
+        fun remaining(text: String, match: MatchResult): String =
+            text.substring(match.range.last + 1).trimStart(::isSeparator)
+
+        var note = exam.timeText.trim()
+        val date = examDatePattern.matchAt(note, 0)
+        if (date != null && normalizedExamDate(date) == exam.date) {
+            note = remaining(note, date)
+            if (note.startsWith("T") && examTimeRangePattern.matchAt(note, 1) != null) note = note.drop(1)
+        }
+        val time = examTimeRangePattern.matchAt(note, 0)
+        if (time != null && examTimeLabel(exam) != "无时间" &&
+            time.groupValues[1].padStart(5, '0') == exam.startTime &&
+            time.groupValues[2].padStart(5, '0') == exam.endTime) {
+            note = remaining(note, time)
+        }
+        val pending = examPendingNotePattern.matchAt(note, 0)
+        if (pending != null) note = remaining(note, pending)
+        return if (note.all { isSeparator(it) || it in "()（）" }) "" else note
     }
 
     fun courses(schedule: ScheduleSnapshot, date: Calendar, regular: List<Course>): List<Course> {
@@ -203,18 +225,13 @@ internal object AcademicResponseParser {
                 ?: throw ScheduleClientException("考试安排缺少课程名称。")
             val time = scalar(row.opt("time")).orEmpty()
             val dateSource = time.ifBlank { scalar(row.opt("ksqssj")).orEmpty() }
-            val dates = Regex("(?<!\\d)(\\d{4})[-/年](\\d{1,2})[-/月](\\d{1,2})日?(?!\\d)")
-                .findAll(dateSource).map { match ->
-                    "%s-%02d-%02d".format(Locale.ROOT, match.groupValues[1],
-                        match.groupValues[2].toInt(), match.groupValues[3].toInt())
-                }.distinct().toList()
+            val dates = examDatePattern.findAll(dateSource).map(::normalizedExamDate).distinct().toList()
             val date = dates.singleOrNull()?.takeIf { AcademicScheduleLogic.parseDate(it) != null }.orEmpty()
             val timePattern = Regex("(?<!\\d)([01]?\\d|2[0-3]):([0-5]\\d)(?!\\d)")
             val timeValues = timePattern.findAll(time).map {
                 "%02d:%s".format(Locale.ROOT, it.groupValues[1].toInt(), it.groupValues[2])
             }.toList()
-            val explicitRange = Regex("(?:[01]?\\d|2[0-3]):[0-5]\\d\\s*[-–—~～至]\\s*(?:[01]?\\d|2[0-3]):[0-5]\\d")
-                .findAll(time).count() == 1
+            val explicitRange = examTimeRangePattern.findAll(time).count() == 1
             val times = timeValues.let { parsed ->
                 if (parsed.isEmpty() && time.isBlank()) listOfNotNull(
                     scalar(row.opt("zssj1"))?.takeIf { AcademicScheduleLogic.minute(it) != null },

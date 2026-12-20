@@ -169,6 +169,10 @@ export default function academicQueryTest() {
       const timed = new ExamArrangement('timed', '合成考试', start, '09:20', '09:50', '', '', start + ' ~');
       const dated = new ExamArrangement('dated', '合成考试', start, '', '', '', '', start + ' ~');
       const notes = new ExamArrangement('notes', '合成考试', start, '', '', '', '', start + ' 时间待定 另行通知');
+      const alternateDate = new ExamArrangement('alternate-date', '合成考试', start, '', '', '', '',
+        '2026年8月31日 · 另行通知，请于2026-09-02查看');
+      const alternateTime = new ExamArrangement('alternate-time', '合成考试', start, '09:20', '09:50', '', '',
+        '2026/8/31 9:20~9:50 · 另行通知，请于2026-09-02 10:00-11:00查看');
       expect(AcademicTime.examTimeDisplay(unknown, '日期待定', '无时间')).assertEqual('无时间');
       expect(AcademicTime.examTimeDisplay(unknownNotes, '日期待定', '无时间')).assertEqual('无时间 · 另行通知');
       expect(AcademicTime.examTimeDisplay(undatedTimed, '日期待定', '无时间')).assertEqual('日期待定 · 09:20-09:50');
@@ -177,7 +181,34 @@ export default function academicQueryTest() {
       expect(AcademicTime.examTimeDisplay(notes, '日期待定', '无时间')).assertEqual(start + ' · 无时间 · 另行通知');
       expect(AcademicTime.examTimeDisplay(dated, 'Date pending', 'No time')).assertEqual(start + ' · No time');
       expect(AcademicTime.examTimeDisplay(dated, '日期待定', '無時間')).assertEqual(start + ' · 無時間');
+      expect(AcademicTime.examTimeDisplay(alternateDate, '日期待定', '无时间'))
+        .assertEqual(start + ' · 无时间 · 另行通知，请于2026-09-02查看');
+      expect(AcademicTime.examTimeNote(alternateDate)).assertEqual('另行通知，请于2026-09-02查看');
+      expect(AcademicTime.examTimeDisplay(alternateTime, '日期待定', '无时间'))
+        .assertEqual(start + ' · 09:20-09:50 · 另行通知，请于2026-09-02 10:00-11:00查看');
       expect(notes.timeText).assertEqual(start + ' 时间待定 另行通知');
+    });
+
+    it('exam_time_notes_strip_only_leading_duplicate_fields_and_standalone_placeholders', 0, () => {
+      const conflict = new ExamArrangement('conflict', '合成考试', '2026-12-21', '', '', '', '',
+        '如无时间冲突，请准时到场');
+      const afternoon = new ExamArrangement('afternoon', '合成考试', '2026-12-21', '', '', '', '',
+        '2026-12-21 时间待定为下午');
+      const placeholder = new ExamArrangement('placeholder', '合成考试', '2026-12-21', '', '', '', '',
+        '2026-12-21 （无时间） · 时间待定 · 另行通知');
+      const isoTime = new ExamArrangement('iso-time', '合成考试', '2026-12-21', '08:30', '10:00', '', '',
+        '2026-12-21T08:30-10:00');
+      const otherDate = new ExamArrangement('other-date', '合成考试', '2026-12-21', '08:30', '10:00', '', '',
+        '2026-12-23 08:30-10:00 · 时间待定为下午');
+      const noteAfterDate = new ExamArrangement('note-after-date', '合成考试', '2026-12-21', '08:30', '10:00', '', '',
+        '2026-12-21 08:30-10:00 · 2026-12-23 08:30-10:00 另行通知');
+      expect(AcademicTime.examTimeNote(conflict)).assertEqual('如无时间冲突，请准时到场');
+      expect(AcademicTime.examTimeDisplay(afternoon, '日期待定', '无时间'))
+        .assertEqual('2026-12-21 · 无时间 · 时间待定为下午');
+      expect(AcademicTime.examTimeNote(placeholder)).assertEqual('另行通知');
+      expect(AcademicTime.examTimeDisplay(isoTime, '日期待定', '无时间')).assertEqual('2026-12-21 · 08:30-10:00');
+      expect(AcademicTime.examTimeNote(otherDate)).assertEqual(otherDate.timeText);
+      expect(AcademicTime.examTimeNote(noteAfterDate)).assertEqual('2026-12-23 08:30-10:00 另行通知');
     });
 
     it('exam_dates_outside_teaching_weeks_do_not_extend_teaching_week_numbers', 0, () => {

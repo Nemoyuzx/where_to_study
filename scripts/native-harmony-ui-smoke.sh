@@ -7,6 +7,7 @@
 # 用法：./scripts/native-harmony-ui-smoke.sh [deviceSerial] [wide|phone]
 #   - 不传布局参数时按设备实际布局自动选择手机段/宽屏段（BUG-034 修复）；
 #   - 显式传 "wide" 强制宽屏段、"phone" 强制手机段。
+#   - 手机设备需先完成系统软键盘的首次启动引导（包括键盘布局选择）。
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -429,6 +430,11 @@ tap_text "›" 0 800
 dump_layout || true
 assert_text "月视图翻页后标题更新" "$next_month_title"
 assert_id_exists "动画结束后保留目标月份网格" "$next_month_id"
+# 默认展示完整月网格时，详情 List 为隐藏状态。展开详情再验证选中日期。
+if [[ -n "$(find_id 'calendar.mobile.month-handle.0')" ]]; then
+  tap_id 'calendar.mobile.month-handle.0'
+  dump_layout || true
+fi
 assert_id_exists "动画结束后日期详情同步到目标月份" "$next_month_summary_id"
 tap_text "‹" 0 800
 dump_layout || true

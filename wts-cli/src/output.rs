@@ -92,13 +92,13 @@ pub fn exam_status(schedule: &ScheduleResponse) -> String {
 
 pub fn exam_arrangement_time(exam: &academic::ExamArrangement) -> String {
     let timed = academic::exam_minutes(&exam.start_time, &exam.end_time).is_some();
-    let note = academic::exam_time_note(&exam.time_text, &exam.date);
+    let note = academic::exam_arrangement_note(exam);
     let mut time = if timed {
         format!("{}-{}", exam.start_time, exam.end_time)
     } else {
         "无时间".into()
     };
-    if (!timed || exam.date.is_empty()) && !note.is_empty() {
+    if !note.is_empty() {
         time.push_str(" · ");
         time.push_str(note);
     }

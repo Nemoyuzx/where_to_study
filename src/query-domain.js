@@ -1,3 +1,5 @@
+import { courseTimeBounds, examTimeNote } from './planner-domain.js'
+import { uiText } from './ui-text.js'
 import {courseTimestamp} from './course-domain.js'
 
 export const SHUTTLE_WEEKDAYS = Object.freeze([
@@ -20,6 +22,24 @@ export const IMPORTANT_EVENT_TYPES = Object.freeze([
 ])
 
 export const IMPORTANT_EVENT_BATCH_SIZE = 20
+
+export function examRow(item, language) {
+  const bounds = courseTimeBounds({ ...item, event_kind: 'exam' }, [])
+  const date = item.date || (bounds.timed ? uiText(language, '日期待定', 'Date pending') : '')
+  const range = bounds.timed ? `${bounds.start}–${bounds.end}` : uiText(language, '无时间', 'No time')
+  const when = [date, range].filter(Boolean).join(' · ')
+  const note = examTimeNote(item.time_text, item.date, bounds)
+  const room = item.room || uiText(language, '地点待定', 'Room pending')
+  const location = item.seat ? `${room} · ${uiText(language, '座位', 'Seat')} ${item.seat}` : room
+  return { ...item, when, note, location }
+}
+
+export function filterExamRows(examRows, query) {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return examRows
+  return examRows.filter(item => [item.name, item.when, item.note, item.location, item.time_text]
+    .some(value => String(value || '').toLowerCase().includes(needle)))
+}
 
 export function filterAssignmentQueries(items, { query = '', course = '', range = 'all', now = new Date() } = {}) {
   const needle = query.trim().toLowerCase()

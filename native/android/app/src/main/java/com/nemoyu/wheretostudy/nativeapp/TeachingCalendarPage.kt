@@ -2016,7 +2016,7 @@ internal class TeachingCalendarPage(
             isFocusable = true
             contentDescription = listOf(
                 course.name,
-                course.timeRange,
+                activity.uiText(course.timeRange),
                 course.room,
                 course.teacher,
             ).filter(String::isNotEmpty).joinToString("，")
@@ -2882,7 +2882,7 @@ internal class TeachingCalendarPage(
         cell.contentDescription = buildList {
             add(displayMonthDay(day))
             holidays.forEach { add(it.name) }
-            courses.forEach { add("${it.name} ${it.timeRange} ${it.room} ${it.teacher}") }
+            courses.forEach { add("${it.name} ${activity.uiText(it.timeRange)} ${it.room} ${it.teacher}") }
             assignments.forEach {
                 add("${activity.uiText("作业 DDL")} ${it.title} ${it.deadline}")
             }
@@ -4151,7 +4151,7 @@ internal class TeachingCalendarPage(
             background = themedRoundedBackground(activity, { Color.TRANSPARENT }, radius = 6)
             contentDescription = listOf(
                 course.name,
-                course.timeRange,
+                activity.uiText(course.timeRange),
                 course.room,
                 course.teacher,
             ).filter(String::isNotEmpty).joinToString("，")
