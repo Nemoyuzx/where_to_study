@@ -15,6 +15,41 @@ internal enum class DailyClassroomScheduleAction {
     SCHEDULE,
 }
 
+/** Prevents repeated automatic requests while allowing each missing campus to retry. */
+internal class PlannerClassroomRefreshGate(initialDay: String) {
+    private var activeDay = initialDay
+    private var activeGeneration: Long? = null
+    // A null value means the request is in progress; otherwise it is the retry time.
+    private val attempts = mutableMapOf<String, Long?>()
+
+    fun claim(day: String, campusID: String, showsToday: Boolean, allowsAutomaticRefresh: Boolean,
+        usesSampleData: Boolean, cachedDay: String?, generation: Long, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (day < activeDay || !showsToday || !allowsAutomaticRefresh || usesSampleData || cachedDay == day) return false
+        if (day != activeDay || generation != activeGeneration) {
+            activeDay = day
+            activeGeneration = generation
+            attempts.clear()
+        }
+        if (attempts.containsKey(campusID)) {
+            val retryAt = attempts[campusID] ?: return false
+            if (nowMillis < retryAt) return false
+        }
+        attempts[campusID] = null
+        return true
+    }
+
+    fun complete(day: String, campusID: String, generation: Long, succeeded: Boolean,
+        nowMillis: Long = System.currentTimeMillis()) {
+        if (day != activeDay || generation != activeGeneration || !attempts.containsKey(campusID)) return
+        if (succeeded) attempts.remove(campusID)
+        else attempts[campusID] = nowMillis + retryDelayMillis
+    }
+
+    companion object {
+        const val retryDelayMillis = 30_000L
+    }
+}
+
 internal object DailyClassroomRefreshSchedulingLogic {
     fun action(
         account: String?,

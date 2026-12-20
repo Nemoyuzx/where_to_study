@@ -27,6 +27,7 @@ import java.util.TimeZone
 class PlannerQueryState(defaultCampusID: String) {
     var campusID: String = defaultCampusID
         private set
+    internal val classroomRefresh = PlannerClassroomRefreshGate(ClassroomRepository.today())
     var weatherExpanded: Boolean = false
         private set
     val selectedSlots: MutableSet<Int> = mutableSetOf()
@@ -75,6 +76,7 @@ class PlannerPage(
 ) {
     private val shanghai = TimeZone.getTimeZone("Asia/Shanghai")
     private val today = Calendar.getInstance(shanghai)
+    private val renderedDay = ClassroomRepository.today(today.time)
     private val personalBusySlots = ScheduleLogic.busySlots(scheduleRepository.schedule, today)
     private val selectedSlots: MutableSet<Int> = queryState.selectedSlots
     private val effectiveSelectedSlots: Set<Int>
@@ -92,6 +94,9 @@ class PlannerPage(
     private var weatherHeadline: TextView? = null
     private var weatherMotion: DisclosureMotionController? = null
     private var pendingWeatherRefresh = false
+    private val dayBoundary = Runnable {
+        if (!refreshAtDayChange()) scheduleDayBoundary()
+    }
 
     fun build(): ScrollView {
         queryState.ensureSlotSelection(
@@ -140,7 +145,48 @@ class PlannerPage(
                 addView(summaryContainer)
             })
             renderResultsAndSummary()
+            addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(view: View) {
+                    view.post {
+                        if (view.isAttachedToWindow && !refreshAtDayChange()) scheduleDayBoundary()
+                    }
+                }
+
+                override fun onViewDetachedFromWindow(view: View) {
+                    view.removeCallbacks(dayBoundary)
+                }
+            })
         }.also { pageRoot = it }
+    }
+
+    fun showsTodayClassrooms(): Boolean = ClassroomRepository.today() == renderedDay
+
+    fun refreshAtDayChange(): Boolean {
+        if (pageRoot?.isAttachedToWindow != true || showsTodayClassrooms()) return false
+        activity.refreshCurrentPage()
+        return true
+    }
+
+    private fun scheduleDayBoundary() {
+        val root = pageRoot ?: return
+        root.removeCallbacks(dayBoundary)
+        if (!root.isAttachedToWindow || root.windowVisibility != View.VISIBLE) return
+        val now = System.currentTimeMillis()
+        val tomorrow = Calendar.getInstance(shanghai).apply {
+            timeInMillis = now
+            add(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        root.postDelayed(dayBoundary, tomorrow.timeInMillis - now + 20L)
+    }
+
+    fun refreshTodayClassroomsIfNeeded() {
+        if (pageRoot?.isAttachedToWindow != true || pageRoot?.windowVisibility != View.VISIBLE || refreshAtDayChange()) return
+        scheduleDayBoundary()
+        activity.refreshPlannerClassroomsIfNeeded(renderedDay, showsToday = true)
     }
 
     fun refreshWeatherInPlace() {
@@ -165,7 +211,7 @@ class PlannerPage(
     fun refreshClassroomsInPlace() {
         val root = pageRoot ?: return
         root.post {
-            if (pageRoot !== root || !root.isAttachedToWindow) return@post
+            if (pageRoot !== root || !root.isAttachedToWindow || refreshAtDayChange()) return@post
             // Classroom publications must not replace the weather animation,
             // the scroll owner, or the user's selected slots/buildings.
             listOf(R.id.planner_query_surface, R.id.planner_buildings_surface).forEach { id ->
@@ -469,14 +515,19 @@ class PlannerPage(
         addView(campusControl())
         addView(spacer(activity, 6))
         addView(fetchButton())
-        classroomRepository.cache?.let { cache ->
-            addView(TextView(activity).apply {
-                text = activity.getString(R.string.classroom_source_format, cache.targetDate)
-                textSize = 12f
-                setThemeTextColor { Palette.muted }
-                setPadding(0, activity.dp(4), 0, 0)
-            })
-        }
+        todayClassroomCache()?.let { addView(classroomSource(it)) }
+    }
+
+    private fun classroomSource(campus: CampusClassrooms): TextView = TextView(activity).apply {
+        val observed = campus.fetchedAt
+        val fetchedAt = if (observed.startsWith(campus.targetDate + "T") &&
+            observed.endsWith("+08:00") && observed.length >= 19
+        ) observed.take(16).replace('T', ' ') else observed.ifBlank { "—" }
+        text = activity.getString(R.string.classroom_source_format, fetchedAt)
+        UiText.preserveRawText(this)
+        textSize = 12f
+        setThemeTextColor { Palette.muted }
+        setPadding(0, activity.dp(4), 0, 0)
     }
 
     private fun campusControl(): LinearLayout {
@@ -503,6 +554,7 @@ class PlannerPage(
                 tab.setPadding(activity.dp(6), 0, activity.dp(6), 0)
             }
             tab.setOnClickListener {
+                if (campus.id == queryState.campusID || refreshAtDayChange()) return@setOnClickListener
                 activity.performControlHaptic(it)
                 queryState.selectCampus(campus.id)
                 selectedBuildings.clear()
@@ -530,14 +582,15 @@ class PlannerPage(
     }
 
     private fun fetchButton(): LinearLayout = LinearLayout(activity).apply {
+        val refreshingCurrentCampus = classroomRepository.isRefreshing(queryState.campusID)
         id = R.id.planner_fetch_button
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER
         background = themedRoundedBackground(activity, { Palette.primaryFill }, radius = controlRadiusDp)
-        isClickable = !classroomRepository.isRefreshing
+        isClickable = !refreshingCurrentCampus
         isFocusable = true
-        isEnabled = !classroomRepository.isRefreshing
-        contentDescription = if (classroomRepository.isRefreshing) {
+        isEnabled = !refreshingCurrentCampus
+        contentDescription = if (refreshingCurrentCampus) {
             "正在获取当天空教室"
         } else {
             "获取空教室信息"
@@ -549,7 +602,7 @@ class PlannerPage(
             if (isCompact) ViewGroup.LayoutParams.WRAP_CONTENT else activity.dp(controlHeightDp),
         )
         val label = TextView(activity).apply {
-            text = if (classroomRepository.isRefreshing) {
+            text = if (refreshingCurrentCampus) {
                 "正在获取当天空教室…"
             } else {
                 "获取空教室信息"
@@ -562,11 +615,16 @@ class PlannerPage(
         }
         addView(label)
         setOnClickListener {
+            if (refreshAtDayChange()) return@setOnClickListener
             activity.performControlHaptic(it)
             label.text = activity.uiText("正在获取当天空教室…")
             contentDescription = activity.uiText("正在获取当天空教室")
             isEnabled = false
-            classroomRepository.refresh(force = true, onComplete = activity.classroomCompletionCallback(userRequested = true))
+            classroomRepository.refresh(
+                force = true,
+                campusID = queryState.campusID,
+                onComplete = activity.classroomCompletionCallback(userRequested = true, campusID = queryState.campusID),
+            )
         }
     }
 
@@ -886,23 +944,27 @@ class PlannerPage(
     }
 
     private fun renderResultsAndSummary() {
-        if (::resultsContainer.isInitialized) renderResults()
-        if (::summaryContainer.isInitialized) renderSummary()
+        val selected = effectiveSelectedSlots
+        val buildings = selectedBuildings
+        val matches = ClassroomResultsPresentation.matching(campusRooms(), buildings, selected)
+        val hasData = todayClassroomCache() != null
+        if (::resultsContainer.isInitialized) renderResults(matches, buildings, selected)
+        if (::summaryContainer.isInitialized) renderSummary(if (hasData) matches.size else null)
     }
 
-    private fun renderResults() {
+    private fun renderResults(rooms: List<Classroom>, buildings: Set<String>, selected: Set<Int>) {
         val presentation = when {
-            classroomRepository.cache == null -> {
-                ClassroomResultsPresentation.empty("暂无本地空教室数据")
+            todayClassroomCache() == null -> {
+                ClassroomResultsPresentation.empty(if (classroomRepository.isRefreshing(queryState.campusID))
+                    "正在获取当天空教室…" else "暂无本地空教室数据")
             }
-            selectedBuildings.isEmpty() -> {
+            buildings.isEmpty() -> {
                 ClassroomResultsPresentation.empty("未选择教学楼")
             }
-            effectiveSelectedSlots.isEmpty() -> {
+            selected.isEmpty() -> {
                 ClassroomResultsPresentation.empty("未选择节次")
             }
             else -> {
-                val rooms = matchingRooms()
                 if (rooms.isEmpty()) {
                     ClassroomResultsPresentation.empty("暂无匹配空教室")
                 } else {
@@ -916,16 +978,17 @@ class PlannerPage(
             return
         }
         val columns = AdaptiveContentLogic.plannerResultColumns(availableWidthDp)
+        val ranges = selectedRanges(selected)
         val resultRows = presentation.rooms.chunked(columns)
         resultRows.forEachIndexed { rowIndex, rowRooms ->
             if (columns == 1) {
-                resultsContainer.addView(classroomRow(rowRooms.single()))
+                resultsContainer.addView(classroomRow(rowRooms.single(), ranges))
             } else {
                 resultsContainer.addView(LinearLayout(activity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     rowRooms.forEachIndexed { columnIndex, room ->
                         addView(
-                            classroomRow(room),
+                            classroomRow(room, ranges),
                             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                                 .apply {
                                     marginStart = if (columnIndex == 0) 0 else activity.dp(12)
@@ -957,7 +1020,7 @@ class PlannerPage(
         }
     }
 
-    private fun renderSummary() {
+    private fun renderSummary(matchingCount: Int?) {
         summaryContainer.removeAllViews()
         summaryContainer.addView(plannerSectionTitle(
             "查询概览",
@@ -971,10 +1034,10 @@ class PlannerPage(
         val values = listOf(
             "当天课程" to ScheduleLogic.courses(scheduleRepository.schedule, today).size,
             "个人空闲节次" to freeCount,
-            "匹配教室" to if (selectedBuildings.isEmpty() || effectiveSelectedSlots.isEmpty()) 0 else matchingRooms().size,
+            "匹配教室" to matchingCount,
         )
         val columns = AdaptiveContentLogic.plannerSummaryColumns(availableWidthDp)
-        fun metric(label: String, value: Int): LinearLayout = LinearLayout(activity).apply {
+        fun metric(label: String, value: Int?): LinearLayout = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(activity.dp(2), activity.dp(10), activity.dp(2), activity.dp(10))
             addView(TextView(activity).apply {
@@ -985,7 +1048,7 @@ class PlannerPage(
                 maxLines = 2
             })
             addView(TextView(activity).apply {
-                text = value.toString()
+                text = value?.toString() ?: "—"
                 textSize = 22f
                 gravity = Gravity.CENTER_HORIZONTAL
                 setThemeTextColor { Palette.text }
@@ -1022,18 +1085,13 @@ class PlannerPage(
         }
     }
 
-    private fun campusRooms(): List<Classroom> = classroomRepository
-        .campus(queryState.campusID)?.rooms.orEmpty()
+    private fun todayClassroomCache(): CampusClassrooms? =
+        classroomRepository.campus(queryState.campusID)?.takeIf { it.targetDate == renderedDay }
 
-    private fun matchingRooms(): List<Classroom> = campusRooms()
-        .asSequence()
-        .filter { it.building in selectedBuildings }
-        .filter { room -> effectiveSelectedSlots.all(room.availableSlots::contains) }
-        .sortedWith(compareBy(Classroom::building, Classroom::room))
-        .toList()
+    private fun campusRooms(): List<Classroom> = todayClassroomCache()?.rooms.orEmpty()
 
-    private fun selectedRanges(): String {
-        val slots = effectiveSelectedSlots.sorted()
+    private fun selectedRanges(selected: Set<Int>): String {
+        val slots = selected.sorted()
         if (slots.isEmpty()) return "未选择"
         val ranges = mutableListOf<IntRange>()
         var start = slots.first()
@@ -1155,7 +1213,7 @@ class PlannerPage(
         })
     }
 
-    private fun classroomRow(room: Classroom): LinearLayout = LinearLayout(activity).apply {
+    private fun classroomRow(room: Classroom, ranges: String): LinearLayout = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(0, activity.dp(if (isCompact) 7 else 10), 0, activity.dp(if (isCompact) 7 else 10))
         addView(LinearLayout(activity).apply {
@@ -1175,7 +1233,7 @@ class PlannerPage(
             })
         })
         addView(TextView(activity).apply {
-            text = selectedRanges()
+            text = ranges
             textSize = if (isCompact) 11f else 12f
             setThemeTextColor { Palette.primaryText }
             setPadding(0, activity.dp(3), 0, 0)
@@ -1188,6 +1246,15 @@ internal data class ClassroomResultsPresentation(
     val message: String?,
 ) {
     companion object {
+        // The list, count and time labels must all use one selection snapshot.
+        fun matching(rooms: List<Classroom>, buildings: Set<String>, slots: Set<Int>): List<Classroom> {
+            if (buildings.isEmpty() || slots.isEmpty()) return emptyList()
+            return rooms.asSequence()
+                .filter { it.building in buildings && it.availableSlots.containsAll(slots) }
+                .sortedWith(compareBy(Classroom::building, Classroom::room))
+                .toList()
+        }
+
         fun empty(message: String) = ClassroomResultsPresentation(emptyList(), message)
 
         fun from(rooms: List<Classroom>) = ClassroomResultsPresentation(rooms, null)

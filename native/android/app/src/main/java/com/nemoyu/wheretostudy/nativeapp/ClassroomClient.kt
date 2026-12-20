@@ -18,7 +18,8 @@ class SjdClassroomClient(
     fun fetch(
         credentials: Credentials,
         targetDate: String = contractDate(Date()),
-    ): ClassroomsCache = fetchAt(credentials, targetDate, Date())
+        campusIDs: Collection<String>? = null,
+    ): ClassroomsCache = fetchAt(credentials, targetDate, Date(), campusIDs)
 
     // Single-instant variant: targetDate, fetchedAt and the "today" check all
     // derive from the same Date, so a refresh straddling midnight can no
@@ -27,29 +28,41 @@ class SjdClassroomClient(
         credentials: Credentials,
         targetDate: String,
         now: Date,
+        campusIDs: Collection<String>? = null,
     ): ClassroomsCache {
         if (targetDate != contractDate(now)) {
             throw ClassroomClientException("空教室实时接口仅支持当天查询。")
         }
+        val targetCampuses = resolveTargetCampuses(campusIDs)
         val fetchedAt = timestamp(now)
         return api.authenticated(credentials) { token ->
-        val payloads = AppMetadata.campuses.associate { campus ->
-            val payload = api.get(
-                path = "/bjyddx/todayClassrooms",
-                referer = SjdApiClient.CLASSROOM_REFERER,
-                query = mapOf("campusId" to campus.id),
-                token = token,
-            )
-            if (!api.isSuccessful(payload)) {
-                throw ClassroomClientException(
-                    "${campus.name}校区实时教室数据获取失败：" +
-                        api.message(payload, "实时教室数据获取失败。"),
+            val payloads = targetCampuses.associate { campus ->
+                val payload = api.get(
+                    path = "/bjyddx/todayClassrooms",
+                    referer = SjdApiClient.CLASSROOM_REFERER,
+                    query = mapOf("campusId" to campus.id),
+                    token = token,
                 )
+                if (!api.isSuccessful(payload)) {
+                    throw ClassroomClientException(
+                        "${campus.name}校区实时教室数据获取失败：" +
+                            api.message(payload, "实时教室数据获取失败。"),
+                    )
+                }
+                campus.id to payload
             }
-            campus.id to payload
+            SjdClassroomParser.parse(payloads, targetDate, fetchedAt, targetCampuses)
         }
-        SjdClassroomParser.parse(payloads, targetDate, fetchedAt)
+    }
+
+    private fun resolveTargetCampuses(campusIDs: Collection<String>?): List<CampusMetadata> {
+        if (campusIDs == null) return AppMetadata.campuses
+        val requested = campusIDs.toSet()
+        val matched = AppMetadata.campuses.filter { it.id in requested }
+        if (requested.isEmpty() || matched.size != requested.size) {
+            throw ClassroomClientException("未找到指定的校区信息。")
         }
+        return matched
     }
 
     private companion object {
@@ -86,14 +99,16 @@ object SjdClassroomParser {
         payloads: Map<String, JSONObject>,
         targetDate: String,
         fetchedAt: String,
+        campusesToParse: List<CampusMetadata> = AppMetadata.campuses,
     ): ClassroomsCache {
-        val campuses = AppMetadata.campuses.map { campus ->
+        val campuses = campusesToParse.map { campus ->
             val payload = payloads[campus.id]
                 ?: throw ClassroomClientException("缺少${campus.name}校区实时教室数据。")
-            if (payload.opt("code").classroomStringValue() != "1") {
+            val items = payload.optJSONArray("data")
+            if (payload.opt("code").classroomStringValue() != "1" || items == null || items.length() == 0) {
                 throw ClassroomClientException("${campus.name}校区实时教室数据格式不正确。")
             }
-            parseCampus(campus, payload.optJSONArray("data") ?: JSONArray(), targetDate, fetchedAt)
+            parseCampus(campus, items, targetDate, fetchedAt)
         }
         return ClassroomsCache(
             cacheVersion = AppMetadata.classroomsCacheVersion,
@@ -112,6 +127,8 @@ object SjdClassroomParser {
         fetchedAt: String,
     ): CampusClassrooms {
         val roomMap = mutableMapOf<String, RoomAccumulator>()
+        val emptySlots = mutableSetOf<Int>()
+        var allReportedSlotsAreEmpty = true
         for (index in 0 until items.length()) {
             val item = items.optJSONObject(index) ?: continue
             val nodeName = listOf("NODENAME", "nodeName", "nodename")
@@ -119,8 +136,13 @@ object SjdClassroomParser {
                 ?: continue
             val slot = nodeNameToSlot(nodeName) ?: continue
             val classrooms = listOf("CLASSROOMS", "classrooms", "Classrooms")
-                .firstNotNullOfOrNull { key -> item.opt(key).classroomStringValue().ifEmpty { null } }
-                .orEmpty()
+                .firstNotNullOfOrNull { key -> item.opt(key) as? String }
+                ?: throw ClassroomClientException("${campus.name}校区实时教室数据格式不正确。")
+            if (classrooms.isBlank()) {
+                emptySlots += slot
+                continue
+            }
+            allReportedSlotsAreEmpty = false
             classrooms.split(',').map(String::trim).filter(String::isNotEmpty).forEach { raw ->
                 val parsed = parseClassroom(raw) ?: return@forEach
                 val inferred = inferTeachingExperimentSide(
@@ -150,6 +172,9 @@ object SjdClassroomParser {
                 source = "sjd",
             )
         }.sortedWith(compareBy(Classroom::building, Classroom::room))
+        if (rooms.isEmpty() && !(allReportedSlotsAreEmpty && emptySlots.size == AppMetadata.slots.size)) {
+            throw ClassroomClientException("${campus.name}校区实时教室数据格式不正确。")
+        }
         return CampusClassrooms(
             campusID = campus.id,
             campusName = campus.name,

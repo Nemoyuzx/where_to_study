@@ -166,7 +166,8 @@ class LanguageSessionUiTest {
                 scenario.onActivity { activity ->
                     val api = SjdApiClient(AuthenticatedSessionCache(), { authCalls.incrementAndGet(); "synthetic-token" }) { _, path, _ ->
                         apiCalls.incrementAndGet()
-                        if (path.contains("curriculum")) JSONObject("""{"code":"1","data":[{"semesterId":"2026-2027-1","item":[]}]}""")
+                        if (path.contains("todayClassrooms")) JSONObject("""{"code":"1","data":[{"NODENAME":"1","CLASSROOMS":"教3-201(60)"}]}""")
+                        else if (path.contains("curriculum")) JSONObject("""{"code":"1","data":[{"semesterId":"2026-2027-1","item":[]}]}""")
                         else JSONObject("""{"code":"1","data":[]}""")
                     }
                     ClassroomRepository::class.java.getDeclaredField("client").apply { isAccessible = true }

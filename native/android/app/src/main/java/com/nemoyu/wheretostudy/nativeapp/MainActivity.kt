@@ -289,6 +289,9 @@ class MainActivity : Activity() {
             calendarDailyInfoRepository.loadImportantEvents()
             shuttleBusRepository.load()
         }
+        plannerPage?.let {
+            if (!it.refreshAtDayChange()) it.refreshTodayClassroomsIfNeeded()
+        }
         activitySession.reconcileNotifications()
     }
 
@@ -872,6 +875,7 @@ class MainActivity : Activity() {
                 scroll.sessionKey()?.let { activitySession.scrollAnchors[it] }?.let(scroll::restoreAnchor)
             }
             restoringUiState = false
+            plannerPage?.refreshTodayClassroomsIfNeeded()
         } }
     }
 
@@ -1139,8 +1143,13 @@ class MainActivity : Activity() {
     internal fun isCurrentUiOwner(): Boolean = !isFinishing && !isDestroyed && activitySession.uiOwner.current() === this
     internal fun allowsAutomaticPageLoads(): Boolean = !restoringUiState
 
-    fun refreshPlannerIfVisible() {
-        if (selectedDestination == Destination.PLANNER) plannerPage?.refreshClassroomsInPlace()
+    private fun showsCurrentClassrooms(campusID: String?): Boolean =
+        selectedDestination == Destination.PLANNER &&
+            (campusID == null || plannerQueryState.campusID == campusID) &&
+            plannerPage?.showsTodayClassrooms() == true
+
+    fun refreshPlannerIfVisible(campusID: String? = null) {
+        if (showsCurrentClassrooms(campusID)) plannerPage?.refreshClassroomsInPlace()
     }
 
     fun refreshPlannerWeatherIfVisible() {
@@ -1152,13 +1161,25 @@ class MainActivity : Activity() {
         return { owner.current()?.refreshPlannerWeatherIfVisible() }
     }
 
-    internal fun classroomCompletionCallback(userRequested: Boolean = false): (Result<ClassroomsCache>) -> Unit {
+    internal fun classroomCompletionCallback(
+        userRequested: Boolean = false,
+        campusID: String? = null,
+        automaticRequest: Boolean = false,
+    ): (Result<ClassroomsCache>) -> Unit {
         val owner = activitySession.uiOwner
-        return { result -> owner.current()?.let { current ->
-            current.refreshPlannerIfVisible()
-            if (userRequested) Toast.makeText(current, current.uiText(if (result.isSuccess)
-                "当天空教室已更新" else result.exceptionOrNull()?.message ?: "当天空教室获取失败"), Toast.LENGTH_LONG).show()
-        } }
+        val day = ClassroomRepository.today()
+        val generation = LocalDataCoordinator.snapshot()
+        val gate = plannerQueryState.classroomRefresh
+        return completion@{ result ->
+            if (automaticRequest && campusID != null) gate.complete(day, campusID, generation, result.isSuccess)
+            if (!LocalDataCoordinator.isCurrent(generation) || ClassroomRepository.today() != day) return@completion
+            owner.current()?.let { current ->
+                if (!current.isCurrentUiOwner() || !current.showsCurrentClassrooms(campusID)) return@let
+                current.refreshPlannerIfVisible(campusID)
+                if (userRequested) Toast.makeText(current, current.uiText(if (result.isSuccess)
+                    "当天空教室已更新" else result.exceptionOrNull()?.message ?: "当天空教室获取失败"), Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     internal fun scheduleCompletionCallback(userRequested: Boolean = false,
@@ -1549,7 +1570,33 @@ class MainActivity : Activity() {
     }
 
     private fun refreshClassroomsAtStartup() {
-        classroomRepository.refresh(force = false, onComplete = classroomCompletionCallback())
+        if (DailyCourseNotificationRuntimeMode.isUiTesting) return
+        val owner = activitySession.uiOwner
+        val generation = LocalDataCoordinator.snapshot()
+        classroomRepository.whenCacheRestored {
+            if (LocalDataCoordinator.isCurrent(generation)) owner.current()?.let { current ->
+                val campusID = current.plannerQueryState.campusID
+                if (current.classroomRepository.campus(campusID) != null) current.refreshPlannerIfVisible(campusID)
+            }
+        }
+        refreshPlannerClassroomsIfNeeded(ClassroomRepository.today(), showsToday = true, startup = true)
+    }
+
+    internal fun refreshPlannerClassroomsIfNeeded(day: String, showsToday: Boolean, startup: Boolean = false) {
+        if (!isCurrentUiOwner() || day != ClassroomRepository.today()) return
+        val campusID = plannerQueryState.campusID
+        val generation = LocalDataCoordinator.snapshot()
+        if (plannerQueryState.classroomRefresh.claim(
+                day, campusID, showsToday, (startup || allowsAutomaticPageLoads()) && privacyConsentStore.hasAcceptedCurrentPolicy,
+                DailyCourseNotificationRuntimeMode.isUiTesting, classroomRepository.campus(campusID)?.targetDate, generation
+            )) {
+            classroomRepository.refresh(
+                force = false,
+                campusID = campusID,
+                onComplete = classroomCompletionCallback(campusID = campusID, automaticRequest = true),
+            )
+            if (classroomRepository.isRefreshing(campusID)) refreshPlannerIfVisible(campusID)
+        }
     }
 
     private fun refreshScheduleAtStartup() {

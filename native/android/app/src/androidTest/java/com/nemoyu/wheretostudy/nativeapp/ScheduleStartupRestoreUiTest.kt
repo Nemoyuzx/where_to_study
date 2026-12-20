@@ -65,8 +65,7 @@ class ScheduleStartupRestoreUiTest {
     }
 
     @Test fun classroomConstructionAndRefreshWaitForCacheOffMainBeforeConsideringNetwork() = fixture { context ->
-        val cached = ClassroomsCache(AppMetadata.classroomsCacheVersion, ClassroomRepository.today(), "synthetic-cache", true, "synthetic", emptyList())
-        ClassroomStore(context).save(cached)
+        val cached = seedClassrooms(context, AppMetadata.campuses)
         val reading = CountDownLatch(1); val release = CountDownLatch(1); val completed = CountDownLatch(1)
         val readOnMain = AtomicBoolean(true)
         lateinit var repository: ClassroomRepository
@@ -93,8 +92,30 @@ class ScheduleStartupRestoreUiTest {
         } finally { release.countDown(); instrumentation.runOnMainSync { repository.close() } }
     }
 
+    @Test fun restoredPartialClassroomCacheServesItsCampusWithoutNetwork() = fixture { context ->
+        val campus = AppMetadata.campuses.first()
+        val otherCampus = AppMetadata.campuses.first { it.id != campus.id }
+        val cached = seedClassrooms(context, listOf(campus))
+        val completed = CountDownLatch(1)
+        lateinit var repository: ClassroomRepository
+        instrumentation.runOnMainSync {
+            repository = ClassroomRepository(context, SecureCredentialStore(context))
+            repository.refresh(force = false, campusID = campus.id) { result ->
+                assertEquals(Looper.getMainLooper(), Looper.myLooper())
+                assertEquals(cached, result.getOrThrow())
+                assertEquals(cached, repository.cache)
+                assertEquals(cached.campuses.single(), repository.campus(campus.id))
+                assertNull(repository.campus(otherCampus.id))
+                completed.countDown()
+            }
+        }
+        try {
+            assertTrue(completed.await(5, TimeUnit.SECONDS))
+        } finally { instrumentation.runOnMainSync { repository.close() } }
+    }
+
     @Test fun clearingWhileClassroomCacheIsQueuedInvalidatesTheDeferredRefreshToo() = fixture { context ->
-        ClassroomStore(context).save(ClassroomsCache(AppMetadata.classroomsCacheVersion, ClassroomRepository.today(), "synthetic-cache", true, "synthetic", emptyList()))
+        seedClassrooms(context, AppMetadata.campuses)
         val reading = CountDownLatch(1); val release = CountDownLatch(1); val completed = CountDownLatch(1)
         lateinit var repository: ClassroomRepository
         instrumentation.runOnMainSync {
@@ -121,6 +142,15 @@ class ScheduleStartupRestoreUiTest {
                 error("Canceled scheduling must not read preferences or credentials")
         }
         assertFalse(DailyClassroomRefreshScheduler.ensureScheduled(noIo, isActive = { false }))
+    }
+
+    private fun seedClassrooms(context: Context, campuses: List<CampusMetadata>): ClassroomsCache {
+        val day = ClassroomRepository.today()
+        val fetchedAt = "${day}T00:00:00+08:00"
+        return ClassroomsCache(
+            AppMetadata.classroomsCacheVersion, day, fetchedAt, true, "sjd",
+            campuses.map { campus -> CampusClassrooms(campus.id, campus.name, day, fetchedAt, true, "sjd", emptyList()) },
+        ).also(ClassroomStore(context)::save)
     }
 
     private fun seed(context: Context): ScheduleSnapshot {
