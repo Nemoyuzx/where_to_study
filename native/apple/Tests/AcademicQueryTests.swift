@@ -169,6 +169,45 @@ final class AcademicQueryTests: XCTestCase {
         XCTAssertEqual(timed.displayTime(language: .simplifiedChinese), "2026-09-07 09:20–10:20")
     }
 
+    func testLegacyExamTimeNotesFilterRepeatedFieldsAndMixedPlaceholders() throws {
+        func legacy(_ raw: String, date: String = "2026-09-07", start: String = "", end: String = "") -> ExamArrangement {
+            .init(id: raw, name: "Signals", date: date, startTime: start, endTime: end, room: "", seat: "", timeText: raw)
+        }
+        let pending = legacy("2026-09-07 时间待定 · 另行通知")
+        XCTAssertEqual(pending.displayTime(language: .simplifiedChinese), "2026-09-07 · 无时间 · 另行通知")
+        XCTAssertEqual(pending.timeNote, "另行通知")
+        XCTAssertEqual(pending.timeText, "2026-09-07 时间待定 · 另行通知")
+        XCTAssertEqual(legacy("2026-09-07 · 另行通知 · 考試時間待定").timeNote, "另行通知")
+        XCTAssertEqual(legacy("2026-09-07 · 2026-09-07 · Time pending · TBD · Contact the school").displayTime(language: .english),
+                       "2026-09-07 · No time · Contact the school")
+        XCTAssertEqual(legacy("2026-09-07 · 2026-09-08").displayTime(language: .english), "2026-09-07 · No time · 2026-09-08")
+        XCTAssertEqual(legacy("2026年9月7日 · 2026/09/07 考试日期或时间待定 · 2026年9月8日").displayTime(language: .simplifiedChinese),
+                       "2026-09-07 · 无时间 · 2026年9月8日")
+        XCTAssertEqual(legacy("2026-09-07 · 09:20-10:20 · 另行通知").displayTime(language: .simplifiedChinese),
+                       "2026-09-07 · 无时间 · 09:20-10:20 · 另行通知")
+        XCTAssertEqual(legacy("2026-09-07T09:20-10:20").displayTime(language: .english), "2026-09-07 · No time · 09:20-10:20")
+        let timed = legacy("2026-09-07 09:20-10:20 · 2026-09-07 09:20～10:20 · 时间待定 · 提前到场", start: "09:20", end: "10:20")
+        XCTAssertEqual(timed.displayTime(language: .simplifiedChinese), "2026-09-07 09:20–10:20 · 提前到场")
+        XCTAssertEqual(timed.timeNote, "提前到场")
+        XCTAssertEqual(legacy("2026-09-07 9:20 10:20 · 2026-09-08 09:20-10:20", start: "09:20", end: "10:20").timeNote,
+                       "2026-09-08 09:20-10:20")
+        XCTAssertEqual(legacy("2026/9/7 09:20-10:20 · 2026-09-07T09:20-10:20 · 2026年9月8日 09:20-10:20",
+                              start: "09:20", end: "10:20").timeNote, "2026年9月8日 09:20-10:20")
+        let noDate = legacy("09:20-10:20 · Time pending · Bring ID", date: "", start: "09:20", end: "10:20")
+        XCTAssertEqual(noDate.displayTime(language: .english), "09:20–10:20 · Bring ID")
+        XCTAssertEqual(legacy("Time pending · TBD", date: "").displayTime(language: .english), "No time")
+
+        let drafts = try CalendarImportLogic.eventDrafts(from: schedule([pending, timed, noDate]))
+        let pendingDraft = try XCTUnwrap(drafts.first { $0.isAllDay })
+        XCTAssertTrue(pendingDraft.notes.contains("另行通知"))
+        XCTAssertFalse(pendingDraft.notes.contains("时间待定"))
+        XCTAssertFalse(pendingDraft.notes.contains("2026-09-07"))
+        let timedDraft = try XCTUnwrap(drafts.first { $0.title == "考试 · Signals" })
+        XCTAssertTrue(timedDraft.notes.contains("提前到场"))
+        XCTAssertFalse(timedDraft.notes.contains("09:20"))
+        XCTAssertEqual(drafts.filter { $0.title.contains("Signals") }.count, 2)
+    }
+
     func testExamNoticeOnlyAppearsForStaleOrUnavailableData() throws {
         XCTAssertNil(schedule([]).examSchedule?.noticeTitleKey)
         XCTAssertNil(schedule([exam()]).examSchedule?.noticeTitleKey)

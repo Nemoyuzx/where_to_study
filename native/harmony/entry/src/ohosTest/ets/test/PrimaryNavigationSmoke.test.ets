@@ -278,10 +278,23 @@ export default function primaryNavigationSmokeTest() {
         Math.round(size.x * 0.18), Math.round(size.y * 0.42), 1000);
       await driver.delayMs(700);
       expect(await driver.findComponent(ON.id(monthPageID(nextDate))) !== null).assertTrue();
+      // 完整的月网格默认隐藏详情，先通过展开控件使日期摘要可见。
+      const nextMonthHandle: Component | null = await calendarComponent(driver, 'calendar.mobile.month-handle.0');
+      if (nextMonthHandle !== null) {
+        await nextMonthHandle.click();
+        await driver.delayMs(500);
+      }
       expect(await driver.findComponent(ON.id('calendar.mobile.month-summary.' +
         StrictDates.formatDateParts(nextDate))) !== null).assertTrue();
       expect(await findText(driver,
         nextDate.year.toString() + '年' + nextDate.month.toString() + '月') !== null).assertTrue();
+      if (nextMonthHandle !== null) {
+        const detailsHandle: Component | null = await calendarComponent(driver, 'calendar.mobile.month-handle.1') ??
+          await calendarComponent(driver, 'calendar.mobile.month-handle.2');
+        expect(detailsHandle !== null).assertTrue();
+        await detailsHandle?.click();
+        await driver.delayMs(500);
+      }
       await driver.swipe(Math.round(size.x * 0.18), Math.round(size.y * 0.42),
         Math.round(size.x * 0.82), Math.round(size.y * 0.42), 1000);
       await driver.delayMs(700);

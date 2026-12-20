@@ -516,11 +516,33 @@ export function courseTimeLabel(course, slotMeta, pending = '无时间') {
   return bounds.timed ? `${bounds.start}-${bounds.end}` : pending
 }
 
-export function examTimeNote(value, date = '') {
-  const note = String(value || '').trim()
-  const remainder = date && note.startsWith(date) ? note.slice(date.length) : note
-  const compact = remainder.toLowerCase().replace(/[\s~～\-–—_·:：,，、.;；/／()（）]+/g, '')
-  return /^(?:时间待定|時間待定|日期待定|日期和时间待定|日期与时间待定|日期或时间待定|待定|无时间|無時間|tbd|timepending|timetbd|notime|notimelisted)?$/.test(compact) ? '' : note
+// Only strip metadata that is already visible in the structured exam row.
+// A different date or time in the school's instructions must stay intact.
+const examDatePrefix = /^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})(?:日)?(?!\d)(?:T(?=\d))?/
+const examRangePrefix = /^(\d{1,2}[:：]\d{2})(?:\s*[-~～–—至]\s*|\s+)(\d{1,2}[:：]\d{2})(?![\d:：])/
+const examPlaceholder = /^(?:[（(]\s*)?(?:(?:考试|考試)?(?:时间待定|時間待定)|日期待定|日期[和与或與](?:时间待定|時間待定)|待定|无时间|無時間|tbd|(?:exam\s+)?(?:time|date)\s*(?:pending|tbd)|no\s*time(?:\s*listed)?)(?:\s*[）)])?(?=$|[\s~～·:：,，、.;；/／–—-])/i
+const trimExamPrefix = text => text.replace(/^[\s~～_·:：,，、;；/／–—-]+/, '')
+
+export function examTimeNote(value, date = '', bounds = null) {
+  let note = trimExamPrefix(String(value || '').trim())
+  while (note) {
+    const day = date && examDatePrefix.exec(note)
+    if (day) {
+      if (`${day[1]}-${day[2].padStart(2,'0')}-${day[3].padStart(2,'0')}` !== date) break
+      note = trimExamPrefix(note.slice(day[0].length))
+      continue
+    }
+    const range = bounds?.timed && examRangePrefix.exec(note)
+    if (range && parseTimeMinutes(range[1].replace('：', ':')) === bounds.startMinutes
+        && parseTimeMinutes(range[2].replace('：', ':')) === bounds.endMinutes) {
+      note = trimExamPrefix(note.slice(range[0].length))
+      continue
+    }
+    const marker = examPlaceholder.exec(note)
+    if (!marker) break
+    note = trimExamPrefix(note.slice(marker[0].length))
+  }
+  return /^[\s~～_·:：,，、.;；/／()（）–—-]*$/.test(note) ? '' : note
 }
 
 export function academicTimelineHours(courses, dates, slotMeta, termStartDate) {

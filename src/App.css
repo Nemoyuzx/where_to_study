@@ -1982,6 +1982,20 @@ button:disabled {
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
+/* Allow translated labels to wrap without escaping the button. */
+.calendar-data-actions button {
+  height: auto;
+  min-height: 32px;
+  min-width: 0;
+  padding: 5px 10px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.calendar-data-actions button svg {
+  flex: none;
+}
+
 .calendar-action-strip button:hover:not(:disabled) {
   background: var(--primary-surface-soft);
   border-color: var(--primary-border-soft);
@@ -4036,7 +4050,7 @@ button:disabled {
     padding-right: 4px;
   }
 
-  .slot-time-labels span {
+  .slot-time-labels > span {
     overflow: hidden;
     padding-inline: 4px;
   }
@@ -6151,6 +6165,38 @@ input:disabled {
   .calendar-data-actions {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    align-items: stretch;
+  }
+
+  .calendar-data-actions button {
+    font-size: 13px;
+    padding-inline: 6px;
+    gap: 5px;
+  }
+
+  .week-calendar .time-course-block {
+    container-type: inline-size;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    min-width: 0;
+  }
+
+  @container (max-width: 48px) {
+    .week-calendar .time-course-block .course-block-time {
+      display: none;
+    }
+
+    .week-calendar .time-course-block strong,
+    .week-calendar .time-course-block strong .course-name-with-badge > span {
+      font-size: 11px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-align: center;
+    }
+
+    .week-calendar .time-course-block .course-block-place {
+      display: none;
+    }
   }
 
   .month-view,
@@ -6180,6 +6226,33 @@ input:disabled {
 }
 
 @media (max-width: 480px) {
+  .time-calendar.week-calendar:not(.single-day) {
+    grid-template-columns: 35px 48px repeat(var(--day-count), minmax(0, 1fr));
+  }
+
+  .week-calendar .slot-time-labels > span {
+    justify-items: center;
+    padding-inline: 1px;
+  }
+
+  .week-calendar .slot-time-labels strong {
+    font-size: 9px;
+  }
+
+  .week-calendar .slot-time-labels small {
+    display: grid;
+    justify-items: center;
+    line-height: 1.05;
+  }
+
+  .week-calendar .slot-range-dash {
+    display: none;
+  }
+
+  .week-calendar .time-course-block {
+    padding-inline: 1px;
+  }
+
   .shuttle-weekday-options {
     gap: 3px;
   }

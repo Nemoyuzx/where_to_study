@@ -134,7 +134,7 @@ fn build_ics(schedule: &ScheduleResponse) -> ServiceResult<String> {
                 .as_ref()
                 .and_then(|snapshot| snapshot.items.iter().find(|item| item.id == course.id));
             let description = original
-                .map(|item| academic::exam_time_note(&item.time_text, &item.date))
+                .map(academic::exam_arrangement_note)
                 .unwrap_or_default();
             lines.extend([
                 format!("SUMMARY:{}", escape_ics_text(&title)),
@@ -410,7 +410,20 @@ mod tests {
         assert!(!ics.contains("DTSTART;TZID=Asia/Shanghai:20260907T080000"));
         assert!(ics.contains("DTSTART;TZID=Asia/Shanghai:20260914T080000"));
         assert!(ics.contains("SUMMARY:考试 · 合成考试\\, 实践"));
+        assert!(!ics.contains("DESCRIPTION:2026-09-07 09:20-10:20"));
         assert_eq!(serde_json::to_value(&raw).unwrap(), original);
+    }
+
+    #[test]
+    fn calendar_export_keeps_exam_notes_without_repeating_the_date_or_clock_range() {
+        let mut timed = exam("timed", "2026-12-21", "08:30", "10:00");
+        timed.time_text = "2026-12-21 08:30-10:00 · 以学校通知为准".into();
+        let mut pending = exam("pending", "2026-12-22", "", "");
+        pending.time_text = "2026-12-22 时间待定 · 另行通知".into();
+        let ics = build_ics(&schedule_with_exams(vec![timed, pending])).unwrap();
+        assert!(ics.contains("DESCRIPTION:以学校通知为准\r\n"));
+        assert!(ics.contains("DESCRIPTION:另行通知\r\n"));
+        assert!(!ics.contains("DESCRIPTION:2026-12-"));
     }
 
     #[test]

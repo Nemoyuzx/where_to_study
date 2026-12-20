@@ -254,43 +254,104 @@ pub fn exam_minutes(start: &str, end: &str) -> Option<(i64, i64)> {
     (start < end && start < 1440).then_some((start, end))
 }
 
-pub fn exam_time_note<'a>(value: &'a str, date: &str) -> &'a str {
-    let note = value.trim();
-    let remainder = note.strip_prefix(date).unwrap_or(note);
-    let compact: String = remainder
+static EXAM_DATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"([12][0-9]{3})[-/年.]([0-9]{1,2})[-/月.]([0-9]{1,2})(?:日)?").unwrap()
+});
+
+static EXAM_NOTE_CLOCK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^([0-9]{1,2})[:：]([0-9]{2})(?:[:：]([0-9]{2}))?").unwrap());
+
+fn exam_note_separator(c: char) -> bool {
+    c.is_whitespace()
+        || matches!(
+            c,
+            '~' | '～'
+                | '-'
+                | '–'
+                | '—'
+                | '_'
+                | '·'
+                | ':'
+                | '：'
+                | ','
+                | '，'
+                | '、'
+                | '.'
+                | ';'
+                | '；'
+                | '/'
+                | '／'
+        )
+}
+
+fn strip_matching_exam_date<'a>(note: &'a str, date: &str) -> &'a str {
+    let Some(captures) = EXAM_DATE.captures(note) else {
+        return note;
+    };
+    let full = captures.get(0).expect("full date match");
+    let remainder = &note[full.end()..];
+    if full.start() != 0 || remainder.starts_with(|c: char| c.is_ascii_digit()) {
+        return note;
+    }
+    let parsed = NaiveDate::from_ymd_opt(
+        captures[1].parse().unwrap_or(0),
+        captures[2].parse().unwrap_or(0),
+        captures[3].parse().unwrap_or(0),
+    );
+    if parsed.is_some() && parsed == iso_date(date) {
+        if let Some(clock) = remainder.strip_prefix('T') {
+            if EXAM_NOTE_CLOCK.is_match(clock) {
+                return clock;
+            }
+        }
+        remainder.trim_start_matches(exam_note_separator)
+    } else {
+        note
+    }
+}
+
+fn strip_matching_exam_clock(note: &str, minute: i64) -> Option<&str> {
+    let captures = EXAM_NOTE_CLOCK.captures(note)?;
+    let remainder = &note[captures.get(0)?.end()..];
+    if captures.get(3).is_some_and(|s| s.as_str() != "00")
+        || remainder.starts_with(|c: char| c.is_ascii_digit() || matches!(c, ':' | '：'))
+        || minutes(&format!("{}:{}", &captures[1], &captures[2])) != Some(minute)
+    {
+        return None;
+    }
+    Some(remainder)
+}
+
+fn strip_matching_exam_range<'a>(note: &'a str, date: &str, start: i64, end: i64) -> &'a str {
+    let Some(after_start) = strip_matching_exam_clock(note, start) else {
+        return note;
+    };
+    let next = after_start.trim_start_matches(|c: char| {
+        c.is_whitespace() || matches!(c, '-' | '–' | '—' | '~' | '～' | '至' | '到')
+    });
+    if next.len() == after_start.len() {
+        return note;
+    }
+    let next = strip_matching_exam_date(next, date);
+    if let Some(remainder) = strip_matching_exam_clock(next, end) {
+        remainder.trim_start_matches(exam_note_separator)
+    } else {
+        note
+    }
+}
+
+fn strip_exam_placeholder(note: &str) -> &str {
+    let compact: String = note
         .chars()
-        .filter(|c| {
-            !c.is_whitespace()
-                && !matches!(
-                    *c,
-                    '~' | '～'
-                        | '-'
-                        | '–'
-                        | '—'
-                        | '_'
-                        | '·'
-                        | ':'
-                        | '：'
-                        | ','
-                        | '，'
-                        | '、'
-                        | '.'
-                        | ';'
-                        | '；'
-                        | '/'
-                        | '／'
-                        | '('
-                        | ')'
-                        | '（'
-                        | '）'
-                )
-        })
+        .filter(|c| !exam_note_separator(*c) && !matches!(c, '(' | ')' | '（' | '）'))
         .collect::<String>()
         .to_ascii_lowercase();
     if matches!(
         compact.as_str(),
         "" | "时间待定"
             | "時間待定"
+            | "考试时间待定"
+            | "考試時間待定"
             | "日期待定"
             | "日期和时间待定"
             | "日期与时间待定"
@@ -304,10 +365,41 @@ pub fn exam_time_note<'a>(value: &'a str, date: &str) -> &'a str {
             | "notime"
             | "notimelisted"
     ) {
-        ""
-    } else {
-        note
+        return "";
     }
+    static PREFIX: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)^(?:[（(]\s*)?(?:日期(?:和|与|或)时间待定|(?:考试|考試)?(?:时间待定|時間待定)|日期待定|待定|无时间|無時間|time\s*pending|time\s*tbd|no\s*time(?:\s*listed)?|tbd)(?:\s*[）)])?(?:$|[\s~～\-–—_·:：,，、.;；/／])").unwrap()
+    });
+    PREFIX.find(note).map_or(note, |matched| {
+        note[matched.end()..].trim_start_matches(exam_note_separator)
+    })
+}
+
+fn exam_note<'a>(value: &'a str, date: &str, range: Option<(i64, i64)>) -> &'a str {
+    let mut note = value.trim_end().trim_start_matches(exam_note_separator);
+    loop {
+        let mut remainder = strip_matching_exam_date(note, date);
+        if let Some((start, end)) = range {
+            remainder = strip_matching_exam_range(remainder, date, start, end);
+        }
+        remainder = strip_exam_placeholder(remainder);
+        if remainder.len() == note.len() {
+            return remainder;
+        }
+        note = remainder;
+    }
+}
+
+pub fn exam_time_note<'a>(value: &'a str, date: &str) -> &'a str {
+    exam_note(value, date, None)
+}
+
+pub fn exam_arrangement_note(exam: &ExamArrangement) -> &str {
+    exam_note(
+        &exam.time_text,
+        &exam.date,
+        exam_minutes(&exam.start_time, &exam.end_time),
+    )
 }
 
 pub(crate) fn iso_date(value: &str) -> Option<NaiveDate> {
@@ -317,12 +409,9 @@ pub(crate) fn iso_date(value: &str) -> Option<NaiveDate> {
 }
 
 pub fn parse_exam_time(value: &str) -> (String, String, String) {
-    static DATE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"([12][0-9]{3})[-/年.]([0-9]{1,2})[-/月.]([0-9]{1,2})(?:日)?").unwrap()
-    });
     let normalized = value.replace('：', ":");
     let mut dates = HashSet::new();
-    for c in DATE.captures_iter(&normalized) {
+    for c in EXAM_DATE.captures_iter(&normalized) {
         let full = c.get(0).expect("full date match");
         if normalized[..full.start()]
             .chars()
@@ -388,7 +477,7 @@ pub fn parse_exam_time(value: &str) -> (String, String, String) {
     }
     let separator =
         &normalized[candidates[0].get(0).unwrap().end()..candidates[1].get(0).unwrap().start()];
-    let separator = DATE.replace_all(separator, "");
+    let separator = EXAM_DATE.replace_all(separator, "");
     if separator.trim().is_empty()
         || !separator
             .chars()
@@ -986,8 +1075,18 @@ mod tests {
         ] {
             assert_eq!(exam_time_note(value, "2026-09-07"), "", "{value}");
         }
-        for value in ["另行通知", "2026-09-07 具体时间待公布"] {
-            assert_eq!(exam_time_note(value, "2026-09-07"), value);
+        for (value, expected) in [
+            ("另行通知", "另行通知"),
+            ("2026-09-07 具体时间待公布", "具体时间待公布"),
+            ("2026-09-07 时间待定 · 另行通知", "另行通知"),
+            ("时间待定 · 另行通知", "另行通知"),
+            ("考试时间待定 · 另行通知", "另行通知"),
+            ("~ · 另行通知", "另行通知"),
+            ("2026-09-08 另行通知", "2026-09-08 另行通知"),
+            ("2026-09-07 09:30", "09:30"),
+            ("2026/9/7 另行通知", "另行通知"),
+        ] {
+            assert_eq!(exam_time_note(value, "2026-09-07"), expected, "{value}");
         }
         let raw = snapshot(vec![exam("missing-end", "2026-09-07", "09:30", "")]);
         let projected = effective_schedule(&raw);
@@ -995,6 +1094,40 @@ mod tests {
         assert_eq!(course.time_range, "无时间");
         assert_eq!(course_minutes(course), None);
         assert_eq!(raw.exam_schedule.unwrap().items[0].start_time, "09:30");
+    }
+
+    #[test]
+    fn exam_arrangement_notes_omit_known_ranges_and_keep_unmatched_time_information() {
+        let mut item = exam("timed", "2026-12-21", "08:30", "10:00");
+        for (value, expected) in [
+            ("2026-12-21 08:30-10:00", ""),
+            ("2026-12-21T08:30-10:00", ""),
+            ("08:30-10:00", ""),
+            ("2026-12-21 08:30 10:00", ""),
+            ("2026年12月21日 8：30～10：00", ""),
+            ("2026/12/21 08:30:00 至 2026/12/21 10:00:00", ""),
+            ("2026-12-21 08:30-10:00 · 另行通知", "另行通知"),
+            ("2026-12-21 时间待定 · 另行通知", "另行通知"),
+            ("日期待定 · 08:30-10:00 · 另行通知", "另行通知"),
+            ("2026-12-21 09:30-10:00", "09:30-10:00"),
+            ("2026-12-21 08:30:01-10:00", "08:30:01-10:00"),
+            ("2026-12-21 08:30", "08:30"),
+            ("2026-12-22 08:30-10:00", "2026-12-22 08:30-10:00"),
+            ("2026-12-211 08:30-10:00", "2026-12-211 08:30-10:00"),
+            ("2026-12-21 另行通知 08:30-10:00", "另行通知 08:30-10:00"),
+        ] {
+            item.time_text = value.into();
+            assert_eq!(exam_arrangement_note(&item), expected, "{value}");
+            assert_eq!(item.time_text, value);
+        }
+        item.date.clear();
+        item.time_text = "2026-12-21 08:30-10:00".into();
+        assert_eq!(exam_arrangement_note(&item), item.time_text);
+        item.time_text = "08:30-10:00".into();
+        assert_eq!(exam_arrangement_note(&item), "");
+        item.start_time.clear();
+        item.end_time.clear();
+        assert_eq!(exam_arrangement_note(&item), "08:30-10:00");
     }
     #[test]
     fn projection_overrides_one_occurrence_without_mutating_raw_or_exam_peers() {

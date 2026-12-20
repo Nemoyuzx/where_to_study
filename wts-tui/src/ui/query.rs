@@ -187,8 +187,7 @@ fn draw_exams(frame: &mut Frame, chunks: &[Rect], app: &App, theme: &Theme) {
                         .filter(|value| !value.is_empty())
                         .collect::<Vec<_>>()
                         .join(" · ");
-                    let note =
-                        where_to_study_lib::academic::exam_time_note(&exam.time_text, &exam.date);
+                    let note = where_to_study_lib::academic::exam_arrangement_note(exam);
                     let seat = if exam.seat.is_empty() {
                         String::new()
                     } else {
@@ -739,18 +738,20 @@ mod tests {
                     date: "2026-09-20".into(),
                     start_time: "10:07".into(),
                     end_time: "11:43".into(),
+                    time_text: "2026-09-20 10:07-11:43 · 具体地点待公布".into(),
                     ..Default::default()
                 },
                 ExamArrangement {
                     name: "仅日期考试".into(),
                     date: "2026-09-21".into(),
-                    time_text: "2026-09-21 ~".into(),
+                    time_text: "2026-09-21 时间待定 · 另行通知".into(),
                     ..Default::default()
                 },
                 ExamArrangement {
                     name: "仅时间考试".into(),
                     start_time: "12:00".into(),
                     end_time: "14:00".into(),
+                    time_text: "12:00-14:00".into(),
                     ..Default::default()
                 },
             ],
@@ -763,6 +764,13 @@ mod tests {
         assert!(text.contains("具体安排待公布"));
         assert!(!text.contains("部分考试时间待定"));
         assert!(text.contains("2026-09-21·无时间"));
+        assert_eq!(text.matches("2026-09-20").count(), 1);
+        assert_eq!(text.matches("2026-09-21").count(), 1);
+        assert!(text.contains("具体地点待公布"));
+        assert!(text.contains("另行通知"));
+        assert!(!text.contains("时间待定"));
+        assert!(!text.contains("10:07-11:43"));
+        assert!(!text.contains("12:00-14:00"));
         assert!(!text.contains('~'));
         assert!(text.contains("10:07–11:43"));
         assert!(text.contains("2026-2027-1"));

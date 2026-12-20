@@ -311,6 +311,16 @@ impl App {
             .collect();
         items.sort_by_key(|exam| (&exam.date, &exam.start_time, &exam.name));
         for exam in items {
+            let mut time = if academic::exam_minutes(&exam.start_time, &exam.end_time).is_some() {
+                format!("{}-{}", exam.start_time, exam.end_time)
+            } else {
+                "无时间".into()
+            };
+            let note = academic::exam_arrangement_note(exam);
+            if !note.is_empty() {
+                time.push_str(" · ");
+                time.push_str(note);
+            }
             lines.push(format!(
                 "{} · {} {} · {} · {}",
                 if exams.status == "stale" {
@@ -319,16 +329,7 @@ impl App {
                     "考试"
                 },
                 exam.date,
-                if academic::exam_minutes(&exam.start_time, &exam.end_time).is_some() {
-                    format!("{}-{}", exam.start_time, exam.end_time)
-                } else {
-                    let note = academic::exam_time_note(&exam.time_text, &exam.date);
-                    if note.is_empty() {
-                        "无时间".into()
-                    } else {
-                        format!("无时间 · {note}")
-                    }
-                },
+                time,
                 exam.name,
                 exam.room
             ));
@@ -1101,6 +1102,7 @@ mod tests {
                     date: "2026-03-02".into(),
                     start_time: "09:50".into(),
                     end_time: "10:30".into(),
+                    time_text: "2026-03-02 09:50-10:30 · 另行通知".into(),
                     ..Default::default()
                 },
                 ExamArrangement {
@@ -1136,6 +1138,9 @@ mod tests {
         );
         let agenda = app.exam_agenda(monday, 7).join("\n");
         assert!(agenda.contains("合成冲突考试"));
+        assert!(agenda.contains("2026-03-02 09:50-10:30 · 另行通知"));
+        assert_eq!(agenda.matches("2026-03-02").count(), 1);
+        assert_eq!(agenda.matches("09:50-10:30").count(), 1);
         assert!(!agenda.contains("日期待定") && !agenda.contains("合成待定考试"));
         assert!(app
             .query_exams

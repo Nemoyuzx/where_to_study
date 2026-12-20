@@ -152,26 +152,38 @@ export class AcademicTime {
   }
 
   static examTimeNote(exam: ExamArrangement): string {
-    const raw: string = exam.timeText.replaceAll('时间待定', '').replaceAll('時間待定', '');
-    const note: string = !AcademicTime.validInterval(exam.startTime, exam.endTime) && exam.date.length > 0 ?
-      raw.replace(/\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?/g, '') : raw;
-    return AcademicTime.trimExamNote(note);
+    let note: string = AcademicTime.trimExamPrefix(exam.timeText.trim());
+    while (note.length > 0) {
+      const date: RegExpMatchArray | null = note.match(/^(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?(?!\d)(?:T(?=\d))?/);
+      if (date !== null) {
+        if (date[1] + '-' + date[2].padStart(2, '0') + '-' + date[3].padStart(2, '0') !== exam.date) { break; }
+        note = AcademicTime.trimExamPrefix(note.substring(date[0].length));
+        continue;
+      }
+      const range: RegExpMatchArray | null = note.match(/^(\d{1,2}:\d{2})\s*[-~～—–至]\s*(\d{1,2}:\d{2})(?![\d:])/);
+      if (range !== null && AcademicTime.validInterval(exam.startTime, exam.endTime) &&
+        range[1].padStart(5, '0') === exam.startTime && range[2].padStart(5, '0') === exam.endTime) {
+        note = AcademicTime.trimExamPrefix(note.substring(range[0].length));
+        continue;
+      }
+      const placeholder: RegExpMatchArray | null = note.match(
+        /^(?:[（(]\s*)?(?:时间待定|時間待定|无时间|無時間)(?:\s*[）)])?(?=$|[\s·:：,，、;；/–—~～-])/);
+      if (placeholder === null) { break; }
+      note = AcademicTime.trimExamPrefix(note.substring(placeholder[0].length));
+    }
+    return /^[\s·:：,，、;；/()（）–—~～-]*$/.test(note) ? '' : note;
   }
 
   static examTimeDisplay(exam: ExamArrangement, datePending: string, noTime: string): string {
     const date: string = exam.date.length > 0 ? exam.date : datePending;
     const note: string = AcademicTime.examTimeNote(exam);
     if (AcademicTime.validInterval(exam.startTime, exam.endTime)) {
-      const remaining: string = note.replace(/\d{1,2}:\d{2}\s*[-~～—–至]\s*\d{1,2}:\d{2}/g, '');
-      const extra: string = AcademicTime.trimExamNote(exam.date.length > 0 ?
-        remaining.replace(/\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?/g, '') : remaining);
-      return [date, exam.startTime + '-' + exam.endTime, extra].filter((part: string) => part.length > 0).join(' · ');
+      return [date, exam.startTime + '-' + exam.endTime, note].filter((part: string) => part.length > 0).join(' · ');
     }
     return [exam.date, noTime, note].filter((part: string) => part.length > 0).join(' · ');
   }
 
-  private static trimExamNote(note: string): string {
-    return note.replaceAll('无时间', '').replaceAll('無時間', '')
-      .replace(/^[\s\-–—~～·:：/()（）]+|[\s\-–—~～·:：/()（）]+$/g, '');
+  private static trimExamPrefix(note: string): string {
+    return note.replace(/^[\s·:：,，、;；/–—~～-]+/, '');
   }
 }
