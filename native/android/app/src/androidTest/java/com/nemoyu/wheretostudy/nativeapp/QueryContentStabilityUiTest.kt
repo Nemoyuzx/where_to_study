@@ -214,7 +214,12 @@ class QueryContentStabilityUiTest {
                 .filter { it.tag == "academic.exam.row" }
             assertTrue(text(examRows[1]).contains(noTime))
             assertTrue(text(examRows[1]).contains("2026-12-22"))
+            assertEquals(1, Regex("2026-12-22").findAll(text(examRows[1])).count())
+            assertTrue(text(examRows[1]).contains("另行通知"))
             assertFalse(text(examRows[0]).contains(noTime))
+            assertEquals(1, Regex("2026-12-21").findAll(text(examRows[0])).count())
+            assertEquals(1, Regex("10:07–11:43").findAll(text(examRows[0])).count())
+            assertTrue(text(examRows[0]).contains(activity.uiText("座位：") + "23"))
             assertTrue(text(examRows[2]).contains(noTime))
             assertFalse(text(examRows[2]).contains(activity.uiText("日期待定")))
             assertFalse(text(examRows[2]).contains("~"))
@@ -355,7 +360,7 @@ class QueryContentStabilityUiTest {
                     listOf(ExamArrangement("one", "Synthetic exam / 合成考试示例", "2026-12-21", "10:07", "11:43",
                         "Synthetic room / 合成教室", "23", "2026-12-21 10:07–11:43"),
                         ExamArrangement("two", "Long exam title / 人工智能与复杂系统建模方法综合考试", "2026-12-22",
-                            "", "", "Synthetic room B / 合成教室 B"),
+                            "", "", "Synthetic room B / 合成教室 B", timeText = "2026-12-22 时间待定 · 另行通知"),
                         ExamArrangement("three", "Synthetic undated exam", "", "", "", "", timeText = "~")))))
         try {
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)
@@ -388,6 +393,16 @@ class QueryContentStabilityUiTest {
 
     private fun settled(scenario: ActivityScenario<MainActivity>) {
         instrumentation.waitForIdleSync()
+        val deadline = android.os.SystemClock.elapsedRealtime() + 5_000
+        var bodySettled = false
+        while (!bodySettled && android.os.SystemClock.elapsedRealtime() < deadline) {
+            scenario.onActivity { activity ->
+                val body = activity.findViewById<FrameLayout?>(R.id.information_query_content)?.getChildAt(0)
+                bodySettled = body == null || (body.alpha == 1f && body.translationX == 0f)
+            }
+            if (!bodySettled) android.os.SystemClock.sleep(10)
+        }
+        assertTrue("The selected query body must finish its entry animation", bodySettled)
         val drawn = CountDownLatch(1)
         scenario.onActivity { activity -> activity.window.decorView.postOnAnimation {
             activity.window.decorView.postOnAnimation { drawn.countDown() }

@@ -1429,7 +1429,7 @@ internal class InformationQueryPage(
                 if (date.isNotBlank()) addView(eventDetailText(activity.uiText(date), 2))
                 addView(eventDetailText(activity.uiText(AcademicScheduleLogic.examTimeLabel(exam)), 2))
                 if (exam.room.isNotBlank()) addView(eventDetailText(exam.room, 2))
-                if (exam.seat.isNotBlank()) addView(eventDetailText("座位：${exam.seat}", 2))
+                if (exam.seat.isNotBlank()) addView(eventDetailText(activity.uiText("座位：") + exam.seat, 2))
                 val note = AcademicScheduleLogic.examTimeNote(exam)
                 if (note.isNotBlank()) addView(eventDetailText(note, 3))
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,

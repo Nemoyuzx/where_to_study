@@ -255,6 +255,57 @@ class AcademicQueryUiTest {
         }
     }
 
+    @Test fun pendingExamTimeUsesTheSelectedLanguageInAllCalendarModes() {
+        val preferences = AppPreferences(context)
+        val previousLanguage = preferences.languageCode
+        val examName = "Synthetic pending exam"
+        val day = CampusPublicDay.date()
+        val snapshot = ScheduleSnapshot("2026-2027-1", "2026-09-07", "synthetic", emptyList(),
+            ExamSchedule("2026-2027-1", "synthetic", "synthetic", "fresh", "",
+                listOf(ExamArrangement("pending", examName, day, "", "", "Synthetic room"))))
+        try {
+            listOf("zh-Hans" to "无时间", "en" to "No time").forEach { (language, label) ->
+                preferences.languageCode = language
+                ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)
+                    .putExtra(DailyCourseNotificationRuntimeMode.UI_TEST_INTENT_EXTRA, true)).use { scenario ->
+                    lateinit var repository: ScheduleRepository
+                    scenario.onActivity { activity ->
+                        repository = (MainActivity::class.java.getDeclaredMethod("getActivitySession")
+                            .apply { isAccessible = true }.invoke(activity) as ActivitySessionState).schedule
+                    }
+                    repository.awaitCacheRestoreForTest()
+                    scenario.onActivity { activity ->
+                        ScheduleRepository::class.java.getDeclaredField("schedule").apply { isAccessible = true }
+                            .set(repository, snapshot)
+                        activity.findViewById<View>(R.id.navigation_calendar).performClick()
+                        activity.scheduleDidRefresh()
+                    }
+                    listOf(R.id.calendar_mode_day, R.id.calendar_mode_week, R.id.calendar_mode_month).forEach { mode ->
+                        scenario.onActivity { activity -> activity.findViewById<View>(mode).performClick() }
+                        instrumentation.waitForIdleSync()
+                        scenario.onActivity { activity ->
+                            val detailID = if (mode == R.id.calendar_mode_month) R.id.calendar_month_selected_details
+                                else R.id.calendar_day_week_course_area
+                            val views = descendants(activity.findViewById(detailID))
+                            val row = views.firstOrNull { it.contentDescription?.contains(examName) == true }
+                            assertNotNull("The dated exam must be listed in every calendar mode", row)
+                            assertTrue("The exam accessibility description must use $language: ${row?.contentDescription}",
+                                row?.contentDescription?.contains(label) == true)
+                            assertTrue("The exam row must display the localized pending time",
+                                views.filterIsInstance<TextView>().any { it.text.contains(label) })
+                            if (mode == R.id.calendar_mode_month) {
+                                val cells = descendants(activity.findViewById(R.id.calendar_month_grid))
+                                assertTrue("The month cell must announce the localized pending time",
+                                    cells.any { it.contentDescription?.contains(examName) == true &&
+                                        it.contentDescription?.contains(label) == true })
+                            }
+                        }
+                    }
+                }
+            }
+        } finally { preferences.languageCode = previousLanguage }
+    }
+
     private fun fixture(term: String, type: String) = AcademicGrades(term, type, "synthetic", "3.50", listOf(
         AcademicGrade("zero", "Synthetic grades / 合成成绩示例", "0", "0", "DEMO-0", "Synthetic data", null, null),
         AcademicGrade("text", "Text result / 文字成绩示例", "通过 / Pass", "2", "DEMO-1", null, null, null),

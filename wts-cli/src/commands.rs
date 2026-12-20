@@ -1093,6 +1093,24 @@ mod tests {
             output::exam_arrangement_time(&exam),
             "日期待定  09:30-11:00"
         );
+        exam.time_text = "09:30-11:00".into();
+        assert_eq!(
+            output::exam_arrangement_time(&exam),
+            "日期待定  09:30-11:00"
+        );
+        exam.date = "2026-12-21".into();
+        exam.time_text = "2026-12-21 09:30-11:00 · 另行通知".into();
+        assert_eq!(
+            output::exam_arrangement_time(&exam),
+            "2026-12-21  09:30-11:00 · 另行通知"
+        );
+        exam.start_time.clear();
+        exam.end_time.clear();
+        exam.time_text = "2026-12-21 时间待定 · 另行通知".into();
+        assert_eq!(
+            output::exam_arrangement_time(&exam),
+            "2026-12-21  无时间 · 另行通知"
+        );
     }
 
     #[test]

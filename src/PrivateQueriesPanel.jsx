@@ -2,8 +2,7 @@ import { uiText } from './ui-text.js'
 import { uiDateLocale } from './ui-languages.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarClock, ClipboardList, ExternalLink, RefreshCw, Settings2, ChevronDown } from 'lucide-react'
-import { filterAssignmentQueries } from './query-domain.js'
-import { courseTimeBounds, examTimeNote } from './planner-domain.js'
+import { examRow, filterAssignmentQueries, filterExamRows } from './query-domain.js'
 import {assignmentTime,courseActivityKey} from './course-domain.js'
 import {useCourseData} from './use-course-data.js'
 
@@ -29,8 +28,12 @@ export default function PrivateQueriesPanel({ kind, enabled, command, language, 
   const snapshotState = !assignments && items == null && hasAccount ? examSnapshot?.status : null
   const available = (assignments ? shared.assignments ?? assignmentSnapshot ?? items : items) ?? (!assignments && hasAccount && snapshotState !== 'failed' ? examSnapshot?.items : null)
   const courses = useMemo(() => [...new Set((available || []).map(x => x.course_name).filter(Boolean))].sort(), [available])
-  const filtered = useMemo(() => assignments ? filterAssignmentQueries(available || [], { query, course, range })
-    : (available || []).filter(x => [x.name, x.room, x.seat, x.time_text].some(v => String(v || '').toLowerCase().includes(query.toLowerCase().trim()))), [assignments, available, course, query, range])
+  const examRows = useMemo(() => assignments ? [] : (available || []).map(item => examRow(item, language)),
+    [assignments, available, language])
+  const filtered = useMemo(() => {
+    if (assignments) return filterAssignmentQueries(available || [], { query, course, range })
+    return filterExamRows(examRows, query)
+  }, [assignments, available, course, query, range, examRows])
   const [limit, setLimit] = useState(30)
   useEffect(() => setLimit(30), [query, course, range, available])
   const load = async () => {
@@ -64,17 +67,14 @@ export default function PrivateQueriesPanel({ kind, enabled, command, language, 
       {snapshotState === 'stale' && <p role="status">{text('正在显示此前缓存的考试安排，请刷新并以学校最新信息为准。', 'Showing a previously cached exam schedule. Refresh and confirm against the university service.')} {examSnapshot?.fetched_at}</p>}
       {available == null && !busy && <p className="query-grade-status">{text('点击“获取／刷新”读取数据，切换查询栏目不会重复登录。', 'Use Fetch / refresh to retrieve your data. Switching tabs will not log you in again.')}</p>}
       {available != null && !filtered.length && <p className="query-grade-status">{text('暂无符合条件的记录。', 'No matching records.')}</p>}
-      <div className="query-grade-list">{filtered.slice(0, limit).map(item => {
-        const timed = !assignments && courseTimeBounds({ ...item, event_kind: 'exam' }, []).timed
-        const note = !assignments && (!item.date || !timed) ? examTimeNote(item.time_text, item.date) : ''
-        const date = !assignments && (item.date || (timed ? text('日期待定', 'Date pending') : ''))
-        return <article className="query-grade-card" key={assignments?courseActivityKey(item):item.id}>
-        <header><strong>{assignments ? item.title : item.name}</strong></header>
-        {assignments ? <><p>{item.course_name}</p><strong>{assignmentTime(item.deadline)}</strong><small>{item.status || (text('状态未提供', 'Status not provided'))}</small></>
-          : <><p>{date && <>{date} · </>}{timed ? `${item.start_time}–${item.end_time}` : text('无时间', 'No time')}</p>
-            {note && <p>{note}</p>}
-            <small>{item.room || text('地点待定', 'Room pending')}{item.seat ? ` · ${text('座位', 'Seat')} ${item.seat}` : ''}</small></>}
-      </article>})}</div>
+      <div className="query-grade-list">{filtered.slice(0, limit).map(item => (
+        <article className="query-grade-card" key={assignments?courseActivityKey(item):item.id}>
+          <header><strong>{assignments ? item.title : item.name}</strong></header>
+          {assignments ? <><p>{item.course_name}</p><strong>{assignmentTime(item.deadline)}</strong><small>{item.status || (text('状态未提供', 'Status not provided'))}</small></>
+            : <><p>{item.when}</p>
+              {item.note && <p>{item.note}</p>}
+              <small>{item.location}</small></>}
+        </article>))}</div>
       {limit < filtered.length && <button type="button" className="query-action-button" onClick={() => setLimit(v => v + 30)}><ChevronDown size={16}/>{text('加载更多', 'Show more')}</button>}
       {(assignments?shared.fetchedAt:updated)&&<small>{text('更新于','Updated')} {new Intl.DateTimeFormat(uiDateLocale(language),{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Shanghai'}).format(new Date(assignments?shared.fetchedAt:updated))}</small>}
     </>}
