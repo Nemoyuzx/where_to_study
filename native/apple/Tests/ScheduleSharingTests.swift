@@ -1,4 +1,5 @@
 import XCTest
+import zlib
 #if os(macOS)
 import AppKit
 import SwiftUI
@@ -54,11 +55,151 @@ final class ScheduleSharingTests: XCTestCase {
     }
 
     func testUnicodeQRCodeRoundTrip() throws {
+        XCTAssertEqual(try ScheduleSharingCodec.qrText(for: example), example)
         let png = try ScheduleSharingQR.generatePNG(for: example)
         XCTAssertEqual(try ScheduleSharingQR.readPayload(from: png), try ScheduleSharingCodec.decode(example))
         XCTAssertThrowsError(try ScheduleSharingQR.generatePNG(for: String(repeating: "数", count: 900))) {
+            XCTAssertEqual($0 as? ScheduleSharingError, .invalidFormat)
+        }
+        let tooLarge = try ScheduleSharingCodec.encode(noisyPayload(16))
+        XCTAssertThrowsError(try ScheduleSharingQR.generatePNG(for: tooLarge)) {
             XCTAssertEqual($0 as? ScheduleSharingError, .qrTooLarge)
         }
+    }
+
+    func testQRTextThresholdAndOnlyUsesCompressionWhenShorter() throws {
+        let small = paddedExample(bytes: 512)
+        let larger = paddedExample(bytes: 513)
+        XCTAssertEqual(small.utf8.count, 512)
+        XCTAssertEqual(larger.utf8.count, 513)
+        XCTAssertEqual(try ScheduleSharingCodec.qrText(for: small), small)
+        XCTAssertEqual(try ScheduleSharingCodec.qrText(for: larger), try compressedWire(Data(larger.utf8)))
+
+        let noisy = try ScheduleSharingCodec.encode(noisyPayload(1, longFields: true))
+        XCTAssertGreaterThan(noisy.utf8.count, 512)
+        XCTAssertGreaterThan(try compressedWire(Data(noisy.utf8)).utf8.count, noisy.utf8.count)
+        XCTAssertEqual(try ScheduleSharingCodec.qrText(for: noisy), noisy)
+    }
+
+    func testCompressedQRRoundTripForEntireTerm() throws {
+        let subjects = ["高等数学", "大学物理", "线性代数", "数据结构", "数字电路", "信号与系统", "计算机网络", "概率统计", "大学英语", "实验课程", "工程实践"]
+        let rows = (0..<55).map { index in
+            SharedScheduleCourse(n: "合成\(subjects[index % subjects.count])\(index + 1)", t: "示例教师\(index % 13 + 1)",
+                r: "示例教\(index % 5 + 1)-\(201 + index % 18)", d: index % 7 + 1,
+                s: index % 12, e: index % 12 + 1, w: (1...16).filter { index % 3 == 0 || ($0 + index) % 2 == 0 })
+        }
+        let original = SharedSchedulePayload(v: 1, start: "2026-09-07", courses: rows)
+        let text = try ScheduleSharingCodec.encode(original)
+        let compact = try ScheduleSharingCodec.qrText(for: text)
+        XCTAssertTrue(text.hasPrefix(ScheduleSharingCodec.prefix))
+        XCTAssertGreaterThan(text.utf8.count, 2331)
+        XCTAssertTrue(compact.hasPrefix(ScheduleSharingCodec.compressedPrefix))
+        XCTAssertLessThan(compact.utf8.count, 2331)
+        XCTAssertEqual(try ScheduleSharingCodec.decode(compact), original)
+        XCTAssertEqual(try ScheduleSharingCodec.decode(text), original)
+        let png = try ScheduleSharingQR.generatePNG(for: text)
+        XCTAssertEqual(try ScheduleSharingQR.readPayload(from: png), original)
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = "apple-sharing-55-synthetic-courses"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testQRCodeFallsBackToLowCorrectionForLargerValidTransfer() throws {
+        let payload = noisyPayload(12)
+        let text = try ScheduleSharingCodec.encode(payload)
+        let compact = try ScheduleSharingCodec.qrText(for: text)
+        XCTAssertGreaterThan(compact.utf8.count, 2331)
+        XCTAssertLessThanOrEqual(compact.utf8.count, ScheduleSharingCodec.maximumQRBytes)
+        XCTAssertEqual(try ScheduleSharingQR.readPayload(from: ScheduleSharingQR.generatePNG(for: text)), payload)
+    }
+
+    func testCompressedShareCommonFixtureAndStrictEnvelope() throws {
+        let bundle = Bundle(for: type(of: self))
+        let plainURL = try XCTUnwrap(bundle.url(forResource: "schedule-share-v1", withExtension: "txt"))
+        let compactURL = try XCTUnwrap(bundle.url(forResource: "schedule-share-z1", withExtension: "txt"))
+        let plain = try String(contentsOf: plainURL, encoding: .utf8).trimmingCharacters(in: .newlines)
+        let compact = try String(contentsOf: compactURL, encoding: .utf8).trimmingCharacters(in: .newlines)
+        XCTAssertEqual(try ScheduleSharingCodec.decode(compact), try ScheduleSharingCodec.decode(plain))
+        XCTAssertEqual(try ScheduleSharingCodec.decode(" \n" + compact + "\n "), try ScheduleSharingCodec.decode(plain))
+        XCTAssertEqual(compact, try compressedWire(Data(plain.utf8)))
+
+        for bad in ["WTSZ1:", "WTSZ1:A", "WTSZ1:_+", compact + "=", compact + " A", String(compact.dropLast()) + "x"] {
+            XCTAssertThrowsError(try ScheduleSharingCodec.decode(bad), bad)
+        }
+        XCTAssertThrowsError(try ScheduleSharingCodec.decode("WTSZ1:" + String(repeating: "A", count: 2945))) {
+            XCTAssertEqual($0 as? ScheduleSharingError, .tooLarge)
+        }
+        XCTAssertThrowsError(try ScheduleSharingCodec.decode(compact + String(repeating: " ", count: ScheduleSharingCodec.maximumBytes))) {
+            XCTAssertEqual($0 as? ScheduleSharingError, .tooLarge)
+        }
+    }
+
+    func testCompressedShareRejectsInvalidStreamsAndInnerText() throws {
+        let valid = try zlibData(Data(example.utf8))
+        var badChecksum = valid
+        badChecksum[badChecksum.count - 1] ^= 1
+        for stream in [Data(valid.dropLast()), badChecksum, valid + Data([0]), valid + valid] {
+            XCTAssertThrowsError(try ScheduleSharingCodec.decode(compressedWire(fromStream: stream)))
+        }
+        for raw in [Data([0xFF]), Data([0xEF, 0xBB, 0xBF]) + Data(example.utf8), Data((" " + example).utf8),
+                    Data((example + " ").utf8), Data((example + "\n").utf8),
+                    Data(example.replacingOccurrences(of: "\"v\":1", with: "\"v\":1,\"v\":1").utf8),
+                    Data(example.replacingOccurrences(of: "\"d\":1", with: "\"d\":8").utf8),
+                    Data(try compressedWire(Data(example.utf8)).utf8)] {
+            XCTAssertThrowsError(try ScheduleSharingCodec.decode(compressedWire(raw)))
+        }
+        let atLimit = try compressedWire(Data(paddedExample(bytes: ScheduleSharingCodec.maximumBytes).utf8))
+        XCTAssertEqual(try ScheduleSharingCodec.decode(atLimit), try ScheduleSharingCodec.decode(example))
+        let overLimit = try compressedWire(Data(paddedExample(bytes: ScheduleSharingCodec.maximumBytes + 1).utf8))
+        XCTAssertThrowsError(try ScheduleSharingCodec.decode(overLimit)) {
+            XCTAssertEqual($0 as? ScheduleSharingError, .tooLarge)
+        }
+    }
+
+    private func paddedExample(bytes: Int) -> String {
+        example.replacingOccurrences(of: "WTS1:{", with: "WTS1:{" + String(repeating: " ", count: bytes - example.utf8.count))
+    }
+
+    private func noisyPayload(_ count: Int, longFields: Bool = false) -> SharedSchedulePayload {
+        let alphabet = longFields ? (UInt8(33)...UInt8(126)).filter { $0 != 34 && $0 != 92 }
+            : Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-".utf8)
+        var state: UInt32 = 0x17b2
+        func token(_ length: Int) -> String {
+            String(decoding: (0..<length).map { _ in
+                state = state &* 1_664_525 &+ 1_013_904_223
+                return alphabet[Int(state >> (longFields ? 16 : 24)) % alphabet.count]
+            }, as: UTF8.self)
+        }
+        let courses = (0..<count).map { index in
+            SharedScheduleCourse(n: token(longFields ? 128 : 84), t: token(longFields ? 128 : 48), r: token(longFields ? 128 : 48),
+                                 d: index % 7 + 1, s: 0, e: 1, w: longFields ? Array(1...53) : [1, 3, 5, 7, 9])
+        }
+        return .init(v: 1, start: "2026-09-07", courses: courses)
+    }
+
+    private func zlibData(_ raw: Data) throws -> Data {
+        var data = Data(count: Int(compressBound(uLong(raw.count))))
+        var count = uLongf(data.count)
+        let result = data.withUnsafeMutableBytes { output in
+            raw.withUnsafeBytes { input in
+                compress2(output.bindMemory(to: Bytef.self).baseAddress, &count,
+                          input.bindMemory(to: Bytef.self).baseAddress, uLong(raw.count), 9)
+            }
+        }
+        XCTAssertEqual(result, Z_OK)
+        guard result == Z_OK else { throw ScheduleSharingError.invalidFormat }
+        data.count = Int(count)
+        return data
+    }
+
+    private func compressedWire(_ raw: Data) throws -> String {
+        compressedWire(fromStream: try zlibData(raw))
+    }
+
+    private func compressedWire(fromStream stream: Data) -> String {
+        "WTSZ1:" + stream.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
 
     func testRawWeekCountIsCappedBeforeDeduplication() throws {

@@ -276,13 +276,12 @@
 }
 .wts-share-qr {
   justify-self: center;
-  padding: 6px;
-  border-radius: 14px;
-  background: white;
+  width: min(100%, 420px, max(152px, calc(100dvh - 172px)));
 }
 .wts-share-qr img {
   display: block;
-  width: min(216px, 65vw, max(152px, calc(100dvh - 158px)));
+  margin-inline: auto;
+  width: min(100%, var(--qr-width, 100%));
   height: auto;
   aspect-ratio: 1;
   image-rendering: pixelated;

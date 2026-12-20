@@ -6,6 +6,7 @@ import jsonFileDeviceTest from './JsonFileDevice.test';
 import widgetSyncDeviceTest from './WidgetSyncDevice.test';
 import settingsPresentationDeviceTest from './SettingsPresentationDevice.test';
 import scheduleSharingPresentationDeviceTest from './ScheduleSharingPresentationDevice.test';
+import scheduleShareTransportDeviceTest from './ScheduleShareTransportDevice.test';
 
 export default function testsuite() {
   primaryNavigationSmokeTest();
@@ -15,4 +16,5 @@ export default function testsuite() {
   widgetSyncDeviceTest();
   settingsPresentationDeviceTest();
   scheduleSharingPresentationDeviceTest();
+  scheduleShareTransportDeviceTest();
 }

@@ -7,7 +7,7 @@ import { FALLBACK_SLOTS, addDays } from './planner-domain.js'
 import {
   MAX_SHARE_BYTES, appendShared, decodeShare, encodeShare, exportGroups,
 } from './schedule-share.js'
-import { readShareImage, shareQrImage } from './schedule-qr.js'
+import { decodeShareInput, qrDisplayWidth, readShareImage, shareQrImage } from './schedule-qr.js'
 import './ScheduleSharing.css'
 
 const pages = ['export', 'import', 'friends']
@@ -255,8 +255,23 @@ export default function ScheduleSharing({ schedule, library, onSave, onClose, la
   }, [status])
 
   useEffect(() => {
-    if (showQr && qr) qrPanel.current?.scrollIntoView({ block: 'nearest' })
     if (showRaw) output.current?.scrollIntoView({ block: 'nearest' })
+    const panel = qrPanel.current
+    if (!showQr || !qr || !panel) return
+    panel.scrollIntoView({ block: 'nearest' })
+    if (!qr.image) return
+    const fit = () => {
+      const size = qrDisplayWidth(qr.modules, panel.clientWidth, window.devicePixelRatio || 1)
+      panel.style.setProperty('--qr-width', size + 'px')
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(panel)
+    window.addEventListener('resize', fit)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', fit)
+    }
   }, [showRaw, showQr, qr])
 
   useEffect(() => {
@@ -275,7 +290,7 @@ export default function ScheduleSharing({ schedule, library, onSave, onClose, la
     if (!showQr || !sharedText || page !== 'export') return
     let active = true
     shareQrImage(sharedText).then(
-      (image) => { if (active) setQr({ image }) },
+      (result) => { if (active) setQr(result) },
       () => { if (active) setQr({ failed: true }) },
     )
     return () => { active = false }
@@ -353,17 +368,6 @@ export default function ScheduleSharing({ schedule, library, onSave, onClose, la
     }
   }
 
-  function previewShare(text) {
-    setStatus(null)
-    try {
-      setPreview(decodeShare(text))
-      setTitle('')
-    } catch (error) {
-      setPreview(null)
-      notify(errorText(error, labels), true)
-    }
-  }
-
   async function readInput(read, failureLabel) {
     const version = ++readVersion.current
     setReading(true)
@@ -372,9 +376,13 @@ export default function ScheduleSharing({ schedule, library, onSave, onClose, la
       const text = await read()
       if (version !== readVersion.current) return
       setInput(text.slice(0, MAX_SHARE_BYTES + 1))
-      previewShare(text)
+      const document = await decodeShareInput(text)
+      if (version !== readVersion.current) return
+      setPreview(document)
+      setTitle('')
     } catch (error) {
       if (version !== readVersion.current) return
+      setPreview(null)
       textarea.current?.focus()
       notify(errorText(error, labels, failureLabel), true)
     } finally {
@@ -518,7 +526,7 @@ export default function ScheduleSharing({ schedule, library, onSave, onClose, la
                 }}><QrCode size={16} aria-hidden="true" />{showQr ? labels.hideQr : labels.showQr}</button>
               </div>
               {showQr ? qr?.image ? (
-                <div ref={qrPanel} className="wts-share-qr"><img src={qr.image} width={216} height={216} alt={labels.qrAlt} /></div>
+                <div ref={qrPanel} className="wts-share-qr"><img src={qr.image} width={qr.modules} height={qr.modules} alt={labels.qrAlt} /></div>
               ) : <p ref={qrPanel} className="wts-share-note" role="status">{qr?.failed ? labels.qrFailed : labels.qrLoading}</p> : null}
               <button type="button" className="wts-share-button wts-share-quiet" aria-expanded={showRaw}
                 aria-controls={`${baseId}-text`} onClick={() => { setShowRaw(!showRaw); setShowQr(false) }}>
@@ -610,7 +618,7 @@ export default function ScheduleSharing({ schedule, library, onSave, onClose, la
               </form>
             </>
           ) : (
-            <form className="wts-share-form" onSubmit={(event) => { event.preventDefault(); previewShare(input) }}>
+            <form className="wts-share-form" onSubmit={(event) => { event.preventDefault(); void readInput(() => input, labels.invalid) }}>
               <h3 className="wts-share-section-title">{labels.received}</h3>
               <p className="wts-share-note">{labels.importHelp}</p>
               <div className="wts-share-actions">
@@ -624,7 +632,7 @@ export default function ScheduleSharing({ schedule, library, onSave, onClose, la
                 </label>
               </div>
               {reading ? <p className="wts-share-note" role="status">{labels.fileLoading}</p> : null}
-              <textarea className="wts-share-text" ref={textarea} aria-label={labels.input} placeholder="WTS1:…"
+              <textarea className="wts-share-text" ref={textarea} aria-label={labels.input} placeholder="WTS1:… / WTSZ1:…"
                 maxLength={MAX_SHARE_BYTES + 1} value={input} onChange={(event) => {
                   readVersion.current++
                   setReading(false)

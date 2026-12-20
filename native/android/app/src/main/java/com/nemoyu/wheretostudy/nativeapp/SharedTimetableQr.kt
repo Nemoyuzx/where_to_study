@@ -9,6 +9,7 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.EncodeHintType
 import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.WriterException
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import com.google.zxing.qrcode.QRCodeWriter
@@ -18,9 +19,15 @@ internal object SharedTimetableQr {
     private const val imageSize = 768
 
     fun pixels(text: String): IntArray {
-        require(text.toByteArray(Charsets.UTF_8).size <= 2_950)
-        val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, imageSize, imageSize,
-            mapOf(EncodeHintType.CHARACTER_SET to "UTF-8", EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.L))
+        val payload = SharedTimetableCodec.qrPayload(text)
+        val writer = QRCodeWriter()
+        val matrix = try {
+            writer.encode(payload, BarcodeFormat.QR_CODE, imageSize, imageSize,
+                mapOf(EncodeHintType.CHARACTER_SET to "UTF-8", EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M))
+        } catch (_: WriterException) {
+            writer.encode(payload, BarcodeFormat.QR_CODE, imageSize, imageSize,
+                mapOf(EncodeHintType.CHARACTER_SET to "UTF-8", EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.L))
+        }
         return IntArray(imageSize * imageSize) { index ->
             if (matrix[index % imageSize, index / imageSize]) 0xff000000.toInt() else -1
         }

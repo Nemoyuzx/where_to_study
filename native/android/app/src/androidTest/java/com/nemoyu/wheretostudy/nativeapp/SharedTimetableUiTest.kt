@@ -1,5 +1,6 @@
 package com.nemoyu.wheretostudy.nativeapp
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Intent
@@ -20,6 +21,7 @@ import java.io.File
 import java.util.Calendar
 import java.util.UUID
 import java.util.regex.Pattern
+import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -143,6 +145,148 @@ class SharedTimetableUiTest {
             resolver.delete(uri, null, null)
         }
     }
+
+    @Test fun compressedTimetableOpensFromAndroidShareAndClipboard() {
+        val prefs = AppPreferences(context)
+        val language = prefs.languageCode
+        prefs.languageCode = "en"
+        ensurePrivacyConsentForUiTest()
+        val packet = fullSemester("2026-09-07")
+        val payload = SharedTimetableCodec.qrPayload(SharedTimetableCodec.encode(packet))
+        assertTrue(payload.startsWith("WTSZ1:"))
+        try {
+            val launch = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, " \n$payload\n ")
+                .putExtra(DailyCourseNotificationRuntimeMode.UI_TEST_INTENT_EXTRA, true)
+            ActivityScenario.launch<MainActivity>(launch).use { scenario ->
+                visible("Preview shared timetable")
+                assertTrue(device.wait(Until.hasObject(By.textContains("Synthetic seminar")), 5_000))
+                screenshot("compressed-android-share")
+                device.pressBack()
+                visible("Paste from clipboard")
+                scenario.onActivity { activity ->
+                    activity.getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("Synthetic compressed timetable", payload))
+                }
+                click("Paste from clipboard")
+                click("Preview")
+                visible("Preview shared timetable")
+                assertTrue(device.wait(Until.hasObject(By.textContains("Synthetic seminar")), 5_000))
+                screenshot("compressed-manual-import")
+                scenario.onActivity { it.getSystemService(ClipboardManager::class.java).clearPrimaryClip() }
+            }
+        } finally {
+            prefs.languageCode = language
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 29)
+    fun fullSemesterCompressedQrSavesAnImageAndReadsItBack() {
+        val prefs = AppPreferences(context)
+        val language = prefs.languageCode
+        prefs.languageCode = "en"
+        ensurePrivacyConsentForUiTest()
+        val today = requireNotNull(CampusPublicDay.calendar(CampusPublicDay.date()))
+        today.add(Calendar.DATE, 1 - ((today.get(Calendar.DAY_OF_WEEK) + 5) % 7 + 1))
+        val start = CampusPublicDay.date(today.timeInMillis)
+        val term = SemesterLogic.suggestTermForDate(today).termId
+        val packet = fullSemester(start)
+        val store = ScheduleStore(context)
+        val library = SharedTimetableLibrary(context)
+        val importedName = "Synthetic QR fixture ${UUID.randomUUID().toString().take(8)}"
+        val fileName = "wts-compressed-fixture-${UUID.randomUUID()}.png"
+        val personal = packet.courses.mapIndexed { index, course ->
+            Course("private-synthetic-$index", course.name, course.teacher, course.room,
+                course.weeks.joinToString(","), course.weeks, emptyList(), course.weekday,
+                course.firstSlot, course.lastSlot, "", "")
+        }
+        store.save(ScheduleSnapshot(term, start, "fixture", personal))
+        try {
+            val launch = Intent(context, MainActivity::class.java).putExtra(DailyCourseNotificationRuntimeMode.UI_TEST_INTENT_EXTRA, true)
+            ActivityScenario.launch<MainActivity>(launch).use { scenario ->
+                val deadline = android.os.SystemClock.elapsedRealtime() + 5_000
+                var ready = false
+                while (!ready && android.os.SystemClock.elapsedRealtime() < deadline) {
+                    scenario.onActivity { activity ->
+                        val session = MainActivity::class.java.getDeclaredMethod("getActivitySession").apply { isAccessible = true }
+                            .invoke(activity) as ActivitySessionState
+                        ready = session.schedule.schedule?.courses?.size == packet.courses.size
+                    }
+                    if (!ready) android.os.SystemClock.sleep(100)
+                }
+                assertTrue(ready)
+                openCalendarSharing(scenario)
+                visible("32 of 32 selected")
+                click("Preview share")
+                click("Copy text")
+                val plain = awaitClipboard(scenario)
+                assertTrue(plain.startsWith("WTS1:"))
+                assertTrue(plain.toByteArray(Charsets.UTF_8).size > 2_950)
+                val canonical = SharedTimetableCodec.decode(plain)
+                assertEquals(32, canonical.courses.size)
+                click("Show QR code")
+                visible("Timetable QR code")
+                screenshot("full-semester-qr")
+
+                val bitmap = SharedTimetableQr.bitmap(plain)
+                val pixels = IntArray(bitmap.width * bitmap.height)
+                val output = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "shared-timetable").apply { mkdirs() }
+                try {
+                    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                    val packed = SharedTimetableQr.decodePixels(bitmap.width, bitmap.height, pixels)
+                    assertTrue(packed.startsWith("WTSZ1:"))
+                    assertEquals(canonical, SharedTimetableCodec.decode(packed))
+                    File(output, "full-semester-compressed-qr.png").outputStream().use {
+                        assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                    }
+                    File(output, "full-semester-compressed.txt").writeText(packed)
+                    File(output, "full-semester-plain.txt").writeText(plain)
+                } finally {
+                    bitmap.recycle()
+                }
+
+                click("Save image")
+                visible("Save")
+                val documentName = requireNotNull(device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5_000))
+                documentName.text = fileName
+                screenshot("compressed-save-picker")
+                click("Save")
+                visible("Timetable QR code")
+                device.pressBack()
+                visible("Review what you’re sharing")
+                device.pressBack()
+                click("Import")
+                click("Import QR image")
+                val saved = device.wait(Until.findObject(By.descStartsWith(fileName)), 8_000)
+                    ?: device.wait(Until.findObject(By.text(fileName)), 5_000)
+                assertNotNull("Saved QR image should be discoverable in the document picker", saved)
+                saved.click()
+                visible("Preview shared timetable")
+                assertTrue(device.wait(Until.hasObject(By.textContains("Synthetic seminar")), 5_000))
+                screenshot("compressed-saved-image-import")
+                val name = requireNotNull(device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5_000))
+                name.text = importedName
+                click("Save on this device")
+                visible(importedName)
+                assertEquals(canonical, library.snapshot().single { it.name == importedName }.timetable)
+                val stored = JSONArray(File(context.noBackupFilesDir, "shared-timetables-v1.json").readText())
+                val storedRecord = (0 until stored.length()).map(stored::getJSONObject).single { it.getString("name") == importedName }
+                assertTrue(storedRecord.getString("payload").startsWith("WTS1:"))
+                scenario.onActivity { it.getSystemService(ClipboardManager::class.java).clearPrimaryClip() }
+            }
+        } finally {
+            library.snapshot().firstOrNull { it.name == importedName }?.let { library.remove(it.id) }
+            store.clear()
+            prefs.languageCode = language
+        }
+    }
+
+    private fun fullSemester(start: String) = SharedTimetable(start, (0 until 32).map { index ->
+        SharedTimetableCourse("Synthetic seminar ${index + 1}", "Fixture teacher ${index % 9}",
+            "Building ${index % 7} room ${200 + index}", index % 7 + 1, index % 12,
+            index % 12, (1..16).toList())
+    })
 
     @Test fun selectedCourseCopiesCanonicalTextAndProducesAQRCode() {
         val prefs = AppPreferences(context)

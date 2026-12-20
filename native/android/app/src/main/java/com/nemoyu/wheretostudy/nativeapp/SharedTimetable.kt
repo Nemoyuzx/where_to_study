@@ -1,6 +1,14 @@
 package com.nemoyu.wheretostudy.nativeapp
 
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.util.Calendar
+import java.util.zip.Deflater
+import java.util.zip.DeflaterOutputStream
+import java.util.zip.Inflater
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -19,12 +27,73 @@ internal data class SharedTimetable(val start: String, val courses: List<SharedT
 internal fun Course.isShareableTimetableCourse(): Boolean =
     eventKind.isNullOrEmpty() && eventDate.isNullOrEmpty() && weekNumbers.isNotEmpty()
 
+@OptIn(ExperimentalEncodingApi::class)
 internal object SharedTimetableCodec {
     const val prefix = "WTS1:"
+    const val compressedPrefix = "WTSZ1:"
     const val maximumBytes = 128 * 1024
+    private const val maximumQrBytes = 2_950
+    private const val plainQrThreshold = 512
     private const val maximumCourses = 512
 
     fun decode(value: String): SharedTimetable {
+        require(value.length <= maximumBytes && value.toByteArray(Charsets.UTF_8).size <= maximumBytes)
+        val trimmed = value.trim()
+        return decodePlain(if (trimmed.startsWith(compressedPrefix)) decompress(trimmed) else trimmed)
+    }
+
+    fun qrPayload(value: String): String {
+        require(value == value.trim())
+        decodePlain(value)
+        val bytes = value.toByteArray(Charsets.UTF_8)
+        val payload = if (bytes.size <= plainQrThreshold) value else {
+            val deflater = Deflater(Deflater.BEST_COMPRESSION)
+            val compressed = ByteArrayOutputStream()
+            try {
+                DeflaterOutputStream(compressed, deflater).use { it.write(bytes) }
+            } finally {
+                deflater.end()
+            }
+            val encoded = compressedPrefix + base64Url(compressed.toByteArray())
+            if (encoded.length < bytes.size) encoded else value
+        }
+        require(payload.toByteArray(Charsets.UTF_8).size <= maximumQrBytes)
+        return payload
+    }
+
+    private fun decompress(value: String): String {
+        require(value.length <= maximumQrBytes)
+        val encoded = value.removePrefix(compressedPrefix)
+        require(encoded.isNotEmpty() && encoded.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' })
+        require(encoded.length % 4 != 1)
+        val compressed = Base64.UrlSafe.decode(encoded.padEnd((encoded.length + 3) / 4 * 4, '='))
+        require(base64Url(compressed) == encoded)
+        val inflated = ByteArrayOutputStream()
+        val inflater = Inflater()
+        try {
+            inflater.setInput(compressed)
+            val buffer = ByteArray(4_096)
+            while (!inflater.finished()) {
+                val count = inflater.inflate(buffer)
+                require(count > 0 || inflater.finished())
+                require(inflated.size() + count <= maximumBytes)
+                inflated.write(buffer, 0, count)
+            }
+            require(inflater.remaining == 0)
+        } finally {
+            inflater.end()
+        }
+        val plain = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(inflated.toByteArray())).toString()
+        require(plain.startsWith(prefix) && plain == plain.trim())
+        return plain
+    }
+
+    private fun base64Url(value: ByteArray): String = Base64.UrlSafe.encode(value).trimEnd('=')
+
+    private fun decodePlain(value: String): SharedTimetable {
         require(value.startsWith(prefix) && value.length <= maximumBytes &&
             '\n' !in value && '\r' !in value && value.toByteArray(Charsets.UTF_8).size <= maximumBytes)
         val reader = SharedTimetableJson(value, prefix.length)

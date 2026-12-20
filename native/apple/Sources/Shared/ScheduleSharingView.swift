@@ -19,6 +19,7 @@ struct ScheduleSharingView: View {
     @State private var showingAllCourses = false
     @State private var showingShareText = false
     @State private var qrPreview: (code: String, data: Data)?
+    @State private var qrRequestID = UUID()
     @State private var importText = ""
     @FocusState private var isImportTextFocused: Bool
     @State private var importedPayload: SharedSchedulePayload?
@@ -365,7 +366,8 @@ struct ScheduleSharingView: View {
             }
             if let qrPreview, qrPreview.code == code, let qrImage = qrImage(from: qrPreview.data) {
                 qrImage.resizable().interpolation(.none).scaledToFit()
-                    .frame(maxWidth: 240)
+                    .frame(maxWidth: 360)
+                    .padding(.vertical, 8)
                     .accessibilityLabel(text("课表二维码", "Schedule QR code"))
                     .accessibilityIdentifier("schedule-sharing.qr-image")
                 ShareLink(item: ScheduleQRShareAsset(data: qrPreview.data),
@@ -666,16 +668,26 @@ struct ScheduleSharingView: View {
     }
 
     private func invalidateExportPreview() {
+        qrRequestID = UUID()
         qrPreview = nil
+        if error == .qrTooLarge { error = nil }
         copied = false
     }
 
     private func generateQRCode(_ code: String) async {
+        guard mode == .share, (try? exportResult.get()) == code else { return }
+        let requestID = UUID()
+        qrRequestID = requestID
+        qrPreview = nil
+        if error == .qrTooLarge { error = nil }
         do {
             let data = try await Task.detached { try ScheduleSharingQR.generatePNG(for: code) }.value
-            guard !Task.isCancelled, (try? exportResult.get()) == code else { return }
+            guard !Task.isCancelled, qrRequestID == requestID, mode == .share, (try? exportResult.get()) == code else { return }
             qrPreview = (code, data)
-        } catch { self.error = .qrTooLarge }
+        } catch {
+            guard !Task.isCancelled, qrRequestID == requestID, mode == .share, (try? exportResult.get()) == code else { return }
+            self.error = error as? ScheduleSharingError ?? .qrTooLarge
+        }
     }
 
     private func qrImage(from data: Data) -> Image? {

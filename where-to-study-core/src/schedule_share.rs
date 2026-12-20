@@ -1,16 +1,20 @@
 use crate::config::SLOT_TIMES;
 use crate::error::{ServiceError, ServiceResult};
 use crate::models::{Course, ScheduleResponse};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use chrono::{Datelike, NaiveDate, Weekday};
+use flate2::{Decompress, FlushDecompress, Status};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::path::Path;
 
 pub const MAX_SHARE_BYTES: usize = 128 * 1024;
+const MAX_COMPRESSED_SHARE_BYTES: usize = 2950;
 const MAX_COURSES: usize = 512;
 const MAX_WEEKS: usize = 53;
 const PREFIX: &str = "WTS1:";
+const COMPRESSED_PREFIX: &str = "WTSZ1:";
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -88,6 +92,22 @@ impl SharedTimetable {
         if text.len() > MAX_SHARE_BYTES {
             return Err(ServiceError::new("共享文本超过 128 KiB。"));
         }
+        let text = text.trim();
+        if let Some(encoded) = text.strip_prefix(COMPRESSED_PREFIX) {
+            return Self::decode_plain(&decompress_share(encoded)?);
+        }
+        if !text.starts_with(PREFIX) {
+            return Err(ServiceError::new(
+                "请输入一行以 WTS1: 或 WTSZ1: 开头的课表。",
+            ));
+        }
+        Self::decode_plain(text)
+    }
+
+    pub(crate) fn decode_plain(text: &str) -> ServiceResult<Self> {
+        if text.len() > MAX_SHARE_BYTES {
+            return Err(ServiceError::new("共享文本超过 128 KiB。"));
+        }
         let payload = text
             .trim()
             .strip_prefix(PREFIX)
@@ -102,8 +122,11 @@ impl SharedTimetable {
     }
 
     pub fn read(reader: impl Read) -> ServiceResult<Self> {
-        // Allow a transport LF/CRLF from files or a shell pipeline beyond the wire size limit.
+        // WTS1 allows a transport LF/CRLF beyond its wire size limit.
         let text = read_text(reader, MAX_SHARE_BYTES + 2)?;
+        if text.trim_start().starts_with(COMPRESSED_PREFIX) {
+            return Self::decode(&text);
+        }
         Self::decode(
             text.strip_suffix("\r\n")
                 .or_else(|| text.strip_suffix('\n'))
@@ -236,6 +259,50 @@ impl SharedTimetable {
     }
 }
 
+fn decompress_share(encoded: &str) -> ServiceResult<String> {
+    if COMPRESSED_PREFIX.len() + encoded.len() > MAX_COMPRESSED_SHARE_BYTES {
+        return Err(ServiceError::new("WTSZ1 二维码文本超过 2950 字节。"));
+    }
+    if encoded.is_empty()
+        || !encoded
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        return Err(ServiceError::new("WTSZ1 二维码文本编码不正确。"));
+    }
+    let compressed = URL_SAFE_NO_PAD
+        .decode(encoded)
+        .map_err(|_| ServiceError::new("WTSZ1 二维码文本编码不正确。"))?;
+    if URL_SAFE_NO_PAD.encode(&compressed) != encoded {
+        return Err(ServiceError::new("WTSZ1 二维码文本编码不正确。"));
+    }
+
+    // One extra output byte distinguishes an oversized stream at the limit.
+    let mut output = vec![0; MAX_SHARE_BYTES + 1];
+    let mut decoder = Decompress::new(true);
+    let status = decoder.decompress(&compressed, &mut output, FlushDecompress::Finish);
+    if decoder.total_out() > MAX_SHARE_BYTES as u64 {
+        return Err(ServiceError::new("WTSZ1 解压后的共享文本超过 128 KiB。"));
+    }
+    if !matches!(status, Ok(Status::StreamEnd)) || decoder.total_in() != compressed.len() as u64 {
+        return Err(ServiceError::new(
+            "WTSZ1 压缩数据损坏、不完整或包含多余数据。",
+        ));
+    }
+    output.truncate(decoder.total_out() as usize);
+    let text = String::from_utf8(output)
+        .map_err(|_| ServiceError::new("WTSZ1 解压后的课表文本必须使用 UTF-8。"))?;
+    if !text.starts_with(PREFIX)
+        || text.trim() != text
+        || text.contains(['\r', '\n', '\u{2028}', '\u{2029}'])
+    {
+        return Err(ServiceError::new(
+            "WTSZ1 解压后必须是一行完整的 WTS1: 课表。",
+        ));
+    }
+    Ok(text)
+}
+
 fn export_error(error: std::io::Error) -> ServiceError {
     ServiceError::new(format!("无法创建共享课表文件：{error}"))
 }
@@ -278,8 +345,145 @@ pub fn read_text(reader: impl Read, max_bytes: usize) -> ServiceResult<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flate2::{write::ZlibEncoder, Compression};
 
     const FIXTURE: &str = include_str!("../../contracts/v1/fixtures/schedule-share-v1.txt");
+    const COMPRESSED_FIXTURE: &str =
+        include_str!("../../contracts/v1/fixtures/schedule-share-z1.txt");
+
+    fn zlib(content: &[u8]) -> Vec<u8> {
+        let mut output = ZlibEncoder::new(Vec::new(), Compression::best());
+        output.write_all(content).unwrap();
+        output.finish().unwrap()
+    }
+
+    fn compressed_code(bytes: &[u8]) -> String {
+        format!("{COMPRESSED_PREFIX}{}", URL_SAFE_NO_PAD.encode(bytes))
+    }
+
+    #[test]
+    fn compressed_fixture_imports_as_the_same_plain_timetable() {
+        let plain = SharedTimetable::decode(FIXTURE).unwrap();
+        let compressed = SharedTimetable::decode(COMPRESSED_FIXTURE).unwrap();
+        assert_eq!(plain, compressed);
+        assert_eq!(compressed.encode().unwrap(), FIXTURE.trim());
+        let padded = format!(" \t{}\r\n", COMPRESSED_FIXTURE.trim());
+        assert_eq!(SharedTimetable::read(padded.as_bytes()).unwrap(), plain);
+        assert!(SharedTimetable::decode_plain(COMPRESSED_FIXTURE).is_err());
+    }
+
+    #[test]
+    fn compressed_decoder_rejects_invalid_encoding_and_incomplete_or_extra_streams() {
+        let stream = zlib(FIXTURE.trim().as_bytes());
+        let code = compressed_code(&stream);
+        let mut invalid_checksum = stream.clone();
+        *invalid_checksum.last_mut().unwrap() ^= 1;
+        let mut extra = stream.clone();
+        extra.push(0);
+        let mut concatenated = stream.clone();
+        concatenated.extend_from_slice(&stream);
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), Compression::best());
+        gzip.write_all(FIXTURE.trim().as_bytes()).unwrap();
+        let mut raw = flate2::write::DeflateEncoder::new(Vec::new(), Compression::best());
+        raw.write_all(FIXTURE.trim().as_bytes()).unwrap();
+        let fixture = COMPRESSED_FIXTURE.trim();
+        let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        let last = alphabet
+            .iter()
+            .position(|byte| Some(byte) == fixture.as_bytes().last())
+            .unwrap();
+        assert_ne!((fixture.len() - COMPRESSED_PREFIX.len()) % 4, 0);
+        let noncanonical = format!(
+            "{}{}",
+            &fixture[..fixture.len() - 1],
+            char::from(alphabet[last | 1])
+        );
+        assert!(SharedTimetable::decode(&noncanonical)
+            .unwrap_err()
+            .message
+            .contains("编码不正确"));
+        for malformed in [
+            "WTSZ1:".to_string(),
+            "WTSZ1:a".to_string(),
+            "WTSZ1:AB".to_string(), // nonzero unused base64 bits
+            format!("{code}="),
+            format!("{code}+"),
+            format!("{code}/"),
+            format!("{code}中文"),
+            format!("WTSZ1: {}", &code[COMPRESSED_PREFIX.len()..]),
+            compressed_code(&stream[..stream.len() - 1]),
+            compressed_code(&invalid_checksum),
+            compressed_code(&extra),
+            compressed_code(&concatenated),
+            compressed_code(&gzip.finish().unwrap()),
+            compressed_code(&raw.finish().unwrap()),
+        ] {
+            assert!(SharedTimetable::decode(&malformed).is_err(), "{malformed}");
+        }
+    }
+
+    #[test]
+    fn compressed_decoder_enforces_outer_and_inflated_limits_and_inner_contract() {
+        let fixture = FIXTURE.trim();
+        let expanded = |size| {
+            format!(
+                "{}{}{}",
+                &fixture[..fixture.len() - 1],
+                " ".repeat(size - fixture.len()),
+                "}"
+            )
+        };
+        let exact = compressed_code(&zlib(expanded(MAX_SHARE_BYTES).as_bytes()));
+        assert_eq!(
+            SharedTimetable::decode(&exact).unwrap().encode().unwrap(),
+            fixture
+        );
+        for size in [MAX_SHARE_BYTES + 1, MAX_SHARE_BYTES * 4] {
+            let oversized = compressed_code(&zlib(expanded(size).as_bytes()));
+            assert!(oversized.len() <= MAX_COMPRESSED_SHARE_BYTES);
+            assert!(SharedTimetable::decode(&oversized)
+                .unwrap_err()
+                .message
+                .contains("128 KiB"));
+        }
+        let oversized = format!(
+            "{COMPRESSED_PREFIX}{}",
+            "A".repeat(MAX_COMPRESSED_SHARE_BYTES)
+        );
+        assert!(SharedTimetable::decode(&oversized)
+            .unwrap_err()
+            .message
+            .contains("2950"));
+        let oversized_transport = format!("{}{}", " ".repeat(MAX_SHARE_BYTES), exact);
+        assert!(SharedTimetable::decode(&oversized_transport).is_err());
+        let transport_at_limit = format!(
+            "{}{exact}\r\n",
+            " ".repeat(MAX_SHARE_BYTES - exact.len() - 2)
+        );
+        assert!(SharedTimetable::read(transport_at_limit.as_bytes()).is_ok());
+        let transport_over_limit = format!(" {transport_at_limit}");
+        assert!(SharedTimetable::read(transport_over_limit.as_bytes()).is_err());
+        for inner in [
+            fixture.replace("2026-09-07", "2026-09-08"),
+            fixture.replace("\"v\":1", "\"v\":2"),
+            fixture.replace("\"v\":1", "\"v\":1,\"password\":\"no\""),
+            format!(" {fixture}"),
+            format!("{fixture} "),
+            format!("{fixture}\n"),
+            fixture.replace("\"start\"", "\n\"start\""),
+            fixture.replace("\"start\"", "\u{2028}\"start\""),
+            fixture.strip_prefix(PREFIX).unwrap().to_string(),
+            COMPRESSED_FIXTURE.trim().to_string(),
+        ] {
+            assert!(SharedTimetable::decode(&compressed_code(&zlib(inner.as_bytes()))).is_err());
+        }
+        assert!(
+            SharedTimetable::decode(&compressed_code(&zlib(b"WTS1:\xff")))
+                .unwrap_err()
+                .message
+                .contains("UTF-8")
+        );
+    }
 
     #[test]
     fn shared_fixture_round_trips_with_absolute_dates() {

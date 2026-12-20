@@ -1,5 +1,6 @@
 import Foundation
 import CoreFoundation
+import zlib
 
 struct SharedSchedulePayload: Codable, Equatable, Sendable {
     let v: Int
@@ -71,7 +72,9 @@ enum ScheduleSharingCopy {
 
 enum ScheduleSharingCodec {
     static let prefix = "WTS1:"
+    static let compressedPrefix = "WTSZ1:"
     static let maximumBytes = 128 * 1024
+    static let maximumQRBytes = 2950
     static let maximumCourses = 512
     private static let invalidTextCharacters = CharacterSet.controlCharacters.union(.newlines)
 
@@ -99,6 +102,74 @@ enum ScheduleSharingCodec {
     static func decode(_ text: String) throws -> SharedSchedulePayload {
         guard text.utf8.count <= maximumBytes else { throw ScheduleSharingError.tooLarge }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix(compressedPrefix) {
+            return try decodePlain(decompressQRText(trimmed))
+        }
+        return try decodePlain(trimmed)
+    }
+
+    static func qrText(for text: String) throws -> String {
+        let bytes = Data(text.utf8)
+        guard bytes.count <= maximumBytes else { throw ScheduleSharingError.tooLarge }
+        _ = try decodePlain(text)
+        guard bytes.count > 512 else { return text }
+
+        var compressed = Data(count: Int(compressBound(uLong(bytes.count))))
+        var compressedSize = uLongf(compressed.count)
+        let result = compressed.withUnsafeMutableBytes { output in
+            bytes.withUnsafeBytes { input in
+                compress2(output.bindMemory(to: Bytef.self).baseAddress, &compressedSize,
+                          input.bindMemory(to: Bytef.self).baseAddress, uLong(bytes.count), Z_BEST_COMPRESSION)
+            }
+        }
+        guard result == Z_OK else { throw ScheduleSharingError.qrTooLarge }
+        compressed.count = Int(compressedSize)
+        let compact = compressedPrefix + base64URL(compressed)
+        let choice = compact.utf8.count < bytes.count ? compact : text
+        guard choice.utf8.count <= maximumQRBytes else { throw ScheduleSharingError.qrTooLarge }
+        return choice
+    }
+
+    private static func base64URL(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+
+    private static func decompressQRText(_ text: String) throws -> String {
+        guard text.utf8.count <= maximumQRBytes else { throw ScheduleSharingError.tooLarge }
+        let encoded = String(text.dropFirst(compressedPrefix.count))
+        let count = encoded.utf8.count
+        guard count > 0, count % 4 != 1, encoded.utf8.allSatisfy({
+            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95
+        }) else { throw ScheduleSharingError.invalidFormat }
+        let padded = encoded.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+            + String(repeating: "=", count: (4 - count % 4) % 4)
+        guard let compressed = Data(base64Encoded: padded), base64URL(compressed) == encoded else {
+            throw ScheduleSharingError.invalidFormat
+        }
+
+        // One extra byte distinguishes an oversized result from an exact-size
+        // valid result. uncompress2 also reports any unconsumed trailing input.
+        var expanded = Data(count: maximumBytes + 1)
+        var expandedSize = uLongf(expanded.count)
+        var consumedSize = uLong(compressed.count)
+        let result = expanded.withUnsafeMutableBytes { output in
+            compressed.withUnsafeBytes { input in
+                uncompress2(output.bindMemory(to: Bytef.self).baseAddress, &expandedSize,
+                            input.bindMemory(to: Bytef.self).baseAddress, &consumedSize)
+            }
+        }
+        guard expandedSize <= maximumBytes else { throw ScheduleSharingError.tooLarge }
+        guard result == Z_OK, consumedSize == compressed.count else { throw ScheduleSharingError.invalidFormat }
+        expanded.count = Int(expandedSize)
+        guard expanded.starts(with: prefix.utf8), let plain = String(data: expanded, encoding: .utf8),
+              plain == plain.trimmingCharacters(in: .whitespacesAndNewlines) else {
+            throw ScheduleSharingError.invalidFormat
+        }
+        return plain
+    }
+
+    private static func decodePlain(_ trimmed: String) throws -> SharedSchedulePayload {
         guard trimmed.hasPrefix(prefix), trimmed.rangeOfCharacter(from: .newlines) == nil else {
             throw ScheduleSharingError.invalidFormat
         }

@@ -1001,8 +1001,12 @@ class MainActivity : Activity() {
         if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
         intent.removeExtra(Intent.EXTRA_TEXT)
-        if (text != null && text.length <= SharedTimetableCodec.maximumBytes &&
-            text.startsWith(SharedTimetableCodec.prefix)) pendingIncomingTimetable = text.toString()
+        if (text != null && text.length <= SharedTimetableCodec.maximumBytes) {
+            val trimmed = text.trim()
+            if (trimmed.startsWith(SharedTimetableCodec.prefix) || trimmed.startsWith(SharedTimetableCodec.compressedPrefix)) {
+                pendingIncomingTimetable = text.toString()
+            }
+        }
     }
 
     private fun showIncomingTimetableIfReady() {

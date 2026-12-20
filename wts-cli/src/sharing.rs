@@ -21,7 +21,7 @@ pub enum ShareCommands {
         #[arg(long)]
         course: Vec<String>,
     },
-    /// 从 stdin 读取 WTS1 文本，预览后在终端确认，默认隐藏
+    /// 从 stdin 读取 WTS1 或 WTSZ1 文本，预览后在终端确认，默认隐藏
     Import {
         /// 本地备注，用来区分来源
         #[arg(long)]
@@ -156,7 +156,7 @@ pub(crate) fn print_day(date: NaiveDate, rows: &[SharedOccurrence<'_>]) {
 fn read_import() -> ServiceResult<SharedTimetable> {
     let stdin = io::stdin().lock();
     if stdin.is_terminal() {
-        eprintln!("请粘贴完整的一行 WTS1 文本，按 Enter 后再按 Ctrl+D 结束输入。");
+        eprintln!("请粘贴完整的一行 WTS1 或 WTSZ1 文本，按 Enter 后再按 Ctrl+D 结束输入。");
     }
     SharedTimetable::read(stdin)
 }

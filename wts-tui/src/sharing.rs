@@ -134,26 +134,32 @@ impl SharingPanel {
     }
 
     pub fn paste(&mut self, text: &str) {
-        if matches!(self.screen, Screen::Browse) && text.trim_start().starts_with("WTS1:") {
+        let prefix = text.trim_start();
+        let compressed = prefix.starts_with("WTSZ1:");
+        if matches!(self.screen, Screen::Browse) && (prefix.starts_with("WTS1:") || compressed) {
             self.switch_screen(Screen::ImportText);
         }
         if matches!(self.screen, Screen::ImportText) {
-            // WTS1 uses a single line. Accept the file transport's trailing LF or CRLF.
-            let text = text
-                .strip_suffix("\r\n")
-                .or_else(|| text.strip_suffix('\n'))
-                .unwrap_or(text);
+            // Preserve WTS1's allowance for a final transport LF/CRLF.
+            let text = if compressed {
+                text
+            } else {
+                text.strip_suffix("\r\n")
+                    .or_else(|| text.strip_suffix('\n'))
+                    .unwrap_or(text)
+            };
             self.input.clear();
             if text.len() > self.input_limit() {
                 self.reject_input();
             } else if text
+                .trim()
                 .chars()
                 .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
             {
-                self.notice = Some(Notice::Error("请粘贴一行 WTS1 分享文本。".into()));
+                self.notice = Some(Notice::Error("请粘贴一行 WTS1 或 WTSZ1 分享文本。".into()));
                 self.input_limit_reached = true;
             } else {
-                self.input.push_str(text);
+                self.input.push_str(text.trim());
                 self.input_limit_reached = false;
                 self.notice = None;
             }
@@ -496,8 +502,12 @@ impl SharingPanel {
             }
             screen => {
                 let (label, detail) = match screen {
-                    Screen::ImportFile => ("读取分享文件", "输入 WTS1 文本文件路径".into()),
-                    Screen::ImportText => ("粘贴 WTS1 文本", "粘贴或输入一行分享文本".into()),
+                    Screen::ImportFile => {
+                        ("读取分享文件", "输入 WTS1 或 WTSZ1 分享文件路径".into())
+                    }
+                    Screen::ImportText => {
+                        ("粘贴分享文本", "粘贴或输入一行 WTS1 或 WTSZ1 文本".into())
+                    }
                     Screen::ImportName(_) => ("填写好友备注", "备注仅保存在本机".into()),
                     Screen::ExportFile(timetable) => (
                         "保存分享文件",
@@ -1075,6 +1085,41 @@ mod tests {
         panel.paste("y");
         assert!(matches!(panel.screen, Screen::Preview { .. }));
         assert!(app.shared_timetables.is_empty());
+    }
+
+    #[test]
+    fn compressed_share_paste_and_file_import_reach_the_plain_preview() {
+        let mut app = App::new(false);
+        let mut panel = SharingPanel::new(None);
+        let code = include_str!("../../contracts/v1/fixtures/schedule-share-z1.txt").trim();
+        let plain = SharedTimetable::decode(FIXTURE).unwrap();
+        let oversized = format!("{}{code}\n", " ".repeat(MAX_SHARE_BYTES - code.len()));
+        panel.paste(&oversized);
+        assert!(panel.input_limit_reached);
+        assert!(panel.input.is_empty());
+        panel.paste(&format!(" \t{code}\r\n"));
+        assert!(matches!(panel.screen, Screen::ImportText));
+        let pending = rendered_text(&render(&mut panel, &app, 40, 10));
+        assert!(pending.contains("已输入"));
+        assert!(!pending.contains(code));
+        panel.key(key(KeyCode::Enter), &mut app);
+        assert!(matches!(&panel.screen, Screen::ImportName(timetable) if *timetable == plain));
+        panel.paste("二维码好友");
+        panel.key(key(KeyCode::Enter), &mut app);
+        assert!(matches!(&panel.screen, Screen::Preview { timetable, .. } if *timetable == plain));
+        assert!(rendered_text(&render(&mut panel, &app, 44, 11)).contains("默认隐藏"));
+        panel.key(key(KeyCode::Esc), &mut app);
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../contracts/v1/fixtures/schedule-share-z1.txt");
+        panel.key(key(KeyCode::Char('i')), &mut app);
+        panel.paste(fixture.to_str().unwrap());
+        panel.key(key(KeyCode::Enter), &mut app);
+        assert!(matches!(&panel.screen, Screen::ImportName(timetable) if *timetable == plain));
+        panel.key(key(KeyCode::Esc), &mut app);
+        panel.paste(&format!("{code}="));
+        panel.key(key(KeyCode::Enter), &mut app);
+        assert!(matches!(panel.screen, Screen::ImportText));
+        assert!(matches!(panel.notice, Some(Notice::Error(_))));
     }
 
     #[test]

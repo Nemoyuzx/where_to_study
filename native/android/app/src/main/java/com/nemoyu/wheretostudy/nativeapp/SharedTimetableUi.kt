@@ -81,7 +81,7 @@ internal class SharedTimetableUi(
     private fun openSheet(): Sheet = sheet ?: Sheet().also { sheet = it }
 
     fun previewText(payload: String): Boolean {
-        val timetable = runCatching { SharedTimetableCodec.decode(payload.trim()) }.getOrElse {
+        val timetable = runCatching { SharedTimetableCodec.decode(payload) }.getOrElse {
             message("无法读取共享课表，请检查文本是否完整。", "The shared timetable could not be read. Check that the text is complete.")
             return false
         }

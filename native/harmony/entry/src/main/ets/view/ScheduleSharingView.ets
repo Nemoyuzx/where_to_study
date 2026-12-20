@@ -1,10 +1,13 @@
 import { KeyboardAvoidMode, LengthMetrics } from '@kit.ArkUI';
+import { image } from '@kit.ImageKit';
 import { AppLanguage } from '../common/AppLocalization';
 import { AppTheme } from '../common/AppTheme';
 import { Course, ScheduleSnapshot, SlotMetadata } from '../common/Models';
 import { ScheduleLogic } from '../common/ScheduleLogic';
 import { ScheduleShareCodec, ScheduleShareDocument, ScheduleShareError, ScheduleShareErrorCode,
   ScheduleShareCourse } from '../common/ScheduleShare';
+import { ScheduleShareTransport } from '../common/ScheduleShareTransport';
+import { Utf8 } from '../common/Utf8';
 import { DateParts, StrictDates } from '../common/StrictDates';
 import { AppModel } from '../model/AppModel';
 import { SampleData } from '../model/SampleData';
@@ -49,6 +52,10 @@ export struct ScheduleSharingView {
   @Local payload: string = '';
   @Local exportedCourses: ScheduleShareCourse[] = [];
   @Local showingQR: boolean = false;
+  @Local qrText: string = '';
+  @Local qrImage: image.PixelMap | null = null;
+  @Local qrGenerating: boolean = false;
+  @Local qrUnavailable: boolean = false;
   @Local rawInput: string = '';
   @Local preview: ScheduleShareDocument | null = null;
   @Local draftName: string = '';
@@ -69,6 +76,8 @@ export struct ScheduleSharingView {
   private active: boolean = false;
   private scrollBottom: number = 0;
   private qrRevealPending: boolean = false;
+  private qrRevision: number = 0;
+  private inputRevision: number = 0;
 
   aboutToAppear(): void {
     this.active = true;
@@ -88,6 +97,8 @@ export struct ScheduleSharingView {
 
   aboutToDisappear(): void {
     this.active = false;
+    this.inputRevision++;
+    this.resetQRCode();
     if (this.previousKeyboardMode !== null) {
       this.getUIContext().setKeyboardAvoidMode(this.previousKeyboardMode);
       this.previousKeyboardMode = null;
@@ -98,6 +109,7 @@ export struct ScheduleSharingView {
   onScheduleChanged(): void {
     this.updateChoices();
     if (this.model.isSampleMode()) {
+      this.inputRevision++;
       this.page = SharePage.outgoing;
       this.rawInput = '';
       this.preview = null;
@@ -149,9 +161,20 @@ export struct ScheduleSharingView {
     this.payload = '';
     this.exportedCourses = [];
     this.generatedSchedule = null;
+    this.resetQRCode();
+    this.sharePreviewLimit = 4;
+  }
+
+  private resetQRCode(): void {
+    this.qrRevision++;
     this.showingQR = false;
     this.qrRevealPending = false;
-    this.sharePreviewLimit = 4;
+    this.qrGenerating = false;
+    this.qrUnavailable = false;
+    this.qrText = '';
+    const previous: image.PixelMap | null = this.qrImage;
+    this.qrImage = null;
+    if (previous !== null) { void previous.release().catch(() => {}); }
   }
 
   private hasPayload(): boolean {
@@ -166,7 +189,7 @@ export struct ScheduleSharingView {
     if (this.busy || this.page === page) { return; }
     if (this.keyboardVisible) { this.getUIContext().getFocusController().clearFocus(); }
     this.pendingDeleteID = '';
-    this.qrRevealPending = false;
+    this.resetQRCode();
     this.page = page;
     this.clearStatus();
     this.top();
@@ -223,6 +246,38 @@ export struct ScheduleSharingView {
     }
   }
 
+  private async showQRCode(): Promise<void> {
+    if (!this.hasPayload() || this.qrGenerating || this.qrUnavailable) { return; }
+    const payload: string = this.payload;
+    const revision: number = ++this.qrRevision;
+    const current = (): boolean => this.active && revision === this.qrRevision && this.hasPayload() &&
+      this.payload === payload && this.page === SharePage.outgoing;
+    this.qrGenerating = true;
+    try {
+      const text: string = await ScheduleShareTransport.qrText(payload);
+      if (!current()) { return; }
+      const needsNative: boolean = Utf8.bytes(text).length > ScheduleShareTransport.legacyQRCodeBytes;
+      const pixel: image.PixelMap | null = needsNative ?
+        await ScheduleShareSystem.createQRCode(text) : null;
+      if (!current()) {
+        if (pixel !== null) { void pixel.release().catch(() => {}); }
+        return;
+      }
+      if (text.length === 0 || (needsNative && pixel === null)) {
+        this.qrUnavailable = true;
+        return;
+      }
+      this.qrText = text;
+      this.qrImage = pixel;
+      this.qrRevealPending = true;
+      this.showingQR = true;
+    } catch (e) {
+      if (current()) { this.qrUnavailable = true; }
+    } finally {
+      if (current()) { this.qrGenerating = false; }
+    }
+  }
+
   private async sendShare(systemShare: boolean): Promise<void> {
     if (this.busy || !this.hasPayload()) { return; }
     this.clearStatus();
@@ -241,30 +296,27 @@ export struct ScheduleSharingView {
     }
   }
 
-  private acceptInput(raw: string): void {
+  private async readInput(scan: boolean | null): Promise<void> {
+    if (this.busy || this.model.isSampleMode()) { return; }
     if (this.keyboardVisible) { this.getUIContext().getFocusController().clearFocus(); }
+    const revision: number = ++this.inputRevision;
+    const current = (): boolean => this.active && revision === this.inputRevision &&
+      !this.model.isSampleMode() && this.page === SharePage.incoming;
     this.clearStatus();
-    this.preview = null;
+    this.busy = true;
     try {
-      this.preview = ScheduleShareCodec.decode(raw);
+      const raw: string = scan === null ? this.rawInput :
+        scan ? await ScheduleShareSystem.scanCode() : await ScheduleShareSystem.pasteText();
+      if (!current()) { return; }
+      const document: ScheduleShareDocument = await ScheduleShareTransport.decode(raw);
+      if (!current()) { return; }
+      this.preview = document;
       this.rawInput = '';
       this.draftName = '';
       this.previewLimit = 36;
       this.top();
     } catch (error) {
-      this.showError(error as Error);
-    }
-  }
-
-  private async readSystemInput(scan: boolean): Promise<void> {
-    if (this.busy || this.model.isSampleMode()) { return; }
-    this.clearStatus();
-    this.busy = true;
-    try {
-      const raw: string = scan ? await ScheduleShareSystem.scanCode() : await ScheduleShareSystem.pasteText();
-      if (this.active && !this.model.isSampleMode()) { this.acceptInput(raw); }
-    } catch (error) {
-      if (this.active) { this.showError(error as Error); }
+      if (current()) { this.showError(error as Error); }
     } finally {
       this.busy = false;
     }
@@ -673,30 +725,35 @@ export struct ScheduleSharingView {
     Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) } }) {
       this.action(this.localized('复制文本', 'Copy text'), 'copy', () => { void this.sendShare(false); }, () => true, true)
       this.action(this.localized('华为分享', 'System share'), 'system-share', () => { void this.sendShare(true); })
-      if (ScheduleShareSystem.canShowQRCode(this.payload)) {
+      if (!this.qrUnavailable) {
         if (this.showingQR) {
           this.action(this.localized('收起二维码', 'Hide QR code'), 'show-qr', () => {
-            this.qrRevealPending = false;
-            this.showingQR = false;
+            this.resetQRCode();
           })
         } else {
-          this.action(this.localized('显示二维码', 'Show QR code'), 'show-qr', () => {
-            this.qrRevealPending = true;
-            this.showingQR = true;
-          })
+          this.action(this.localized('显示二维码', 'Show QR code'), 'show-qr', () => { void this.showQRCode(); },
+            () => !this.qrGenerating)
         }
       }
     }.width('100%')
-    if (this.showingQR && ScheduleShareSystem.canShowQRCode(this.payload)) {
+    if (this.showingQR) {
       Column() {
-        QRCode(this.payload).width('100%').aspectRatio(1).color(Color.Black).backgroundColor(Color.White)
-          .accessibilityText(this.localized('课表分享二维码', 'Schedule share QR code'))
+        Stack() {
+          if (this.qrImage !== null) {
+            Image(this.qrImage).width('100%').height('100%').objectFit(ImageFit.Contain)
+              .interpolation(ImageInterpolation.None)
+          } else {
+            QRCode(this.qrText).width('100%').height('100%').color(Color.Black).backgroundColor(Color.White)
+          }
+        }.width('100%').aspectRatio(1).accessibilityText(this.localized('课表分享二维码', 'Schedule share QR code'))
           .id('schedule-sharing.qr')
       }.width('100%').constraintSize({ maxWidth: this.scrollHeight > 16 ? Math.min(256, this.scrollHeight - 16) : 256 })
         .padding(12).backgroundColor(Color.White)
         .borderRadius(14).alignSelf(ItemAlign.Center)
         .onAreaChange((_oldArea: Area, area: Area) => this.revealQRCode(area))
-    } else if (!ScheduleShareSystem.canShowQRCode(this.payload)) {
+    } else if (this.qrGenerating) {
+      LoadingProgress().width(28).height(28).alignSelf(ItemAlign.Center)
+    } else if (this.qrUnavailable) {
       this.subtitle(this.localized('文字太长，无法显示二维码。请复制文本、使用华为分享，或减少课程。',
         'This share is too long for a QR code. Copy the text, use system share, or choose fewer classes.'))
     }
@@ -723,11 +780,11 @@ export struct ScheduleSharingView {
             .height(44).borderRadius(11).backgroundColor(AppTheme.surfaceVariant()).fontColor(AppTheme.primary())
             .iconColor(AppTheme.primary()).id('schedule-sharing.paste').enabled(!this.busy)
             .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
-              if (result === PasteButtonOnClickResult.SUCCESS) { void this.readSystemInput(false); }
+              if (result === PasteButtonOnClickResult.SUCCESS) { void this.readInput(false); }
               else { this.showErrorCode(ScheduleShareErrorCode.systemUnavailable); }
             })
           if (ScheduleShareSystem.canScanCode()) {
-            this.action(this.localized('扫描二维码', 'Scan QR code'), 'scan', () => { void this.readSystemInput(true); })
+            this.action(this.localized('扫描二维码', 'Scan QR code'), 'scan', () => { void this.readInput(true); })
           }
         }.width('100%')
       }
@@ -737,11 +794,12 @@ export struct ScheduleSharingView {
         .backgroundColor(AppTheme.inputSurface()).border({ width: 1, color: AppTheme.border(), radius: 11 })
         .fontColor(AppTheme.text()).placeholderColor(AppTheme.secondaryText())
         .maxLength(ScheduleShareCodec.maximumTextLength + 1)
+        .enabled(!this.busy)
         .accessibilityText(this.localized('课表分享文本', 'Schedule share text')).id('schedule-sharing.manual-input')
         .enterKeyType(EnterKeyType.Done)
         .onSubmit(() => this.getUIContext().getFocusController().clearFocus())
         .onChange((text: string) => { this.rawInput = text; this.clearStatus(); })
-      this.action(this.localized('预览课表', 'Preview schedule'), 'preview', () => this.acceptInput(this.rawInput),
+      this.action(this.localized('预览课表', 'Preview schedule'), 'preview', () => { void this.readInput(null); },
         () => this.rawInput.trim().length > 0, true, false, true)
     }.width('100%').padding(12).borderRadius(14).backgroundColor(AppTheme.surface()).alignItems(HorizontalAlign.Start)
   }

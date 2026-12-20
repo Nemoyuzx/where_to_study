@@ -6,13 +6,13 @@ import Vision
 
 enum ScheduleSharingQR {
     static func generatePNG(for text: String) throws -> Data {
-        let bytes = Data(text.utf8)
-        // A standard version-40 QR code at correction level M holds at most
-        // 2331 bytes. The plain-text transfer can carry a larger schedule.
-        guard bytes.count <= 2331 else { throw ScheduleSharingError.qrTooLarge }
+        let bytes = Data(try ScheduleSharingCodec.qrText(for: text).utf8)
         let filter = CIFilter.qrCodeGenerator()
         filter.message = bytes
         filter.correctionLevel = "M"
+        if bytes.count > 2331 || filter.outputImage == nil {
+            filter.correctionLevel = "L"
+        }
         guard let code = filter.outputImage, !code.extent.isEmpty else { throw ScheduleSharingError.qrTooLarge }
         let bounds = code.extent.insetBy(dx: -4, dy: -4)
         let background = CIImage(color: .white).cropped(to: bounds)
@@ -37,9 +37,22 @@ enum ScheduleSharingQR {
               ] as CFDictionary) else { throw ScheduleSharingError.unreadableFile }
         let request = VNDetectBarcodesRequest()
         request.symbologies = [.qr]
-        try VNImageRequestHandler(cgImage: image).perform([request])
-        let codes = Set((request.results ?? []).compactMap(\.payloadStringValue)
-            .filter { $0.hasPrefix(ScheduleSharingCodec.prefix) })
+        let messages: [String]
+        do {
+            try VNImageRequestHandler(cgImage: image).perform([request])
+            messages = (request.results ?? []).compactMap(\.payloadStringValue)
+        } catch {
+            // Vision can fail to create an inference context on iOS simulators.
+            // Keep image import offline and use the same payload checks below.
+            let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
+                                      options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+            messages = (detector?.features(in: CIImage(cgImage: image)) ?? [])
+                .compactMap { ($0 as? CIQRCodeFeature)?.messageString }
+        }
+        let codes = Set(messages.filter { value in
+            let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.hasPrefix(ScheduleSharingCodec.prefix) || text.hasPrefix(ScheduleSharingCodec.compressedPrefix)
+        })
         guard codes.count == 1, let code = codes.first else { throw ScheduleSharingError.qrNotFound }
         return try ScheduleSharingCodec.decode(code)
     }

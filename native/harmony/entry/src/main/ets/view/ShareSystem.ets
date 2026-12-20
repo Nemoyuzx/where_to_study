@@ -1,20 +1,37 @@
 import { uniformTypeDescriptor } from '@kit.ArkData';
 import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
-import { scanBarcode, scanCore } from '@kit.ScanKit';
+import { generateBarcode, scanBarcode, scanCore } from '@kit.ScanKit';
+import { image } from '@kit.ImageKit';
 import { systemShare } from '@kit.ShareKit';
 import { ScheduleShareCodec, ScheduleShareError, ScheduleShareErrorCode } from '../common/ScheduleShare';
+import { ScheduleShareTransport } from '../common/ScheduleShareTransport';
 import { Utf8 } from '../common/Utf8';
 import { AppContext } from '../store/AppContext';
 
 export class ScheduleShareSystem {
-  // ArkUI's QRCode component can truncate oversized input. Count UTF-8 bytes
-  // so a QR never carries just a prefix of a non-ASCII schedule.
-  static readonly maximumQRCodeBytes: number = 512;
-
-  static canShowQRCode(text: string): boolean {
-    return text.startsWith(ScheduleShareCodec.prefix) && text.length > ScheduleShareCodec.prefix.length &&
-      text.length <= ScheduleShareSystem.maximumQRCodeBytes &&
-      Utf8.bytes(text).length <= ScheduleShareSystem.maximumQRCodeBytes;
+  static async createQRCode(text: string): Promise<image.PixelMap | null> {
+    const bytes: Uint8Array = new Uint8Array(Utf8.bytes(text));
+    const size: number = bytes.length;
+    if (!canIUse('SystemCapability.Multimedia.Scan.GenerateBarcode') || size === 0 ||
+      size > ScheduleShareTransport.maximumQRCodeBytes) { return null; }
+    // QR version 40 byte capacities: M 2331, L 2953. Leave the transport's
+    // small margin at L and never pass an over-capacity payload to the SDK.
+    const levels: generateBarcode.ErrorCorrectionLevel[] = size <= 2331 ?
+      [generateBarcode.ErrorCorrectionLevel.LEVEL_M, generateBarcode.ErrorCorrectionLevel.LEVEL_L] :
+      [generateBarcode.ErrorCorrectionLevel.LEVEL_L];
+    for (const level of levels) {
+      try {
+        // ScanKit's string overload is limited to 512 characters; the byte
+        // overload supports the larger symbol capacities without truncation.
+        return await generateBarcode.createBarcode(bytes.buffer, {
+          scanType: scanCore.ScanType.QR_CODE, width: 1024, height: 1024,
+          level: level, margin: 4
+        });
+      } catch (e) {
+        // Retry at L, then leave normal text sharing available.
+      }
+    }
+    return null;
   }
 
   static canScanCode(): boolean {

@@ -2,9 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {readFileSync} from 'node:fs'
 import jsQR from 'jsqr'
+import {deflateSync, inflateSync} from 'node:zlib'
+import {randomBytes} from 'node:crypto'
 import {appendShared, courseLaneStyles, decodeShare, encodeShare, exportGroups, MAX_SHARE_BYTES, overlayLookup, readShared, sharedCourses, writeShared} from '../src/schedule-share.js'
 import {createScheduleLookup, FALLBACK_SLOTS} from '../src/planner-domain.js'
-import {qrForText} from '../src/schedule-qr.js'
+import {decodeShareInput, qrDisplayWidth, qrForText, qrPayload} from '../src/schedule-qr.js'
 
 const text=readFileSync(new URL('../contracts/v1/fixtures/schedule-share-v1.txt',import.meta.url),'utf8').trim()
 const doc=decodeShare(text)
@@ -79,8 +81,7 @@ test('saved records survive reload and local clearing with corrupt records isola
   } finally {delete globalThis.window}
 })
 
-test('a UTF-8 QR code can be decoded offline without sending an image or account to any server',async()=>{
-  const message=text.replace('数学','数学 📚')
+async function scan(message) {
   const qr=await qrForText(message)
   const size=(qr.getModuleCount()+8)*5
   const rgba=new Uint8ClampedArray(size*size*4).fill(255)
@@ -90,6 +91,74 @@ test('a UTF-8 QR code can be decoded offline without sending an image or account
       rgba.fill(0,index,index+3)
     }
   }
-  assert.equal(jsQR(rgba,size,size).data,message)
-  await assert.rejects(qrForText('WTS1:'+JSON.stringify({...doc,courses:Array(50).fill(doc.courses[0])})),/size/)
+  return jsQR(rgba,size,size)?.data
+}
+
+const packed = readFileSync(new URL('../contracts/v1/fixtures/schedule-share-z1.txt',import.meta.url),'utf8').trim()
+const wrapped = bytes => 'WTSZ1:' + Buffer.from(bytes).toString('base64url')
+const compress = raw => wrapped(deflateSync(raw, {level:9}))
+
+test('small shares remain plain UTF-8 QR codes and old text can still be imported', async () => {
+  const message = text.replace('数学','数学 📚')
+  assert.equal(await scan(message),message)
+  assert.deepEqual(await decodeShareInput(message),decodeShare(message))
+  assert.deepEqual(await decodeShareInput(packed+'\n'),doc)
+})
+
+test('an entire semester of 55 appointments fits in a single lossless offline QR', async () => {
+  const shared = { ...doc, courses: Array.from({length:55}, (_,i) => ({
+    n: ['课程 A','课程 B','课程 C','课程 D'][i%4], t:'教师 '+(i%6), r:'实验楼 '+(i%7),
+    d:i%7+1, s:i%12, e:i%12+1, w:i===54?[1,3,53]:[i%18+1],
+  })) }
+  const message = 'WTS1:'+JSON.stringify(shared)
+  assert.ok(Buffer.byteLength(message)>2950)
+  const result = await scan(message)
+  assert.match(result,/^WTSZ1:[A-Za-z0-9_-]+$/)
+  assert.ok(result.length<1500)
+  assert.equal(inflateSync(Buffer.from(result.slice(6),'base64url')).toString(),message)
+  assert.deepEqual(await decodeShareInput(result),shared)
+})
+
+test('compressed input is bounded, verified and goes through the original schema exactly once', async () => {
+  const bytes=deflateSync(text)
+  const corrupt=Buffer.from(bytes)
+  corrupt[corrupt.length-1]^=1
+  const invalidUtf8=Buffer.concat([Buffer.from('WTS1:'), Buffer.from([0xff])])
+  for (const raw of ['WTSZ1:', packed+'=', packed.slice(0,-1)+'!', 'WTSZ1:'+'A'.repeat(2945),
+    wrapped(bytes.subarray(0,-1)), wrapped(corrupt), wrapped(Buffer.concat([bytes,bytes])),
+    wrapped(Buffer.concat([bytes,Buffer.of(0)])), compress(invalidUtf8), compress(packed),
+    compress(text+'\n'), compress(' '+text), compress(text.replace('"v":1','"v":1,"v":1')),
+    compress(text.replace('"d":1','"d":9')),compress(text.replace('"r":','"password":"not-allowed","r":')),
+    compress(text+' '.repeat(MAX_SHARE_BYTES))]) {
+    await assert.rejects(decodeShareInput(raw))
+  }
+})
+
+test('a QR never drops appointments to fit and large text stays usable',async()=>{
+  const document={ ...doc, courses:Array.from({length:55},()=>({
+    ...doc.courses[0], n:randomBytes(80).toString('hex').slice(0,120),
+  })) }
+  const message='WTS1:'+JSON.stringify(document)
+  await assert.rejects(qrForText(message),/size/)
+  assert.deepEqual(await decodeShareInput(message),document)
+})
+
+test('preview width fits the available space and aligns every module to the pixel grid', () => {
+  for (const ratio of [1, 1.25, 2, 3]) for (const width of [216, 256, 320, 420]) {
+    const size = qrDisplayWidth(117, width, ratio)
+    assert.ok(size <= width && size > 0)
+    assert.equal(Number.isInteger(size * ratio / 117), true)
+  }
+})
+
+test('QR selection respects the 512 UTF-8 byte boundary and full-size expansion limit',async()=>{
+  const inner = size => text.slice(0,-1)+' '.repeat(size - Buffer.byteLength(text))+'}'
+  assert.equal(await qrPayload(inner(512)), inner(512))
+  assert.match(await qrPayload(inner(513)), /^WTSZ1:/)
+  assert.deepEqual(await decodeShareInput(compress(inner(MAX_SHARE_BYTES))), doc)
+  await assert.rejects(decodeShareInput(compress(inner(MAX_SHARE_BYTES+1))),/size/)
+  await assert.rejects(decodeShareInput(compress('\uFEFF'+text)))
+  const noncanonical = packed.slice(0,-1) + 'x'
+  assert.deepEqual(Buffer.from(noncanonical.slice(6),'base64url'), Buffer.from(packed.slice(6),'base64url'))
+  await assert.rejects(decodeShareInput(noncanonical))
 })

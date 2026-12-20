@@ -114,7 +114,7 @@ impl SharedTimetableStore {
             records.push(SharedSchedule {
                 name,
                 enabled: entry.enabled,
-                timetable: SharedTimetable::decode(&entry.text)?,
+                timetable: SharedTimetable::decode_plain(&entry.text)?,
             });
         }
         Ok(records)
@@ -323,6 +323,23 @@ mod tests {
     use super::*;
 
     const FIXTURE: &str = include_str!("../../contracts/v1/fixtures/schedule-share-v1.txt");
+
+    #[test]
+    fn compressed_import_persists_plain_text_and_matches_existing_shares() {
+        let compressed = include_str!("../../contracts/v1/fixtures/schedule-share-z1.txt");
+        let temp = tempfile::tempdir().unwrap();
+        let store = SharedTimetableStore {
+            path: temp.path().join("friends.json"),
+        };
+        let timetable = SharedTimetable::decode(compressed).unwrap();
+        store.add("二维码导入", timetable.clone()).unwrap();
+        let stored: LibraryFile = serde_json::from_slice(&fs::read(&store.path).unwrap()).unwrap();
+        assert_eq!(stored.entries[0].text, FIXTURE.trim());
+        assert_eq!(store.load().unwrap()[0].timetable, timetable);
+        assert!(store
+            .add("原始文本导入", SharedTimetable::decode(FIXTURE).unwrap())
+            .is_err());
+    }
 
     #[test]
     fn import_toggle_remove_and_clear_are_independent_and_transactional() {

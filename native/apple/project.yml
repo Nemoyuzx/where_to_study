@@ -216,6 +216,10 @@ targets:
     platform: macOS
     sources:
       - path: Tests
+      - path: ../../contracts/v1/fixtures/schedule-share-v1.txt
+        buildPhase: resources
+      - path: ../../contracts/v1/fixtures/schedule-share-z1.txt
+        buildPhase: resources
     dependencies:
       - target: WhereToStudyMac
     settings:
@@ -241,6 +245,10 @@ targets:
     platform: iOS
     sources:
       - path: Tests
+      - path: ../../contracts/v1/fixtures/schedule-share-v1.txt
+        buildPhase: resources
+      - path: ../../contracts/v1/fixtures/schedule-share-z1.txt
+        buildPhase: resources
     dependencies:
       - target: WhereToStudyiOS
     settings:
