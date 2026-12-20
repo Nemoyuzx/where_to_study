@@ -121,7 +121,7 @@ enum Commands {
     },
     /// 显示某天的课程（默认今天）
     Schedule {
-        /// 目标日期 yyyy-MM-dd（默认今天，按上海时区）
+        /// 目标日期 yyyy-MM-dd（默认今天，按北京时间）
         #[arg(long)]
         date: Option<String>,
         /// 以 JSON 输出
@@ -140,7 +140,7 @@ enum Commands {
     /// 查询当天空教室（无需登录）
     Classrooms {
         /// 校区编号：01 西土城 / 04 沙河
-        #[arg(long, default_value = "01")]
+        #[arg(long, default_value = "01", value_parser = ["01", "04"])]
         campus: String,
         /// 教学楼名称（如 教1、综合教学楼N），可重复指定
         #[arg(long)]
@@ -466,6 +466,14 @@ mod tests {
     #[test]
     fn login_can_prompt_for_account_without_process_arguments() {
         assert!(Cli::try_parse_from(["where-to-study-cli", "login"]).is_ok());
+    }
+
+    #[test]
+    fn classrooms_rejects_unsupported_campuses_before_loading_credentials() {
+        for id in ["01", "04"] {
+            assert!(Cli::try_parse_from(["wts", "classrooms", "--campus", id]).is_ok());
+        }
+        assert!(Cli::try_parse_from(["wts", "classrooms", "--campus", "99"]).is_err());
     }
 
     #[test]

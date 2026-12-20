@@ -1712,6 +1712,7 @@ fn import_favorite_deadlines_to_calendar(
 
 #[derive(serde::Deserialize)]
 struct TodayClassroomsRequest {
+    campus_id: String,
     target_date: Option<String>,
 }
 
@@ -1720,7 +1721,7 @@ async fn fetch_classrooms(
     app: tauri::AppHandle,
     payload: TodayClassroomsRequest,
 ) -> Result<ClassroomsCacheResponse, String> {
-    fetch_today_classrooms(app, payload.target_date, false)
+    fetch_today_classrooms(app, Some(payload.campus_id), payload.target_date, false)
         .await
         .map_err(LocalDataAccessError::message)
 }
@@ -1745,6 +1746,7 @@ fn classroom_scope(saved: Option<&credential_store::Credentials>) -> &str {
 
 async fn fetch_today_classrooms(
     app: tauri::AppHandle,
+    campus_id: Option<String>,
     target_date: Option<String>,
     notify: bool,
 ) -> Result<ClassroomsCacheResponse, LocalDataAccessError> {
@@ -1762,7 +1764,7 @@ async fn fetch_today_classrooms(
             let request = ClassroomsRequest {
                 account: saved.as_ref().map(|s| s.account.clone()),
                 password: saved.as_ref().map(|s| s.password.clone()),
-                campus_id: None,
+                campus_id,
                 target_date: Some(today),
             };
             Ok((
@@ -1789,10 +1791,8 @@ async fn fetch_today_classrooms(
                 return Err(STALE_LOCAL_DATA_MESSAGE.to_owned());
             }
             let snapshot = result.map_err(|error| error.message)?;
-            if snapshot.target_date != config::today_in_app_tz().to_string() {
-                return Err("空教室接口仅支持查询今天的数据。".to_owned());
-            }
-            classrooms_store::save(&app, &scope, &snapshot).map_err(|error| error.message)?;
+            let snapshot = classrooms_store::merge_and_save(&app, &scope, snapshot)
+                .map_err(|error| error.message)?;
             if notify {
                 let _ = app.emit(
                     "classrooms:auto-fetched",
@@ -2394,7 +2394,7 @@ impl ScheduledClassroomRefreshError {
 async fn fetch_today_classrooms_from_saved_settings(
     app: tauri::AppHandle,
 ) -> Result<ClassroomsCacheResponse, ScheduledClassroomRefreshError> {
-    fetch_today_classrooms(app, None, true)
+    fetch_today_classrooms(app, None, None, true)
         .await
         .map_err(ScheduledClassroomRefreshError::from_local_data)
 }

@@ -537,6 +537,13 @@ export struct PlannerView {
           this.model.refreshClassrooms(true);
         }
       })
+      if (this.model.classroomFetchedAt().length > 0) {
+        Text(this.model.text('更新时间：') + this.model.classroomFetchedAt())
+          .fontSize(12)
+          .fontColor(AppTheme.secondaryText())
+          .width('100%')
+          .margin({ top: 4 })
+      }
       if (!this.model.isSampleMode() && this.model.classroomForecastDate.length === 0 &&
         !this.model.isRefreshingClassrooms && this.model.classroomStatusMessage.length > 0 &&
         this.model.classroomStatusMessage !== '当天空教室已更新') {
@@ -864,7 +871,7 @@ export struct PlannerView {
         }
       } else if (this.model.classroomForecastDate.length > 0 && this.model.campusRooms().length === 0) {
         this.emptyMessage('暂无预测数据')
-      } else if (this.model.classroomForecastDate.length === 0 && this.model.currentClassroomsCache() === null) {
+      } else if (this.model.classroomForecastDate.length === 0 && this.model.currentCampusClassroom() === null) {
         if (this.model.isRefreshingClassrooms) {
           LoadingProgress().width(28).height(28).color(AppTheme.primary())
         } else {
@@ -949,7 +956,7 @@ export struct PlannerView {
           .vertical(true)
           .height(64)
           .color(AppTheme.border())
-        this.summaryItem('匹配教室', this.visibleRooms.length)
+        this.summaryItem('匹配教室', this.model.classroomResultsAvailable() ? this.visibleRooms.length : null)
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -962,7 +969,7 @@ export struct PlannerView {
   }
 
   @Builder
-  summaryItem(label: string, value: number) {
+  summaryItem(label: string, value: number | null) {
     Column({ space: 1 }) {
       Text(this.model.text(label))
         .fontSize(11.5)
@@ -971,7 +978,7 @@ export struct PlannerView {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
-      Text(value.toString())
+      Text(value === null ? '—' : value.toString())
         .fontSize(22)
         .fontWeight(FontWeight.Bold)
         .fontColor(AppTheme.text())

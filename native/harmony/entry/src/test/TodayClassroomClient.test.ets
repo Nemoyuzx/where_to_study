@@ -1,11 +1,14 @@
 import { describe, expect, it } from '@ohos/hypium';
-import { ClassroomsCache } from '../main/ets/common/Models';
-import { StrictDates } from '../main/ets/common/StrictDates';
+import { CampusClassrooms, ClassroomsCache } from '../main/ets/common/Models';
+import { DateParts, StrictDates } from '../main/ets/common/StrictDates';
 import { SessionInvalidatedError } from '../main/ets/net/AuthenticatedSession';
 import { PublicClassroomParser } from '../main/ets/net/parsers/PublicClassroomParser';
 import { SJDClassroomParser } from '../main/ets/net/parsers/SjdClassroomParser';
 import { TodayClassroomClient } from '../main/ets/net/TodayClassroomClient';
-import { ClassroomStoring } from '../main/ets/store/ClassroomStore';
+import { ClassroomCacheLogic, ClassroomPersistenceCoordinator, ClassroomStoring } from '../main/ets/store/ClassroomStore';
+import { ClassroomFetching, SJDClassroomClient } from '../main/ets/net/SjdClassroomClient';
+import { SJDAPIClient } from '../main/ets/net/SjdApi';
+import { AppModel } from '../main/ets/model/AppModel';
 import { Credentials } from '../main/ets/store/CredentialStore';
 import { RecordingFavoritePreferences, testModel } from './FavoriteDeadlineLimit.test';
 
@@ -29,9 +32,70 @@ function cacheFor(day: string): ClassroomsCache {
 
 class RecordingClassrooms implements ClassroomStoring {
   saves: number = 0;
-  async load(): Promise<ClassroomsCache | null> { return null; }
-  async save(cache: ClassroomsCache): Promise<void> { this.saves++; }
-  async clear(): Promise<void> {}
+  saved: ClassroomsCache | null = null;
+  async load(): Promise<ClassroomsCache | null> { return this.saved; }
+  async save(cache: ClassroomsCache): Promise<void> { this.saves++; this.saved = cache; }
+  async clear(): Promise<void> { this.saved = null; }
+}
+
+function campusCache(day: string, campusID: string, time: string): ClassroomsCache {
+  const fetchedAt: string = day + 'T' + time + '+08:00';
+  return new ClassroomsCache(2, day, fetchedAt, true, 'sjd', [
+    new CampusClassrooms(campusID, campusID === '01' ? '西土城' : '沙河', day, fetchedAt, true, 'sjd', [])
+  ]);
+}
+
+class RecordingSchoolAPI extends SJDAPIClient {
+  calls: string[] = [];
+  async login(credentials: Credentials): Promise<string> { return 'synthetic-token'; }
+  async classrooms(token: string, campusID: string): Promise<string> {
+    this.calls.push(campusID);
+    return '{"code":1,"data":[{"NODENAME":"1","CLASSROOMS":"教3-201(60)"}]}';
+  }
+}
+
+class ClassroomResponse {
+  private finish: (result: ClassroomsCache) => void = () => {};
+  private fail: (error: Error) => void = () => {};
+  readonly promise: Promise<ClassroomsCache> = new Promise<ClassroomsCache>((resolve, reject) => {
+    this.finish = resolve;
+    this.fail = reject;
+  });
+  readonly campusID: string;
+  readonly day: string;
+
+  constructor(campusID: string, day: string) {
+    this.campusID = campusID;
+    this.day = day;
+  }
+  respond(time: string): void { this.finish(campusCache(this.day, this.campusID, time)); }
+  respondFull(time: string): void {
+    this.finish(ClassroomCacheLogic.merge(campusCache(this.day, '01', time), campusCache(this.day, '04', time)));
+  }
+  reject(): void { this.fail(new Error('offline classroom fixture')); }
+}
+
+class DeferredWebsite {
+  requests: ClassroomResponse[] = [];
+  fetch(day: string): Promise<ClassroomsCache> {
+    const response: ClassroomResponse = new ClassroomResponse('', day);
+    this.requests.push(response);
+    return response.promise;
+  }
+}
+
+class DeferredClassroomClient implements ClassroomFetching {
+  requests: ClassroomResponse[] = [];
+  fetch(credentials: Credentials | null, targetDate: string, isCurrent: () => boolean,
+    campusID?: string): Promise<ClassroomsCache> {
+    const response: ClassroomResponse = new ClassroomResponse(campusID ?? '', targetDate);
+    this.requests.push(response);
+    return response.promise;
+  }
+}
+
+async function settle(): Promise<void> {
+  for (let step: number = 0; step < 20; step++) { await Promise.resolve(); }
 }
 
 export default function todayClassroomClientTest() {
@@ -85,6 +149,78 @@ export default function todayClassroomClientTest() {
       await client.fetch(new Credentials('demo-account', ''), day, current);
       await client.fetch(new Credentials('demo-account', 'test-password'), day, current);
       expect(calls.join(',')).assertEqual('website,website,school');
+    });
+
+    it('concurrent_guest_and_school_fallback_share_anonymous_snapshot_with_independent_invalidation', 0, async () => {
+      const website: DeferredWebsite = new DeferredWebsite();
+      let firstCurrent: boolean = true;
+      let followerCurrent: boolean = true;
+      const client: TodayClassroomClient = new TodayClassroomClient(
+        async (_credentials: Credentials, _date: string): Promise<ClassroomsCache> => {
+          throw new Error('synthetic school failure');
+        }, (day: string): Promise<ClassroomsCache> => website.fetch(day), (): string => fixtureDay);
+      const first: Promise<boolean> = client.fetch(null, fixtureDay, () => firstCurrent, '01')
+        .then((): boolean => false, (e: Error): boolean => e instanceof SessionInvalidatedError);
+      const second: Promise<ClassroomsCache> = client.fetch(new Credentials('demo', 'synthetic'), fixtureDay,
+        current, '04');
+      const follower: Promise<boolean> = client.fetch(null, fixtureDay, () => followerCurrent, '04')
+        .then((): boolean => false, (e: Error): boolean => e instanceof SessionInvalidatedError);
+      await settle();
+      expect(website.requests.length).assertEqual(1);
+      firstCurrent = false;
+      followerCurrent = false;
+      website.requests[0].respondFull('09:00:00');
+      expect(await first).assertTrue();
+      expect(await follower).assertTrue();
+      expect((await second).campuses.length).assertEqual(2);
+      const fresh: Promise<ClassroomsCache> = client.fetch(null, fixtureDay, current, '01');
+      expect(website.requests.length).assertEqual(2);
+      website.requests[1].respondFull('09:15:00');
+      expect((await fresh).fetchedAt).assertEqual(fixtureDay + 'T09:15:00+08:00');
+    });
+
+    it('same_day_public_request_after_invalidation_does_not_join_retired_flight', 0, async () => {
+      const website: DeferredWebsite = new DeferredWebsite();
+      let oldCurrent: boolean = true;
+      const client: TodayClassroomClient = new TodayClassroomClient(undefined,
+        (day: string): Promise<ClassroomsCache> => website.fetch(day), (): string => fixtureDay);
+      const old: Promise<boolean> = client.fetch(null, fixtureDay, () => oldCurrent, '01')
+        .then((): boolean => false, (e: Error): boolean => e instanceof SessionInvalidatedError);
+      oldCurrent = false;
+      const fresh: Promise<ClassroomsCache> = client.fetch(null, fixtureDay, current, '04');
+      expect(website.requests.length).assertEqual(2);
+      website.requests[0].respondFull('09:00:00');
+      expect(await old).assertTrue();
+      const following: Promise<ClassroomsCache> = client.fetch(null, fixtureDay, current, '01');
+      expect(website.requests.length).assertEqual(2);
+      website.requests[1].respondFull('09:20:00');
+      expect((await fresh).fetchedAt).assertEqual(fixtureDay + 'T09:20:00+08:00');
+      expect((await following).fetchedAt).assertEqual(fixtureDay + 'T09:20:00+08:00');
+    });
+
+    it('public_flight_releases_on_failure_and_new_day_never_joins_previous_day', 0, async () => {
+      const website: DeferredWebsite = new DeferredWebsite();
+      let today: string = fixtureDay;
+      const client: TodayClassroomClient = new TodayClassroomClient(undefined,
+        (day: string): Promise<ClassroomsCache> => website.fetch(day), (): string => today);
+      const one: Promise<boolean> = client.fetch(null, today, current, '01')
+        .then((): boolean => false, (e: Error): boolean => !(e instanceof SessionInvalidatedError));
+      const two: Promise<boolean> = client.fetch(null, today, current, '04')
+        .then((): boolean => false, (e: Error): boolean => !(e instanceof SessionInvalidatedError));
+      expect(website.requests.length).assertEqual(1);
+      website.requests[0].reject();
+      expect(await one).assertTrue();
+      expect(await two).assertTrue();
+      const old: Promise<boolean> = client.fetch(null, today, current, '01')
+        .then((): boolean => false, (e: Error): boolean => e instanceof SessionInvalidatedError);
+      expect(website.requests.length).assertEqual(2);
+      today = '2026-12-17';
+      const next: Promise<ClassroomsCache> = client.fetch(null, today, current, '04');
+      expect(website.requests.length).assertEqual(3);
+      website.requests[1].respondFull('09:00:00');
+      expect(await old).assertTrue();
+      website.requests[2].respondFull('09:00:00');
+      expect((await next).targetDate).assertEqual('2026-12-17');
     });
 
     it('uses_public_once_after_failure_and_skips_it_after_invalidation', 0, async () => {
@@ -158,6 +294,149 @@ export default function todayClassroomClientTest() {
       let cancelled: boolean = false;
       try { await client.fetch(null, day, () => active); } catch (e) { cancelled = e instanceof SessionInvalidatedError; }
       expect(cancelled).assertTrue();
+    });
+
+    it('queries_only_requested_school_campus_and_keeps_default_full_scope', 0, async () => {
+      const day: string = StrictDates.formatDateParts(StrictDates.todayParts());
+      const api: RecordingSchoolAPI = new RecordingSchoolAPI();
+      const client: SJDClassroomClient = new SJDClassroomClient(api);
+      const credentials: Credentials = new Credentials('campus-scope-fixture', 'synthetic-only');
+      SJDAPIClient.resetSession();
+      try {
+        const selected: ClassroomsCache = await client.fetch(credentials, day, '04');
+        expect(api.calls.join(',')).assertEqual('04');
+        expect(selected.campuses.length).assertEqual(1);
+        expect(selected.campuses[0].campusID).assertEqual('04');
+        const full: ClassroomsCache = await client.fetch(credentials, day);
+        expect(api.calls.join(',')).assertEqual('04,01,04');
+        expect(full.campuses.length).assertEqual(2);
+      } finally { SJDAPIClient.resetSession(); }
+    });
+
+    it('sends_selected_scope_to_school_and_preserves_full_anonymous_fallback', 0, async () => {
+      const day: string = StrictDates.formatDateParts(StrictDates.todayParts());
+      const scopes: string[] = [];
+      let websiteCalls: number = 0;
+      const full: ClassroomsCache = ClassroomCacheLogic.merge(campusCache(day, '01', '09:00:00'),
+        campusCache(day, '04', '09:00:00'));
+      const client: TodayClassroomClient = new TodayClassroomClient(
+        async (_credentials: Credentials, date: string, campusID?: string): Promise<ClassroomsCache> => {
+          scopes.push(campusID ?? '');
+          if (campusID === '04') { throw new Error('synthetic school failure'); }
+          return campusCache(date, campusID ?? '01', '10:00:00');
+        },
+        async (_date: string): Promise<ClassroomsCache> => { websiteCalls++; return full; });
+      const credentials: Credentials = new Credentials('demo-account', 'test-password');
+      expect((await client.fetch(credentials, day, current, '01')).campuses.length).assertEqual(1);
+      expect((await client.fetch(credentials, day, current, '04')).campuses.length).assertEqual(2);
+      expect((await client.fetch(null, day, current, '01')).campuses.length).assertEqual(2);
+      expect(scopes.join(',')).assertEqual('01,04');
+      expect(websiteCalls).assertEqual(2);
+    });
+
+    it('same_day_merging_keeps_newer_campus_timestamp_and_discards_earlier_days', 0, () => {
+      const selected: ClassroomsCache = campusCache(fixtureDay, '01', '09:30:00');
+      const earlierPublic: ClassroomsCache = ClassroomCacheLogic.merge(campusCache(fixtureDay, '01', '09:00:00'),
+        campusCache(fixtureDay, '04', '09:00:00'));
+      const merged: ClassroomsCache = ClassroomCacheLogic.merge(selected, earlierPublic);
+      expect(merged.campuses.length).assertEqual(2);
+      expect(merged.campuses[0].fetchedAt).assertEqual(selected.fetchedAt);
+      expect(merged.campuses[1].fetchedAt).assertEqual(earlierPublic.fetchedAt);
+      expect(merged.fetchedAt).assertEqual(selected.fetchedAt);
+      const next: ClassroomsCache = ClassroomCacheLogic.merge(merged, campusCache('2026-12-17', '04', '09:00:00'));
+      expect(next.campuses.length).assertEqual(1);
+      expect(next.campuses[0].campusID).assertEqual('04');
+      expect(ClassroomCacheLogic.merge(next, merged) === next).assertTrue();
+    });
+
+    it('switching_missing_campus_loads_independently_and_noncurrent_failure_does_not_override', 0, async () => {
+      const persistence: RecordingClassrooms = new RecordingClassrooms();
+      const client: DeferredClassroomClient = new DeferredClassroomClient();
+      const model: AppModel = testModel(new RecordingFavoritePreferences('classroom-scope-tests'),
+        undefined, undefined, undefined, undefined, undefined, undefined,
+        (): DateParts => new DateParts(2026, 12, 16), undefined, persistence, client);
+      expect(model.classroomResultsAvailable()).assertFalse();
+      expect(model.classroomFetchedAt()).assertEqual('');
+      const initial: Promise<void> = model.refreshClassrooms(false);
+      await settle();
+      expect(model.classroomResultsAvailable()).assertFalse();
+      expect(client.requests.length).assertEqual(1);
+      expect(client.requests[0].campusID).assertEqual('01');
+      model.selectQueryCampus('04');
+      await settle();
+      expect(client.requests.length).assertEqual(2);
+      expect(client.requests[1].campusID).assertEqual('04');
+      expect(model.classroomResultsAvailable()).assertFalse();
+      expect(model.classroomFetchedAt()).assertEqual('');
+      expect(model.classroomResultSource()).assertEqual('');
+      client.requests[1].respond('09:00:00');
+      await settle();
+      expect(model.classroomResultSource()).assertEqual('真实数据');
+      expect(model.isRefreshingClassrooms).assertFalse();
+      expect(model.classroomResultsAvailable()).assertTrue();
+      expect(model.matchingRooms().length).assertEqual(0);
+      expect(model.classroomFetchedAt()).assertEqual('2026-12-16 09:00:00+08:00');
+      client.requests[0].reject();
+      await initial;
+      expect(model.classroomStatusMessage).assertEqual('当天空教室已更新');
+      model.selectQueryCampus('01');
+      await settle();
+      expect(client.requests.length).assertEqual(3);
+      expect(model.currentCampusClassroom()).assertNull();
+      expect(model.classroomResultsAvailable()).assertFalse();
+      expect(model.classroomFetchedAt()).assertEqual('');
+      client.requests[2].respond('09:15:00');
+      await settle();
+      expect(model.classroomsCache?.campuses.length).assertEqual(2);
+      expect(persistence.saved?.campuses.length).assertEqual(2);
+      expect(model.classroomResultsAvailable()).assertTrue();
+      expect(model.matchingRooms().length).assertEqual(0);
+      expect(model.classroomFetchedAt()).assertEqual('2026-12-16 09:15:00+08:00');
+      model.selectQueryCampus('04');
+      await settle();
+      expect(client.requests.length).assertEqual(3);
+      expect(model.currentCampusClassroom()?.fetchedAt).assertEqual('2026-12-16T09:00:00+08:00');
+      expect(model.classroomFetchedAt()).assertEqual('2026-12-16 09:00:00+08:00');
+    });
+
+    it('an_older_day_response_cannot_overwrite_the_current_day', 0, async () => {
+      let today: DateParts = new DateParts(2026, 12, 16);
+      const persistence: RecordingClassrooms = new RecordingClassrooms();
+      const client: DeferredClassroomClient = new DeferredClassroomClient();
+      const model: AppModel = testModel(new RecordingFavoritePreferences('classroom-day-tests'),
+        undefined, undefined, undefined, undefined, undefined, undefined, (): DateParts => today,
+        undefined, persistence, client);
+      const previous: Promise<void> = model.refreshClassrooms();
+      await settle();
+      today = new DateParts(2026, 12, 17);
+      expect(model.classroomResultsAvailable()).assertFalse();
+      expect(model.classroomFetchedAt()).assertEqual('');
+      const next: Promise<void> = model.refreshClassrooms();
+      await settle();
+      expect(client.requests.length).assertEqual(2);
+      client.requests[1].respond('09:00:00');
+      await next;
+      client.requests[0].respond('09:30:00');
+      await previous;
+      expect(persistence.saves).assertEqual(1);
+      expect(model.currentCampusClassroom()?.targetDate).assertEqual('2026-12-17');
+    });
+
+    it('invalidation_and_clear_cannot_be_reversed_by_a_queued_save', 0, async () => {
+      let active: boolean = true;
+      let published: ClassroomsCache | null = null;
+      const store: RecordingClassrooms = new RecordingClassrooms();
+      const queue: ClassroomPersistenceCoordinator = new ClassroomPersistenceCoordinator(store);
+      const old: Promise<void> = queue.mergeIfCurrent(campusCache(fixtureDay, '01', '09:00:00'), () => active,
+        (): ClassroomsCache | null => published, (cache: ClassroomsCache): void => { published = cache; });
+      active = false;
+      const clearing: Promise<void> = queue.clear();
+      const fresh: Promise<void> = queue.mergeIfCurrent(campusCache(fixtureDay, '04', '09:00:00'), current,
+        (): ClassroomsCache | null => published, (cache: ClassroomsCache): void => { published = cache; });
+      await Promise.all([old, clearing, fresh]);
+      expect(store.saves).assertEqual(1);
+      expect(store.saved?.campuses.length).assertEqual(1);
+      expect(store.saved?.campuses[0].campusID).assertEqual('04');
     });
 
     it('preserves_last_good_cache_when_refresh_fails', 0, async () => {

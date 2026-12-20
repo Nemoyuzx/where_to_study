@@ -55,7 +55,7 @@ test('today starts from the same-campus cache or requests the desktop backend wi
     fetched_at: `${today}T09:42:00+08:00`,
     provider: 'sjd',
     realtime: true,
-    campuses: [{campus_id: campusId, rooms: []}],
+    campuses: [{campus_id: campusId, target_date: today, rooms: []}],
   }
   const request = ['fetch_classrooms', {campus_id: campusId, target_date: today}]
   const cacheLoad = ['load_saved_classrooms']

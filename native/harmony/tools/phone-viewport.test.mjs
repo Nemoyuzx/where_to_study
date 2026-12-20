@@ -54,7 +54,7 @@ test('forecast cards, course actions and counts all use the query day and a sing
   assert.match(planner,/CourseRemovalButton\(\{ course: course, date: this\.model\.classroomQueryDate\(\)/)
   assert.match(planner,/this\.model\.classroomDateOptions\(\)\.length > 1/)
   assert.match(planner,/get selectedPeriodText\(\)[\s\S]+Text\(this\.selectedPeriodText\)/)
-  assert.match(planner,/this\.summaryItem\('匹配教室', this\.visibleRooms\.length\)/)
+  assert.match(planner,/this\.summaryItem\('匹配教室', this\.model\.classroomResultsAvailable\(\) \? this\.visibleRooms\.length : null\)/)
   assert.match(services,/@Computed\s+get scopedEntries/)
   assert.match(services,/@Computed\s+get results/)
   assert.match(services,/StrictDates\.addDays\(today, 6\)/)

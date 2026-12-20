@@ -3,7 +3,7 @@ import { CampusPublicClient, CampusService, CampusServiceHours, CampusServicesSn
   RoomForecast } from
   '../main/ets/net/CampusPublicClient';
 import { DateParts, StrictDates } from '../main/ets/common/StrictDates';
-import { ClassroomsCache, Course, ScheduleSnapshot } from '../main/ets/common/Models';
+import { CampusClassrooms, ClassroomsCache, Course, ScheduleSnapshot } from '../main/ets/common/Models';
 import { AppModel } from '../main/ets/model/AppModel';
 import { RecordingFavoritePreferences, testModel } from './FavoriteDeadlineLimit.test';
 import { classroomsText } from './fixtures/classrooms';
@@ -40,6 +40,7 @@ class ForecastResponse {
     this.date = date;
   }
   respond(holiday: boolean = false): void { this.finish(forecastFixture(this.campus, this.date, holiday)); }
+  respondWithoutData(): void { this.finish(new RoomForecast(this.campus, this.date, false, [])); }
   reject(): void { this.fail(new Error('offline forecast fixture')); }
 }
 
@@ -319,6 +320,36 @@ export default function campusPublicClientTest() {
       expect(model.classroomsCache === original).assertTrue();
       expect(Array.from(model.selectedSlots).join(',')).assertEqual('0');
     });
+    it('planner_distinguishes_missing_forecast_from_zero_matches_and_hides_live_timestamp', 0, async () => {
+      const today: DateParts = new DateParts(2026, 12, 14);
+      const requests: ForecastResponse[] = [];
+      const model: AppModel = testModel(new RecordingFavoritePreferences('forecast-summary-tests'),
+        undefined, undefined, undefined, undefined, undefined,
+        (campus: string, date: string): Promise<RoomForecast> => {
+          const response: ForecastResponse = new ForecastResponse(campus, date);
+          requests.push(response);
+          return response.promise;
+        }, (): DateParts => today);
+      const target: string = model.classroomDateOptions()[1];
+      model.selectClassroomDate(target);
+      expect(model.classroomResultsAvailable()).assertFalse();
+      expect(model.classroomFetchedAt()).assertEqual('');
+      requests[0].respondWithoutData();
+      await requests[0].promise;
+      expect(model.classroomResultsAvailable()).assertFalse();
+      const retry: Promise<void> = model.refreshClassroomForecast();
+      requests[1].respond();
+      await retry;
+      model.selectedBuildings.clear();
+      expect(model.classroomResultsAvailable()).assertTrue();
+      expect(model.matchingRooms().length).assertEqual(0);
+      expect(model.classroomFetchedAt()).assertEqual('');
+      model.selectedBuildings.add('教1');
+      model.selectedSlots = new Set<number>([0]);
+      expect(model.classroomResultsAvailable()).assertTrue();
+      expect(model.matchingRooms().length).assertEqual(1);
+    });
+
     it('planner_coalesces_same_day_refreshes_and_restarts_future_forecast_at_shanghai_midnight', 0, async () => {
       const requests: ForecastResponse[] = [];
       let today: DateParts = new DateParts(2026, 12, 14);
@@ -329,8 +360,11 @@ export default function campusPublicClientTest() {
           return response.promise;
         }, (): DateParts => today);
       const original: ClassroomsCache = ClassroomsCache.fromJson(JSON.parse(classroomsText) as Record<string, Object>);
+      const observedAt: string = '2026-12-14T09:00:00+08:00';
       model.classroomsCache = new ClassroomsCache(original.cacheVersion, '2026-12-14',
-        original.fetchedAt, original.realtime, original.provider, original.campuses);
+        observedAt, original.realtime, original.provider, original.campuses.map((campus: CampusClassrooms):
+          CampusClassrooms => new CampusClassrooms(campus.campusID, campus.campusName,
+          '2026-12-14', observedAt, campus.realtime, campus.provider, campus.rooms)));
       expect(model.currentClassroomsCache()?.targetDate).assertEqual('2026-12-14');
       expect(model.classroomResultSource()).assertEqual('真实数据');
 

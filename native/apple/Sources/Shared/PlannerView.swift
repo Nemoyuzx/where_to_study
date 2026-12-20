@@ -44,10 +44,17 @@ struct PlannerView: View {
     private var isForecast: Bool { queryDay.offset > 0 }
     private var queryDate: Date { queryDay.date }
     private var queryDateKey: String { queryDay.id }
-    private var todayRefreshDate: String? {
+    private struct TodayRefreshKey: Equatable {
+        let date: String
+        let campusID: String
+    }
+
+    private var todayRefreshKey: TodayRefreshKey? {
         let day = queryDay
-        guard scenePhase == .active, day.offset == 0, model.shouldRefreshClassroomsAutomatically(on: day.id) else { return nil }
-        return day.id
+        let campusID = model.queryCampusID
+        guard scenePhase == .active, day.offset == 0,
+              model.shouldRefreshClassroomsAutomatically(on: day.id, campusID: campusID) else { return nil }
+        return TodayRefreshKey(date: day.id, campusID: campusID)
     }
     private var forecastLoadKey: ForecastLoadKey {
         let query = forecastQuery(on: queryDateKey)
@@ -96,12 +103,14 @@ struct PlannerView: View {
         if isForecast {
             return matchingForecastRooms.map { PlannerRoom(id: $0.id, name: $0.name, size: $0.size) }
         }
-        guard todayClassrooms != nil else { return [] }
-        return model.matchingRooms(during: selectedSlots).map { PlannerRoom(id: $0.id, name: $0.name, size: $0.size) }
+        guard let todayClassrooms else { return [] }
+        return model.matchingRooms(during: selectedSlots, among: todayClassrooms.rooms)
+            .map { PlannerRoom(id: $0.id, name: $0.name, size: $0.size) }
     }
-    private var todayClassrooms: ClassroomsCache? {
-        guard let cache = model.classroomsCache, model.isSampleMode || cache.targetDate == queryDateKey else { return nil }
-        return cache
+    private var todayClassrooms: CampusClassrooms? {
+        guard let cache = model.classroomsCache else { return nil }
+        if model.isSampleMode { return cache.campuses.first { $0.campusID == model.queryCampusID } }
+        return cache.campus(model.queryCampusID, on: queryDateKey)
     }
     private var resultSourceKey: String? {
         if isForecast {
@@ -141,6 +150,7 @@ struct PlannerView: View {
         GeometryReader { proxy in
             let columnCount = AdaptiveLayoutPolicy.contentColumnCount(width: proxy.size.width)
             let rooms = matchingRooms
+            let matchCount = isForecast || todayClassrooms != nil ? rooms.count : nil
             #if os(iOS)
             let pageMetrics = MobilePageLayoutPolicy.metrics(availableHeight: proxy.size.height)
             #else
@@ -177,7 +187,7 @@ struct PlannerView: View {
                         VStack(spacing: 16) {
                             todayCoursesSurface
                             resultsSurface(rooms: rooms, columnCount: columnCount)
-                            summarySurface(matchCount: rooms.count)
+                            summarySurface(matchCount: matchCount)
                         }
                         .frame(width: widths.trailing, alignment: .top)
                     }
@@ -193,7 +203,7 @@ struct PlannerView: View {
                         VStack(spacing: 16) {
                             todayCoursesSurface
                             resultsSurface(rooms: rooms, columnCount: columnCount)
-                            summarySurface(matchCount: rooms.count)
+                            summarySurface(matchCount: matchCount)
                         }
                         .frame(maxWidth: .infinity, alignment: .top)
                     }
@@ -205,7 +215,7 @@ struct PlannerView: View {
                         todayCoursesSurface
                         buildingsSurface
                         resultsSurface(rooms: rooms, columnCount: columnCount)
-                        summarySurface(matchCount: rooms.count)
+                        summarySurface(matchCount: matchCount)
                     }
                 }
             }
@@ -238,11 +248,11 @@ struct PlannerView: View {
             } while !Task.isCancelled
         }
         .onChange(of: model.queryCampusID) { _ in forecastBuildingSelection = nil }
-        .task(id: todayRefreshDate) { [date = todayRefreshDate] in
-            guard let date else { return }
+        .task(id: todayRefreshKey) { [key = todayRefreshKey] in
+            guard let key else { return }
             await model.awaitInitialLocalData()
-            guard !Task.isCancelled, date == todayRefreshDate else { return }
-            model.refreshClassroomsIfNeeded()
+            guard !Task.isCancelled, key == todayRefreshKey else { return }
+            model.refreshClassroomsIfNeeded(campusID: key.campusID)
         }
         .task(id: forecastLoadKey) { [key = forecastLoadKey] in
             await loadForecast(for: key)
@@ -507,7 +517,7 @@ struct PlannerView: View {
     }
 
     private var classroomRefreshControls: some View {
-        let loading = isForecast ? forecastLoading : model.isRefreshingClassrooms
+        let loading = isForecast ? forecastLoading : model.isRefreshingClassrooms(campusID: model.queryCampusID)
         return Group {
             Button {
                 AppHaptics.impact()
@@ -531,6 +541,14 @@ struct PlannerView: View {
 
             if !isForecast, !model.classroomStatusMessage.isEmpty {
                 Text(model.localized(model.classroomStatusMessage))
+                    .font(.caption)
+                    .foregroundStyle(theme.secondaryText)
+            }
+            if !isForecast, !model.isSampleMode, let campus = todayClassrooms {
+                let raw = campus.fetchedAt
+                let observed = raw.hasPrefix(campus.targetDate + "T") && raw.hasSuffix("+08:00")
+                    ? String(raw.prefix(16)).replacingOccurrences(of: "T", with: " ") : raw
+                Text("\(model.localized("更新时间")) \(observed)")
                     .font(.caption)
                     .foregroundStyle(theme.secondaryText)
             }
@@ -761,7 +779,8 @@ struct PlannerView: View {
                 } else if isForecast, let forecast, forecast.rooms.isEmpty || forecast.sampleDates.isEmpty {
                     emptyMessage("暂无预测数据")
                 } else if !isForecast, todayClassrooms == nil {
-                    emptyMessage("暂无本地空教室数据")
+                    emptyMessage(model.isRefreshingClassrooms(campusID: model.queryCampusID)
+                                 ? "正在获取当天空教室…" : "暂无本地空教室数据")
                 } else if selectedBuildings.isEmpty {
                     emptyMessage("请选择教学楼")
                 } else if selectedSlots.isEmpty {
@@ -829,7 +848,7 @@ struct PlannerView: View {
         .padding(.vertical, 2)
     }
 
-    private func summarySurface(matchCount: Int) -> some View {
+    private func summarySurface(matchCount: Int?) -> some View {
         Surface {
             VStack(alignment: .leading, spacing: 12) {
                 Label("查询概览", systemImage: "chart.bar")
@@ -840,7 +859,7 @@ struct PlannerView: View {
     }
 
     @ViewBuilder
-    private func summaryItems(matchCount: Int) -> some View {
+    private func summaryItems(matchCount: Int?) -> some View {
         let freeSlots = usesPersonalSchedule ? model.slots.count - busySlots.count : model.slots.count
         let values = [
             (isForecast ? "课程" : "当天课程", queryCourses.count),
@@ -857,7 +876,7 @@ struct PlannerView: View {
                             .foregroundStyle(theme.secondaryText)
                             .accessibilityIdentifier("planner.summary.label.\(index)")
                         Spacer(minLength: 12)
-                        Text("\(item.1)")
+                        Text(item.1.map(String.init) ?? "—")
                             .font(.title2.bold().monospacedDigit())
                             .foregroundStyle(theme.text)
                     }
@@ -876,7 +895,7 @@ struct PlannerView: View {
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, minHeight: 30, alignment: .top)
                             .accessibilityIdentifier("planner.summary.label.\(index)")
-                        Text("\(item.1)")
+                        Text(item.1.map(String.init) ?? "—")
                             .font(.title2.bold().monospacedDigit())
                             .foregroundStyle(theme.text)
                     }

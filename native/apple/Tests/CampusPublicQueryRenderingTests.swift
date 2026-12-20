@@ -491,7 +491,7 @@ private actor RenderingClassroomClient: ClassroomFetching {
         self.failure = failure
     }
 
-    func fetch(credentials: Credentials, targetDate: String) async throws -> ClassroomsCache {
+    func fetch(credentials: Credentials, targetDate: String, campusID _: String?) async throws -> ClassroomsCache {
         dates.append(targetDate)
         accounts.append(credentials.account)
         guard let response else { throw URLError(failure) }
@@ -516,7 +516,7 @@ private actor HeldSchoolClassrooms: ClassroomFetching {
     private var continuation: CheckedContinuation<ClassroomsCache, Error>?
     var started: Bool { continuation != nil }
 
-    func fetch(credentials: Credentials, targetDate: String) async throws -> ClassroomsCache {
+    func fetch(credentials: Credentials, targetDate: String, campusID _: String?) async throws -> ClassroomsCache {
         try await withCheckedThrowingContinuation { continuation = $0 }
     }
 

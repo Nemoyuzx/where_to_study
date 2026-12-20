@@ -255,10 +255,22 @@ final class AppModel: ObservableObject {
     @Published var classroomsCache: ClassroomsCache?
     @Published private(set) var holidaysByYear = [Int: HolidaysSnapshot]()
     @Published var statusMessage = ""
-    @Published var classroomStatusMessage = ""
+    @Published private var classroomGeneralStatusMessage = ""
+    @Published private var classroomStatuses: [String: (date: String, message: String)] = [:]
+    var classroomStatusMessage: String {
+        if let status = classroomStatuses[queryCampusID], status.date == Self.todayString {
+            return status.message
+        }
+        return classroomGeneralStatusMessage
+    }
     @Published var calendarImportStatusMessage = ""
     @Published var isRefreshingSchedule = false
-    @Published var isRefreshingClassrooms = false
+    @Published private var classroomRefreshDays = [String: String]()
+    var isRefreshingClassrooms: Bool { !classroomRefreshDays.isEmpty }
+
+    func isRefreshingClassrooms(campusID: String) -> Bool {
+        classroomRefreshDays[campusID] == Self.todayString
+    }
     @Published var isImportingCalendar = false
     @Published private(set) var holidayStatusByYear = [Int: String]()
     @Published private(set) var dailyCourseNotificationsEnabled = false
@@ -319,7 +331,10 @@ final class AppModel: ObservableObject {
     var calendarDataOwnerRevision: Int { localDataGeneration + courseDeletionRevision + assignmentCredentialRevision }
     private var scheduleRefreshToken = 0
     private var classroomRefreshToken = 0
-    private var classroomRefreshTask: Task<Void, Never>?
+    private var classroomRefreshTasks = [String: Task<Void, Never>]()
+    private var classroomRefreshTokens = [String: Int]()
+    private var publicClassroomRequest: (owner: Int, day: String, eligible: Set<Int>, completed: Bool,
+                                         task: Task<ClassroomsCache, Error>)?
     private var calendarImportToken = 0
     private var dailyCourseNotificationRevision: UInt64 = 0
     private var courseNotificationTask: Task<Void, Never>?
@@ -336,7 +351,7 @@ final class AppModel: ObservableObject {
     private var statusMessageRevision: UInt64 = 0
     private var savedCredentialAccount: String?
     private var hasRequestedAutomaticScheduleRefresh = false
-    private var lastAutomaticClassroomRefreshDate: String?
+    private var lastAutomaticClassroomRefreshDates = [String: String]()
 
     init(
         runtimeMode: AppRuntimeMode = .live,
@@ -730,7 +745,10 @@ final class AppModel: ObservableObject {
     }
 
     var campusRooms: [Classroom] {
-        classroomsCache?.campuses.first(where: { $0.campusID == queryCampusID })?.rooms ?? []
+        if isSampleMode {
+            return classroomsCache?.campuses.first { $0.campusID == queryCampusID }?.rooms ?? []
+        }
+        return classroomsCache?.campus(queryCampusID, on: Self.todayString)?.rooms ?? []
     }
 
     var campusBuildings: [String] {
@@ -744,9 +762,9 @@ final class AppModel: ObservableObject {
         matchingRooms(during: selectedSlots)
     }
 
-    func matchingRooms(during slots: Set<Int>) -> [Classroom] {
+    func matchingRooms(during slots: Set<Int>, among rooms: [Classroom]? = nil) -> [Classroom] {
         guard !selectedBuildings.isEmpty, !slots.isEmpty else { return [] }
-        return campusRooms.filter { room in
+        return (rooms ?? campusRooms).filter { room in
             selectedBuildings.contains(room.building)
                 && slots.allSatisfy(room.availableSlots.contains)
         }.sorted { ($0.building, $0.room) < ($1.building, $1.room) }
@@ -832,7 +850,7 @@ final class AppModel: ObservableObject {
         preClassNotificationsEnabled = false
         preClassNotificationOffsets = PreClassNotificationSettings.defaultOffsets
         preClassNotificationStatusMessage = ""
-        classroomStatusMessage = "正在展示内置示例空教室，未连接北邮服务"
+        classroomGeneralStatusMessage = "正在展示内置示例空教室，未连接北邮服务"
         calendarImportStatusMessage = ""
         dailyCourseNotificationStatusMessage = ""
         customDeadlinesEnabled = false
@@ -861,7 +879,7 @@ final class AppModel: ObservableObject {
         holidayStatusByYear.removeAll()
         holidayLoads.reset()
         statusMessage = ""
-        classroomStatusMessage = ""
+        classroomGeneralStatusMessage = ""
         calendarImportStatusMessage = ""
         dailyCourseNotificationStatusMessage = ""
         restoreTermSettingsFromDefaults()
@@ -1439,7 +1457,7 @@ final class AppModel: ObservableObject {
         do {
             try classroomStore.clear()
             classroomsCache = nil
-            classroomStatusMessage = ""
+            classroomGeneralStatusMessage = ""
         } catch {
             failures.append("空教室缓存")
         }
@@ -1763,33 +1781,38 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func shouldRefreshClassroomsAutomatically(on date: String) -> Bool {
-        !isSampleMode && !isRefreshingClassrooms
-            && date == Self.todayString && classroomsCache?.targetDate != date && lastAutomaticClassroomRefreshDate != date
+    func shouldRefreshClassroomsAutomatically(on date: String, campusID: String? = nil) -> Bool {
+        let campusID = campusID ?? queryCampusID
+        return !isSampleMode && date == Self.todayString && classroomRefreshDays[campusID] != date
+            && classroomsCache?.campus(campusID, on: date) == nil
+            && lastAutomaticClassroomRefreshDates[campusID] != date
     }
 
-    func refreshClassroomsIfNeeded() {
-        guard shouldRefreshClassroomsAutomatically(on: Self.todayString) else { return }
-        refreshClassrooms(force: false)
+    func refreshClassroomsIfNeeded(campusID: String? = nil) {
+        let campusID = campusID ?? queryCampusID
+        guard shouldRefreshClassroomsAutomatically(on: Self.todayString, campusID: campusID) else { return }
+        refreshClassrooms(force: false, campusID: campusID)
     }
 
-    func refreshClassrooms(force: Bool = true) {
+    func refreshClassrooms(force: Bool = true, campusID: String? = nil) {
+        let campusID = campusID ?? queryCampusID
         guard !isSampleMode else {
-            classroomStatusMessage = "正在展示内置示例空教室，未连接北邮服务"
+            classroomGeneralStatusMessage = "正在展示内置示例空教室，未连接北邮服务"
             return
         }
-        guard !isRefreshingClassrooms else { return }
+        guard ClassroomDefaults.campuses.contains(where: { $0.id == campusID }) else { return }
+        let targetDate = Self.todayString
+        guard classroomRefreshDays[campusID] != targetDate else { return }
         if let initialLocalDataTask {
             let generation = localDataGeneration
             Task {
                 await initialLocalDataTask.value
-                guard generation == localDataGeneration else { return }
-                refreshClassrooms(force: force)
+                guard generation == localDataGeneration, targetDate == Self.todayString else { return }
+                refreshClassrooms(force: force, campusID: campusID)
             }
             return
         }
-        let targetDate = Self.todayString
-        guard force || shouldRefreshClassroomsAutomatically(on: targetDate) else { return }
+        guard force || shouldRefreshClassroomsAutomatically(on: targetDate, campusID: campusID) else { return }
         let credentials: Credentials?
         if hasSavedPassword && !credentialAccessPaused {
             do {
@@ -1801,51 +1824,93 @@ final class AppModel: ObservableObject {
         } else {
             credentials = nil
         }
-        if !force { lastAutomaticClassroomRefreshDate = targetDate }
-        isRefreshingClassrooms = true
+        if !force { lastAutomaticClassroomRefreshDates[campusID] = targetDate }
+        classroomRefreshTasks[campusID]?.cancel()
         classroomRefreshToken &+= 1
         let refreshToken = classroomRefreshToken
-        classroomStatusMessage = "正在获取当天空教室…"
+        classroomRefreshTokens[campusID] = refreshToken
+        classroomRefreshDays[campusID] = targetDate
+        classroomGeneralStatusMessage = ""
+        classroomStatuses[campusID] = (targetDate, "正在获取当天空教室…")
         let generation = localDataGeneration
 
-        classroomRefreshTask = Task {
+        classroomRefreshTasks[campusID] = Task {
             defer {
-                if refreshToken == classroomRefreshToken {
-                    classroomRefreshTask = nil
-                    isRefreshingClassrooms = false
+                if classroomRefreshTokens[campusID] == refreshToken {
+                    classroomRefreshTokens.removeValue(forKey: campusID)
+                    classroomRefreshTasks.removeValue(forKey: campusID)
+                    classroomRefreshDays.removeValue(forKey: campusID)
+                    if publicClassroomRequest?.day == targetDate,
+                       !classroomRefreshDays.values.contains(targetDate) {
+                        publicClassroomRequest = nil
+                    }
+                    if classroomStatuses[campusID]?.message == "正在获取当天空教室…" {
+                        classroomStatuses.removeValue(forKey: campusID)
+                    }
                 }
             }
             @MainActor
             func isCurrent() -> Bool {
-                !Task.isCancelled && generation == localDataGeneration && refreshToken == classroomRefreshToken
-                    && targetDate == Self.todayString
+                !Task.isCancelled && generation == localDataGeneration
+                    && classroomRefreshTokens[campusID] == refreshToken && targetDate == Self.todayString
             }
             guard isCurrent() else { return }
             do {
                 let fetched: ClassroomsCache
                 if let credentials {
                     do {
-                        fetched = try await classroomClient.fetch(credentials: credentials, targetDate: targetDate)
+                        fetched = try await classroomClient.fetch(credentials: credentials, targetDate: targetDate, campusID: campusID)
                     } catch {
                         guard isCurrent(), !Self.isClassroomCancellation(error) else { return }
-                        fetched = try await publicClassroomClient.fetchTodayClassrooms(targetDate: targetDate)
+                        fetched = try await fetchPublicClassrooms(targetDate: targetDate, refreshToken: refreshToken)
                     }
                 } else {
-                    fetched = try await publicClassroomClient.fetchTodayClassrooms(targetDate: targetDate)
+                    fetched = try await fetchPublicClassrooms(targetDate: targetDate, refreshToken: refreshToken,
+                                                               reuseCompletedAnonymousRequest: true)
                 }
-                guard isCurrent(), fetched.targetDate == targetDate else { return }
-                let saved = try await localDataPersistence.saveClassrooms(
-                    fetched, to: classroomStore, generation: generation
+                guard isCurrent() else { return }
+                guard fetched.campus(campusID, on: targetDate) != nil else {
+                    throw ClassroomClientError.service("当日校区空教室数据不完整。")
+                }
+                let saved = try await localDataPersistence.mergeClassrooms(
+                    fetched, fallback: classroomsCache, to: classroomStore, generation: generation
                 )
-                guard saved, isCurrent() else { return }
-                classroomsCache = fetched
-                selectedBuildings.formIntersection(Set(campusBuildings))
-                classroomStatusMessage = "当天空教室已更新"
+                guard let saved, isCurrent() else { return }
+                classroomsCache = ClassroomsCache.merging(classroomsCache, with: saved)
+                if queryCampusID == campusID {
+                    selectedBuildings.formIntersection(Set(campusBuildings))
+                }
+                classroomStatuses[campusID] = (targetDate, "当天空教室已更新")
             } catch {
                 guard isCurrent(), !Self.isClassroomCancellation(error) else { return }
-                classroomStatusMessage = "当天空教室获取失败"
+                classroomStatuses[campusID] = (targetDate, "当天空教室获取失败")
             }
         }
+    }
+
+    // Share a live anonymous request. Only anonymous attempts already registered
+    // before it completed may reuse that snapshot; a retry or a delayed school
+    // fallback must be able to make a fresh request.
+    private func fetchPublicClassrooms(targetDate: String, refreshToken: Int,
+                                       reuseCompletedAnonymousRequest: Bool = false) async throws -> ClassroomsCache {
+        if let request = publicClassroomRequest, request.day == targetDate,
+           !request.completed || (reuseCompletedAnonymousRequest && request.eligible.contains(refreshToken)) {
+            return try await request.task.value
+        }
+        publicClassroomRequest?.task.cancel()
+        let task = Task { [publicClassroomClient] in
+            defer {
+                if self.publicClassroomRequest?.owner == refreshToken {
+                    self.publicClassroomRequest?.eligible = Set(self.classroomRefreshTokens.compactMap { campus, token in
+                        self.classroomRefreshDays[campus] == targetDate ? token : nil
+                    })
+                    self.publicClassroomRequest?.completed = true
+                }
+            }
+            return try await publicClassroomClient.fetchTodayClassrooms(targetDate: targetDate)
+        }
+        publicClassroomRequest = (refreshToken, targetDate, [], false, task)
+        return try await task.value
     }
 
     private static func isClassroomCancellation(_ error: Error) -> Bool {
@@ -1866,7 +1931,11 @@ final class AppModel: ObservableObject {
                     return
                 }
                 guard let self, !Task.isCancelled else { return }
-                self.refreshClassrooms(force: true)
+                let currentCampus = self.queryCampusID
+                self.refreshClassrooms(force: true, campusID: currentCampus)
+                for campus in ClassroomDefaults.campuses where campus.id != currentCampus {
+                    self.refreshClassrooms(force: true, campusID: campus.id)
+                }
             }
         }
     }
@@ -2056,7 +2125,7 @@ final class AppModel: ObservableObject {
             failed = true
         }
         classroomsCache = nil
-        classroomStatusMessage = ""
+        classroomGeneralStatusMessage = ""
         selectedBuildings.removeAll()
         synchronizeSelectedSlots()
         if failed { throw CredentialSettingsError.accountDataResetFailed }
@@ -2072,11 +2141,16 @@ final class AppModel: ObservableObject {
         initialLocalDataTask = nil
         scheduleRefreshToken &+= 1
         classroomRefreshToken &+= 1
-        classroomRefreshTask?.cancel()
-        classroomRefreshTask = nil
-        lastAutomaticClassroomRefreshDate = nil
+        classroomRefreshTasks.values.forEach { $0.cancel() }
+        classroomRefreshTasks.removeAll()
+        classroomRefreshTokens.removeAll()
+        classroomRefreshDays.removeAll()
+        classroomStatuses.removeAll()
+        classroomGeneralStatusMessage = ""
+        lastAutomaticClassroomRefreshDates.removeAll()
+        publicClassroomRequest?.task.cancel()
+        publicClassroomRequest = nil
         isRefreshingSchedule = false
-        isRefreshingClassrooms = false
     }
 
     private func invalidatePendingOperations() {
@@ -2269,7 +2343,7 @@ final class AppModel: ObservableObject {
             }
             classroomsCache = cached
         } catch {
-            classroomStatusMessage = localized("本地空教室读取失败：") + error.localizedDescription
+            classroomGeneralStatusMessage = localized("本地空教室读取失败：") + error.localizedDescription
         }
     }
 

@@ -1760,6 +1760,8 @@ function App() {
     campusId: queryCampusId,
     today: todayDate,
     enabled: settingsLoaded && !settingsSaving && !loadingTasks.includes('clear-local-data'),
+    active: activePage === 'planner' && !isForecast,
+    preview: !hasTauriRuntime(),
     listen: hasTauriRuntime() ? listen : null,
   })
   const classrooms = todayAvailability.classrooms
@@ -2743,6 +2745,7 @@ function App() {
     const credentialsMayChange = Boolean(settings.password || settings.teachingCloudPassword
       || settings.clearTeachingCloudPassword || settings.account.trim() !== previousSavedCredential.account)
     if (credentialsMayChange) resetAssignmentCredentialCache()
+    if (settings.password || settings.account.trim() !== previousSavedCredential.account) todayAvailability.reset()
 
     try {
       const data = await command('save_saved_settings', settingsToPayload(settings))
@@ -2779,6 +2782,7 @@ function App() {
     } catch (saveError) {
       if (clearRevision !== localDataClearRevision.current) return
       if (credentialsMayChange) resetAssignmentCredentialCache()
+      if (settings.password) todayAvailability.reset()
       if (saveError.accountScopeCleared) {
         credentialStateRevision.current += 1
         localDataClearRevision.current += 1
@@ -3866,6 +3870,7 @@ function App() {
     languageTransition.cancel()
     courseDataOwner.current.clear()
     await runTask('clear-local-data', async () => {
+      todayAvailability.reset()
       const previousSavedCredential = { ...savedCredentialState.current }
       credentialStateRevision.current += 1
       localDataClearRevision.current += 1
@@ -4203,7 +4208,7 @@ function App() {
               isForecast={isForecast}
               dayCoursesCount={plannerWeekState.dayCourses.length}
               freeSlotsCount={freeSlots.length}
-              matchingRoomsCount={needsBuildingSelection || needsSlotSelection ? 0 : filteredRooms.length}
+              matchingRoomsCount={!isForecast && !classrooms ? '—' : needsBuildingSelection || needsSlotSelection ? 0 : filteredRooms.length}
               t={t}
             />
 
@@ -4326,6 +4331,9 @@ function App() {
                   {t(isForecast ? '推测' : classrooms.provider === 'browser-preview' ? '示例数据' : '真实数据')}
                 </span>}
               </div>
+              {!isForecast && classrooms?.fetched_at && <p className="query-source-note">
+                {t('更新时间')} · <bdi>{assignmentTime(classrooms.fetched_at)}</bdi> · {t('北京时间')}
+              </p>}
               <ClassroomResults forecast={isForecast ? forecast : null} today={isForecast ? null : todayAvailability} rooms={filteredRooms}
                 needsBuildingSelection={needsBuildingSelection} selected={selectedSlots} slots={slotMeta} t={t}/>
             </section>
@@ -4336,7 +4344,7 @@ function App() {
             isForecast={isForecast}
             dayCoursesCount={plannerWeekState.dayCourses.length}
             freeSlotsCount={freeSlots.length}
-            matchingRoomsCount={needsBuildingSelection || needsSlotSelection ? 0 : filteredRooms.length}
+            matchingRoomsCount={!isForecast && !classrooms ? '—' : needsBuildingSelection || needsSlotSelection ? 0 : filteredRooms.length}
             t={t}
           />
         </div>

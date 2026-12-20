@@ -2,7 +2,7 @@
 // 状态使用 V2 的 @ObservedV2/@Trace 装饰，由 Index 根组件通过 @Provider 注入。
 // 账号密码只进 ASSET 安全存储；课表/空教室/节假日缓存只进沙箱 JSON 文件。
 import { AppSection } from '../common/AppSection';
-import { Classroom, ClassroomDefaults, ClassroomsCache, Course, HolidayItem,
+import { CampusClassrooms, Classroom, ClassroomDefaults, ClassroomsCache, Course, HolidayItem,
   HolidaysSnapshot, ScheduleDefaults, ScheduleSnapshot, SlotMetadata } from '../common/Models';
 import { ScheduleLogic } from '../common/ScheduleLogic';
 import { AcademicTerm, AcademicTime, ExamSchedule, GradeOptions, GradeSnapshot } from '../common/AcademicModels';
@@ -17,7 +17,8 @@ import { CourseDTOCache, CourseDTOCacheStore } from '../store/CourseDTOCacheStor
 import {
   FileScheduleStore, SchedulePersistenceCoordinator, ScheduleStoring
 } from '../store/ScheduleStore';
-import { FileClassroomStore, ClassroomStoring } from '../store/ClassroomStore';
+import { ClassroomCacheLogic, ClassroomPersistenceCoordinator, FileClassroomStore, ClassroomStoring }
+  from '../store/ClassroomStore';
 import { FileHolidayStore, HolidayStoring } from '../store/HolidayStore';
 import { PreferencesStore } from '../store/PreferencesStore';
 import { NewAssignmentStore } from '../store/NewAssignmentStore';
@@ -348,6 +349,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
   private readonly schedulePersistence: SchedulePersistenceCoordinator;
   private readonly scheduleClient: ScheduleFetching;
   private readonly classroomStore: ClassroomStoring;
+  private readonly classroomPersistence: ClassroomPersistenceCoordinator;
   private readonly classroomClient: ClassroomFetching;
   private readonly forecastFetch: (campus: string, date: string) => Promise<RoomForecast>;
   private readonly classroomToday: () => DateParts;
@@ -405,7 +407,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
   private launched: boolean = false;
   private launchPromise: Promise<void> | null = null;
   private readonly preferencesName: string;
-  private classroomRefreshInFlight: boolean = false;
+  private readonly classroomRefreshTokens: Map<string, number> = new Map<string, number>();
   private weatherRevision: number = 0;
   @Trace calendarDailyInfoRevision: number = 0;
   private assignmentMarkerLoadingDates: Set<string> = new Set<string>();
@@ -456,6 +458,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
     this.examClient = examClient;
     this.courseDTOStore = courseDTOStore;
     this.classroomStore = classroomStore;
+    this.classroomPersistence = new ClassroomPersistenceCoordinator(classroomStore);
     this.classroomClient = classroomClient;
     this.forecastFetch = forecastFetch;
     this.classroomToday = classroomToday;
@@ -853,24 +856,39 @@ export class AppModel implements CalendarViewportPreloadTarget {
     return this.isSampleMode() || cache?.targetDate === this.classroomTodayString() ? cache : null;
   }
 
+  currentCampusClassroom(): CampusClassrooms | null {
+    const cache: ClassroomsCache | null = this.currentClassroomsCache();
+    return ClassroomCacheLogic.campus(cache, cache?.targetDate ?? '', this.queryCampusID);
+  }
+
   classroomResultSource(): string {
     if (this.isSampleMode()) { return ''; }
     if (this.classroomForecastDate.length > 0) {
       return (this.currentClassroomForecast()?.rooms.length ?? 0) > 0 ? '推测' : '';
     }
-    return this.currentClassroomsCache()?.realtime === true ? '真实数据' : '';
+    return this.currentCampusClassroom()?.realtime === true ? '真实数据' : '';
+  }
+
+  classroomResultsAvailable(): boolean {
+    if (this.classroomForecastDate.length > 0) {
+      return !this.classroomForecastLoading && (this.currentClassroomForecast()?.rooms.length ?? 0) > 0;
+    }
+    return !this.isRefreshingClassrooms && this.currentCampusClassroom() !== null;
+  }
+
+  classroomFetchedAt(): string {
+    if (this.isSampleMode() || this.classroomForecastDate.length > 0) { return ''; }
+    const campus: CampusClassrooms | null = this.currentCampusClassroom();
+    if (campus?.realtime !== true) { return ''; }
+    const time: number | null = StrictDates.parseFetchedAt(campus.fetchedAt);
+    return time === null ? '' : StrictDates.formatFetchedAt(time).replace('T', ' ');
   }
 
   campusRooms(): Classroom[] {
     if (this.classroomForecastDate.length > 0) {
       return this.currentClassroomForecast()?.rooms ?? [];
     }
-    for (const campus of this.currentClassroomsCache()?.campuses ?? []) {
-      if (campus.campusID === this.queryCampusID) {
-        return campus.rooms;
-      }
-    }
-    return [];
+    return this.currentCampusClassroom()?.rooms ?? [];
   }
 
   campusBuildings(): string[] {
@@ -1023,6 +1041,10 @@ export class AppModel implements CalendarViewportPreloadTarget {
     if (this.classroomForecastDate.length > 0) {
       this.classroomForecast = null;
       this.refreshClassroomForecast();
+    } else if (!this.isSampleMode()) {
+      this.updateClassroomRefreshState();
+      this.classroomStatusMessage = this.isRefreshingClassrooms ? '正在获取当天空教室…' : '';
+      this.refreshClassroomsIfNeeded();
     }
   }
 
@@ -2309,7 +2331,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
     }
 
     try {
-      await this.classroomStore.clear();
+      await this.classroomPersistence.clear();
       this.classroomsCache = null;
       this.classroomStatusMessage = '';
     } catch (e) {
@@ -2841,6 +2863,15 @@ export class AppModel implements CalendarViewportPreloadTarget {
 
   // ---------- 空教室刷新 ----------
 
+  private classroomRefreshKey(day: string, campusID: string): string {
+    return day + '/' + campusID;
+  }
+
+  private updateClassroomRefreshState(): void {
+    this.isRefreshingClassrooms = this.classroomRefreshTokens.has(
+      this.classroomRefreshKey(this.classroomTodayString(), this.queryCampusID));
+  }
+
   refreshClassroomsIfNeeded(): void {
     if (this.isSampleMode()) {
       return;
@@ -2850,11 +2881,11 @@ export class AppModel implements CalendarViewportPreloadTarget {
       return;
     }
     const work: Promise<void> = (async (): Promise<void> => {
-      // 等待 launch 完成（凭据/缓存就绪），避免启动竞态误报与重复请求（BUG-003/038 修复）。
+      // 等待 launch 完成（凭据/缓存就绪），避免启动竞态误报与重复请求。
       if (this.launchPromise !== null) {
         await this.launchPromise.catch(() => {});
       }
-      if (this.classroomForecastDate.length > 0 || this.currentClassroomsCache() !== null) {
+      if (this.classroomForecastDate.length > 0 || this.currentCampusClassroom() !== null) {
         return;
       }
       await this.refreshClassrooms(false);
@@ -2870,53 +2901,59 @@ export class AppModel implements CalendarViewportPreloadTarget {
       this.classroomStatusMessage = '正在展示内置示例空教室，未连接北邮服务';
       return;
     }
-    if (this.classroomForecastDate.length > 0 || this.classroomRefreshInFlight ||
+    const campusID: string = this.queryCampusID;
+    const targetDate: string = this.classroomTodayString();
+    const scope: string = this.classroomRefreshKey(targetDate, campusID);
+    if (this.classroomForecastDate.length > 0 || this.classroomRefreshTokens.has(scope) ||
       this.localDataClearWork !== null || this.isSavingAccountSettings) {
       return;
     }
-    if (!force && this.currentClassroomsCache() !== null) {
+    if (!force && ClassroomCacheLogic.campus(this.classroomsCache, targetDate, campusID) !== null) {
       return;
     }
-    // 同步置位，防止并发入口在凭据读取期间重复发起请求（BUG-038 修复）。
-    this.classroomRefreshInFlight = true;
-    this.classroomRefreshToken++;
-    const refreshToken: number = this.classroomRefreshToken;
-    this.isRefreshingClassrooms = true;
+    // 不同校区可独立完成，同日同校区在读取凭据前即去重。
+    const refreshToken: number = ++this.classroomRefreshToken;
+    this.classroomRefreshTokens.set(scope, refreshToken);
+    this.updateClassroomRefreshState();
     this.classroomStatusMessage = '正在获取当天空教室…';
-    const targetDate: string = this.classroomTodayString();
     const generation: number = this.localDataGeneration;
     const isCurrent: () => boolean = (): boolean => generation === this.localDataGeneration &&
-      refreshToken === this.classroomRefreshToken && targetDate === this.classroomTodayString() &&
+      this.classroomRefreshTokens.get(scope) === refreshToken && targetDate === this.classroomTodayString() &&
       !this.isSampleMode() && !this.isSavingAccountSettings && this.localDataClearWork === null;
+    const isSelected: () => boolean = (): boolean => this.queryCampusID === campusID &&
+      this.classroomForecastDate.length === 0;
 
     try {
       await this.launchPromise?.catch(() => {});
       if (!isCurrent()) { return; }
-      if (!force && this.currentClassroomsCache() !== null) {
-        this.classroomStatusMessage = '';
+      if (!force && ClassroomCacheLogic.campus(this.classroomsCache, targetDate, campusID) !== null) {
+        if (isSelected()) { this.classroomStatusMessage = ''; }
         return;
       }
       const credentials: Credentials | null = await this.credentialStore.load().catch(() => null);
       if (!isCurrent()) { return; }
-      const fetched: ClassroomsCache = await this.classroomClient.fetch(credentials, targetDate, isCurrent);
+      const fetched: ClassroomsCache = await this.classroomClient.fetch(credentials, targetDate, isCurrent, campusID);
       if (!isCurrent() || fetched.targetDate !== targetDate) { return; }
-      await this.classroomStore.save(fetched);
-      if (!isCurrent()) { return; }
-      this.classroomsCache = fetched;
-      this.synchronizePastClassroomSlots();
-      if (this.classroomForecastDate.length === 0) {
-        const buildings: Set<string> = new Set<string>(this.campusBuildings());
-        this.selectedBuildings = new Set<string>(Array.from(this.selectedBuildings)
-          .filter((building: string): boolean => buildings.has(building)));
+      if (ClassroomCacheLogic.campus(fetched, targetDate, campusID) === null) {
+        throw new Error('当天空教室获取失败');
       }
+      await this.classroomPersistence.mergeIfCurrent(fetched, isCurrent,
+        (): ClassroomsCache | null => this.classroomsCache, (merged: ClassroomsCache): void => {
+          this.classroomsCache = merged;
+        });
+      if (!isCurrent() || !isSelected()) { return; }
+      this.synchronizePastClassroomSlots();
+      const buildings: Set<string> = new Set<string>(this.campusBuildings());
+      this.selectedBuildings = new Set<string>(Array.from(this.selectedBuildings)
+        .filter((building: string): boolean => buildings.has(building)));
       this.classroomStatusMessage = '当天空教室已更新';
     } catch (e) {
-      if (!isCurrent()) { return; }
+      if (!isCurrent() || !isSelected()) { return; }
       this.classroomStatusMessage = e instanceof Error ? e.message : '';
     } finally {
-      if (refreshToken === this.classroomRefreshToken) {
-        this.classroomRefreshInFlight = false;
-        this.isRefreshingClassrooms = false;
+      if (this.classroomRefreshTokens.get(scope) === refreshToken) {
+        this.classroomRefreshTokens.delete(scope);
+        this.updateClassroomRefreshState();
         if (targetDate !== this.classroomTodayString() && this.classroomForecastDate.length === 0) {
           this.refreshClassroomsIfNeeded();
         }
@@ -3610,7 +3647,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
       failed = true;
     }
     try {
-      await this.classroomStore.clear();
+      await this.classroomPersistence.clear();
     } catch (e) {
       failed = true;
     }
@@ -3637,7 +3674,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
 
   private invalidateClassroomRefresh(): void {
     this.classroomRefreshToken++;
-    this.classroomRefreshInFlight = false;
+    this.classroomRefreshTokens.clear();
     this.isRefreshingClassrooms = false;
     this.classroomStatusMessage = '';
   }

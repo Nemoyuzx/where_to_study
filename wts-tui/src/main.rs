@@ -13,9 +13,9 @@ use std::io::{self, Stdout};
 use std::panic;
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use app::{App, QuerySection, Tab, TAB_LABELS};
+use app::{App, ClassroomRequest, QuerySection, Tab, TAB_LABELS};
 use chrono::Datelike;
 use crossterm::cursor::Show;
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -47,7 +47,7 @@ enum Message {
         result: ServiceResult<where_to_study_lib::models::ScheduleResponse>,
     },
     Classrooms {
-        request_id: u64,
+        request: ClassroomRequest,
         result: ServiceResult<(
             where_to_study_lib::models::ClassroomsCacheResponse,
             ClassroomOrigin,
@@ -269,6 +269,12 @@ fn run(
 ) -> io::Result<()> {
     let mut redraw = TerminalRedraw::default();
     loop {
+        let day = today_in_app_tz();
+        redraw.pending |= app.synchronize_classroom_day(day);
+        if let Some(request) = app.next_automatic_classroom_request(day, Instant::now()) {
+            dispatch_classroom_request(app, tx, request);
+            redraw.pending = true;
+        }
         campus_query::tick(app, tx);
         if app.credentials_saved
             && !app.credentials_changing
@@ -320,23 +326,13 @@ fn run(
                         Err(error) => app.set_error(error.message),
                     }
                 }
-                Message::Classrooms { request_id, result } => {
-                    if !app.finish_classrooms_request(request_id) {
-                        continue;
-                    }
-                    match result {
-                        Ok((cache, origin)) => {
-                            let source = match origin {
-                                ClassroomOrigin::University => "移动教务",
-                                ClassroomOrigin::PublicSite => "Where To Study",
-                            };
-                            app.classrooms = Some(cache);
-                            app.available_buildings = app.building_names();
-                            app.select_all_buildings();
-                            app.set_status(format!("空教室已刷新（{source}）"));
-                        }
-                        Err(error) => app.set_error(error.message),
-                    }
+                Message::Classrooms { request, result } => {
+                    app.finish_classrooms_request(
+                        request,
+                        result,
+                        today_in_app_tz(),
+                        Instant::now(),
+                    );
                 }
                 Message::Holidays { year, result } => match result {
                     Ok(response) => app.finish_holidays(year, Some(response)),
@@ -949,6 +945,7 @@ fn begin_credential_change(app: &mut App) {
     classrooms::clear_session();
     where_to_study_lib::assignments::clear_cache();
     app.invalidate_data_requests();
+    app.clear_classrooms();
     app.credentials_changing = true;
 }
 
@@ -1088,13 +1085,7 @@ fn slot_key_index(ch: char) -> Option<usize> {
 }
 
 fn switch_campus(app: &mut App, campus_id: &str) {
-    if app.campus_id == campus_id {
-        return;
-    }
-    app.campus_id = campus_id.to_string();
-    app.available_buildings = app.building_names();
-    app.building_cursor = 0;
-    app.select_all_buildings();
+    app.select_classroom_campus(campus_id, today_in_app_tz());
 }
 
 fn shift_calendar_month(app: &mut App, tx: &mpsc::Sender<Message>, delta: i32) {
@@ -1348,26 +1339,64 @@ fn refresh_schedule(app: &mut App, tx: &mpsc::Sender<Message>) {
 }
 
 fn refresh_classrooms(app: &mut App, tx: &mpsc::Sender<Message>) {
-    if app.credentials_changing {
-        return;
+    if let Some(request) = app.start_classrooms_request(today_in_app_tz(), true, Instant::now()) {
+        dispatch_classroom_request(app, tx, request);
     }
+}
+
+fn dispatch_classroom_request(app: &App, tx: &mpsc::Sender<Message>, request: ClassroomRequest) {
     let session_epoch = classrooms::session_epoch();
-    let request_id = app.start_classrooms_request();
-    let campus_id = app.campus_id.clone();
-    let target_date = today_in_app_tz();
+    let owner = app
+        .credentials_saved
+        .then(|| (app.saved_account.clone(), app.account_scope.clone()));
     let tx = tx.clone();
     thread::spawn(move || {
-        let request = where_to_study_lib::credential_store::classrooms_request(
-            campus_id,
-            target_date,
-            file_credentials::load().unwrap_or_default(),
-        );
-        let result = block_on(classrooms::fetch_all_classrooms_with_origin_at(
-            session_epoch,
-            &request,
-        ));
-        let _ = tx.send(Message::Classrooms { request_id, result });
+        let result = (|| {
+            let credentials = classroom_credentials(owner.as_ref())?;
+            let payload = where_to_study_lib::credential_store::classrooms_request(
+                request.campus_id.clone(),
+                request.day,
+                credentials.clone(),
+            );
+            let fetched = block_on(classrooms::fetch_all_classrooms_with_origin_at(
+                session_epoch,
+                &payload,
+            ));
+            let current = classroom_credentials(owner.as_ref())?;
+            let same_identity = match (credentials.as_ref(), current.as_ref()) {
+                (Some(before), Some(after)) => academic_identity_matches(before, after),
+                (None, None) => true,
+                _ => false,
+            };
+            if !same_identity || classrooms::session_epoch() != session_epoch {
+                return Err(ServiceError::new("查询期间凭据已改变，请重新查询。"));
+            }
+            fetched
+        })();
+        let _ = tx.send(Message::Classrooms { request, result });
     });
+}
+
+fn classroom_credentials(owner: Option<&(String, String)>) -> ServiceResult<Option<Credentials>> {
+    // If there is no active saved account, a missing or unreadable store still
+    // permits anonymous lookup, without sending any saved credentials.
+    let saved = match file_credentials::load() {
+        Ok(saved) => saved,
+        Err(_) if owner.is_none() => None,
+        Err(error) => return Err(error),
+    }
+    .filter(|credentials| {
+        !credentials.account.trim().is_empty() && !credentials.password.is_empty()
+    });
+    match (saved, owner) {
+        (Some(credentials), Some((account, scope)))
+            if credentials.account == *account && credentials.account_scope == *scope =>
+        {
+            Ok(Some(credentials))
+        }
+        (None, None) => Ok(None),
+        _ => Err(ServiceError::new("已保存的教务凭据已改变，请重新查询。")),
+    }
 }
 
 fn require_credentials() -> ServiceResult<Credentials> {

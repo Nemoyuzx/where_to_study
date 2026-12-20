@@ -24,9 +24,19 @@ final class LocalDataPersistence: @unchecked Sendable {
         }.value
     }
 
-    func saveClassrooms(_ cache: ClassroomsCache, to store: any ClassroomStoring, generation: Int) async throws -> Bool {
+    func mergeClassrooms(_ fetched: ClassroomsCache, fallback: ClassroomsCache?, to store: any ClassroomStoring,
+                         generation: Int) async throws -> ClassroomsCache? {
         try await Task.detached(priority: .utility) {
-            try self.perform(ifGeneration: generation) { try store.save(cache) }
+            var saved: ClassroomsCache?
+            _ = try self.perform(ifGeneration: generation) {
+                guard fetched.targetDate == StrictContractDateParser.string(from: .now) else { return }
+                let existing = (try? store.load()) ?? fallback
+                let merged = ClassroomsCache.merging(existing, with: fetched)
+                guard merged.targetDate == fetched.targetDate else { return }
+                try store.save(merged)
+                saved = merged
+            }
+            return saved
         }.value
     }
 

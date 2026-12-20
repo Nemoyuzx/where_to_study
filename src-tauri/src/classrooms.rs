@@ -672,6 +672,7 @@ pub async fn fetch_all_classrooms_with_origin_at(
     payload: &ClassroomsRequest,
 ) -> ServiceResult<(ClassroomsCacheResponse, ClassroomOrigin)> {
     let date = service_date_from_payload(payload)?;
+    let campus = requested_campus(payload.campus_id.as_deref())?;
     let credentials = payload
         .account
         .as_deref()
@@ -683,10 +684,10 @@ pub async fn fetch_all_classrooms_with_origin_at(
         || session_epoch() == epoch && today_in_app_tz() == date,
         |(user, secret)| {
             with_sjd_session_at(epoch, user, secret, |token| {
-                fetch_all_classrooms_with_token(date, token)
+                fetch_school_classrooms(date, campus, token)
             })
         },
-        || fetch_public_classrooms(date),
+        || shared_public_classrooms(date, epoch),
     )
     .await
 }
@@ -723,6 +724,58 @@ where
 }
 
 const PUBLIC_CLASSROOM_URL: &str = "https://where-to-study.cn/api/classrooms";
+
+// The public URL returns both campuses. Keep only a weak reference to unfinished
+// work, so a retry after success, failure or cancellation is always a new GET.
+type PublicResult = tokio::sync::OnceCell<ServiceResult<ClassroomsCacheResponse>>;
+
+struct PublicLookup {
+    day: NaiveDate,
+    epoch: SessionEpoch,
+    work: std::sync::Weak<PublicResult>,
+}
+
+static PUBLIC_LOOKUP: std::sync::Mutex<Option<PublicLookup>> = std::sync::Mutex::new(None);
+
+impl PublicLookup {
+    fn join(
+        active: &mut Option<Self>,
+        day: NaiveDate,
+        epoch: SessionEpoch,
+    ) -> std::sync::Arc<PublicResult> {
+        if let Some(work) = active
+            .as_ref()
+            .filter(|job| job.day == day && job.epoch == epoch)
+            .and_then(|job| job.work.upgrade())
+            .filter(|work| !work.initialized())
+        {
+            return work;
+        }
+        let work = std::sync::Arc::new(PublicResult::new());
+        *active = Some(Self {
+            day,
+            epoch,
+            work: std::sync::Arc::downgrade(&work),
+        });
+        work
+    }
+}
+
+async fn shared_public_classrooms(
+    date: NaiveDate,
+    epoch: SessionEpoch,
+) -> ServiceResult<ClassroomsCacheResponse> {
+    let work = PublicLookup::join(
+        &mut PUBLIC_LOOKUP
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        date,
+        epoch,
+    );
+    work.get_or_init(|| fetch_public_classrooms(date))
+        .await
+        .clone()
+}
 
 async fn fetch_public_classrooms(date: NaiveDate) -> ServiceResult<ClassroomsCacheResponse> {
     let payload = crate::campus_info::fetch_json::<Value>(
@@ -889,29 +942,107 @@ fn checked_school_campus(
     Ok(response)
 }
 
-async fn fetch_all_classrooms_with_token(
-    service_date: NaiveDate,
+/// A missing selector is reserved for callers that need both campuses (daily job).
+/// Reject invalid IDs before login or falling back to the public service.
+fn requested_campus(id: Option<&str>) -> ServiceResult<Option<&'static str>> {
+    id.map(|value| {
+        let id = value.trim();
+        CAMPUSES
+            .iter()
+            .find(|c| c.id == id)
+            .map(|c| c.id)
+            .ok_or_else(|| ServiceError::new("请选择西土城（01）或沙河（04）校区。"))
+    })
+    .transpose()
+}
+
+/// Callers must isolate records by account and reject requests from an expired
+/// day before publishing. A late public response can include an older copy of
+/// the other campus, so compare the per-campus instants, not the envelope.
+pub fn merge_classroom_snapshots(
+    existing: Option<&ClassroomsCacheResponse>,
+    mut fetched: ClassroomsCacheResponse,
+) -> ClassroomsCacheResponse {
+    let previous = existing.filter(|old| {
+        old.target_date == fetched.target_date
+            && old.cache_version == fetched.cache_version
+            && old.realtime == fetched.realtime
+            && old.provider == fetched.provider
+    });
+    let day = &fetched.target_date;
+    let mut incoming = std::mem::take(&mut fetched.campuses);
+    let mut latest = None;
+    for campus in CAMPUSES {
+        let belongs =
+            |row: &ClassroomsResponse| row.campus_id == campus.id && row.target_date == *day;
+        let old = previous.and_then(|cache| cache.campuses.iter().find(|row| belongs(row)));
+        let next = incoming
+            .iter()
+            .position(belongs)
+            .map(|index| incoming.swap_remove(index));
+        let time =
+            |row: &ClassroomsResponse| chrono::DateTime::parse_from_rfc3339(&row.fetched_at).ok();
+        let chosen = match (old, next) {
+            (Some(old), Some(next)) if time(old) > time(&next) => old.clone(),
+            (_, Some(next)) => next,
+            (Some(old), None) => old.clone(),
+            (None, None) => continue,
+        };
+        if let Some(observed) = time(&chosen) {
+            if latest.is_none_or(|value| observed > value) {
+                latest = Some(observed);
+                fetched.fetched_at.clone_from(&chosen.fetched_at);
+            }
+        }
+        fetched.campuses.push(chosen);
+    }
+    fetched
+}
+
+async fn fetch_school_classrooms(
+    date: NaiveDate,
+    campus: Option<&'static str>,
     token: Zeroizing<String>,
 ) -> ServiceResult<ClassroomsCacheResponse> {
     let client = sjd_http_client(30)?;
+    query_school_campuses(date, campus, |id| {
+        fetch_realtime_classrooms(&client, &token, id)
+    })
+    .await
+}
 
-    let mut campus_items = Vec::with_capacity(CAMPUSES.len());
-    for campus in CAMPUSES {
-        let items = fetch_realtime_classrooms(&client, &token, campus.id).await?;
-        campus_items.push((campus.id, items));
+async fn query_school_campuses<F, Fut>(
+    date: NaiveDate,
+    campus: Option<&'static str>,
+    mut fetch: F,
+) -> ServiceResult<ClassroomsCacheResponse>
+where
+    F: FnMut(&'static str) -> Fut,
+    Fut: std::future::Future<Output = ServiceResult<Vec<Value>>>,
+{
+    let mut campuses = Vec::new();
+    for target in CAMPUSES {
+        if campus.is_some_and(|id| id != target.id) {
+            continue;
+        }
+        if today_in_app_tz() != date {
+            return Err(ServiceError::new("日期已变化，请重新查询。"));
+        }
+        let items = fetch(target.id).await?;
+        let observed = now_in_app_tz();
+        if today_in_app_tz() != date {
+            return Err(ServiceError::new("日期已变化，请重新查询。"));
+        }
+        campuses.push(checked_school_campus(target.id, date, &observed, &items)?);
     }
-
-    let fetched_at = now_in_app_tz();
-    let campuses = campus_items
-        .into_iter()
-        .map(|(campus_id, items)| {
-            checked_school_campus(campus_id, service_date, &fetched_at, &items)
-        })
-        .collect::<ServiceResult<Vec<_>>>()?;
-
+    let fetched_at = campuses
+        .last()
+        .ok_or_else(|| ServiceError::new("校区不正确。"))?
+        .fetched_at
+        .clone();
     Ok(ClassroomsCacheResponse {
         cache_version: CLASSROOMS_CACHE_VERSION,
-        target_date: service_date.to_string(),
+        target_date: date.to_string(),
         fetched_at,
         realtime: true,
         provider: "sjd".to_string(),
@@ -928,6 +1059,94 @@ mod tests {
     }
     use super::*;
 
+    #[tokio::test]
+    async fn single_campus_uses_one_request_and_does_not_depend_on_other_campus() {
+        use std::cell::RefCell;
+        let day = today_in_app_tz();
+        for (id, expected) in [
+            (Some("01"), vec!["01"]),
+            (Some("04"), vec!["04"]),
+            (None, vec!["01", "04"]),
+        ] {
+            let calls = RefCell::new(Vec::new());
+            let snapshot = query_school_campuses(day, requested_campus(id).unwrap(), |campus| {
+                calls.borrow_mut().push(campus);
+                let json = match campus {
+                    "01" => {
+                        include_str!("../../contracts/v1/fixtures/sjd-classrooms-xitucheng.json")
+                    }
+                    "04" => include_str!("../../contracts/v1/fixtures/sjd-classrooms-shahe.json"),
+                    _ => panic!("unrecognized campus"),
+                };
+                let mut data: Value = serde_json::from_str(json).unwrap();
+                let items = serde_json::from_value(data["data"].take()).unwrap();
+                std::future::ready(Ok(items))
+            })
+            .await
+            .unwrap();
+            assert_eq!(*calls.borrow(), expected);
+            assert_eq!(
+                snapshot
+                    .campuses
+                    .iter()
+                    .map(|row| row.campus_id.as_str())
+                    .collect::<Vec<_>>(),
+                expected
+            );
+            assert!(snapshot
+                .campuses
+                .iter()
+                .all(|c| !c.rooms.is_empty() && c.target_date == day.to_string()));
+        }
+    }
+
+    #[tokio::test]
+    async fn invalid_campus_and_stale_day_cannot_start_a_lookup() {
+        for id in ["", "*", "99", "01,04"] {
+            assert!(requested_campus(Some(id)).is_err());
+        }
+        let yesterday = today_in_app_tz().pred_opt().unwrap();
+        let mut called = false;
+        let result = query_school_campuses(yesterday, Some("01"), |_| {
+            called = true;
+            std::future::ready(Ok(Vec::new()))
+        })
+        .await;
+        assert!(result.is_err());
+        assert!(!called);
+    }
+
+    #[test]
+    fn per_campus_merge_resists_late_results_and_does_not_mix_days() {
+        let mut snapshot: ClassroomsCacheResponse =
+            serde_json::from_str(include_str!("../../contracts/v1/fixtures/classrooms.json"))
+                .unwrap();
+        let mut west = snapshot.clone();
+        west.campuses.remove(0);
+        west.campuses[0].fetched_at = "2026-08-03T08:30:00+08:00".into();
+        west.campuses[0].rooms.clear();
+        // A late dual-campus public reply has an older 04 and newer 01.
+        snapshot.campuses[0].fetched_at = "2026-08-03T09:00:00+08:00".into();
+        snapshot.campuses[1].fetched_at = "2026-08-03T00:29:59Z".into();
+        let merged = merge_classroom_snapshots(Some(&west), snapshot.clone());
+        assert_eq!(merged.campuses.len(), 2);
+        assert_eq!(merged.campuses[0].campus_id, "01");
+        assert_eq!(merged.fetched_at, snapshot.campuses[0].fetched_at);
+        assert_eq!(merged.campuses[1].fetched_at, west.campuses[0].fetched_at);
+        assert!(merged.campuses[1].rooms.is_empty());
+        snapshot.campuses[1]
+            .fetched_at
+            .clone_from(&west.campuses[0].fetched_at);
+        let tied = merge_classroom_snapshots(Some(&west), snapshot);
+        assert!(!tied.campuses[1].rooms.is_empty());
+        west.target_date = "2026-08-04".into();
+        west.campuses[0].target_date.clone_from(&west.target_date);
+        west.campuses[0].fetched_at = "2026-08-04T00:00:01+08:00".into();
+        let tomorrow = merge_classroom_snapshots(Some(&merged), west);
+        assert_eq!(tomorrow.campuses.len(), 1);
+        assert_eq!(tomorrow.campuses[0].campus_id, "04");
+    }
+
     #[test]
     fn broken_school_rows_fall_back_but_explicit_empty_schedule_succeeds() {
         let date = today_in_app_tz();
@@ -939,6 +1158,29 @@ mod tests {
         assert!(read(&empty[..12]).is_err());
         assert!(read(&[serde_json::json!({"NODENAME":"1"})]).is_err());
         assert!(read(&[serde_json::json!({"NODENAME":"1","CLASSROOMS":"invalid"})]).is_err());
+    }
+
+    #[tokio::test]
+    async fn public_requests_only_share_unfinished_work_on_the_same_day_and_epoch() {
+        use std::sync::Arc;
+        let day = today_in_app_tz();
+        let sessions = SessionCache::<String>::new();
+        let mut active = None;
+        let first = PublicLookup::join(&mut active, day, sessions.epoch());
+        let second = PublicLookup::join(&mut active, day, sessions.epoch());
+        assert!(Arc::ptr_eq(&first, &second));
+        let _ = first
+            .get_or_init(|| async { Err(ServiceError::new("offline")) })
+            .await;
+        let retry = PublicLookup::join(&mut active, day, sessions.epoch());
+        assert!(!Arc::ptr_eq(&first, &retry));
+        sessions.clear();
+        let reset = PublicLookup::join(&mut active, day, sessions.epoch());
+        assert!(!Arc::ptr_eq(&retry, &reset));
+        let tomorrow = PublicLookup::join(&mut active, day.succ_opt().unwrap(), sessions.epoch());
+        assert!(!Arc::ptr_eq(&reset, &tomorrow));
+        drop(tomorrow);
+        assert!(active.unwrap().work.upgrade().is_none());
     }
 
     fn public_fixture() -> Value {

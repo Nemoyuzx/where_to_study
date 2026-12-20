@@ -77,16 +77,38 @@ fn load_from_path(
     Ok(Some(classrooms))
 }
 
-pub fn save(
+/// The caller holds the local-data generation lock for this whole operation.
+/// Read only the matching scope; a corrupt old snapshot must not block a fresh result.
+pub fn merge_and_save(
     app: &AppHandle,
     account_scope: &str,
-    classrooms: &ClassroomsCacheResponse,
-) -> ServiceResult<()> {
-    save_to_path(
-        &classrooms_path(app, account_scope)?,
+    fetched: ClassroomsCacheResponse,
+) -> ServiceResult<ClassroomsCacheResponse> {
+    let path = classrooms_path(app, account_scope)?;
+    merge_at_path(
+        &path,
         account_scope,
-        classrooms,
+        fetched,
+        &crate::config::today_in_app_tz().to_string(),
     )
+}
+
+fn merge_at_path(
+    path: &Path,
+    scope: &str,
+    fetched: ClassroomsCacheResponse,
+    day: &str,
+) -> ServiceResult<ClassroomsCacheResponse> {
+    if fetched.target_date != day {
+        return Err(ServiceError::new("日期已变化，请重新查询。"));
+    }
+    let previous = load_from_path(path, scope).ok().flatten();
+    let merged = crate::classrooms::merge_classroom_snapshots(previous.as_ref(), fetched);
+    if merged.campuses.is_empty() {
+        return Err(ServiceError::new("当天空教室数据缺少校区。"));
+    }
+    save_to_path(path, scope, &merged)?;
+    Ok(merged)
 }
 
 fn save_to_path(
@@ -99,6 +121,9 @@ fn save_to_path(
     } else {
         scoped_cache::encode(account_scope, classrooms, "本地空教室信息")?
     };
+    if bytes.len() as u64 > MAX_CLASSROOMS_CACHE_BYTES {
+        return Err(ServiceError::new("本地空教室信息缓存过大。"));
+    }
     write_cache_bytes_to_path(path, &bytes)
 }
 
@@ -228,5 +253,34 @@ mod tests {
         let error = read_limited_cache_bytes(&path, "本地空教室信息", MAX_CLASSROOMS_CACHE_BYTES)
             .expect_err("oversized classrooms cache must be rejected");
         assert_eq!(error.message, "本地空教室信息缓存过大。");
+    }
+
+    #[test]
+    fn partial_writes_preserve_only_current_day_and_account() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(CLASSROOMS_FILE_NAME);
+        let all = fixture_classrooms();
+        let day = all.target_date.as_str();
+        let mut east = all.clone();
+        east.campuses.truncate(1);
+        let mut west = all.clone();
+        west.campuses.remove(0);
+        let first = merge_at_path(&path, FIXTURE_SCOPE, west.clone(), day).unwrap();
+        assert_eq!(first.campuses.len(), 1);
+        assert_eq!(first.campuses[0].campus_id, "04");
+        let updated = merge_at_path(&path, FIXTURE_SCOPE, east.clone(), day).unwrap();
+        assert_eq!(updated.campuses.len(), 2);
+        let bytes = fs::read(&path).unwrap();
+        assert!(merge_at_path(&path, FIXTURE_SCOPE, west.clone(), "2026-08-04").is_err());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        let other_scope = crate::scoped_cache::new_account_scope().unwrap();
+        let current = merge_at_path(&path, &other_scope, east, day).unwrap();
+        assert_eq!(current.campuses.len(), 1);
+        assert_eq!(current.campuses[0].campus_id, "01");
+        assert!(load_from_path(&path, FIXTURE_SCOPE).unwrap().is_none());
+        fs::write(&path, b"damaged").unwrap();
+        let repaired = merge_at_path(&path, &other_scope, west, day).unwrap();
+        assert_eq!(repaired.campuses.len(), 1);
+        assert_eq!(repaired.campuses[0].campus_id, "04");
     }
 }
