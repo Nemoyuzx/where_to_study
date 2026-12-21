@@ -41,6 +41,7 @@ import academicQueryTest from './AcademicQuery.test';
 import authenticatedSessionTest from './AuthenticatedSession.test';
 import launchHydrationTest from './LaunchHydration.test';
 import campusPublicClientTest from './CampusPublicClient.test';
+import classroomDateStripLayoutTest from './ClassroomDateStripLayout.test';
 import scheduleShareTest from './ScheduleShare.test';
 import scheduleShareCompactTest from './ScheduleShareCompact.test';
 import todayClassroomClientTest from './TodayClassroomClient.test';
@@ -88,6 +89,7 @@ export default function testsuite() {
   calendarDeadlineMomentsTest();
   assignmentPublicationTest();
   campusPublicClientTest();
+  classroomDateStripLayoutTest();
   scheduleShareTest();
   scheduleShareCompactTest();
   todayClassroomClientTest();

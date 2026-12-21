@@ -100,12 +100,18 @@ test('classroom results share room cards without detailed schedules or historica
   assert.doesNotMatch(results, /教室全天安排|forecastRoom\(|expandedForecastRoom|slot\.start.*slot\.end/);
   assert.doesNotMatch(planner, /sampleDates|sample_count|参考日期|历史预测，非实时数据。/);
 });
-test('classroom dates use a horizontally scrollable weekday strip', () => {
+test('classroom dates fit the measured weekday strip without horizontal scrolling', () => {
   const planner = read('PlannerView.ets');
   assert.match(planner, /'周一', '周二', '周三', '周四', '周五', '周六', '周日'/);
   const strip = planner.slice(planner.indexOf('  classroomDateStrip() {'), planner.indexOf('  campusSegment() {'));
-  assert.match(strip, /ForEach\(this\.model\.classroomDateOptions\(\)/);
-  assert.match(strip, /\.scrollable\(ScrollDirection\.Horizontal\)/);
+  assert.match(planner, /const dates: string\[\] = this\.model\.classroomDateOptions\(\)/);
+  assert.match(planner, /getMeasureUtils\(\)\.measureText\([\s\S]*?ClassroomDateStripLayout\.plan\(dates, width, widest\)/);
+  assert.match(strip, /ForEach\(this\.classroomDatePlan\.rows,[\s\S]*?ForEach\(dates,/);
+  assert.match(strip, /\.layoutWeight\(1\)/);
+  assert.match(strip, /\.id\('planner\.date\.' \+ date\)[\s\S]*?this\.model\.selectClassroomDate\(date\)/);
+  assert.match(strip, /\.accessibilitySelected\(date === \(this\.model\.classroomForecastDate \|\| this\.todayText\)\)/);
+  assert.match(strip, /\.onAreaChange[\s\S]*?this\.classroomDateWidth = width/);
+  assert.doesNotMatch(strip, /Scroll\(|ScrollDirection\.Horizontal/);
   assert.doesNotMatch(planner, /\bSelect\(/);
   assert.doesNotMatch(strip, /DatePickerDialog|\+' · '/);
 });

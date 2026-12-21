@@ -2,12 +2,13 @@
 import { AppModel } from '../model/AppModel';
 import { AppTheme } from '../common/AppTheme';
 import { ControlMetrics } from '../common/ControlMetrics';
+import { ClassroomDateStripLayout, ClassroomDateStripPlan } from '../common/ClassroomDateStripLayout';
 import { Classroom, Course, SlotMetadata } from '../common/Models';
 import { DateParts, StrictDates } from '../common/StrictDates';
 import { CampusWeather, CampusWeatherDay } from '../net/DailyInfoClient';
 import { WeatherCardPolicy } from '../common/WeatherCardPolicy';
 import { CourseRemovalButton } from './CourseRemovalButton';
-import { LengthMetrics } from '@kit.ArkUI';
+import { LengthMetrics, uiAppearance } from '@kit.ArkUI';
 import { AppContext, AppVisibility } from '../store/AppContext';
 
 export class PlannerLayoutMetrics {
@@ -25,6 +26,8 @@ export struct PlannerView {
   @Local appVisibility: AppVisibility = AppContext.visibility;
   @Param phoneContentBottomInset: number = 0;
   @Local contentWidth: number = 350;
+  @Local classroomDateWidth: number = 0;
+  @Local classroomDateFontScale: number = 1;
   @Computed
   get visibleRooms(): Classroom[] {
     return this.model.matchingRooms();
@@ -72,6 +75,7 @@ export struct PlannerView {
 
   aboutToAppear(): void {
     this.mounted = true;
+    this.updateClassroomDateFontScale();
     this.updateForecastDate();
     this.refreshDerivedState();
     if (this.model.weatherEnabled) {
@@ -87,6 +91,7 @@ export struct PlannerView {
   onForegroundChange(): void {
     if (!this.mounted) { return; }
     if (this.appVisibility.foreground) {
+      this.updateClassroomDateFontScale();
       this.updateClassroomClock();
       this.scheduleClassroomClock();
     } else {
@@ -119,6 +124,41 @@ export struct PlannerView {
     if (day === null) { return this.model.text('今天'); }
     const weekdays: string[] = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
     return this.model.text(weekdays[StrictDates.weekdayMonday1(day) - 1]);
+  }
+
+  private updateClassroomDateFontScale(): void {
+    try {
+      const scale: number = uiAppearance.getFontScale();
+      this.classroomDateFontScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+    } catch (e) {
+      const scale: number = AppContext.get().config.fontSizeScale ?? 1;
+      this.classroomDateFontScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+    }
+  }
+
+  private classroomDateFontSize(): string {
+    return (ClassroomDateStripLayout.fontSize * this.classroomDateFontScale).toString() + 'vp';
+  }
+
+  @Computed
+  get classroomDatePlan(): ClassroomDateStripPlan {
+    const dates: string[] = this.model.classroomDateOptions();
+    const width: number = this.classroomDateWidth > 0 ? this.classroomDateWidth :
+      this.sectionWidth() - 2 * this.surfacePadding();
+    let widest: number = 0;
+    for (const date of dates) {
+      const label: string = this.dateOptionLabel(date);
+      let measured: number = label.length * ClassroomDateStripLayout.fontSize * this.classroomDateFontScale;
+      try {
+        const pixels: number = this.getUIContext().getMeasureUtils().measureText({
+          textContent: label, fontSize: this.classroomDateFontSize(), fontWeight: FontWeight.Medium
+        });
+        const vp: number = this.getUIContext().px2vp(pixels);
+        if (Number.isFinite(vp) && vp > 0) { measured = vp; }
+      } catch (e) {}
+      widest = Math.max(widest, measured);
+    }
+    return ClassroomDateStripLayout.plan(dates, width, widest);
   }
 
   private updateForecastDate(): void {
@@ -254,6 +294,7 @@ export struct PlannerView {
       .alignItems(HorizontalAlign.Start)
       .onAreaChange((oldArea: Area, newArea: Area) => {
         this.contentWidth = Number(newArea.width) - 40;
+        this.updateClassroomDateFontScale();
       })
     }
     .width('100%')
@@ -561,32 +602,50 @@ export struct PlannerView {
 
   @Builder
   classroomDateStrip() {
-    Scroll() {
-      Row({ space: 2 }) {
-        ForEach(this.model.classroomDateOptions(), (date: string) => {
-          Button(this.dateOptionLabel(date))
-            .type(ButtonType.Normal)
-            .height(ControlMetrics.height)
-            .padding({ left: this.contentWidth < 315 ? 2 : 7, right: this.contentWidth < 315 ? 2 : 7 })
-            .fontSize(13)
-            .borderRadius(8)
-            .fontColor(AppTheme.text())
-            .backgroundColor(date === (this.model.classroomForecastDate || this.todayText) ?
-              AppTheme.segmentedSelection() : Color.Transparent)
-            .accessibilitySelected(date === (this.model.classroomForecastDate || this.todayText))
-            .id('planner.date.' + date)
-            .onClick(() => this.model.selectClassroomDate(date))
-        }, (date: string) => date)
-      }.padding(2)
+    Column({ space: ClassroomDateStripLayout.gap }) {
+      this.classroomDateRows()
     }
-    .scrollable(ScrollDirection.Horizontal)
-    .scrollBar(BarState.Off)
-    .edgeEffect(EdgeEffect.Fade, { alwaysEnabled: true })
+    .padding(ClassroomDateStripLayout.padding)
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surfaceVariant())
-    .align(Alignment.Start)
+    .alignItems(HorizontalAlign.Center)
     .id('planner.classrooms.date')
+    .onAreaChange((_old: Area, area: Area) => {
+      const width: number = Number(area.width);
+      if (width > 0 && Math.abs(width - this.classroomDateWidth) > 0.25) { this.classroomDateWidth = width; }
+      this.updateClassroomDateFontScale();
+    })
+  }
+
+  @Builder
+  classroomDateRows() {
+    ForEach(this.classroomDatePlan.rows, (dates: string[]) => {
+      Row({ space: ClassroomDateStripLayout.gap }) {
+        ForEach(dates, (date: string) => {
+          Button() {
+            Text(this.dateOptionLabel(date))
+              .fontSize(this.classroomDateFontSize()).fontWeight(FontWeight.Medium)
+              .fontColor(AppTheme.text()).textAlign(TextAlign.Center).width('100%')
+              .padding({ left: ClassroomDateStripLayout.labelPadding, right: ClassroomDateStripLayout.labelPadding })
+          }
+          .type(ButtonType.Normal)
+          .constraintSize({ minWidth: 0, minHeight: ControlMetrics.height })
+          .layoutWeight(1)
+          .padding(0)
+          .borderRadius(8)
+          .backgroundColor(date === (this.model.classroomForecastDate || this.todayText) ?
+            AppTheme.segmentedSelection() : Color.Transparent)
+          .accessibilityGroup(true)
+          .accessibilityText(this.dateOptionLabel(date))
+          .accessibilityDescription(this.dateOptionLabel(date))
+          .accessibilitySelected(date === (this.model.classroomForecastDate || this.todayText))
+          .id('planner.date.' + date)
+          .onClick(() => this.model.selectClassroomDate(date))
+        }, (date: string) => date)
+      }.width((100 * dates.length / this.classroomDatePlan.columns).toString() + '%').justifyContent(FlexAlign.Center)
+    }, (dates: string[]) => dates.join(',') + '|' + this.classroomDatePlan.columns.toString() + '|' +
+      this.classroomDateFontScale.toString() + '|' + this.model.resolvedLanguage())
   }
 
   @Builder

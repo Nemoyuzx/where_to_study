@@ -118,6 +118,16 @@ object AdaptiveContentLogic {
         minOf(plannerSlotColumns(contentWidthDp),
             ((usableWidthPx + spacingPx) / (minimumSlotWidthPx + spacingPx).coerceAtLeast(1)).coerceAtLeast(1))
 
+    internal fun classroomDateRows(optionCount: Int, usableWidthPx: Int, minimumCellWidthPx: Int, spacingPx: Int): List<Int> {
+        require(optionCount > 0)
+        val capacity = ((usableWidthPx + spacingPx) / (minimumCellWidthPx + spacingPx).coerceAtLeast(1))
+            .coerceIn(1, optionCount)
+        val rows = (optionCount + capacity - 1) / capacity
+        val perRow = optionCount / rows
+        val extra = optionCount % rows
+        return List(rows) { index -> perRow + if (index < extra) 1 else 0 }
+    }
+
     fun plannerBuildingColumns(contentWidthDp: Int): Int = when {
         contentWidthDp >= 840 -> 5
         contentWidthDp >= 600 -> 4

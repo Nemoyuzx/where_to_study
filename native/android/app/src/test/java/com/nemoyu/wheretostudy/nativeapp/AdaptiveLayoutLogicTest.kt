@@ -316,6 +316,17 @@ class AdaptiveLayoutLogicTest {
         assertEquals(7, AdaptiveContentLogic.plannerSlotColumns(900, 2170, 250, 10))
     }
 
+    @Test fun classroomDatesUseEveryOptionAndBalanceRowsAgainstTheMeasuredLabelWidth() {
+        assertEquals(listOf(8), AdaptiveContentLogic.classroomDateRows(8, 340, 38, 2))
+        assertEquals(listOf(4, 4), AdaptiveContentLogic.classroomDateRows(8, 340, 62, 2))
+        assertEquals(listOf(3, 3, 2), AdaptiveContentLogic.classroomDateRows(8, 222, 64, 2))
+        assertEquals(listOf(3, 2, 2), AdaptiveContentLogic.classroomDateRows(7, 222, 64, 2))
+        assertEquals(listOf(4, 3), AdaptiveContentLogic.classroomDateRows(7, 340, 55, 2))
+        assertEquals(listOf(2), AdaptiveContentLogic.classroomDateRows(2, 340, 60, 2))
+        assertEquals(List(8) { 1 }, AdaptiveContentLogic.classroomDateRows(8, 52, 100, 2))
+        assertEquals(listOf(1), AdaptiveContentLogic.classroomDateRows(1, 340, 38, 2))
+    }
+
     @Test fun excludingPastPeriodsOnlyChangesTodayAndDisablingMakesThemSelectableAgain() {
         val state = PlannerQueryState("01")
         val minute = 9 * 60 + 10

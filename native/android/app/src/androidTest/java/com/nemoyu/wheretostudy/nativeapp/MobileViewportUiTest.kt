@@ -44,6 +44,101 @@ class MobileViewportUiTest {
     private val arguments get() = InstrumentationRegistry.getArguments()
     private val serviceRequests = AtomicInteger()
 
+    @Test fun allForecastDatesFitAndTheLastDateIsDirectlyClickable() {
+        ensurePrivacyConsentForUiTest()
+        val preferences = AppPreferences(context)
+        val previousLanguage = preferences.languageCode
+        preferences.languageCode = arguments.getString("mobileLanguage", "zh-Hans")
+        try {
+            ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)
+                .putExtra(DailyCourseNotificationRuntimeMode.UI_TEST_INTENT_EXTRA, true)).use { scenario ->
+                scenario.onActivity { activity ->
+                    installPublicFixture(activity)
+                    activity.refreshCurrentPage()
+                }
+                settled()
+                var dates = emptyList<String>()
+                scenario.onActivity { activity ->
+                    val today = CampusPublicDay.date()
+                    val session = activitySession(activity)
+                    dates = listOf(today) + ClassroomForecastCalendar.forecastDays(today) { day ->
+                        session.publicQueries.forecastReportedHoliday(today, day) ||
+                            ShuttleBusLogic.isPublicHoliday(session.holidays.authoritativeSnapshot(day.take(4).toInt()), day)
+                    }
+                    org.junit.Assume.assumeTrue("The test needs an instructional day with forecast choices", dates.size > 1)
+                    val page = activity.findViewById<ScrollView>(R.id.page_planner)
+                    revealInScroll(page, page.findViewWithTag("planner.forecast.weekdays"))
+                }
+                settled()
+                screenshot("weekday-strip")
+                var x = 0
+                var y = 0
+                var initialRows = 0
+                scenario.onActivity { activity ->
+                    val strip = activity.findViewById<View>(R.id.page_planner)
+                        .findViewWithTag<ViewGroup>("planner.forecast.weekdays")
+                    val choices = descendants(strip).filterIsInstance<TextView>().filter { it.isClickable }
+                    assertEquals(dates.size, choices.size)
+                    val expectedLabels = dates.mapIndexed { index, day ->
+                        activity.uiText(if (index == 0) "今天" else CampusPublicDay.weekdayLabel(day))
+                    }
+                    assertEquals(expectedLabels, choices.map { it.text.toString() })
+                    val stripBounds = Rect()
+                    assertTrue(strip.getGlobalVisibleRect(stripBounds))
+                    choices.forEach { choice ->
+                        val location = IntArray(2).also(choice::getLocationOnScreen)
+                        val bounds = Rect(location[0], location[1], location[0] + choice.width, location[1] + choice.height)
+                        val visibleBounds = Rect()
+                        assertTrue("Date ${choice.text} must be directly visible inside $stripBounds; actual $bounds",
+                            stripBounds.contains(bounds) && choice.getGlobalVisibleRect(visibleBounds) && visibleBounds == bounds)
+                        val text = requireNotNull(choice.layout)
+                        for (line in 0 until text.lineCount) {
+                            assertEquals(0, text.getEllipsisCount(line))
+                            assertTrue(text.getLineMax(line) <= choice.width - choice.compoundPaddingLeft - choice.compoundPaddingRight + 1)
+                        }
+                    }
+                    assertFalse("The weekday strip must not need horizontal scrolling", strip is HorizontalScrollView)
+                    initialRows = choices.map { IntArray(2).also(it::getLocationOnScreen)[1] }.distinct().size
+                    arguments.getString("weekdayRows")?.toInt()?.let {
+                        assertEquals(it, initialRows)
+                        if (it == 1) assertTrue(choices.all { choice -> choice.lineCount == 1 })
+                    }
+                    assertTrue(choices.first().isSelected)
+                    val lastBounds = Rect().also(choices.last()::getGlobalVisibleRect)
+                    x = lastBounds.centerX()
+                    y = lastBounds.centerY()
+                    println("Forecast date strip: ${dates.size} options, ${strip.width}px, $initialRows rows, font scale ${activity.resources.configuration.fontScale}")
+                }
+                assertTrue(device.click(x, y))
+                settled()
+                scenario.onActivity { activity ->
+                    assertEquals(dates.last(), activitySession(activity).planner.forecastDate)
+                    val strip = activity.findViewById<View>(R.id.page_planner).findViewWithTag<ViewGroup>("planner.forecast.weekdays")
+                    val choices = descendants(strip).filterIsInstance<TextView>().filter { it.isClickable }
+                    assertEquals(dates.size, choices.size)
+                    assertTrue(choices.last().isSelected)
+                    assertFalse(choices.first().isSelected)
+                    assertEquals("Making the last date bold must not reflow the date strip", initialRows,
+                        choices.map { IntArray(2).also(it::getLocationOnScreen)[1] }.distinct().size)
+                    val firstBounds = Rect()
+                    assertTrue(choices.first().getGlobalVisibleRect(firstBounds))
+                    x = firstBounds.centerX()
+                    y = firstBounds.centerY()
+                }
+                screenshot("weekday-last-selected")
+                assertTrue(device.click(x, y))
+                settled()
+                scenario.onActivity { activity ->
+                    assertNull(activitySession(activity).planner.forecastDate)
+                    val strip = activity.findViewById<View>(R.id.page_planner).findViewWithTag<ViewGroup>("planner.forecast.weekdays")
+                    val choices = descendants(strip).filterIsInstance<TextView>().filter { it.isClickable }
+                    assertTrue(choices.first().isSelected)
+                    assertEquals(initialRows, choices.map { IntArray(2).also(it::getLocationOnScreen)[1] }.distinct().size)
+                }
+            }
+        } finally { preferences.languageCode = previousLanguage }
+    }
+
     @Test fun primaryTabsAndPublicControlsRemainReachableOnThePhoneViewport() {
         ensurePrivacyConsentForUiTest()
         val prefs = AppPreferences(context)
@@ -164,11 +259,10 @@ class MobileViewportUiTest {
         if (ClassroomForecastCalendar.forecastDays(today).isNotEmpty()) {
             scenario.onActivity { activity ->
                 val dates = activity.findViewById<View>(R.id.page_planner)
-                    .findViewWithTag<HorizontalScrollView>("planner.forecast.weekdays")
+                    .findViewWithTag<ViewGroup>("planner.forecast.weekdays")
                 assertNotNull(dates)
-                val row = dates.getChildAt(0) as ViewGroup
-                assertTrue("Future classrooms must be selectable from the weekday strip", row.childCount > 1)
-                row.getChildAt(1).performClick()
+                assertTrue("Future classrooms must be selectable from the weekday strip", dates.childCount > 1)
+                dates.getChildAt(1).performClick()
             }
             settled()
             scenario.onActivity { activity ->
@@ -182,8 +276,8 @@ class MobileViewportUiTest {
             screenshot("planner-forecast")
             scenario.onActivity { activity ->
                 val dates = activity.findViewById<View>(R.id.page_planner)
-                    .findViewWithTag<HorizontalScrollView>("planner.forecast.weekdays")
-                (dates.getChildAt(0) as ViewGroup).getChildAt(0).performClick()
+                    .findViewWithTag<ViewGroup>("planner.forecast.weekdays")
+                dates.getChildAt(0).performClick()
             }
             settled()
         }

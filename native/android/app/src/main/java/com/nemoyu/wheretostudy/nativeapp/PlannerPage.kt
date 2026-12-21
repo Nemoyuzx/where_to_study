@@ -2,7 +2,6 @@ package com.nemoyu.wheretostudy.nativeapp
 
 import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.Rect
 import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
@@ -14,7 +13,6 @@ import android.text.style.TypefaceSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -643,20 +641,19 @@ internal class PlannerPage(
     }
 
     private fun forecastWeekdayControl(): View {
-        val row = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val strip = ClassroomWeekdayStrip(activity).apply {
+            tag = "planner.forecast.weekdays"
             setPadding(activity.dp(2), activity.dp(2), activity.dp(2), activity.dp(2))
+            background = themedRoundedBackground(activity, { Palette.surfaceVariant }, radius = controlRadiusDp)
         }
-        var selectedTab: TextView? = null
         (listOf(today) + forecastDays).forEach { date ->
             val selected = date == queryDate
-            val label = if (date == today) "今天" else CampusPublicDay.weekdayLabel(date)
+            val label = activity.uiText(if (date == today) "今天" else CampusPublicDay.weekdayLabel(date))
             val tab = fixedTab(activity, label) {}.apply {
-                isSingleLine = true
-                minWidth = activity.dp(48)
+                isSingleLine = false
+                ellipsize = null
                 minHeight = activity.dp(controlHeightDp - 4)
-                setPadding(activity.dp(12), 0, activity.dp(12), 0)
+                setPadding(activity.dp(2), 0, activity.dp(2), 0)
                 setPlannerSegmentStyle(selected)
                 setOnClickListener {
                     if (date == queryDate || refreshAtDayChange()) return@setOnClickListener
@@ -670,18 +667,9 @@ internal class PlannerPage(
                     activity.refreshCurrentPage()
                 }
             }
-            if (selected) selectedTab = tab
-            row.addView(tab, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            strip.addView(tab, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        return HorizontalScrollView(activity).apply {
-            tag = "planner.forecast.weekdays"
-            isHorizontalScrollBarEnabled = false
-            background = themedRoundedBackground(activity, { Palette.surfaceVariant }, radius = controlRadiusDp)
-            addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            selectedTab?.let { tab -> post {
-                requestChildRectangleOnScreen(row, Rect(tab.left, tab.top, tab.right, tab.bottom), true)
-            } }
-        }
+        return strip
     }
 
     private fun classroomSource(campus: CampusClassrooms): TextView = TextView(activity).apply {
