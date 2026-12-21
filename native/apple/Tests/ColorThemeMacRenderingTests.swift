@@ -6,6 +6,42 @@ import XCTest
 
 @MainActor
 final class ColorThemeMacRenderingTests: XCTestCase {
+    func testSampleBannerDoesNotPaintTheTitleBar() async throws {
+        let suite = "SampleBannerTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = AppModel(runtimeMode: .sample(review: true), credentialStore: ThemePreviewCredentialStore(),
+            scheduleStore: ThemePreviewScheduleStore(), classroomStore: ThemePreviewClassroomStore(), defaults: defaults,
+            themeWidgetDefaults: nil, reloadWidgetTheme: {})
+        let host = NSHostingView(rootView: RootView().environmentObject(model).environmentObject(model.navigation))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1100, height: 720),
+                              styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.toolbar = NSToolbar()
+        window.toolbarStyle = .unified
+        window.contentView = host
+        window.orderFront(nil)
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            host.appearance = NSAppearance(named: appearance)
+            try await Task.sleep(for: .milliseconds(150))
+            host.layoutSubtreeIfNeeded()
+
+            let inset = host.safeAreaInsets.top
+            XCTAssertGreaterThan(inset, 0)
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let scale = CGFloat(bitmap.pixelsHigh) / host.bounds.height
+            // Sample away from the centered label. Only the notice should have the default gold tint.
+            func goldTint(at y: CGFloat) throws -> CGFloat {
+                let color = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 8, y: Int(y * scale))?.usingColorSpace(.sRGB))
+                return color.redComponent - color.blueComponent
+            }
+            XCTAssertEqual(try goldTint(at: inset / 2), 0, accuracy: 0.05, "Title bar in \(appearance)")
+            XCTAssertGreaterThan(try goldTint(at: inset + 8), 0.15, "Sample banner in \(appearance)")
+        }
+    }
+
     func testPrivacySheetUsesStableHostAcrossWindowResizingAndThemes() async throws {
         for preset in [ColorThemePreset.default, .rose] {
             let presentation = PrivacyPolicyPresentation()

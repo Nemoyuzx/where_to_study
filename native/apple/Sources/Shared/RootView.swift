@@ -528,7 +528,11 @@ struct RootView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
         .padding(.horizontal, 12)
+        #if os(macOS)
+        .background(theme.accent, ignoresSafeAreaEdges: [])
+        #else
         .background(theme.accent)
+        #endif
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(message)
         .accessibilityIdentifier("banner.sample-mode")
