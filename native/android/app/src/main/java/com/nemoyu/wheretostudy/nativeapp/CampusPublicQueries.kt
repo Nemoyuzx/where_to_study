@@ -236,14 +236,15 @@ internal class CampusPublicQueryRepository(
     private val date: () -> String = { CampusPublicDay.date() },
     private val dispatch: (() -> Unit) -> Unit = campusMainDispatcher(),
     private val serviceWorker: ExecutorService = Executors.newSingleThreadExecutor(),
-    private val forecastWorker: ExecutorService = Executors.newSingleThreadExecutor(),
+    private val forecastWorker: ExecutorService = Executors.newFixedThreadPool(2),
 ) {
-    private data class ForecastFlight(val revision: Long, val request: ClassroomForecastRequest,
-        val previous: CampusQueryResult<ClassroomForecast>, val task: FutureTask<Unit>)
+    private data class ForecastFlight(val revision: Long, val task: FutureTask<Unit>)
     private var closed = false
     private val observers = mutableMapOf<Any, () -> Unit>()
     private val forecasts = mutableMapOf<ClassroomForecastRequest, CampusQueryResult<ClassroomForecast>>()
-    private var forecastFlight: ForecastFlight? = null
+    // A teaching day permits at most seven dates per campus. Keep matching requests and their
+    // successful results for that day, independent of the currently displayed date.
+    private val forecastFlights = mutableMapOf<ClassroomForecastRequest, ForecastFlight>()
     private var forecastRevision = 0L
     private var serviceClock: CampusServiceClock? = null
 
@@ -283,9 +284,9 @@ internal class CampusPublicQueryRepository(
     fun loadForecast(request: ClassroomForecastRequest?, force: Boolean = false) {
         if (closed) return
         val today = date()
-        if (request != null && request.today != today) return
-        if (forecastFlight?.request != request) cancelForecast()
+        forecastFlights.keys.filter { it.today != today }.forEach(::discardForecast)
         forecasts.keys.removeAll { it.today != today }
+        if (request != null && request.today != today) return
         if (request == null || forecastReportedHoliday(today, request.date)) return
         val previous = forecast(request)
         if (!previous.canLoad(force, elapsedRealtime())) return
@@ -293,24 +294,28 @@ internal class CampusPublicQueryRepository(
         val task = FutureTask<Unit> {
             val result = runCatching { client.forecast(request) }
             dispatch {
-                if (!closed && forecastFlight?.revision == revision) {
-                    forecastFlight = null
-                    if (request.today == date()) forecasts[request] = previous.complete(result, elapsedRealtime())
-                    else forecasts.remove(request)
+                if (!closed && forecastFlights[request]?.revision == revision) {
+                    forecastFlights.remove(request)
+                    if (request.today == date()) {
+                        forecasts[request] = previous.complete(result, elapsedRealtime())
+                        if (result.getOrNull()?.holiday == true) {
+                            (forecasts.keys + forecastFlights.keys).filter {
+                                it != request && it.today == request.today && it.date == request.date
+                            }.distinct().forEach(::discardForecast)
+                        }
+                    } else forecasts.remove(request)
                     notifyObservers()
                 }
             }
         }
         forecasts[request] = previous.copy(loading = true, failed = false)
-        forecastFlight = ForecastFlight(revision, request, previous, task)
+        forecastFlights[request] = ForecastFlight(revision, task)
         forecastWorker.execute(task)
     }
 
-    private fun cancelForecast() {
-        val flight = forecastFlight ?: return
-        forecastFlight = null
-        flight.task.cancel(true)
-        forecasts[flight.request] = flight.previous
+    private fun discardForecast(request: ClassroomForecastRequest) {
+        forecastFlights.remove(request)?.task?.cancel(true)
+        forecasts.remove(request)
     }
 
     private fun notifyObservers() {
@@ -320,7 +325,9 @@ internal class CampusPublicQueryRepository(
     fun close() {
         closed = true
         observers.clear()
-        cancelForecast()
+        forecastFlights.values.forEach { it.task.cancel(true) }
+        forecastFlights.clear()
+        forecasts.clear()
         serviceWorker.shutdownNow()
         forecastWorker.shutdownNow()
     }

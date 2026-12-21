@@ -198,14 +198,16 @@ export function testModel(preferences: RecordingFavoritePreferences,
   classroomToday: () => DateParts = StrictDates.todayParts,
   classroomCurrentMinute: () => number = (): number => CampusServiceHours.currentMinute(Date.now()),
   classrooms: ClassroomStoring = new FavoriteClassrooms(),
-  classroomClient: ClassroomFetching = new FavoriteClassroomClient()): AppModel {
+  classroomClient: ClassroomFetching = new FavoriteClassroomClient(),
+  classroomForecastNow: () => number = Date.now,
+  weatherClient: WeatherFetching = new FavoriteWeatherClient()): AppModel {
   return new AppModel(AppRuntimeMode.live(), credentials, schedules,
     scheduleClient, classrooms, classroomClient,
     new FavoriteHolidays(), new FavoriteHolidayClient(), new FavoriteCalendarImporter(),
-    scheduler, 'favorite-limit-tests', new FavoriteWeatherClient(),
+    scheduler, 'favorite-limit-tests', weatherClient,
     new FavoriteAssignmentClient(), preferences, new FavoriteCourseRemovals(),
     new FavoriteGradeClient(), new FavoriteExamClient(), courseDTOStore, forecastFetch, classroomToday,
-    classroomCurrentMinute);
+    classroomCurrentMinute, classroomForecastNow);
 }
 
 export default function favoriteDeadlineLimitTest() {

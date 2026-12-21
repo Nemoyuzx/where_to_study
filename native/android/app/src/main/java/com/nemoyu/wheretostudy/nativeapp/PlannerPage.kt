@@ -137,11 +137,11 @@ internal class PlannerPage(
     private val shanghai = TimeZone.getTimeZone("Asia/Shanghai")
     private val today = CampusPublicDay.date()
     private var forecastDays = availableForecastDays(today)
-    private val forecastRequest = queryState.forecastFor(today) { isForecastHoliday(today, it) }
-    private val showsToday = forecastRequest == null
-    private val queryDate = forecastRequest?.date ?: today
-    private val selectedDay = requireNotNull(CampusPublicDay.calendar(queryDate))
-    private val personalBusySlots = ScheduleLogic.busySlots(scheduleRepository.schedule, selectedDay)
+    private var forecastRequest = queryState.forecastFor(today) { isForecastHoliday(today, it) }
+    private val showsToday get() = forecastRequest == null
+    private val queryDate get() = forecastRequest?.date ?: today
+    private var selectedDay = requireNotNull(CampusPublicDay.calendar(queryDate))
+    private var personalBusySlots = ScheduleLogic.busySlots(scheduleRepository.schedule, selectedDay)
     private val selectedSlots: MutableSet<Int>
         get() = queryState.slotsFor(showsToday)
     private val effectiveSelectedSlots: Set<Int>
@@ -159,6 +159,12 @@ internal class PlannerPage(
     private var weatherHeadline: TextView? = null
     private var weatherMotion: DisclosureMotionController? = null
     private var pendingWeatherRefresh = false
+    private var weekdayHost: LinearLayout? = null
+    private var queryActionsHost: LinearLayout? = null
+    private var renderedDateOptions = emptyList<String>()
+    private val weekdayTabs = linkedMapOf<String, TextView>()
+    private var renderedForecastResult: CampusQueryResult<ClassroomForecast>? = null
+    private var classroomRefreshPosted = false
     private var renderedPastPeriods: Set<Int> = emptySet()
     private var refreshSlotCells: (() -> Unit)? = null
     private val timeBoundary = Runnable { refreshPeriodClock() }
@@ -277,16 +283,34 @@ internal class PlannerPage(
     private fun availableForecastDays(anchor: String): List<String> =
         ClassroomForecastCalendar.forecastDays(anchor) { isForecastHoliday(anchor, it) }
 
+    private fun selectQueryDate(date: String?, days: List<String> = availableForecastDays(today)) {
+        queryState.forecastDate = date
+        forecastDays = days
+        forecastRequest = queryState.forecastFor(today) { isForecastHoliday(today, it) }
+        selectedDay = requireNotNull(CampusPublicDay.calendar(queryDate))
+        personalBusySlots = ScheduleLogic.busySlots(scheduleRepository.schedule, selectedDay)
+        queryState.ensureSlotSelection(AppMetadata.slots.map(SlotMetadata::index), personalBusySlots, showsToday, pastPeriods())
+        publicQueries.loadForecast(forecastRequest)
+        pageRoot?.let { root ->
+            replaceSection(root.findViewWithTag("planner.slot.surface")) { slotSurface() }
+            replaceSection(root.findViewWithTag("planner.day.courses.surface")) { selectedDayCoursesSurface() }
+            refreshQueryControls()
+            replaceSection(root.findViewById(R.id.planner_buildings_surface)) { buildingsSurface() }
+        }
+        renderResultsAndSummary()
+        refreshPeriodClock()
+        if (showsToday) refreshTodayClassroomsIfNeeded()
+    }
+
     private fun forecastAvailabilityDidChange() {
         if (pageRoot?.isAttachedToWindow != true || refreshAtDayChange()) return
         val updatedDays = availableForecastDays(today)
-        if (forecastRequest != null && forecastRequest.date !in updatedDays) {
-            queryState.forecastDate = null
-            publicQueries.loadForecast(null)
-            activity.refreshCurrentPage()
+        val request = forecastRequest
+        if (request != null && request.date !in updatedDays) {
+            selectQueryDate(null, updatedDays)
             return
         }
-        if (updatedDays != forecastDays || forecastRequest != null) {
+        if (updatedDays != forecastDays || request?.let(publicQueries::forecast) !== renderedForecastResult) {
             forecastDays = updatedDays
             refreshClassroomsInPlace()
         }
@@ -313,23 +337,29 @@ internal class PlannerPage(
 
     fun refreshClassroomsInPlace() {
         val root = pageRoot ?: return
+        if (classroomRefreshPosted) return
+        classroomRefreshPosted = true
         root.post {
+            classroomRefreshPosted = false
             if (pageRoot !== root || !root.isAttachedToWindow) return@post
             if (refreshAtDayChange()) return@post
             refreshPeriodClock()
             // Classroom publications must not replace the weather animation,
             // the scroll owner, or the user's selected slots/buildings.
-            listOf(R.id.planner_query_surface, R.id.planner_buildings_surface).forEach { id ->
-                val previous = root.findViewById<View>(id) ?: return@forEach
-                val parent = previous.parent as? ViewGroup ?: return@forEach
-                val index = parent.indexOfChild(previous)
-                val replacement = if (id == R.id.planner_query_surface) querySurface() else buildingsSurface()
-                UiText.localizeTree(replacement)
-                parent.removeViewAt(index)
-                parent.addView(replacement, index, previous.layoutParams)
-            }
+            refreshQueryControls()
+            replaceSection(root.findViewById(R.id.planner_buildings_surface)) { buildingsSurface() }
             renderResultsAndSummary()
         }
+    }
+
+    private fun replaceSection(previous: View?, create: () -> View) {
+        if (previous == null) return
+        val parent = previous.parent as? ViewGroup ?: return
+        val index = parent.indexOfChild(previous)
+        val replacement = create()
+        UiText.localizeTree(replacement)
+        parent.removeViewAt(index)
+        parent.addView(replacement, index, previous.layoutParams)
     }
 
     private fun LinearLayout.addSection(view: LinearLayout) {
@@ -618,35 +648,65 @@ internal class PlannerPage(
             setPadding(0, 0, 0, activity.dp(6))
         })
         addView(campusControl())
-        if (forecastDays.isNotEmpty()) {
-            addView(spacer(activity, 6))
-            addView(forecastWeekdayControl())
-        }
-        addView(spacer(activity, 6))
-        if (forecastRequest == null) {
-            addView(fetchButton())
-            todayClassroomCache()?.let { addView(classroomSource(it)) }
+        addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            weekdayHost = this
+        })
+        addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            queryActionsHost = this
+        })
+        refreshQueryControls()
+    }
+
+    private fun refreshQueryControls() {
+        val weekdays = weekdayHost ?: return
+        val actions = queryActionsHost ?: return
+        val dates = if (forecastDays.isEmpty()) emptyList() else listOf(today) + forecastDays
+        if (dates != renderedDateOptions) {
+            renderedDateOptions = dates
+            weekdays.removeAllViews()
+            weekdayTabs.clear()
+            if (dates.isNotEmpty()) {
+                weekdays.addView(spacer(activity, 6))
+                weekdays.addView(forecastWeekdayControl(dates))
+            }
         } else {
-            addView(fixedTab(activity, activity.uiText("刷新")) {
-                if (!refreshAtDayChange() && forecastRequest.date in availableForecastDays(today)) {
-                    publicQueries.loadForecast(forecastRequest, force = true)
+            weekdayTabs.forEach { (date, tab) ->
+                val selected = date == queryDate
+                if (tab.isSelected != selected) tab.setPlannerSegmentStyle(selected)
+            }
+        }
+        actions.removeAllViews()
+        actions.addView(spacer(activity, 6))
+        val request = forecastRequest
+        if (request == null) {
+            actions.addView(fetchButton())
+            todayClassroomCache()?.let { actions.addView(classroomSource(it)) }
+        } else {
+            actions.addView(fixedTab(activity, activity.uiText("刷新")) {
+                if (request != forecastRequest) return@fixedTab
+                if (!refreshAtDayChange() && request.date in availableForecastDays(today)) {
+                    publicQueries.loadForecast(request, force = true)
                     refreshClassroomsInPlace()
                 } else forecastAvailabilityDidChange()
             }.apply {
                 tag = "planner.forecast.refresh"
-                isEnabled = !publicQueries.forecast(forecastRequest).loading
+                isEnabled = !publicQueries.forecast(request).loading
                 setSelectedStyle(activity, selected = true)
             })
         }
+        UiText.localizeTree(actions)
     }
 
-    private fun forecastWeekdayControl(): View {
+    private fun forecastWeekdayControl(dates: List<String>): View {
         val strip = ClassroomWeekdayStrip(activity).apply {
             tag = "planner.forecast.weekdays"
             setPadding(activity.dp(2), activity.dp(2), activity.dp(2), activity.dp(2))
             background = themedRoundedBackground(activity, { Palette.surfaceVariant }, radius = controlRadiusDp)
         }
-        (listOf(today) + forecastDays).forEach { date ->
+        val chinese = AppLocale.resolvedLanguage(activity) in setOf(AppLanguage.SIMPLIFIED_CHINESE, AppLanguage.TRADITIONAL_CHINESE)
+        dates.forEach { date ->
             val selected = date == queryDate
             val label = activity.uiText(if (date == today) "今天" else CampusPublicDay.weekdayLabel(date))
             val tab = fixedTab(activity, label) {}.apply {
@@ -662,12 +722,11 @@ internal class PlannerPage(
                         return@setOnClickListener
                     }
                     activity.performControlHaptic(it)
-                    queryState.forecastDate = date.takeUnless { it == today }
-                    publicQueries.loadForecast(queryState.forecastFor(today) { day -> isForecastHoliday(today, day) })
-                    activity.refreshCurrentPage()
+                    selectQueryDate(date.takeUnless { it == today })
                 }
             }
-            strip.addView(tab, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            weekdayTabs[date] = tab
+            strip.addDate(tab, label, CampusPublicDay.weekdayLabel(date).takeLast(1).takeIf { chinese && date != today })
         }
         return strip
     }
@@ -914,6 +973,7 @@ internal class PlannerPage(
             refreshCells()
             renderResultsAndSummary()
         }
+        refreshSlotCells = ::refreshCells
         refreshCells()
     }
 
@@ -1012,6 +1072,7 @@ internal class PlannerPage(
     }
 
     private fun selectedDayCoursesSurface(): LinearLayout = plannerSurface().apply {
+        tag = "planner.day.courses.surface"
         addView(plannerSectionTitle("当天课程", R.drawable.ic_nav_calendar))
         val courses = ScheduleLogic.courses(scheduleRepository.schedule, selectedDay)
         if (courses.isEmpty()) {
@@ -1131,6 +1192,7 @@ internal class PlannerPage(
     }
 
     private fun renderResultsAndSummary() {
+        renderedForecastResult = forecastRequest?.let(publicQueries::forecast)
         val selected = effectiveSelectedSlots
         val buildings = selectedBuildingFilters()
         val matches = ClassroomResultsPresentation.matching(campusRooms(), buildings, selected)
@@ -1291,9 +1353,11 @@ internal class PlannerPage(
     private fun todayClassroomCache(): CampusClassrooms? =
         classroomRepository.campus(queryState.campusID)?.takeIf { it.targetDate == today }
 
-    private fun campusRooms(): List<Classroom> = if (forecastRequest == null)
-        todayClassroomCache()?.rooms.orEmpty()
-    else publicQueries.forecast(forecastRequest).data?.takeIf { it.hasData }?.rooms.orEmpty()
+    private fun campusRooms(): List<Classroom> {
+        val request = forecastRequest
+        return if (request == null) todayClassroomCache()?.rooms.orEmpty()
+        else publicQueries.forecast(request).data?.takeIf { it.hasData }?.rooms.orEmpty()
+    }
 
     private fun availableBuildings(): List<String> {
         val knownBuildings = AppMetadata.buildings(queryState.campusID)

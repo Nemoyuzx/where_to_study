@@ -190,19 +190,24 @@ class CampusPublicQueriesTest {
         }
     }
 
-    @Test fun newestForecastSkipsQueuedSelectionsAndIgnoresAnOlderReplyEvenForTheSameDate() {
+    @Test fun forecastsMergeMatchingFlightsAndCacheOnlyTheMatchingDateAndCampus() {
         val forecastWork = TestExecutor()
         val serviceWork = TestExecutor()
         val publications = ArrayDeque<() -> Unit>()
         val urls = mutableListOf<String>()
         val first = ClassroomForecastRequest.create("01", "2026-12-15", today)!!
         val otherCampus = ClassroomForecastRequest.create("04", "2026-12-16", today)!!
+        var elapsed = 10L
         val repo = CampusPublicQueryRepository(
             client = CampusPublicQueries { url ->
                 urls += url
-                if (url == CampusPublicQueries.SERVICES_URL) dining() else forecastPayload()
+                when (url) {
+                    CampusPublicQueries.SERVICES_URL -> dining()
+                    otherCampus.url -> forecastPayload().put("date", otherCampus.date).put("campus_name", otherCampus.campus.name)
+                    else -> forecastPayload()
+                }
             },
-            elapsedRealtime = { 10 },
+            elapsedRealtime = { elapsed },
             date = { today },
             dispatch = { publications.addLast(it) },
             serviceWorker = serviceWork,
@@ -213,20 +218,41 @@ class CampusPublicQueriesTest {
             forecastWork.runPending()
             repo.loadForecast(otherCampus)
             repo.loadForecast(first)
+            repo.loadForecast(null)
+            repo.loadForecast(first)
             repo.loadServices()
             serviceWork.runPending()
-            publications.removeFirst().invoke()
+            assertEquals(1, forecastWork.pending.size)
             assertTrue(repo.forecast(first).loading)
             assertNull(repo.forecast(first).data)
-            publications.removeFirst().invoke()
-            assertNotNull(repo.services.data)
+            assertTrue(repo.forecast(otherCampus).loading)
             forecastWork.runPending()
+            publications.removeLast().invoke()
+            assertNotNull(repo.forecast(otherCampus).data)
+            assertTrue(repo.forecast(first).loading)
             publications.removeFirst().invoke()
             assertFalse(repo.forecast(first).loading)
             assertNotNull(repo.forecast(first).data)
-            assertNull(repo.forecast(otherCampus).data)
+            assertNotSame(repo.forecast(first).data, repo.forecast(otherCampus).data)
             assertFalse(repo.forecast(otherCampus).loading)
-            assertEquals(listOf(first.url, CampusPublicQueries.SERVICES_URL, first.url), urls)
+            publications.removeFirst().invoke()
+            assertNotNull(repo.services.data)
+            assertEquals(listOf(first.url, CampusPublicQueries.SERVICES_URL, otherCampus.url), urls)
+            repo.loadForecast(otherCampus)
+            repo.loadForecast(first)
+            assertTrue(forecastWork.pending.isEmpty())
+            elapsed += 5 * 60_000L
+            repo.loadForecast(first)
+            repo.loadForecast(first, force = true)
+            assertEquals(1, forecastWork.pending.size)
+            forecastWork.runPending()
+            publications.removeFirst().invoke()
+            repo.loadForecast(first, force = true)
+            assertEquals(1, forecastWork.pending.size)
+            forecastWork.runPending()
+            publications.removeFirst().invoke()
+            assertEquals(3, urls.count { it == first.url })
+            assertEquals(1, urls.count { it == otherCampus.url })
         } finally {
             repo.close()
         }
@@ -367,6 +393,30 @@ class CampusPublicQueriesTest {
         } finally {
             repo.close()
         }
+    }
+
+    @Test fun serverHolidayDiscardsAPreviouslyCompletedOrInFlightOtherCampusResult() {
+        val work = TestExecutor()
+        val publications = ArrayDeque<() -> Unit>()
+        val first = ClassroomForecastRequest.create("01", "2026-12-15", today)!!
+        val another = ClassroomForecastRequest.create("04", first.date, today)!!
+        val repo = CampusPublicQueryRepository(client = CampusPublicQueries { url ->
+            if (url == first.url) forecastPayload().put("is_holiday", true)
+            else forecastPayload().put("campus_name", another.campus.name)
+        }, elapsedRealtime = { 1 }, date = { today }, dispatch = { publications.addLast(it) },
+            forecastWorker = work, serviceWorker = TestExecutor())
+        try {
+            repo.loadForecast(first)
+            repo.loadForecast(another)
+            work.runPending()
+            publications.removeLast().invoke()
+            assertNotNull(repo.forecast(another).data)
+            publications.removeFirst().invoke()
+            assertTrue(repo.forecastReportedHoliday(today, first.date))
+            assertNull(repo.forecast(another).data)
+            repo.loadForecast(another, force = true)
+            assertTrue(work.pending.isEmpty())
+        } finally { repo.close() }
     }
 
     private class TestExecutor : AbstractExecutorService() {

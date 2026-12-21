@@ -1,6 +1,7 @@
 // 手机布局以 Android PlannerPage.kt 为视觉和交互基准。
 import { AppModel } from '../model/AppModel';
 import { AppTheme } from '../common/AppTheme';
+import { AppLanguage } from '../common/AppLocalization';
 import { ControlMetrics } from '../common/ControlMetrics';
 import { ClassroomDateStripLayout, ClassroomDateStripPlan } from '../common/ClassroomDateStripLayout';
 import { Classroom, Course, SlotMetadata } from '../common/Models';
@@ -45,8 +46,6 @@ export struct PlannerView {
   @Local busySlotsValue: Set<number> = new Set<number>();
   @Local pageVisible: boolean = false;
   @Local weatherExpanded: boolean = WeatherCardPolicy.startsExpanded;
-  @Local weatherBodyMeasuredHeight: number = 0;
-  @Local weatherBodyRevealHeight: number = 0;
   private dayRefreshTimer: number = -1;
   private mounted: boolean = false;
 
@@ -118,12 +117,13 @@ export struct PlannerView {
     }, 60000 - Date.now() % 60000);
   }
 
-  private dateOptionLabel(date: string): string {
+  private dateOptionLabel(date: string, compact: boolean = false): string {
     if (date === this.todayText) { return this.model.text('今天'); }
     const day: DateParts | null = StrictDates.parseDateString(date);
     if (day === null) { return this.model.text('今天'); }
     const weekdays: string[] = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-    return this.model.text(weekdays[StrictDates.weekdayMonday1(day) - 1]);
+    const weekday: string = weekdays[StrictDates.weekdayMonday1(day) - 1];
+    return compact ? weekday.slice(1) : this.model.text(weekday);
   }
 
   private updateClassroomDateFontScale(): void {
@@ -140,14 +140,10 @@ export struct PlannerView {
     return (ClassroomDateStripLayout.fontSize * this.classroomDateFontScale).toString() + 'vp';
   }
 
-  @Computed
-  get classroomDatePlan(): ClassroomDateStripPlan {
-    const dates: string[] = this.model.classroomDateOptions();
-    const width: number = this.classroomDateWidth > 0 ? this.classroomDateWidth :
-      this.sectionWidth() - 2 * this.surfacePadding();
+  private widestClassroomDateLabel(dates: string[], compact: boolean): number {
     let widest: number = 0;
     for (const date of dates) {
-      const label: string = this.dateOptionLabel(date);
+      const label: string = this.dateOptionLabel(date, compact);
       let measured: number = label.length * ClassroomDateStripLayout.fontSize * this.classroomDateFontScale;
       try {
         const pixels: number = this.getUIContext().getMeasureUtils().measureText({
@@ -158,7 +154,19 @@ export struct PlannerView {
       } catch (e) {}
       widest = Math.max(widest, measured);
     }
-    return ClassroomDateStripLayout.plan(dates, width, widest);
+    return widest;
+  }
+
+  @Computed
+  get classroomDatePlan(): ClassroomDateStripPlan {
+    const dates: string[] = this.model.classroomDateOptions();
+    const width: number = this.classroomDateWidth > 0 ? this.classroomDateWidth :
+      this.sectionWidth() - 2 * this.surfacePadding();
+    const language: AppLanguage = this.model.resolvedLanguage();
+    const chinese: boolean = language === AppLanguage.simplifiedChinese || language === AppLanguage.traditionalChinese;
+    const widest: number = this.widestClassroomDateLabel(dates, false);
+    const compact: boolean = chinese && ClassroomDateStripLayout.shouldCompactChinese(dates.length, width, widest);
+    return ClassroomDateStripLayout.plan(dates, width, compact ? this.widestClassroomDateLabel(dates, true) : widest, compact);
   }
 
   private updateForecastDate(): void {
@@ -222,25 +230,9 @@ export struct PlannerView {
   }
 
   private toggleWeather(): void {
-    const expanded: boolean = WeatherCardPolicy.toggled(this.weatherExpanded);
     this.getUIContext().animateTo({ duration: 180, curve: Curve.EaseOut }, (): void => {
-      this.weatherExpanded = expanded;
-      this.weatherBodyRevealHeight = expanded ? this.weatherBodyMeasuredHeight : 0;
+      this.weatherExpanded = WeatherCardPolicy.toggled(this.weatherExpanded);
     });
-  }
-
-  private measureWeatherBody(height: number): void {
-    if (!Number.isFinite(height) || height <= 0 ||
-      Math.abs(height - this.weatherBodyMeasuredHeight) < 0.5) {
-      return;
-    }
-    this.weatherBodyMeasuredHeight = height;
-    if (this.weatherExpanded) {
-      // 仅测量不受视口高度约束的隐藏副本；网络更新和字体变化都可平滑适配。
-      this.getUIContext().animateTo({ duration: 180, curve: Curve.EaseOut }, (): void => {
-        this.weatherBodyRevealHeight = height;
-      });
-    }
   }
 
   build() {
@@ -375,6 +367,8 @@ export struct PlannerView {
       .width('100%')
       .height(38)
       .alignItems(VerticalAlign.Center)
+      .id('planner.weather.toggle')
+      .accessibilitySelected(this.weatherExpanded)
       .onClick(() => {
         this.toggleWeather();
       })
@@ -383,25 +377,8 @@ export struct PlannerView {
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
-      .visibility(Visibility.Hidden)
-      .position({ x: 0, y: 0 })
-      .onAreaChange((oldArea: Area, newArea: Area) => {
-        this.measureWeatherBody(Number(newArea.height));
-      })
-
-      Stack({ alignContent: Alignment.TopStart }) {
-        Column() {
-          this.weatherDetailsBody()
-        }
-        .height(Math.max(this.weatherBodyMeasuredHeight, 1))
-        .width('100%')
-        .alignItems(HorizontalAlign.Start)
-        .position({ x: 0, y: 0 })
-      }
-      .width('100%')
-      .height(this.weatherBodyRevealHeight)
-      .clip(true)
-      .enabled(this.weatherExpanded)
+      .id('planner.weather.details')
+      .visibility(this.weatherExpanded ? Visibility.Visible : Visibility.None)
     }
     .padding({
       left: this.surfacePadding(), right: this.surfacePadding(),
@@ -412,6 +389,7 @@ export struct PlannerView {
     .border({ radius: 8, width: 1, color: AppTheme.border() })
     .backgroundColor(AppTheme.surface())
     .alignItems(HorizontalAlign.Start)
+    .id('planner.weather')
   }
 
   @Builder
@@ -573,7 +551,7 @@ export struct PlannerView {
         !this.model.classroomForecastLoading : !this.model.isRefreshingClassrooms)
       .onClick(() => {
         if (this.model.classroomForecastDate.length > 0) {
-          this.model.refreshClassroomForecast();
+          this.model.refreshClassroomForecast(true);
         } else {
           this.model.refreshClassrooms(true);
         }
@@ -624,7 +602,7 @@ export struct PlannerView {
       Row({ space: ClassroomDateStripLayout.gap }) {
         ForEach(dates, (date: string) => {
           Button() {
-            Text(this.dateOptionLabel(date))
+            Text(this.dateOptionLabel(date, this.classroomDatePlan.compactWeekdays))
               .fontSize(this.classroomDateFontSize()).fontWeight(FontWeight.Medium)
               .fontColor(AppTheme.text()).textAlign(TextAlign.Center).width('100%')
               .padding({ left: ClassroomDateStripLayout.labelPadding, right: ClassroomDateStripLayout.labelPadding })
@@ -645,6 +623,7 @@ export struct PlannerView {
         }, (date: string) => date)
       }.width((100 * dates.length / this.classroomDatePlan.columns).toString() + '%').justifyContent(FlexAlign.Center)
     }, (dates: string[]) => dates.join(',') + '|' + this.classroomDatePlan.columns.toString() + '|' +
+      this.classroomDatePlan.compactWeekdays.toString() + '|' +
       this.classroomDateFontScale.toString() + '|' + this.model.resolvedLanguage())
   }
 

@@ -128,6 +128,13 @@ object AdaptiveContentLogic {
         return List(rows) { index -> perRow + if (index < extra) 1 else 0 }
     }
 
+    internal fun compactChineseClassroomDates(optionCount: Int, usableWidthPx: Int, spacingPx: Int,
+        widestFullLabelPx: Int, comfortableCellPx: Int, sideAllowancePx: Int): Boolean {
+        require(optionCount > 0)
+        val singleRowCell = (usableWidthPx - spacingPx * (optionCount - 1)).coerceAtLeast(0) / optionCount
+        return singleRowCell < comfortableCellPx || singleRowCell < widestFullLabelPx + 2 * sideAllowancePx
+    }
+
     fun plannerBuildingColumns(contentWidthDp: Int): Int = when {
         contentWidthDp >= 840 -> 5
         contentWidthDp >= 600 -> 4

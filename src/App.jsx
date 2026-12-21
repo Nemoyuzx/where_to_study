@@ -133,7 +133,7 @@ import {
 import QueryHub from './QueryHub.jsx'
 import {courseLaneStyles,overlayLookup,readShared,writeShared,updateShared,SHARED_STORAGE_KEY} from './schedule-share.js'
 import {ClassroomResults, ClassroomWeekdays, useRoomForecast, useTodayClassrooms} from './CampusQueries.jsx'
-import {classroomDays, forecastMatch, pastClassroomSlots} from './campus-domain.js'
+import {forecastMatch, pastClassroomSlots} from './campus-domain.js'
 import CourseHub, { CalendarAssignmentCourseDetail } from './CourseHub.jsx'
 import ColorThemeSettings, { useColorTheme } from './ColorThemeSettings.jsx'
 import { colorThemeHeatmap, resolvedColorTheme } from './color-themes.js'
@@ -1756,6 +1756,7 @@ function App() {
   const yearClickTimerRef = useRef(null)
   const clearCancelButtonRef = useRef(null)
   const weatherRevisionRef = useRef(0)
+  const weatherRequestRef = useRef(null)
   const almanacRevisionRef = useRef(0)
   const deadlinesRevisionRef = useRef(0)
   const assignmentsRevisionRef = useRef(0)
@@ -1774,13 +1775,12 @@ function App() {
     () => Object.values(holidayDataByYear).flatMap((data) => data.items || []),
     [holidayDataByYear],
   )
-  const [forecastHolidays,setForecastHolidays] = useState([])
-  const roomDays = useMemo(() => {
-    const holidays = new Set(calendarHolidayItems.filter(item=>item.type==='holiday').map(item=>item.date))
-    for (const date of forecastHolidays) holidays.add(date)
-    return classroomDays(todayDate,holidays)
-  }, [todayDate, calendarHolidayItems, forecastHolidays])
-  const roomDate = roomDays.includes(roomDateChoice) ? roomDateChoice : todayDate
+  const queryCampus = metadata.campuses?.find(campus => campus.id === queryCampusId)?.name
+  const forecast = useRoomForecast(command, {
+    campus: activePage === 'planner' ? queryCampus : null, choice: roomDateChoice,
+    today: todayDate, calendarHolidays: calendarHolidayItems, revision: localDataClearRevision.current,
+  })
+  const {days:roomDays, date:roomDate} = forecast
   const isForecast = roomDate !== todayDate
   const selectedBuildings = isForecast ? forecastBuildings : todayBuildings
   const setSelectedBuildings = isForecast ? setForecastBuildings : setTodayBuildings
@@ -1791,8 +1791,6 @@ function App() {
     setTodayBuildings([])
     setForecastBuildings([])
   }
-  const queryCampus = metadata.campuses?.find(campus => campus.id === queryCampusId)?.name
-  const forecast = useRoomForecast(command, activePage === 'planner' ? queryCampus : null, roomDate, todayDate)
   const todayAvailability = useTodayClassrooms(command, {
     campusId: queryCampusId,
     today: todayDate,
@@ -1803,9 +1801,8 @@ function App() {
   })
   const classrooms = todayAvailability.classrooms
   useEffect(() => {
-    if (forecast.report?.is_holiday) setForecastHolidays(dates => [...dates.filter(day => day>=todayDate && day!==roomDate),roomDate])
-    if (roomDateChoice && (!isForecast || forecast.report?.is_holiday)) setRoomDateChoice('')
-  }, [forecast.report, roomDate, roomDateChoice, isForecast, todayDate])
+    if (roomDateChoice && !isForecast) setRoomDateChoice('')
+  }, [roomDateChoice, isForecast])
   const todayYear = todayDate.slice(0, 4)
   const builtInDeadlineSourcesActive = builtInDeadlineSourcesEnabled(settings)
   const loading = loadingTasks[loadingTasks.length - 1] || ''
@@ -2290,6 +2287,7 @@ function App() {
   useEffect(() => {
     if (!settings.weatherEnabled) {
       weatherRevisionRef.current += 1
+      weatherRequestRef.current = null
       setWeather(null)
       setWeatherLoading(false)
       setWeatherError('')
@@ -3610,7 +3608,12 @@ function App() {
     setWeatherLoading(true)
     setWeatherError('')
     try {
-      const data = await command('fetch_weather', { campus_id: campusId })
+      const key = campusId + ':' + todayDate
+      if (weatherRequestRef.current?.key !== key) {
+        const pending = command('fetch_weather', { campus_id: campusId })
+        weatherRequestRef.current = {key, pending}
+      }
+      const data = await weatherRequestRef.current.pending
       if (revision !== weatherRevisionRef.current) return
       setWeather(data)
     } catch (weatherFetchError) {
@@ -3618,7 +3621,10 @@ function App() {
       setWeather(null)
       setWeatherError(weatherFetchError.message)
     } finally {
-      if (revision === weatherRevisionRef.current) setWeatherLoading(false)
+      if (revision === weatherRevisionRef.current) {
+        weatherRequestRef.current = null
+        setWeatherLoading(false)
+      }
     }
   }
 
@@ -4228,7 +4234,7 @@ function App() {
         <>
         {settings.weatherEnabled ? (
           <WeatherStrip
-            weather={weather}
+            weather={weather?.campus_id === queryCampusId ? weather : null}
             loading={weatherLoading}
             error={weatherError}
             onRetry={() => loadWeather(queryCampusId)}

@@ -5646,21 +5646,21 @@ input:disabled {
 .room-origin[data-estimated="true"] { background: var(--surface-muted); color: var(--text-secondary-strong); }
 .classroom-weekdays {
   display: flex;
-  gap: 1px;
-  padding-inline: 4px;
+  flex-wrap: wrap;
+  gap: 2px;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: thin;
 }
 .classroom-weekdays button {
   flex: 1 0 auto;
-  padding: 0 1px;
-  font-size: 12px;
-  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 3px;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .classroom-weekdays button.active {
   color: var(--primary-text);
-  font-weight: 700;
 }
 @container (max-width: 760px) {
   .campus-filters { grid-template-columns: minmax(130px, 0.9fr) minmax(0,1fr) auto; }

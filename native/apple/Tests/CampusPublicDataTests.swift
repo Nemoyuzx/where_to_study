@@ -6,6 +6,100 @@ import XCTest
 #endif
 
 final class CampusPublicDataTests: XCTestCase {
+    @MainActor
+    func testForecastCacheSeparatesDatesCampusesAndExpiresWhileManualRefreshAndFailuresRetry() async throws {
+        let today = try XCTUnwrap(StrictContractDateParser.date(from: "2026-12-14"))
+        let clock = ForecastCacheClock(today)
+        let responses = ForecastCacheResponses()
+        let store = RoomForecastStore(client: .init(load: { try await responses.load($0) }), clock: { clock.now })
+        let first = try XCTUnwrap(RoomForecastQuery(campusID: "01", date: "2026-12-15", now: today))
+        let second = try XCTUnwrap(RoomForecastQuery(campusID: "01", date: "2026-12-16", now: today))
+        let other = try XCTUnwrap(RoomForecastQuery(campusID: "04", date: first.date, now: today))
+        await store.load(first)
+        await store.load(second)
+        await store.load(other)
+        await store.load(first)
+        var count = await responses.count(first)
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(store.snapshot(for: first)?.campusName, "西土城")
+        XCTAssertEqual(store.snapshot(for: other)?.campusName, "沙河")
+        XCTAssertEqual(store.snapshot(for: second)?.date, second.date)
+
+        clock.advance(299)
+        await store.load(first)
+        count = await responses.count(first)
+        XCTAssertEqual(count, 1)
+        clock.advance(1)
+        await store.load(first)
+        count = await responses.count(first)
+        XCTAssertEqual(count, 2)
+        await store.load(first, force: true)
+        count = await responses.count(first)
+        XCTAssertEqual(count, 3)
+
+        await responses.failNext(first.date)
+        await store.load(first, force: true)
+        XCTAssertNil(store.snapshot(for: first))
+        XCTAssertTrue(store.hasResponse(for: first))
+        await store.load(first)
+        count = await responses.count(first)
+        XCTAssertEqual(count, 5)
+        XCTAssertNotNil(store.snapshot(for: first))
+    }
+
+    @MainActor
+    func testForecastCacheJoinsCancelledViewRequestsAndIgnoresPriorDayResponses() async throws {
+        let firstDay = try XCTUnwrap(StrictContractDateParser.date(from: "2026-12-14"))
+        let nextDay = try XCTUnwrap(StrictContractDateParser.date(from: "2026-12-15"))
+        let responses = ForecastCacheResponses()
+        let store = RoomForecastStore(client: .init(load: { try await responses.load($0) }))
+        let first = try XCTUnwrap(RoomForecastQuery(campusID: "01", date: "2026-12-15", now: firstDay))
+        let second = try XCTUnwrap(RoomForecastQuery(campusID: "01", date: "2026-12-16", now: firstDay))
+        await responses.holdNext(first.date)
+        let original = Task { await store.load(first) }
+        for _ in 0..<100 where await responses.count(first) == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(store.isLoading(first))
+        original.cancel()
+        let joined = Task { await store.load(first) }
+        await store.load(second)
+        var count = await responses.count(first)
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(store.snapshot(for: second)?.date, second.date)
+        await responses.release(first.date)
+        await original.value
+        await joined.value
+        XCTAssertEqual(store.snapshot(for: first)?.date, first.date)
+        count = await responses.count(first)
+        XCTAssertEqual(count, 1)
+
+        let oldHoliday = try XCTUnwrap(RoomForecastQuery(campusID: "01", date: "2026-12-19", now: firstDay))
+        await responses.holdNext(oldHoliday.date)
+        let old = Task { await store.load(oldHoliday) }
+        for _ in 0..<100 where await responses.count(oldHoliday) == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        await responses.setToday("2026-12-15")
+        let new = try XCTUnwrap(RoomForecastQuery(campusID: "01", date: second.date, now: nextDay))
+        await store.load(new)
+        await responses.release(oldHoliday.date)
+        await old.value
+        XCTAssertNil(store.snapshot(for: oldHoliday))
+        XCTAssertFalse(store.holidayDates.contains(oldHoliday.date))
+        XCTAssertNil(store.snapshot(for: second))
+        XCTAssertEqual(store.snapshot(for: new)?.today, "2026-12-15")
+        await store.load(try XCTUnwrap(RoomForecastQuery(campusID: "01", date: oldHoliday.date, now: nextDay)))
+        XCTAssertTrue(store.holidayDates.contains(oldHoliday.date))
+    }
+
+    func testCompactChineseWeekdayLabelsPreserveTodayAndOtherLanguages() throws {
+        let now = try XCTUnwrap(StrictContractDateParser.date(from: "2026-12-14"))
+        let days = CampusQueryDay.options(around: now, through: 7)
+        XCTAssertEqual(days.map { PlannerWeekdayLabel.text(for: $0, language: .simplifiedChinese) },
+                       ["今天", "周二", "周三", "周四", "周五", "周六", "周日", "周一"])
+        XCTAssertEqual(days.map { PlannerWeekdayLabel.text(for: $0, language: .simplifiedChinese, compactChinese: true) },
+                       ["今天", "二", "三", "四", "五", "六", "日", "一"])
+        XCTAssertEqual(days.map { PlannerWeekdayLabel.text(for: $0, language: .english, compactChinese: true) },
+                       ["Today", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Mon"])
+    }
+
     func testPreparedForecastFilteringMatchesTheOriginalVotesWithLessRepeatWork() throws {
         let periods = Array(SlotMetadata.defaults.indices)
         let rooms: [[String: Any]] = (0..<180).reversed().map { index in
@@ -183,5 +277,46 @@ final class CampusPublicDataTests: XCTestCase {
         let empty = try await emptyClient.roomForecast(for: query)
         XCTAssertTrue(empty.rooms.isEmpty)
         XCTAssertTrue(empty.sampleDates.isEmpty)
+    }
+}
+
+private final class ForecastCacheClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Date
+    init(_ date: Date) { value = date }
+    var now: Date { lock.withLock { value } }
+    func advance(_ seconds: TimeInterval) { lock.withLock { value = value.addingTimeInterval(seconds) } }
+}
+
+private actor ForecastCacheResponses {
+    private struct Request: Equatable {
+        let date: String
+        let campus: String
+        let today: String
+    }
+    private var today = "2026-12-14"
+    private var requests: [Request] = []
+    private var hold = Set<String>()
+    private var pending = [String: CheckedContinuation<Void, Never>]()
+    private var failures = Set<String>()
+
+    func setToday(_ date: String) { today = date }
+    func holdNext(_ date: String) { hold.insert(date) }
+    func failNext(_ date: String) { failures.insert(date) }
+    func release(_ date: String) { pending.removeValue(forKey: date)?.resume() }
+    func count(_ query: RoomForecastQuery) -> Int {
+        requests.filter { $0 == .init(date: query.date, campus: query.campus, today: query.today) }.count
+    }
+
+    func load(_ request: URLRequest) async throws -> Data {
+        let items = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?.queryItems
+        let campus = try XCTUnwrap(items?.first(where: { $0.name == "campus" })?.value)
+        let date = try XCTUnwrap(items?.first(where: { $0.name == "date" })?.value)
+        let responseToday = today
+        requests.append(.init(date: date, campus: campus, today: responseToday))
+        if failures.remove(date) != nil { throw URLError(.notConnectedToInternet) }
+        if hold.remove(date) != nil { await withCheckedContinuation { pending[date] = $0 } }
+        return try JSONSerialization.data(withJSONObject: ["date": date, "today": responseToday, "campus_name": campus,
+            "is_holiday": date == "2026-12-19", "sample_dates": [String](), "observed_slots": [Int](), "rooms": [[String: Any]]()])
     }
 }

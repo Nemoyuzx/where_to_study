@@ -8,6 +8,7 @@ import { AppModel } from '../main/ets/model/AppModel';
 import { RecordingFavoritePreferences, testModel } from './FavoriteDeadlineLimit.test';
 import { classroomsText } from './fixtures/classrooms';
 import { CampusServicesSession } from '../main/ets/view/CampusServicesSession';
+import { CampusWeather, WeatherFetching } from '../main/ets/net/DailyInfoClient';
 
 const baseServiceTime: string = '2026-12-14T15:59:30.250Z';
 const serviceFixture: string = '{"schema_version":"1.0","timeZone":"Asia/Shanghai","status":"healthy",' +
@@ -20,10 +21,12 @@ const serviceFixture: string = '{"schema_version":"1.0","timeZone":"Asia/Shangha
   '{"category":"商铺","place":"物美","hours":[{"start":"07:00","end":"23:30"}],"selfService":true}]}]}';
 
 function forecastFixture(campus: string, date: string, holiday: boolean = false): RoomForecast {
-  return CampusPublicClient.parseForecast('{"campus_name":"' + campus + '","date":"' + date +
+  const target: DateParts = StrictDates.parseDateString(date) as DateParts;
+  const today: string = StrictDates.formatDateParts(StrictDates.addDays(target, -1));
+  return CampusPublicClient.parseForecast('{"campus_name":"' + campus + '","date":"' + date + '","today":"' + today +
     '","is_holiday":' + holiday.toString() + ',"observed_at":null,"observed_slots":[],' +
     '"sample_dates":["2026-12-01"],"rooms":[{"building":"教1","room":"101","size":100,' +
-    '"available_slots":[0,3,14,4],"unavailable_slots":[1,3],"predicted_slots":[0,1,2,3]}]}', campus, date);
+    '"available_slots":[0,3,14,4],"unavailable_slots":[1,3],"predicted_slots":[0,1,2,3]}]}', campus, date, today);
 }
 
 class ForecastResponse {
@@ -42,6 +45,14 @@ class ForecastResponse {
   respond(holiday: boolean = false): void { this.finish(forecastFixture(this.campus, this.date, holiday)); }
   respondWithoutData(): void { this.finish(new RoomForecast(this.campus, this.date, false, [])); }
   reject(): void { this.fail(new Error('offline forecast fixture')); }
+}
+
+class RecordingForecastWeather implements WeatherFetching {
+  requests: string[] = [];
+  async fetchWeather(campusID: string): Promise<CampusWeather> {
+    this.requests.push(campusID);
+    return new CampusWeather(campusID, '西土城', '海淀区', '晴', 2, '2026-12-14 10:00:00', []);
+  }
 }
 
 class ServiceResponse {
@@ -195,8 +206,21 @@ export default function campusPublicClientTest() {
       } catch (e) { rejected = true; }
       expect(rejected).assertTrue();
       const empty: RoomForecast = CampusPublicClient.parseForecast('{"campus_name":"沙河","date":"2026-12-15",' +
-        '"is_holiday":false,"observed_at":null,"observed_slots":[],"sample_dates":[],"rooms":[]}', '沙河', '2026-12-15');
+        '"today":"2026-12-14","is_holiday":false,"observed_at":null,"observed_slots":[],"sample_dates":[],"rooms":[]}',
+        '沙河', '2026-12-15', '2026-12-14');
       expect(empty.rooms.length).assertEqual(0);
+    });
+    it('forecast_response_must_match_the_captured_beijing_day', 0, () => {
+      const body: string = '{"campus_name":"沙河","date":"2026-12-16","today":"2026-12-14",' +
+        '"is_holiday":false,"observed_at":null,"observed_slots":[],"sample_dates":[],"rooms":[]}';
+      expect(CampusPublicClient.parseForecast(body, '沙河', '2026-12-16', '2026-12-14').date)
+        .assertEqual('2026-12-16');
+      for (const invalid of [body, body.replace('"today":"2026-12-14",', '')]) {
+        let rejected: boolean = false;
+        try { CampusPublicClient.parseForecast(invalid, '沙河', '2026-12-16', '2026-12-15'); }
+        catch (e) { rejected = true; }
+        expect(rejected).assertTrue();
+      }
     });
     it('forecast_calendar_excludes_out_of_term_holidays_and_dates_outside_the_same_window', 0, () => {
       expect(ClassroomForecastCalendar.dates(new DateParts(2026, 9, 20)).join(',')).assertEqual('2026-09-20');
@@ -348,6 +372,95 @@ export default function campusPublicClientTest() {
       model.selectedSlots = new Set<number>([0]);
       expect(model.classroomResultsAvailable()).assertTrue();
       expect(model.matchingRooms().length).assertEqual(1);
+    });
+
+    it('planner_reuses_fresh_forecasts_and_same_inflight_request_across_dates_without_weather_reload', 0, async () => {
+      const requests: ForecastResponse[] = [];
+      let now: number = 1000;
+      const weather: RecordingForecastWeather = new RecordingForecastWeather();
+      const today: DateParts = new DateParts(2026, 12, 14);
+      const model: AppModel = testModel(new RecordingFavoritePreferences('forecast-revisit'),
+        undefined, undefined, undefined, undefined, undefined,
+        (campus: string, date: string): Promise<RoomForecast> => {
+          const response: ForecastResponse = new ForecastResponse(campus, date);
+          requests.push(response);
+          return response.promise;
+        }, (): DateParts => today, undefined, undefined, undefined, (): number => now, weather);
+      model.queryCampusID = '01';
+      model.weatherEnabled = true;
+      model.loadWeather('01');
+      await Promise.resolve();
+      const weatherBefore: CampusWeather | undefined = model.weatherByCampus.get('01');
+      expect(weatherBefore !== undefined).assertTrue();
+      const dates: string[] = model.classroomDateOptions();
+      model.selectClassroomDate(dates[1]);
+      model.selectClassroomDate(dates[2]);
+      model.selectClassroomDate(dates[1]);
+      expect(requests.length).assertEqual(2);
+      requests[1].respond();
+      await requests[1].promise;
+      expect(model.currentClassroomForecast()).assertNull();
+      expect(model.classroomForecastLoading).assertTrue();
+      requests[0].respond();
+      await requests[0].promise;
+      expect(model.currentClassroomForecast()?.date).assertEqual(dates[1]);
+      expect(model.classroomForecastLoading).assertFalse();
+      model.selectClassroomDate(dates[2]);
+      expect(model.currentClassroomForecast()?.date).assertEqual(dates[2]);
+      expect(model.classroomForecastLoading).assertFalse();
+      model.selectClassroomDate(dates[0]);
+      model.selectClassroomDate(dates[1]);
+      expect(model.currentClassroomForecast()?.date).assertEqual(dates[1]);
+      expect(requests.length).assertEqual(2);
+      expect(weather.requests.join(',')).assertEqual('01');
+      expect(model.weatherByCampus.get('01') === weatherBefore).assertTrue();
+
+      now += 299999;
+      model.selectClassroomDate(dates[2]);
+      expect(requests.length).assertEqual(2);
+      now += 1;
+      model.selectClassroomDate(dates[1]);
+      expect(requests.length).assertEqual(3);
+      expect(model.currentClassroomForecast()?.date).assertEqual(dates[1]);
+      requests[2].respond();
+      await requests[2].promise;
+      const force: Promise<void> = model.refreshClassroomForecast(true);
+      expect(requests.length).assertEqual(4);
+      requests[3].reject();
+      await force;
+      expect(model.classroomForecastFailed).assertTrue();
+      expect(model.currentClassroomForecast()?.date).assertEqual(dates[1]);
+      model.selectQueryCampus('04');
+      expect(requests.length).assertEqual(5);
+      expect(model.currentClassroomForecast()).assertNull();
+      requests[4].respond();
+      await requests[4].promise;
+      expect(model.currentClassroomForecast()?.campus).assertEqual('沙河');
+      model.selectQueryCampus('01');
+      expect(requests.length).assertEqual(5);
+      expect(model.currentClassroomForecast()?.campus).assertEqual('西土城');
+    });
+
+    it('server_holiday_from_an_unselected_request_removes_only_that_date', 0, async () => {
+      const requests: ForecastResponse[] = [];
+      const model: AppModel = testModel(new RecordingFavoritePreferences('holiday-unselected'),
+        undefined, undefined, undefined, undefined, undefined,
+        (campus: string, date: string): Promise<RoomForecast> => {
+          const response: ForecastResponse = new ForecastResponse(campus, date);
+          requests.push(response);
+          return response.promise;
+        }, (): DateParts => new DateParts(2026, 12, 14));
+      const dates: string[] = model.classroomDateOptions();
+      model.selectClassroomDate(dates[1]);
+      model.selectClassroomDate(dates[2]);
+      requests[0].respond(true);
+      await requests[0].promise;
+      expect(model.classroomDateOptions().includes(dates[1])).assertFalse();
+      expect(model.classroomForecastDate).assertEqual(dates[2]);
+      expect(model.classroomForecastLoading).assertTrue();
+      requests[1].respond();
+      await requests[1].promise;
+      expect(model.currentClassroomForecast()?.date).assertEqual(dates[2]);
     });
 
     it('planner_coalesces_same_day_refreshes_and_restarts_future_forecast_at_shanghai_midnight', 0, async () => {

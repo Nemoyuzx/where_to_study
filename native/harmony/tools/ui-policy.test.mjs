@@ -105,11 +105,14 @@ test('classroom dates fit the measured weekday strip without horizontal scrollin
   assert.match(planner, /'周一', '周二', '周三', '周四', '周五', '周六', '周日'/);
   const strip = planner.slice(planner.indexOf('  classroomDateStrip() {'), planner.indexOf('  campusSegment() {'));
   assert.match(planner, /const dates: string\[\] = this\.model\.classroomDateOptions\(\)/);
-  assert.match(planner, /getMeasureUtils\(\)\.measureText\([\s\S]*?ClassroomDateStripLayout\.plan\(dates, width, widest\)/);
+  assert.match(planner, /getMeasureUtils\(\)\.measureText\([\s\S]*?ClassroomDateStripLayout\.shouldCompactChinese\(dates\.length, width, widest\)/);
+  assert.match(planner, /ClassroomDateStripLayout\.plan\(dates, width, compact \? this\.widestClassroomDateLabel\(dates, true\) : widest, compact\)/);
   assert.match(strip, /ForEach\(this\.classroomDatePlan\.rows,[\s\S]*?ForEach\(dates,/);
   assert.match(strip, /\.layoutWeight\(1\)/);
   assert.match(strip, /\.id\('planner\.date\.' \+ date\)[\s\S]*?this\.model\.selectClassroomDate\(date\)/);
   assert.match(strip, /\.accessibilitySelected\(date === \(this\.model\.classroomForecastDate \|\| this\.todayText\)\)/);
+  assert.match(strip, /Text\(this\.dateOptionLabel\(date, this\.classroomDatePlan\.compactWeekdays\)\)/);
+  assert.match(strip, /\.accessibilityText\(this\.dateOptionLabel\(date\)\)/);
   assert.match(strip, /\.onAreaChange[\s\S]*?this\.classroomDateWidth = width/);
   assert.doesNotMatch(strip, /Scroll\(|ScrollDirection\.Horizontal/);
   assert.doesNotMatch(planner, /\bSelect\(/);

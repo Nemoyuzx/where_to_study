@@ -67,6 +67,58 @@ final class NativePhoneLayoutUITests: XCTestCase {
         attach(app, "weekday-strip-en-large")
     }
 
+    func testDateSwitchKeepsCurrentCampusWeatherExpanded() throws {
+        try requirePhone()
+        let app = start(language: "zh-Hans", orientation: .portrait)
+        defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
+        let weather = app.buttons["weather.toggle"].firstMatch
+        XCTAssertTrue(weather.waitForExistence(timeout: 7))
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@", "27°"), object: weather)], timeout: 5), .completed)
+        let weatherLabel = weather.label
+        weather.tap()
+        XCTAssertEqual(weather.value as? String, "已展开")
+        let details = app.descendants(matching: .any)["weather.details"].firstMatch
+        XCTAssertTrue(details.exists)
+        attach(app, "weather-expanded-before-date-switch")
+
+        let strip = app.descendants(matching: .any)["planner.query-date"].firstMatch
+        let viewport = app.scrollViews.firstMatch
+        for date in ["周二", "周四", "周二", "今天"] {
+            let day = strip.buttons[date]
+            reveal(day, in: viewport, app: app)
+            XCTAssertTrue(day.isHittable, date)
+            day.tap()
+            XCTAssertTrue(day.isSelected, date)
+            XCTAssertTrue(weather.exists)
+            XCTAssertEqual(weather.value as? String, "已展开")
+            XCTAssertEqual(weather.label, weatherLabel)
+            XCTAssertTrue(details.exists)
+        }
+        reveal(weather, in: viewport, app: app, downward: true)
+        attach(app, "weather-expanded-after-date-switch")
+    }
+
+    func testTabletWeekdayStripKeepsFullChineseLabelsWhenSpacious() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Wide tablet weekday strip")
+        continueAfterFailure = false
+        let app = start(language: "zh-Hans", orientation: .landscapeLeft)
+        defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
+        let strip = app.descendants(matching: .any)["planner.query-date"].firstMatch
+        XCTAssertTrue(strip.waitForExistence(timeout: 7))
+        XCTAssertFalse(app.scrollViews["planner.query-days-scroll"].exists)
+        let today = strip.buttons["今天"]
+        for label in ["今天", "周二", "周三", "周四", "周五", "周六", "周日", "周一"] {
+            let day = strip.buttons[label]
+            XCTAssertTrue(day.isHittable)
+            XCTAssertGreaterThanOrEqual(day.frame.width, 44)
+            XCTAssertEqual(day.frame.midY, today.frame.midY, accuracy: 1)
+        }
+        attach(app, "tablet-full-chinese-weekdays")
+        strip.buttons["周一"].tap()
+        XCTAssertTrue(strip.buttons["周一"].isSelected)
+    }
+
     private func assertWeekdaysFit(_ labels: [String], in strip: XCUIElement, app: XCUIApplication,
                                    singleRow: Bool, file: StaticString = #filePath, line: UInt = #line) {
         let bounds = strip.frame
@@ -149,7 +201,7 @@ final class NativePhoneLayoutUITests: XCTestCase {
         return button
     }
 
-    private func reveal(_ target: XCUIElement, in viewport: XCUIElement, app: XCUIApplication) {
+    private func reveal(_ target: XCUIElement, in viewport: XCUIElement, app: XCUIApplication, downward: Bool = false) {
         for _ in 0..<8 {
             if target.exists && target.isHittable { return }
             let bar = app.tabBars.firstMatch
@@ -162,7 +214,8 @@ final class NativePhoneLayoutUITests: XCTestCase {
                 dy: bottom - app.frame.minY - 18))
             let end = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: visible.midX - app.frame.minX,
                 dy: visible.minY - app.frame.minY + 25))
-            start.press(forDuration: 0.02, thenDragTo: end)
+            if downward { end.press(forDuration: 0.02, thenDragTo: start) }
+            else { start.press(forDuration: 0.02, thenDragTo: end) }
         }
     }
 

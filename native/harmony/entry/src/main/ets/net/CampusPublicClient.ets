@@ -199,14 +199,15 @@ export class CampusPublicClient {
   }
 
   static async forecast(campus: string, date: string): Promise<RoomForecast> {
+    const dates: string[] = ClassroomForecastCalendar.dates(StrictDates.todayParts());
     if ((campus !== '西土城' && campus !== '沙河') ||
-      !ClassroomForecastCalendar.dates(StrictDates.todayParts()).slice(1).includes(date)) {
+      !dates.slice(1).includes(date)) {
       throw new Error('空教室预测暂不可用');
     }
     const body: string = await FixedPublicJsonTransport.fetch(CampusPublicClient.origin +
       '/api/classrooms/forecast?campus=' + encodeURIComponent(campus) + '&date=' + encodeURIComponent(date),
       'https', CampusPublicClient.host, 2 * 1024 * 1024);
-    return CampusPublicClient.parseForecast(body, campus, date);
+    return CampusPublicClient.parseForecast(body, campus, date, dates[0]);
   }
 
   static parseServices(body: string): CampusServicesSnapshot {
@@ -273,9 +274,9 @@ export class CampusPublicClient {
     return result;
   }
 
-  static parseForecast(body: string, campus: string, date: string): RoomForecast {
+  static parseForecast(body: string, campus: string, date: string, today: string): RoomForecast {
     const root: Record<string, Object> | null = JsonUtil.parseObject(body);
-    if (root === null || root['campus_name'] !== campus || root['date'] !== date ||
+    if (root === null || root['campus_name'] !== campus || root['date'] !== date || root['today'] !== today ||
       !Array.isArray(root['rooms']) || !Array.isArray(root['sample_dates']) ||
       !Array.isArray(root['observed_slots']) || (root['observed_slots'] as Object[]).length !== 0 ||
       root['observed_at'] !== null || typeof root['is_holiday'] !== 'boolean') {

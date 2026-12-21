@@ -24,9 +24,11 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import java.io.File
+import java.io.IOException
 import java.net.URI
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
@@ -74,6 +76,7 @@ class MobileViewportUiTest {
                 var x = 0
                 var y = 0
                 var initialRows = 0
+                var initialLabels = emptyList<String>()
                 scenario.onActivity { activity ->
                     val strip = activity.findViewById<View>(R.id.page_planner)
                         .findViewWithTag<ViewGroup>("planner.forecast.weekdays")
@@ -82,7 +85,16 @@ class MobileViewportUiTest {
                     val expectedLabels = dates.mapIndexed { index, day ->
                         activity.uiText(if (index == 0) "今天" else CampusPublicDay.weekdayLabel(day))
                     }
-                    assertEquals(expectedLabels, choices.map { it.text.toString() })
+                    assertEquals(expectedLabels, choices.map { it.contentDescription.toString() })
+                    initialLabels = choices.map { it.text.toString() }
+                    val chinese = AppLocale.resolvedLanguage(activity) in setOf(AppLanguage.SIMPLIFIED_CHINESE, AppLanguage.TRADITIONAL_CHINESE)
+                    val compactLabels = dates.mapIndexed { index, day ->
+                        if (index == 0) expectedLabels.first() else CampusPublicDay.weekdayLabel(day).takeLast(1)
+                    }
+                    val expectedCompact = arguments.getString("weekdayCompact")?.toBooleanStrictOrNull()
+                    if (!chinese || expectedCompact == false) assertEquals(expectedLabels, initialLabels)
+                    else if (expectedCompact == true) assertEquals(compactLabels, initialLabels)
+                    else assertTrue(initialLabels == expectedLabels || initialLabels == compactLabels)
                     val stripBounds = Rect()
                     assertTrue(strip.getGlobalVisibleRect(stripBounds))
                     choices.forEach { choice ->
@@ -120,6 +132,7 @@ class MobileViewportUiTest {
                     assertFalse(choices.first().isSelected)
                     assertEquals("Making the last date bold must not reflow the date strip", initialRows,
                         choices.map { IntArray(2).also(it::getLocationOnScreen)[1] }.distinct().size)
+                    assertEquals(initialLabels, choices.map { it.text.toString() })
                     val firstBounds = Rect()
                     assertTrue(choices.first().getGlobalVisibleRect(firstBounds))
                     x = firstBounds.centerX()
@@ -134,9 +147,145 @@ class MobileViewportUiTest {
                     val choices = descendants(strip).filterIsInstance<TextView>().filter { it.isClickable }
                     assertTrue(choices.first().isSelected)
                     assertEquals(initialRows, choices.map { IntArray(2).also(it::getLocationOnScreen)[1] }.distinct().size)
+                    assertEquals(initialLabels, choices.map { it.text.toString() })
                 }
             }
         } finally { preferences.languageCode = previousLanguage }
+    }
+
+    @Test fun changingForecastDatesKeepsWeatherAndPageAndReusesMatchingRequests() {
+        ensurePrivacyConsentForUiTest()
+        val preferences = AppPreferences(context)
+        val previousLanguage = preferences.languageCode
+        val previousCampus = preferences.campusID
+        val previousWeather = preferences.weatherEnabled
+        preferences.languageCode = "zh-Hans"
+        preferences.campusID = "01"
+        preferences.weatherEnabled = true
+        val today = CampusPublicDay.date()
+        val dates = ClassroomForecastCalendar.forecastDays(today)
+        org.junit.Assume.assumeTrue(dates.size >= 2)
+        val first = dates.first()
+        val last = dates.last()
+        val firstEntered = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val weatherRequests = AtomicInteger()
+        val requests = ConcurrentHashMap<String, AtomicInteger>()
+        try {
+            ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)
+                .putExtra(DailyCourseNotificationRuntimeMode.UI_TEST_INTENT_EXTRA, true)).use { scenario ->
+                settled()
+                scenario.onActivity { activity ->
+                    val session = activitySession(activity)
+                    session.publicQueries.close()
+                    session.weather.close()
+                    val repo = CampusPublicQueryRepository(CampusPublicQueries { url ->
+                        val date = URI.create(url).query.split('&').first { it.startsWith("date=") }.substringAfter('=')
+                        val attempts = requests.computeIfAbsent(date) { AtomicInteger() }.incrementAndGet()
+                        if (date == first && attempts == 1) {
+                            firstEntered.countDown()
+                            check(releaseFirst.await(10, TimeUnit.SECONDS))
+                        }
+                        forecastFixture(url).apply { getJSONArray("rooms").getJSONObject(0).put("room", "Fixture $date") }
+                    })
+                    val weather = WeatherRepository(usesSampleData = false, fetchOverride = {
+                        weatherRequests.incrementAndGet()
+                        throw IOException("Synthetic weather unavailable")
+                    })
+                    ActivitySessionState::class.java.getDeclaredField("publicQueriesDelegate").apply {
+                        isAccessible = true; set(session, lazyOf(repo))
+                    }
+                    ActivitySessionState::class.java.getDeclaredField("weatherDelegate").apply {
+                        isAccessible = true; set(session, lazyOf(weather))
+                    }
+                    session.planner.selectedBuildings.add("教1")
+                    activity.refreshCurrentPage()
+                }
+                fun await(condition: (MainActivity) -> Boolean) {
+                    val deadline = SystemClock.elapsedRealtime() + 5_000
+                    var ready = false
+                    while (!ready && SystemClock.elapsedRealtime() < deadline) {
+                        scenario.onActivity { ready = condition(it) }
+                        if (!ready) SystemClock.sleep(40)
+                    }
+                    assertTrue("The synthetic repository state must complete", ready)
+                }
+                await { activitySession(it).weather.error("01") != null }
+                scenario.onActivity { it.findViewById<View>(R.id.planner_weather_toggle).performClick() }
+                settled()
+                lateinit var page: ScrollView
+                lateinit var weather: View
+                lateinit var weatherContent: View
+                lateinit var dateStrip: ViewGroup
+                var scrollY = 0
+                scenario.onActivity { activity ->
+                    page = activity.findViewById(R.id.page_planner)
+                    weather = activity.findViewById(R.id.planner_weather_surface)
+                    weatherContent = activity.findViewById(R.id.planner_weather_content)
+                    assertEquals(View.VISIBLE, weatherContent.visibility)
+                    dateStrip = page.findViewWithTag("planner.forecast.weekdays")
+                    revealInScroll(page, dateStrip)
+                }
+                settled()
+                scenario.onActivity { scrollY = page.scrollY }
+                fun assertStable(activity: MainActivity) {
+                    assertSame(page, activity.findViewById(R.id.page_planner))
+                    assertSame(weather, activity.findViewById(R.id.planner_weather_surface))
+                    assertSame(weatherContent, activity.findViewById(R.id.planner_weather_content))
+                    assertSame(dateStrip, page.findViewWithTag<View>("planner.forecast.weekdays"))
+                    assertEquals(View.VISIBLE, weatherContent.visibility)
+                    assertEquals(scrollY, page.scrollY)
+                    assertEquals(1, weatherRequests.get())
+                }
+                fun select(index: Int) {
+                    scenario.onActivity { activity ->
+                        assertTrue(dateStrip.getChildAt(index).performClick())
+                        assertStable(activity)
+                    }
+                }
+                fun showsResult(activity: MainActivity, date: String): Boolean = descendants(activity.findViewById(R.id.planner_results_content))
+                    .filterIsInstance<TextView>().any { it.text.contains("Fixture $date") }
+                select(1)
+                assertTrue(firstEntered.await(5, TimeUnit.SECONDS))
+                select(dateStrip.childCount - 1)
+                await { showsResult(it, last) }
+                select(1)
+                assertEquals(1, requests[first]?.get())
+                select(dateStrip.childCount - 1)
+                await { showsResult(it, last) }
+                releaseFirst.countDown()
+                await { activitySession(it).publicQueries.forecast(ClassroomForecastRequest.create("01", first, today)!!).data != null }
+                settled()
+                scenario.onActivity { activity ->
+                    assertStable(activity)
+                    assertTrue(showsResult(activity, last))
+                    assertFalse(showsResult(activity, first))
+                }
+                select(1)
+                await { showsResult(it, first) }
+                scenario.onActivity { activity ->
+                    assertStable(activity)
+                    assertEquals(1, requests[first]?.get())
+                    assertEquals(1, requests[last]?.get())
+                    activity.findViewById<View>(R.id.page_planner).findViewWithTag<View>("planner.forecast.refresh").performClick()
+                }
+                await { requests[first]?.get() == 2 && showsResult(it, first) }
+                select(0)
+                scenario.onActivity { activity ->
+                    assertNull(activitySession(activity).planner.forecastDate)
+                    assertStable(activity)
+                    val retry = descendants(weatherContent).filterIsInstance<TextView>()
+                        .first { it.text.contains("Synthetic weather unavailable") && it.isClickable }
+                    retry.performClick()
+                }
+                await { weatherRequests.get() == 2 }
+            }
+        } finally {
+            releaseFirst.countDown()
+            preferences.languageCode = previousLanguage
+            preferences.campusID = previousCampus
+            preferences.weatherEnabled = previousWeather
+        }
     }
 
     @Test fun primaryTabsAndPublicControlsRemainReachableOnThePhoneViewport() {

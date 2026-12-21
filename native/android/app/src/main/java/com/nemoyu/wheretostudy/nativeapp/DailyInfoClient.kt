@@ -260,6 +260,7 @@ class UapiWeatherClient(
 class WeatherRepository(
     private val client: UapiWeatherClient = UapiWeatherClient(),
     private val usesSampleData: Boolean = DailyCourseNotificationRuntimeMode.isUiTesting,
+    private val fetchOverride: ((String) -> CampusWeather)? = null,
 ) {
     private val worker = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -282,7 +283,7 @@ class WeatherRepository(
         try {
             worker.execute {
                 val result = runCatching {
-                    if (usesSampleData) sampleWeather(campusID) else client.fetch(campusID)
+                    fetchOverride?.invoke(campusID) ?: if (usesSampleData) sampleWeather(campusID) else client.fetch(campusID)
                 }
                 result.onSuccess { weatherByCampus[campusID] = it }
                     .onFailure { errorsByCampus[campusID] = it.message ?: "天气获取失败。" }

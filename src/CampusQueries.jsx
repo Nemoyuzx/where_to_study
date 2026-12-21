@@ -1,7 +1,7 @@
-import {useEffect, useMemo, useRef, useState} from 'react'
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
 import {ChevronDown, ExternalLink, Loader2, RefreshCw} from 'lucide-react'
 import {assignmentTime} from './course-domain.js'
-import {campusDates, classroomDays, forecastRooms, safeCampusLink, selectServices} from './campus-domain.js'
+import {campusDates, safeCampusLink, selectServices} from './campus-domain.js'
 import {uiDateLocale} from './ui-languages.js'
 import {shanghaiClockMinutes} from './query-domain.js'
 import {displayBuildingName, slotsToRanges} from './planner-domain.js'
@@ -157,36 +157,35 @@ export function ServiceHours({command, now, today, language, t}) {
   </section>
 }
 
-// The key protects against late responses, including returning to today
-// during a request. Only public campus names and dates cross this boundary.
-export function useRoomForecast(command, campus, date, today) {
-  const [result, setResult] = useState(null)
-  const [attempt, retry] = useState(0)
-  const key = campus && date > today && classroomDays(today).includes(date) ? JSON.stringify([campus,date,today,attempt]) : ''
-  useEffect(() => {
-    if (!key) { setResult(null); return }
-    let active = true
-    command('get_classroom_forecast', {campus,date}).then(report => {
-      if (!active) return
-      const rooms = forecastRooms(report, {today,date,campus})
-      setResult({key,report,rooms})
-    }).catch(() => { if (active) setResult({key,error:true,rooms:[]}) })
-    return () => { active = false }
-  }, [key,command,campus,date,today])
-  const current = result?.key === key ? result : null
-  return {...current, loading: Boolean(key && !current), retry: () => retry(n => n + 1)}
-}
-
+export {useRoomForecast} from './use-room-forecast.js'
 export {useTodayClassrooms} from './use-today-classrooms.js'
 
 export function ClassroomWeekdays({days,date,onChange,language,t}) {
+  const strip = useRef(null)
+  const [short, setShort] = useState(false)
+  const locale = uiDateLocale(language)
+  const chinese = locale.startsWith('zh')
+  useLayoutEffect(() => {
+    const element = strip.current
+    if (!element || !chinese) return
+    const measure = () => setShort(element.clientWidth / days.length < 44)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [days.length, chinese])
   if (days.length < 2) return null
-  const formatter = new Intl.DateTimeFormat(uiDateLocale(language), {weekday:'short', timeZone:'UTC'})
-  return <div className="campus-options classroom-weekdays" role="group" aria-label={t('查询日期')}>
-    {days.map((day,index) => <button type="button" key={day} aria-pressed={day===date}
-      className={day===date ? 'active' : ''} onClick={()=>onChange(day)}>
-      {index===0 ? t('今天') : formatter.format(new Date(day+'T00:00:00Z'))}
-    </button>)}
+  const formatter = new Intl.DateTimeFormat(locale, {weekday:'short', timeZone:'UTC'})
+  return <div className="campus-options classroom-weekdays" role="group" aria-label={t('查询日期')} ref={strip}>
+    {days.map((day,index) => {
+      const label = index === 0 ? t('今天') : formatter.format(new Date(day+'T00:00:00Z'))
+      const compact = chinese && short && index > 0
+      return <button type="button" key={day} aria-pressed={day===date} aria-label={label} title={label}
+        className={day===date ? 'active' : ''} onClick={()=>onChange(day)}>
+        {compact ? label.replace(/^(?:周|週|星期)/, '') : label}
+      </button>
+    })}
   </div>
 }
 
@@ -194,7 +193,7 @@ export function ClassroomWeekdays({days,date,onChange,language,t}) {
 // are relevant after filtering; no second room schedule is rendered.
 export function ClassroomResults({forecast,today,rooms,needsBuildingSelection,selected,slots,t}) {
   const source = forecast || today
-  if (source?.loading && !today?.classrooms) return <div className="query-loading" role="status"><Loader2 className="spin"/>{t('正在加载…')}</div>
+  if (source?.loading && !forecast?.report && !today?.classrooms) return <div className="query-loading" role="status"><Loader2 className="spin"/>{t('正在加载…')}</div>
   if (source?.error) return <div className="query-error" role="alert">{t(forecast ? '空教室预测暂不可用' : '当天空教室获取失败')}
     <button type="button" onClick={source.retry}>{t('重试')}</button></div>
   const empty = forecast && !forecast.rooms?.length ? '暂无预测数据'

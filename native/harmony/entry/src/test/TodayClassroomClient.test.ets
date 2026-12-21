@@ -8,6 +8,7 @@ import { TodayClassroomClient } from '../main/ets/net/TodayClassroomClient';
 import { ClassroomCacheLogic, ClassroomPersistenceCoordinator, ClassroomStoring } from '../main/ets/store/ClassroomStore';
 import { ClassroomFetching, SJDClassroomClient } from '../main/ets/net/SjdClassroomClient';
 import { SJDAPIClient } from '../main/ets/net/SjdApi';
+import { RoomForecast } from '../main/ets/net/CampusPublicClient';
 import { AppModel } from '../main/ets/model/AppModel';
 import { Credentials } from '../main/ets/store/CredentialStore';
 import { RecordingFavoritePreferences, testModel } from './FavoriteDeadlineLimit.test';
@@ -347,6 +348,71 @@ export default function todayClassroomClientTest() {
       expect(next.campuses.length).assertEqual(1);
       expect(next.campuses[0].campusID).assertEqual('04');
       expect(ClassroomCacheLogic.merge(next, merged) === next).assertTrue();
+    });
+
+    it('today_request_finishes_while_forecasting_and_revisit_needs_no_repeat_request', 0, async () => {
+      const client: DeferredClassroomClient = new DeferredClassroomClient();
+      const storage: RecordingClassrooms = new RecordingClassrooms();
+      const model: AppModel = testModel(new RecordingFavoritePreferences('today-forecast-switch'),
+        undefined, undefined, undefined, undefined, undefined,
+        async (campus: string, date: string): Promise<RoomForecast> => new RoomForecast(campus, date, false, []),
+        (): DateParts => new DateParts(2026, 12, 16), undefined, storage, client);
+      model.queryCampusID = '01';
+      const today: Promise<void> = model.refreshClassrooms(true);
+      await settle();
+      expect(client.requests.length).assertEqual(1);
+      const dates: string[] = model.classroomDateOptions();
+      model.selectClassroomDate(dates[1]);
+      await settle();
+      expect(model.currentClassroomForecast()?.date).assertEqual(dates[1]);
+      client.requests[0].respond('09:00:00');
+      await today;
+      expect(model.currentClassroomForecast()?.date).assertEqual(dates[1]);
+      model.selectClassroomDate(dates[0]);
+      await settle();
+      expect(client.requests.length).assertEqual(1);
+      expect(model.currentCampusClassroom()?.targetDate).assertEqual(dates[0]);
+      expect(model.isRefreshingClassrooms).assertFalse();
+      expect(model.classroomStatusMessage).assertEqual('当天空教室已更新');
+    });
+
+    it('today_background_failure_preserves_same_campus_error_without_leaking_to_another_campus', 0, async () => {
+      const client: DeferredClassroomClient = new DeferredClassroomClient();
+      const storage: RecordingClassrooms = new RecordingClassrooms();
+      const model: AppModel = testModel(new RecordingFavoritePreferences('today-forecast-status'),
+        undefined, undefined, undefined, undefined, undefined,
+        async (campus: string, date: string): Promise<RoomForecast> => new RoomForecast(campus, date, false, []),
+        (): DateParts => new DateParts(2026, 12, 16), undefined, storage, client);
+      model.classroomsCache = ClassroomCacheLogic.merge(campusCache(fixtureDay, '01', '09:00:00'),
+        campusCache(fixtureDay, '04', '09:00:00'));
+      model.queryCampusID = '01';
+      const dates: string[] = model.classroomDateOptions();
+      const first: Promise<void> = model.refreshClassrooms(true);
+      await settle();
+      expect(model.classroomStatusMessage).assertEqual('正在获取当天空教室…');
+      model.selectClassroomDate(dates[1]);
+      client.requests[0].reject();
+      await first;
+      model.selectClassroomDate(dates[0]);
+      await settle();
+      expect(client.requests.length).assertEqual(1);
+      expect(model.currentCampusClassroom()?.campusID).assertEqual('01');
+      expect(model.isRefreshingClassrooms).assertFalse();
+      expect(model.classroomStatusMessage).assertEqual('offline classroom fixture');
+
+      const second: Promise<void> = model.refreshClassrooms(true);
+      await settle();
+      model.selectClassroomDate(dates[1]);
+      model.selectQueryCampus('04');
+      expect(model.classroomStatusMessage).assertEqual('');
+      client.requests[1].reject();
+      await second;
+      model.selectClassroomDate(dates[0]);
+      await settle();
+      expect(client.requests.length).assertEqual(2);
+      expect(model.currentCampusClassroom()?.campusID).assertEqual('04');
+      expect(model.isRefreshingClassrooms).assertFalse();
+      expect(model.classroomStatusMessage).assertEqual('');
     });
 
     it('switching_missing_campus_loads_independently_and_noncurrent_failure_does_not_override', 0, async () => {

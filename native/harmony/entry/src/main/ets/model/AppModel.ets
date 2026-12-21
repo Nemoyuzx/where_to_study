@@ -163,6 +163,17 @@ export class CredentialSettingsLogic {
   }
 }
 
+class CachedRoomForecast {
+  static readonly ttlMs: number = 5 * 60 * 1000;
+  readonly result: RoomForecast;
+  readonly fetchedAt: number;
+
+  constructor(result: RoomForecast, fetchedAt: number) {
+    this.result = result;
+    this.fetchedAt = fetchedAt;
+  }
+}
+
 class HolidayLoadState {
   private tokensByYear: Map<number, number> = new Map<number, number>();
 
@@ -296,6 +307,9 @@ export class AppModel implements CalendarViewportPreloadTarget {
   private classroomForecastRequestDay: string = '';
   private classroomForecastRequestKey: string = '';
   private classroomForecastDataDay: string = '';
+  private classroomForecastCacheDay: string = '';
+  private classroomForecastCache: Map<string, CachedRoomForecast> = new Map<string, CachedRoomForecast>();
+  private classroomForecastRequests: Map<string, Promise<RoomForecast>> = new Map<string, Promise<RoomForecast>>();
   private liveClassroomSlots: Set<number> = new Set<number>();
   private liveClassroomBuildings: Set<string> = new Set<string>();
   private liveClassroomCampus: string = '';
@@ -356,6 +370,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
   private readonly forecastFetch: (campus: string, date: string) => Promise<RoomForecast>;
   private readonly classroomToday: () => DateParts;
   private readonly classroomCurrentMinute: () => number;
+  private readonly classroomForecastNow: () => number;
   private readonly holidayStore: HolidayStoring;
   private readonly holidayClient: HolidayFetching;
   private readonly weatherClient: WeatherFetching;
@@ -447,7 +462,8 @@ export class AppModel implements CalendarViewportPreloadTarget {
     courseDTOStore: CourseDTOCacheStore = new CourseDTOCacheStore(),
     forecastFetch: (campus: string, date: string) => Promise<RoomForecast> = CampusPublicClient.forecast,
     classroomToday: () => DateParts = StrictDates.todayParts,
-    classroomCurrentMinute: () => number = (): number => CampusServiceHours.currentMinute(Date.now())
+    classroomCurrentMinute: () => number = (): number => CampusServiceHours.currentMinute(Date.now()),
+    classroomForecastNow: () => number = Date.now
   ) {
     this.runtimeMode = runtimeMode;
     this.supportsRuntimeModeSwitching = !runtimeMode.isSample;
@@ -465,6 +481,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
     this.forecastFetch = forecastFetch;
     this.classroomToday = classroomToday;
     this.classroomCurrentMinute = classroomCurrentMinute;
+    this.classroomForecastNow = classroomForecastNow;
     this.holidayStore = holidayStore;
     this.holidayClient = holidayClient;
     this.weatherClient = weatherClient;
@@ -753,7 +770,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
     } else if (!dates.slice(1).includes(this.classroomForecastDate)) {
       this.selectClassroomDate(dates[0]);
     } else if (this.classroomForecastRequestDay !== dates[0]) {
-      this.refreshClassroomForecast();
+      this.refreshClassroomForecast(false);
     }
   }
 
@@ -769,12 +786,12 @@ export class AppModel implements CalendarViewportPreloadTarget {
         new Set<string>(this.liveClassroomBuildings) : new Set<string>();
       this.removeSelectedBusySlots();
       this.synchronizePastClassroomSlots();
+      this.updateClassroomRefreshState();
       this.refreshClassroomsIfNeeded();
       return;
     }
     const enteringForecast: boolean = this.classroomForecastDate.length === 0;
     if (enteringForecast) {
-      this.invalidateClassroomRefresh();
       this.synchronizePastClassroomSlots();
       this.liveClassroomSlots = new Set<number>(this.selectedSlots);
       this.liveClassroomBuildings = new Set<string>(this.selectedBuildings);
@@ -783,7 +800,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
     }
     this.classroomForecastDate = future;
     this.removeSelectedBusySlots();
-    this.refreshClassroomForecast();
+    this.refreshClassroomForecast(false);
   }
 
   private removeSelectedBusySlots(): void {
@@ -803,7 +820,14 @@ export class AppModel implements CalendarViewportPreloadTarget {
     this.classroomForecastDataDay = '';
   }
 
-  async refreshClassroomForecast(): Promise<void> {
+  private applyClassroomForecast(result: RoomForecast, day: string, knownBuildings: string[]): void {
+    const includeAll: boolean = knownBuildings.every((building: string): boolean => this.selectedBuildings.has(building));
+    this.classroomForecastDataDay = day;
+    this.classroomForecast = result;
+    if (includeAll) { this.selectedBuildings = new Set<string>(this.campusBuildings()); }
+  }
+
+  async refreshClassroomForecast(force: boolean = true): Promise<void> {
     const date: string = this.classroomForecastDate;
     if (date.length === 0 || this.isSampleMode()) { return; }
     const dates: string[] = this.classroomDateOptions();
@@ -815,32 +839,58 @@ export class AppModel implements CalendarViewportPreloadTarget {
     const campus: string = this.selectedCampusName();
     const key: string = [day, campus, date].join('/');
     if (this.classroomForecastLoading && this.classroomForecastRequestKey === key) { return; }
+    if (this.classroomForecastCacheDay !== day) {
+      this.classroomForecastCacheDay = day;
+      this.classroomForecastCache.clear();
+      this.classroomForecastRequests.clear();
+    }
     const revision: number = ++this.classroomForecastRevision;
+    const generation: number = this.localDataGeneration;
     const knownBuildings: string[] = this.campusBuildings();
-    const previous: RoomForecast | null = this.currentClassroomForecast();
-    if (previous?.campus !== campus || previous?.date !== date) { this.classroomForecast = null; }
     this.classroomForecastRequestDay = day;
     this.classroomForecastRequestKey = key;
-    this.classroomForecastLoading = true;
     this.classroomForecastFailed = false;
-    const current: () => boolean = (): boolean => revision === this.classroomForecastRevision &&
-      day === this.classroomTodayString();
+    const cached: CachedRoomForecast | undefined = this.classroomForecastCache.get(key);
+    if (cached !== undefined) {
+      this.applyClassroomForecast(cached.result, day, knownBuildings);
+      const age: number = this.classroomForecastNow() - cached.fetchedAt;
+      if (!force && age >= 0 && age < CachedRoomForecast.ttlMs && !this.classroomForecastRequests.has(key)) {
+        this.classroomForecastLoading = false;
+        return;
+      }
+    } else if (this.currentClassroomForecast() === null) {
+      this.classroomForecast = null;
+      this.classroomForecastDataDay = '';
+    }
+    this.classroomForecastLoading = true;
+    const validDay: () => boolean = (): boolean => generation === this.localDataGeneration &&
+      day === this.classroomTodayString() && this.classroomForecastCacheDay === day;
+    const current: () => boolean = (): boolean => validDay() && revision === this.classroomForecastRevision &&
+      this.classroomForecastDate === date && this.selectedCampusName() === campus;
+    let request: Promise<RoomForecast> | undefined = this.classroomForecastRequests.get(key);
     try {
-      const result: RoomForecast = await this.forecastFetch(campus, date);
-      if (!current()) { return; }
+      if (request === undefined) {
+        request = this.forecastFetch(campus, date);
+        this.classroomForecastRequests.set(key, request);
+      }
+      const result: RoomForecast = await request;
+      if (!validDay()) { return; }
       if (result.campus !== campus || result.date !== date) { throw new Error('空教室预测暂不可用'); }
       if (result.holiday) {
         this.classroomForecastHolidays.add(date);
-        this.selectClassroomDate(day);
+        for (const cachedKey of this.classroomForecastCache.keys()) {
+          if (cachedKey.endsWith('/' + date)) { this.classroomForecastCache.delete(cachedKey); }
+        }
+        if (this.classroomForecastDate === date) { this.selectClassroomDate(day); }
         return;
       }
-      const includeAll: boolean = knownBuildings.every((building: string): boolean => this.selectedBuildings.has(building));
-      this.classroomForecastDataDay = day;
-      this.classroomForecast = result;
-      if (includeAll) { this.selectedBuildings = new Set<string>(this.campusBuildings()); }
+      if (!this.classroomDateOptions().slice(1).includes(date)) { return; }
+      this.classroomForecastCache.set(key, new CachedRoomForecast(result, this.classroomForecastNow()));
+      if (current()) { this.applyClassroomForecast(result, day, knownBuildings); }
     } catch (e) {
       if (current()) { this.classroomForecastFailed = true; }
     } finally {
+      if (this.classroomForecastRequests.get(key) === request) { this.classroomForecastRequests.delete(key); }
       if (revision === this.classroomForecastRevision) { this.classroomForecastLoading = false; }
     }
   }
@@ -1039,12 +1089,14 @@ export class AppModel implements CalendarViewportPreloadTarget {
     }
     this.queryCampusID = id;
     this.selectedBuildings.clear();
-    if (this.classroomForecastDate.length > 0) {
-      this.classroomForecast = null;
-      this.refreshClassroomForecast();
-    } else if (!this.isSampleMode()) {
+    if (!this.isSampleMode()) {
       this.updateClassroomRefreshState();
       this.classroomStatusMessage = this.isRefreshingClassrooms ? '正在获取当天空教室…' : '';
+    }
+    if (this.classroomForecastDate.length > 0) {
+      this.classroomForecast = null;
+      this.refreshClassroomForecast(false);
+    } else if (!this.isSampleMode()) {
       this.refreshClassroomsIfNeeded();
     }
   }
@@ -2875,6 +2927,9 @@ export class AppModel implements CalendarViewportPreloadTarget {
   private updateClassroomRefreshState(): void {
     this.isRefreshingClassrooms = this.classroomRefreshTokens.has(
       this.classroomRefreshKey(this.classroomTodayString(), this.queryCampusID));
+    if (!this.isRefreshingClassrooms && this.classroomStatusMessage === '正在获取当天空教室…') {
+      this.classroomStatusMessage = '';
+    }
   }
 
   refreshClassroomsIfNeeded(): void {
@@ -2925,14 +2980,13 @@ export class AppModel implements CalendarViewportPreloadTarget {
     const isCurrent: () => boolean = (): boolean => generation === this.localDataGeneration &&
       this.classroomRefreshTokens.get(scope) === refreshToken && targetDate === this.classroomTodayString() &&
       !this.isSampleMode() && !this.isSavingAccountSettings && this.localDataClearWork === null;
-    const isSelected: () => boolean = (): boolean => this.queryCampusID === campusID &&
-      this.classroomForecastDate.length === 0;
+    const isSelectedCampus: () => boolean = (): boolean => this.queryCampusID === campusID;
 
     try {
       await this.launchPromise?.catch(() => {});
       if (!isCurrent()) { return; }
       if (!force && ClassroomCacheLogic.campus(this.classroomsCache, targetDate, campusID) !== null) {
-        if (isSelected()) { this.classroomStatusMessage = ''; }
+        if (isSelectedCampus()) { this.classroomStatusMessage = ''; }
         return;
       }
       const credentials: Credentials | null = await this.credentialStore.load().catch(() => null);
@@ -2946,14 +3000,15 @@ export class AppModel implements CalendarViewportPreloadTarget {
         (): ClassroomsCache | null => this.classroomsCache, (merged: ClassroomsCache): void => {
           this.classroomsCache = merged;
         });
-      if (!isCurrent() || !isSelected()) { return; }
+      if (!isCurrent() || !isSelectedCampus()) { return; }
+      this.classroomStatusMessage = '当天空教室已更新';
+      if (this.classroomForecastDate.length > 0) { return; }
       this.synchronizePastClassroomSlots();
       const buildings: Set<string> = new Set<string>(this.campusBuildings());
       this.selectedBuildings = new Set<string>(Array.from(this.selectedBuildings)
         .filter((building: string): boolean => buildings.has(building)));
-      this.classroomStatusMessage = '当天空教室已更新';
     } catch (e) {
-      if (!isCurrent() || !isSelected()) { return; }
+      if (!isCurrent() || !isSelectedCampus()) { return; }
       this.classroomStatusMessage = e instanceof Error ? e.message : '';
     } finally {
       if (this.classroomRefreshTokens.get(scope) === refreshToken) {
@@ -3675,6 +3730,9 @@ export class AppModel implements CalendarViewportPreloadTarget {
     this.isRefreshingSchedule = false;
     this.invalidateClassroomRefresh();
     this.resetClassroomForecast();
+    this.classroomForecastCacheDay = '';
+    this.classroomForecastCache.clear();
+    this.classroomForecastRequests.clear();
   }
 
   private invalidateClassroomRefresh(): void {

@@ -247,17 +247,27 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
             XCTAssertFalse(forecast.localizedCaseInsensitiveContains(hidden), "Unexpected \(hidden): \(forecast)")
         }
         let liveCache = try XCTUnwrap(fixture.model.classroomsCache)
-        let weekdays = try XCTUnwrap(find(NSSegmentedControl.self, in: host, matching: { $0.segmentCount == 8 }))
-        XCTAssertEqual((0..<weekdays.segmentCount).map { weekdays.label(forSegment: $0) },
-                       ["Today", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Mon"])
-        XCTAssertEqual(weekdays.selectedSegment, 4)
-        weekdays.selectedSegment = 1
-        XCTAssertTrue(weekdays.sendAction(weekdays.action, to: weekdays.target))
+        let expectedWeekdays = ["Today", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Mon"]
+        if let weekdays = find(NSSegmentedControl.self, in: host, matching: { $0.segmentCount == 8 }) {
+            XCTAssertEqual((0..<weekdays.segmentCount).map { weekdays.label(forSegment: $0) }, expectedWeekdays)
+            XCTAssertEqual(weekdays.selectedSegment, 4)
+            weekdays.selectedSegment = 1
+            XCTAssertTrue(weekdays.sendAction(weekdays.action, to: weekdays.target))
+        } else {
+            // In the narrow leading column the adaptive rows keep all eight
+            // dates visible without the previous horizontal overflow.
+            for label in expectedWeekdays {
+                XCTAssertNotNil(forecast.range(of: "\\b\(label)\\b", options: .regularExpression), forecast)
+            }
+            XCTAssertEqual(selection.date, "2026-12-18")
+            try HostedMacInteraction.clickLabel("Tue", in: host, window: window)
+        }
         for _ in 0..<30 where await !responses.started("2026-12-15") { try await Task.sleep(for: .milliseconds(30)) }
         let olderStarted = await responses.started("2026-12-15")
         XCTAssertTrue(olderStarted)
         let pending = try await renderedText(host, waitsFor: "Loading", attachment: "apple-classroom-forecast-loading")
         XCTAssertTrue(pending.contains("2026-12-15"), pending)
+        XCTAssertEqual(selection.date, "2026-12-15")
         XCTAssertFalse(pending.contains("Atlas 501"), pending)
 
         selection.date = "2026-12-16"
@@ -281,6 +291,12 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         let narrow = try await renderedText(host, waitsFor: "Atlas", attachment: "apple-classroom-forecast-narrow")
         XCTAssertTrue(narrow.contains("Atlas 501"), narrow)
         XCTAssertTrue(narrow.contains("2026-12-18"), narrow)
+        let repeatedForecastRequests = await responses.count("2026-12-18")
+        XCTAssertEqual(repeatedForecastRequests, 1, "Revisiting the same date must reuse the fresh forecast")
+        try HostedMacInteraction.clickLabel("Refresh", in: host, window: window)
+        for _ in 0..<30 where await responses.count("2026-12-18") < 2 { try await Task.sleep(for: .milliseconds(30)) }
+        let manualRequests = await responses.count("2026-12-18")
+        XCTAssertEqual(manualRequests, 2, "An explicit refresh bypasses the cache")
 
         selection.date = nil
         window.setContentSize(CGSize(width: 1000, height: 860))
@@ -293,6 +309,42 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         let stale = try await renderedText(host, waitsFor: "No local empty-room data", attachment: nil)
         XCTAssertFalse(stale.localizedCaseInsensitiveContains(realSource), stale)
         XCTAssertFalse(stale.contains("Orchard 101"), stale)
+    }
+
+    func testPlannerKeepsExpandedCurrentCampusWeatherWhileSwitchingForecastDates() async throws {
+        let publicClient = RenderingPublicClassrooms(response: nil)
+        let fixture = try RenderingModel(publicClassroomClient: publicClient)
+        defer { fixture.cleanUp() }
+        fixture.model.setWeatherEnabled(true)
+        fixture.model.classroomsCache = liveClassrooms(date: "2026-12-14")
+        fixture.model.selectedBuildings = ["教1"]
+        let selection = CampusQueryDateSelection()
+        let responses = ForecastRenderingResponses()
+        let weather = RenderingWeatherClient()
+        let now = fixture.now
+        let host = NSHostingView(rootView: PlannerView(client: .init(load: { try await responses.load($0) }),
+            dateSelection: selection, clock: { now })
+            .environmentObject(fixture.model).environmentObject(DailyInfoStore(client: weather))
+            .environment(\.locale, AppLanguage.english.locale).environment(\.colorScheme, .light))
+        let window = mount(host, width: 1000, height: 1150)
+        defer { window.close() }
+        let current = try await renderedText(host, waitsFor: "Clear", attachment: nil)
+        XCTAssertTrue(current.contains("Campus Weather"), current)
+        try HostedMacInteraction.clickLabel("Campus Weather", in: host, window: window)
+        let expanded = try await renderedText(host, waitsFor: "Tomorrow", attachment: "apple-weather-expanded-today")
+        XCTAssertTrue(expanded.contains("12/15"), expanded)
+        selection.date = "2026-12-18"
+        let future = try await renderedText(host, waitsFor: "2026-12-18", attachment: "apple-weather-expanded-forecast")
+        XCTAssertTrue(future.contains("Campus Weather"), future)
+        XCTAssertTrue(future.contains("Tomorrow"), future)
+        XCTAssertTrue(future.contains("12/15"), future)
+        selection.date = nil
+        let returned = try await renderedText(host, waitsFor: "Orchard 101", attachment: nil)
+        XCTAssertTrue(returned.contains("Tomorrow"), returned)
+        let weatherRequests = await weather.campuses
+        let todayRequests = await publicClient.dates
+        XCTAssertEqual(weatherRequests, ["01"])
+        XCTAssertTrue(todayRequests.isEmpty, "Returning to valid observed data does not require another fetch")
     }
 
     func testPlannerUsesTodayWhenTeachingWeeksAreUnknownOrTheForecastReportsAHoliday() async throws {
@@ -320,8 +372,14 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
             let requested = await responses.started(candidate)
             XCTAssertEqual(requested, expectedSegments)
             if expectedSegments {
-                let weekdays = try XCTUnwrap(find(NSSegmentedControl.self, in: host, matching: { $0.segmentCount == 7 }))
-                XCTAssertFalse((0..<weekdays.segmentCount).contains { weekdays.label(forSegment: $0) == "Sat" })
+                if let weekdays = find(NSSegmentedControl.self, in: host, matching: { $0.segmentCount == 7 }) {
+                    XCTAssertFalse((0..<weekdays.segmentCount).contains { weekdays.label(forSegment: $0) == "Sat" })
+                } else {
+                    for label in ["Today", "Tue", "Wed", "Thu", "Fri", "Sun", "Mon"] {
+                        XCTAssertNotNil(live.range(of: "\\b\(label)\\b", options: .regularExpression), live)
+                    }
+                    XCTAssertNil(live.range(of: #"\bSat\b"#, options: .regularExpression), live)
+                }
             } else {
                 XCTAssertNil(find(NSSegmentedControl.self, in: host, matching: { $0.segmentCount > 2 }))
             }
@@ -535,11 +593,12 @@ private struct OfflineRenderingHolidays: HolidayFetching {
 }
 
 private actor ForecastRenderingResponses {
-    private var requestedDates = Set<String>()
+    private var requestedDates = [String: Int]()
     private var olderResponse: CheckedContinuation<Void, Never>?
     private var olderReleased = false
 
-    func started(_ date: String) -> Bool { requestedDates.contains(date) }
+    func started(_ date: String) -> Bool { count(date) > 0 }
+    func count(_ date: String) -> Int { requestedDates[date, default: 0] }
 
     func releaseOlderResponse() {
         olderReleased = true
@@ -550,7 +609,7 @@ private actor ForecastRenderingResponses {
     func load(_ request: URLRequest) async throws -> Data {
         let url = try XCTUnwrap(request.url)
         let date = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "date" }?.value)
-        requestedDates.insert(date)
+        requestedDates[date, default: 0] += 1
         if date == "2026-12-17" { throw URLError(.notConnectedToInternet) }
         if date == "2026-12-19" {
             return Data(#"{"date":"2026-12-19","today":"2026-12-14","campus_name":"西土城","is_holiday":true,"observed_slots":[],"sample_dates":[],"rooms":[]}"#.utf8)
@@ -569,5 +628,21 @@ private actor ForecastRenderingResponses {
            "sample_count_by_slot":[1,1,1,1,1,1,1,1,1,1,1,1,1,1],"free_count_by_slot":[1,1,1,1,1,1,1,1,1,1,1,1,1,1]}]}
         """#.utf8)
     }
+}
+
+private actor RenderingWeatherClient: DailyInfoFetching {
+    private(set) var campuses = [String]()
+
+    func fetchWeather(campusID: String) async throws -> CampusWeather {
+        campuses.append(campusID)
+        let days = ["2026-12-14", "2026-12-15"].map { date in
+            CampusWeatherDay(date: date, weekday: "", weatherDay: "Clear", weatherNight: "Clear",
+                             temperatureMaximum: 23, temperatureMinimum: 11, precipitationProbability: nil)
+        }
+        return CampusWeather(campusID: campusID, campusName: "西土城", district: "Fixture district", currentWeather: "Clear",
+                             currentTemperature: 17, reportTime: "Fixture weather", days: days)
+    }
+
+    func fetchAlmanac(date: String) async throws -> AlmanacInfo { throw URLError(.notConnectedToInternet) }
 }
 #endif

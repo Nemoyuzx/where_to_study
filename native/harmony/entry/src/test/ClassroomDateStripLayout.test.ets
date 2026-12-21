@@ -38,6 +38,20 @@ export default function classroomDateStripLayoutTest() {
       assertComplete(irregular, eligible, 220);
     });
 
+    it('shortens_only_chinese_weekdays_when_full_labels_lack_breathing_room', 0, () => {
+      expect(ClassroomDateStripLayout.shouldCompactChinese(8, 296, 26)).assertTrue();
+      expect(ClassroomDateStripLayout.shouldCompactChinese(8, 380, 26)).assertFalse();
+      expect(ClassroomDateStripLayout.shouldCompactChinese(8, 380, 38)).assertTrue();
+      expect(ClassroomDateStripLayout.shouldCompactChinese(6, 296, 26)).assertFalse();
+      const compact: ClassroomDateStripPlan = ClassroomDateStripLayout.plan(dates, 296, 26, true);
+      expect(compact.compactWeekdays).assertTrue();
+      expect(compact.rows.length).assertEqual(1);
+      assertComplete(compact, dates, 296);
+      const scaled: ClassroomDateStripPlan = ClassroomDateStripLayout.plan(dates, 296, 40, true);
+      expect(scaled.rows.length).assertEqual(2);
+      assertComplete(scaled, dates, 296);
+    });
+
     it('keeps_every_valid_date_with_extremely_long_labels_or_one_option', 0, () => {
       const extremelyLong: ClassroomDateStripPlan = ClassroomDateStripLayout.plan(dates, 160, 300);
       expect(extremelyLong.rows.length).assertEqual(dates.length);

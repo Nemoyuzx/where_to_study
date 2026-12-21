@@ -10,30 +10,29 @@ struct PlannerView: View {
     @State private var isWeatherExpanded = false
     @State private var referenceDate: Date
     @StateObject private var dateSelection: CampusQueryDateSelection
+    @StateObject private var forecastStore: RoomForecastStore
     @State private var forecastRevision = 0
-    @State private var forecastResponse: (key: ForecastLoadKey, snapshot: RoomForecastSnapshot?)?
+    @State private var forcedForecastKey: ForecastLoadKey?
     @State private var forecastSlotSelection: Set<Int>?
     @State private var forecastBuildingSelection: Set<String>?
     @State private var forecastUsesPersonalSchedule: Bool?
-    @State private var forecastHolidays = Set<String>()
     @State private var skipsPastPeriods = false
 
-    private let client: CampusPublicDataClient
     private let clock: @Sendable () -> Date
     private let allowsSampleForecast: Bool
 
     init(client: CampusPublicDataClient = .init(), dateSelection: CampusQueryDateSelection = .init(),
          clock: @escaping @Sendable () -> Date = Date.init, allowsSampleForecast: Bool = false) {
-        self.client = client
         self.clock = clock
         self.allowsSampleForecast = allowsSampleForecast
         _dateSelection = StateObject(wrappedValue: dateSelection)
+        _forecastStore = StateObject(wrappedValue: RoomForecastStore(client: client, clock: clock))
         _referenceDate = State(initialValue: clock())
     }
 
     private var additionalForecastHolidays: Set<String> {
         let official = model.holidaysByYear.values.filter(HolidayDisplayLogic.isAuthoritativeRestDaySource)
-        return forecastHolidays.union(official.flatMap(\.items).filter { $0.type == "holiday" }.map(\.date))
+        return forecastStore.holidayDates.union(official.flatMap(\.items).filter { $0.type == "holiday" }.map(\.date))
     }
     private var queryDay: CampusQueryDay {
         let day = dateSelection.day(around: referenceDate, through: 7)
@@ -70,10 +69,12 @@ struct PlannerView: View {
             .filter { $0.offset == 0 || forecastQuery(on: $0.id) != nil }
     }
     private var forecast: RoomForecastSnapshot? {
-        guard forecastResponse?.key == forecastLoadKey else { return nil }
-        return forecastResponse?.snapshot
+        forecastLoadKey.query.flatMap { forecastStore.snapshot(for: $0) }
     }
-    private var forecastLoading: Bool { isForecast && forecastResponse?.key != forecastLoadKey }
+    private var forecastLoading: Bool {
+        guard let query = forecastLoadKey.query else { return false }
+        return forecastStore.isLoading(query) || !forecastStore.hasResponse(for: query)
+    }
     private var usesPersonalSchedule: Bool {
         isForecast ? forecastUsesPersonalSchedule ?? model.usePersonalSchedule : model.usePersonalSchedule
     }
@@ -169,7 +170,7 @@ struct PlannerView: View {
                     }
                 }
 
-                if model.weatherEnabled && !isForecast {
+                if model.weatherEnabled {
                     weatherSurface
                 }
 
@@ -248,6 +249,9 @@ struct PlannerView: View {
             } while !Task.isCancelled
         }
         .onChange(of: model.queryCampusID) { _ in forecastBuildingSelection = nil }
+        .onChange(of: forecastStore.holidayDates) { holidays in
+            if let date = dateSelection.date, holidays.contains(date) { dateSelection.date = nil }
+        }
         .task(id: todayRefreshKey) { [key = todayRefreshKey] in
             guard let key else { return }
             await model.awaitInitialLocalData()
@@ -470,49 +474,61 @@ struct PlannerView: View {
     private var weekdaySelector: some View {
         let options = dateOptions
         if options.count > 1 {
-            #if os(iOS)
-            let currentDate = queryDateKey
-            WeekdayStripLayout {
-                ForEach(options) { option in
-                    let selected = option.id == currentDate
-                    Button {
-                        dateSelection.date = option.id
-                    } label: {
-                        Text(weekdayLabel(option))
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(selected ? theme.primary : theme.text)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 2)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(selected ? theme.primary.opacity(0.12) : .clear, in: Capsule())
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+            if model.appLanguage.usesChineseDateFormatting {
+                ViewThatFits(in: .horizontal) {
+                    weekdayStrip(options, compactChinese: false, requiresWideCells: true)
+                    weekdayStrip(options, compactChinese: true)
                 }
+            } else {
+                #if os(macOS)
+                ViewThatFits(in: .horizontal) {
+                    nativeWeekdayPicker(options)
+                    weekdayStrip(options, compactChinese: false)
+                }
+                #else
+                weekdayStrip(options, compactChinese: false)
+                #endif
             }
-            .padding(2)
-            .background(theme.surfaceVariant, in: RoundedRectangle(cornerRadius: 24))
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(model.localized("查询日期"))
-            .accessibilityIdentifier("planner.query-date")
-            #else
-            ScrollView(.horizontal, showsIndicators: true) {
-                nativeWeekdayPicker(options).padding(.trailing, 8)
-            }
-            .accessibilityIdentifier("planner.query-days-scroll")
-            #endif
         }
+    }
+
+    private func weekdayStrip(_ options: [CampusQueryDay], compactChinese: Bool, requiresWideCells: Bool = false) -> some View {
+        let currentDate = queryDateKey
+        return WeekdayStripLayout(requiresWideCells: requiresWideCells) {
+            ForEach(options) { option in
+                let selected = option.id == currentDate
+                Button {
+                    dateSelection.date = option.id
+                } label: {
+                    Text(weekdayLabel(option, compactChinese: compactChinese))
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(selected ? theme.primary : theme.text)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, requiresWideCells ? 6 : 2)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(selected ? theme.primary.opacity(0.12) : .clear, in: Capsule())
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(weekdayLabel(option))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("planner.query-day.\(option.id)")
+            }
+        }
+        .padding(2)
+        .background(theme.surfaceVariant, in: RoundedRectangle(cornerRadius: 24))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(model.localized("查询日期"))
+        .accessibilityIdentifier("planner.query-date")
     }
 
     private var weekdaySelection: Binding<String> {
         Binding(get: { queryDateKey }, set: { dateSelection.date = $0 })
     }
 
-    private func weekdayLabel(_ day: CampusQueryDay) -> String {
-        let weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
-        let weekday = Calendar.shanghai.component(.weekday, from: day.date)
-        return model.localized(day.offset == 0 ? "今天" : weekdays[weekday - 1])
+    private func weekdayLabel(_ day: CampusQueryDay, compactChinese: Bool = false) -> String {
+        PlannerWeekdayLabel.text(for: day, language: model.appLanguage, compactChinese: compactChinese)
     }
 
     private func nativeWeekdayPicker(_ options: [CampusQueryDay]) -> some View {
@@ -532,7 +548,10 @@ struct PlannerView: View {
         return Group {
             Button {
                 AppHaptics.impact()
-                if isForecast { forecastRevision &+= 1 }
+                if isForecast {
+                    forecastRevision &+= 1
+                    forcedForecastKey = forecastLoadKey
+                }
                 else { model.refreshClassrooms() }
             } label: {
                 HStack(spacing: 8) {
@@ -573,16 +592,10 @@ struct PlannerView: View {
 
     private func loadForecast(for key: ForecastLoadKey) async {
         guard key == forecastLoadKey, !Task.isCancelled else { return }
-        forecastResponse = nil
         guard let query = key.query else { return }
-        let snapshot = try? await client.roomForecast(for: query)
-        guard !Task.isCancelled, key == forecastLoadKey else { return }
-        if snapshot?.isHoliday == true {
-            forecastHolidays.insert(query.date)
-            dateSelection.date = nil
-            return
-        }
-        forecastResponse = (key, snapshot)
+        let force = forcedForecastKey == key
+        if force { forcedForecastKey = nil }
+        await forecastStore.load(query, force: force)
     }
 
     private var slotSurface: some View {
@@ -783,7 +796,7 @@ struct PlannerView: View {
                             .foregroundStyle(source == "真实数据" ? theme.primary : theme.secondaryText)
                     }
                 }
-                if isForecast, forecastLoading {
+                if isForecast, forecastLoading, forecast == nil {
                     ProgressView(model.localized("正在加载…")).controlSize(.small)
                 } else if isForecast, forecast == nil {
                     emptyMessage("空教室预测暂不可用")
@@ -959,20 +972,21 @@ struct PlannerView: View {
 
 }
 
-#if os(iOS)
 /// Share the actual card width. Long translations and Dynamic Type can use
 /// extra rows without pushing the last weekday out of the visible area.
 private struct WeekdayStripLayout: Layout {
+    var requiresWideCells = false
     private let gap: CGFloat = 2
 
     private func metrics(_ proposal: ProposedViewSize, _ subviews: Subviews)
         -> (size: CGSize, columns: Int, cell: CGSize) {
         let count = max(1, subviews.count)
-        let ideal = subviews.reduce(CGFloat.zero) { max($0, $1.sizeThatFits(.unspecified).width) }
+        let ideal = subviews.reduce(requiresWideCells ? CGFloat(44) : 0) { max($0, $1.sizeThatFits(.unspecified).width) }
         let natural = (ideal + gap) * CGFloat(count) - gap
         let proposedWidth = proposal.width ?? natural
-        let width = proposedWidth.isFinite ? max(0, proposedWidth) : natural
-        let capacity = max(1, Int(min(CGFloat(count), (width + gap) / (ideal + gap))))
+        let availableWidth = proposedWidth.isFinite ? max(0, proposedWidth) : natural
+        let width = requiresWideCells ? max(availableWidth, natural) : availableWidth
+        let capacity = requiresWideCells ? count : max(1, Int(min(CGFloat(count), (width + gap) / (ideal + gap))))
         let rows = (count + capacity - 1) / capacity
         let columns = (count + rows - 1) / rows
         let cellWidth = (width + gap) / CGFloat(columns) - gap
@@ -999,7 +1013,16 @@ private struct WeekdayStripLayout: Layout {
         }
     }
 }
-#endif
+
+enum PlannerWeekdayLabel {
+    static func text(for day: CampusQueryDay, language: AppLanguage, compactChinese: Bool = false) -> String {
+        guard day.offset > 0 else { return AppLocalization.string("今天", language: language) }
+        let weekday = Calendar.shanghai.component(.weekday, from: day.date) - 1
+        let names = ["日", "一", "二", "三", "四", "五", "六"]
+        if compactChinese && language.usesChineseDateFormatting { return names[weekday] }
+        return AppLocalization.string("周" + names[weekday], language: language)
+    }
+}
 
 enum PlannerPastPeriods {
     static func elapsed(in slots: [SlotMetadata], at date: Date) -> Set<Int> {

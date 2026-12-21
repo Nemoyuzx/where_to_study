@@ -327,6 +327,13 @@ class AdaptiveLayoutLogicTest {
         assertEquals(listOf(1), AdaptiveContentLogic.classroomDateRows(1, 340, 38, 2))
     }
 
+    @Test fun chineseClassroomDatesUseShortLabelsOnlyWhenFullWeekdaysWouldBeCrowded() {
+        assertTrue(AdaptiveContentLogic.compactChineseClassroomDates(8, 340, 2, 28, 44, 6))
+        assertFalse(AdaptiveContentLogic.compactChineseClassroomDates(7, 340, 2, 28, 44, 6))
+        assertTrue(AdaptiveContentLogic.compactChineseClassroomDates(7, 340, 2, 45, 44, 6))
+        assertFalse(AdaptiveContentLogic.compactChineseClassroomDates(8, 640, 2, 45, 44, 6))
+    }
+
     @Test fun excludingPastPeriodsOnlyChangesTodayAndDisablingMakesThemSelectableAgain() {
         val state = PlannerQueryState("01")
         val minute = 9 * 60 + 10

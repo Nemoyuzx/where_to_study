@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 protocol PublicClassroomFetching: Sendable {
     func fetchTodayClassrooms(targetDate: String) async throws -> ClassroomsCache
@@ -100,6 +101,83 @@ struct RoomForecastQuery: Equatable, Hashable, Sendable {
         }
         self.date = date
         self.today = today
+    }
+}
+
+@MainActor
+final class RoomForecastStore: ObservableObject {
+    private struct Entry {
+        let snapshot: RoomForecastSnapshot
+        let fetchedAt: Date
+    }
+
+    private struct Flight {
+        let id: UUID
+        let task: Task<Void, Never>
+    }
+
+    static let freshness: TimeInterval = 5 * 60
+    @Published private var entries = [RoomForecastQuery: Entry]()
+    @Published private var failedQueries = Set<RoomForecastQuery>()
+    @Published private var loadingQueries = Set<RoomForecastQuery>()
+    @Published private(set) var holidayDates = Set<String>()
+    private var flights = [RoomForecastQuery: Flight]()
+    private var activeToday: String?
+    private let client: CampusPublicDataClient
+    private let clock: @Sendable () -> Date
+
+    init(client: CampusPublicDataClient, clock: @escaping @Sendable () -> Date = Date.init) {
+        self.client = client
+        self.clock = clock
+    }
+
+    func snapshot(for query: RoomForecastQuery) -> RoomForecastSnapshot? { entries[query]?.snapshot }
+    func hasResponse(for query: RoomForecastQuery) -> Bool { entries[query] != nil || failedQueries.contains(query) }
+    func isLoading(_ query: RoomForecastQuery) -> Bool { loadingQueries.contains(query) }
+
+    func load(_ query: RoomForecastQuery, force: Bool = false) async {
+        if activeToday != query.today {
+            flights.values.forEach { $0.task.cancel() }
+            flights.removeAll()
+            entries.removeAll()
+            failedQueries.removeAll()
+            loadingQueries.removeAll()
+            holidayDates = holidayDates.filter { $0 >= query.today }
+            activeToday = query.today
+        }
+        if let flight = flights[query] {
+            await flight.task.value
+            return
+        }
+        if !force, let entry = entries[query] {
+            let age = clock().timeIntervalSince(entry.fetchedAt)
+            if age >= 0 && age < Self.freshness { return }
+        }
+
+        loadingQueries.insert(query)
+        failedQueries.remove(query)
+        let id = UUID()
+        // This request belongs to the cache, not to a particular date view's
+        // cancellable .task. Switching away and back joins the same request.
+        let task = Task { [weak self, client] in
+            let snapshot = try? await client.roomForecast(for: query)
+            self?.finish(query, id: id, snapshot: snapshot)
+        }
+        flights[query] = Flight(id: id, task: task)
+        await task.value
+    }
+
+    private func finish(_ query: RoomForecastQuery, id: UUID, snapshot: RoomForecastSnapshot?) {
+        guard activeToday == query.today, flights[query]?.id == id else { return }
+        flights.removeValue(forKey: query)
+        loadingQueries.remove(query)
+        if let snapshot {
+            entries[query] = Entry(snapshot: snapshot, fetchedAt: clock())
+            if snapshot.isHoliday { holidayDates.insert(query.date) }
+        } else {
+            entries.removeValue(forKey: query)
+            failedQueries.insert(query)
+        }
     }
 }
 

@@ -76,24 +76,20 @@ fn draw_forecast(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let now = now_in_app_clock();
     let today = now.date_naive();
     let first_slot = app.campus_queries.forecast_first_slot(now.time());
-    let weekday_height = if area.width < 41 { 4 } else { 3 };
+    let weekday_block = theme
+        .control_block()
+        .borders(Borders::ALL)
+        .title("星期（[ / ]）");
+    let weekday_rows = forecast_weekday_strip(
+        today,
+        app.campus_queries.forecast.day_offset(),
+        weekday_block.inner(area).width,
+        theme,
+    );
+    let weekday_height = weekday_rows.len() as u16 + 2;
     let [days, content] =
         Layout::vertical([Constraint::Length(weekday_height), Constraint::Min(2)]).areas(area);
-    frame.render_widget(
-        Paragraph::new(forecast_weekday_strip(
-            today,
-            app.campus_queries.forecast.day_offset(),
-            theme,
-        ))
-        .wrap(Wrap { trim: true })
-        .block(
-            theme
-                .control_block()
-                .borders(Borders::ALL)
-                .title("星期（[ / ]）"),
-        ),
-        days,
-    );
+    frame.render_widget(Paragraph::new(weekday_rows).block(weekday_block), days);
     let [filters, results] = if content.width >= 80 {
         Layout::horizontal([Constraint::Length(44), Constraint::Min(20)]).areas(content)
     } else {
@@ -146,28 +142,52 @@ fn forecast_controls(app: &App, first_slot: usize) -> String {
     controls
 }
 
-fn forecast_weekday_strip(today: NaiveDate, selected: u64, theme: &Theme) -> Line<'static> {
+fn forecast_weekday_strip(
+    today: NaiveDate,
+    selected: u64,
+    width: u16,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
     const WEEKDAYS: [&str; 7] = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+    const SHORT_WEEKDAYS: [&str; 7] = ["一", "二", "三", "四", "五", "六", "日"];
+    let width = usize::from(width);
+    let full_width =
+        Span::raw("今天").width() + LAST_FORECAST_DAY as usize * Span::raw(" 周一").width();
+    let weekdays = if width >= full_width {
+        WEEKDAYS
+    } else {
+        SHORT_WEEKDAYS
+    };
+    let mut rows = Vec::new();
     let mut spans = Vec::new();
+    let mut used = 0;
     for offset in 0..=LAST_FORECAST_DAY {
-        if offset > 0 {
-            spans.push(Span::raw(" "));
-        }
         let date = today + Days::new(offset);
         let label = if offset == 0 {
             "今天"
         } else {
-            WEEKDAYS[date.weekday().num_days_from_monday() as usize]
+            weekdays[date.weekday().num_days_from_monday() as usize]
         };
-        spans.push(if !forecast_day_available(today, offset) {
+        let span = if !forecast_day_available(today, offset) {
             Span::styled(label, theme.muted_text())
         } else if offset == selected {
             Span::styled(label, theme.primary_selected().add_modifier(Modifier::BOLD))
         } else {
             Span::raw(label)
-        });
+        };
+        if !spans.is_empty() && used + 1 + span.width() > width {
+            rows.push(Line::from(std::mem::take(&mut spans)));
+            used = 0;
+        }
+        if !spans.is_empty() {
+            spans.push(Span::raw(" "));
+            used += 1;
+        }
+        used += span.width();
+        spans.push(span);
     }
-    Line::from(spans)
+    rows.push(Line::from(spans));
+    rows
 }
 
 fn service_lines(app: &App) -> Vec<Line<'static>> {
@@ -306,7 +326,9 @@ mod tests {
     #[test]
     fn forecast_date_strip_shows_today_then_the_next_seven_weekdays() {
         let monday = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
-        let row = forecast_weekday_strip(monday, 3, &LIGHT);
+        let rows = forecast_weekday_strip(monday, 3, 39, &LIGHT);
+        assert_eq!(rows.len(), 1);
+        let row = &rows[0];
         let labels: Vec<_> = row
             .spans
             .iter()
@@ -324,12 +346,88 @@ mod tests {
             LIGHT.primary_selected().add_modifier(Modifier::BOLD)
         );
         let end_of_window = NaiveDate::from_ymd_opt(2027, 6, 20).unwrap();
-        let row = forecast_weekday_strip(end_of_window, 0, &LIGHT);
+        let rows = forecast_weekday_strip(end_of_window, 0, 39, &LIGHT);
+        let row = &rows[0];
         assert_eq!(
             row.spans[0].style,
             LIGHT.primary_selected().add_modifier(Modifier::BOLD)
         );
         assert_eq!(row.spans[2].content.as_ref(), "周一");
         assert_eq!(row.spans[2].style, LIGHT.muted_text());
+    }
+
+    #[test]
+    fn narrow_forecast_strip_keeps_all_compact_weekdays_and_selection_styles() {
+        let monday = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+        for width in [38, 25, 24, 18, 8, 4] {
+            let rows = forecast_weekday_strip(monday, 7, width, &LIGHT);
+            assert_eq!(rows.len() == 1, width >= 25);
+            assert!(rows.iter().all(|row| row.width() <= usize::from(width)));
+            let labels: Vec<_> = rows
+                .iter()
+                .flat_map(|row| &row.spans)
+                .filter(|span| span.content.as_ref() != " ")
+                .collect();
+            assert_eq!(
+                labels
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect::<Vec<_>>(),
+                ["今天", "二", "三", "四", "五", "六", "日", "一"]
+            );
+            assert_eq!(
+                labels[7].style,
+                LIGHT.primary_selected().add_modifier(Modifier::BOLD)
+            );
+        }
+        let end = NaiveDate::from_ymd_opt(2027, 6, 20).unwrap();
+        let rows = forecast_weekday_strip(end, 0, 18, &LIGHT);
+        let labels: Vec<_> = rows
+            .iter()
+            .flat_map(|row| &row.spans)
+            .filter(|span| span.content.as_ref() != " ")
+            .collect();
+        assert_eq!(labels[0].content.as_ref(), "今天");
+        assert_eq!(
+            labels[0].style,
+            LIGHT.primary_selected().add_modifier(Modifier::BOLD)
+        );
+        assert!(labels[1..]
+            .iter()
+            .all(|span| span.style == LIGHT.muted_text()));
+    }
+
+    #[test]
+    fn rendered_forecast_reserves_enough_rows_for_the_last_weekday() {
+        use ratatui::{backend::TestBackend, Terminal};
+
+        let app = App::new(false);
+        let today = now_in_app_clock().date_naive();
+        for width in [41, 40, 27, 26, 20, 12, 8, 6] {
+            let expected = forecast_weekday_strip(today, 0, width - 2, &LIGHT);
+            let mut terminal = Terminal::new(TestBackend::new(width, 32)).unwrap();
+            terminal
+                .draw(|frame| draw_forecast(frame, frame.area(), &app, &LIGHT))
+                .unwrap();
+            let cells = terminal.backend().buffer().content();
+            for (index, line) in expected.iter().enumerate() {
+                let expected = line
+                    .spans
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect::<String>()
+                    .replace(' ', "");
+                let first = (index + 1) * usize::from(width);
+                let actual = cells[first..first + usize::from(width)]
+                    .iter()
+                    .map(|cell| cell.symbol())
+                    .collect::<String>()
+                    .replace(' ', "");
+                assert!(
+                    actual.contains(&expected),
+                    "{width} columns, row {index}: {actual:?} lost {expected:?}"
+                );
+            }
+        }
     }
 }
