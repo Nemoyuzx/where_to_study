@@ -341,7 +341,7 @@ internal object CourseReminderScheduler {
         // attempt for a future pending retry and then finish without scheduling its successor.
         state.recovery(token, attempt, minOf(nowMillis, state.recoveryAt), state.recoveryOwner, state.recoveryOffsets)
         // Reconciliation only schedules future times; a failed/expired slot is never replayed.
-        return reconcile(context, nowMillis, force = true, isActive = isActive, platform = platform)
+        return reconcile(context, nowMillis, force = true, isActive = isActive, platform = platform, recoverRegistered = false)
     }
 
     private fun matchesRecovery(context: Context, state: CourseReminderStateStore, token: String, attempt: Int): Boolean =

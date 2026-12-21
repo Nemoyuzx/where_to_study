@@ -1,4 +1,6 @@
 import { Course } from '../../common/Models';
+import { AppLanguage } from '../../common/AppLocalization';
+import { ScheduleSharingLocalization } from '../../common/ScheduleSharingLocalization';
 import { ScheduleLogic } from '../../common/ScheduleLogic';
 import { ScheduleShareCodec } from '../../common/ScheduleShare';
 import { DateParts, StrictDates } from '../../common/StrictDates';
@@ -96,15 +98,26 @@ export class SharedCalendarProjection {
     return new SharedCalendarBlock(entries, startMinute, endMinute, conflicts);
   }
 
-  static title(english: boolean): string { return english ? 'Shared classes' : '好友课表'; }
-
-  static noPersonalClasses(english: boolean): string { return english ? 'No personal classes' : '暂无个人课程'; }
-
-  static countLabel(count: number, english: boolean): string {
-    return english ? 'Shared classes: ' + count.toString() : '好友课程 ' + count.toString() + ' 门';
+  static title(language: AppLanguage): string {
+    return ScheduleSharingLocalization.text(language, '好友课表', 'Shared classes', '好友課表');
   }
 
-  static shortLabel(english: boolean): string { return english ? 'F' : '友'; }
+  static noPersonalClasses(language: AppLanguage): string {
+    return ScheduleSharingLocalization.text(language, '暂无个人课程', 'No personal classes', '暫無個人課程');
+  }
+
+  static countLabel(count: number, language: AppLanguage): string {
+    return ScheduleSharingLocalization.text(language, '好友课程 {count} 门', 'Shared classes: {count}',
+      '好友課程 {count} 門').replace('{count}', count.toString());
+  }
+
+  static shortLabel(language: AppLanguage): string {
+    return ScheduleSharingLocalization.text(language, '友', 'F', '友');
+  }
+
+  static friendLabel(language: AppLanguage): string {
+    return ScheduleSharingLocalization.text(language, '好友', 'Friend', '好友');
+  }
 
   static laneWidth(dayWidth: number, compact: boolean): number {
     return Math.min(dayWidth * (compact ? 0.32 : 0.36), 184);

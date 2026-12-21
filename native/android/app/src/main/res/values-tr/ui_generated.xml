@@ -881,6 +881,7 @@
     <string name="ui_generated_fee09598ad7872">"Son İdari İşler duyurusu ve geçerli çizelge okunuyor."</string>
     <string name="ui_generated_ff89a1a38ca3a7">"Özel takvimin kökü nesne olmalıdır."</string>
     <string name="ui_generated_ff93bd2c081d35">"Teaching Cloud Platform ödev listesini tarayıcıda aç."</string>
+    <string name="calendar_share_selected_count">"{count} öğe seçildi"</string>
     <string name="ui_generated_f3827d8daa152f">"Geçmiş dersleri atla"</string>
     <string name="ui_generated_aa1259dcc001cc">"Tahmin"</string>
     <string name="ui_generated_db1e8167606d54">"Gözlem verisi"</string>
@@ -1033,4 +1034,17 @@
     <string name="ui_generated_0d0405a120873b">"Teaching Cloud ve QMplus eşitlemesini birlikte yönetir. Arka plan yenileme açıkken Teaching Cloud geçerli oturumu yeniden kullanır, süre dolunca sessizce yeniden giriş yapabilir ve parola hatası, CAPTCHA veya MFA durumunda otomatik duraklatılır."</string>
     <string name="ui_generated_261723696d0b69">"Teaching Cloud ve QMplus eşitlemesini birlikte yönetir. iOS arka plan yenilemeyi dinamik planlar; Teaching Cloud süre dolunca sessizce yeniden giriş yapabilir, QMplus ön plana dönünce eşitlenir."</string>
     <string name="ui_generated_c52c1943744f0a">"Boş derslik bilgileri geçici olarak alınamıyor. Lütfen biraz sonra tekrar deneyin."</string>
+    <string name="ui_generated_0568582fc600ce">"İçe aktarılan arkadaş ders programları da silinecek."</string>
+    <string name="ui_generated_6b6b3420470399">"Özel takvim ayarları, favoriler ve içe aktarılan arkadaş ders programları da silinecek."</string>
+    <string name="ui_generated_63934f698f0c0b">"Arkadaşın ders programı"</string>
+    <string name="ui_generated_6cff27d97590de">"Kişisel ders yok"</string>
+    <string name="ui_generated_b9b1480dd6ecef">"Arkadaşlar"</string>
+    <string name="ui_generated_23fa6f37cdf008">"A"</string>
+    <string name="ui_generated_4960f07c1957ce">"Ders programını paylaş"</string>
+    <string name="ui_generated_7512ca72601551">"Seçimi paylaş"</string>
+    <string name="ui_generated_9b5ee88e58d0a2">"Seçimi iptal et"</string>
+    <string name="ui_generated_af0961c24f01f2">"Birden çok dersi seçip paylaşmak için bir derse basılı tutun"</string>
+    <string name="ui_generated_b5b17c18db7e38">"Seçili etkinlikler"</string>
+    <string name="ui_generated_50452ee77c3dba">"Dersleri seç"</string>
+    <string name="ui_generated_3f4ebc4aad9793">"Seçili"</string>
 </resources>

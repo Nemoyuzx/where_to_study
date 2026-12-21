@@ -276,7 +276,10 @@ final class MobileMonthDetailsScrollState {
 
 struct MobileTeachingCalendarView: View {
     @State private var showingScheduleSharing = false
+    @State private var sharingSelectedOccurrences = false
+    @State private var shareAfterDetailDismiss = false
     @Environment(\.appTheme) private var theme
+    @Environment(\.openURL) private var openURL
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var courseSession: CoursesViewSession
     @EnvironmentObject private var teachingCloud: TeachingCloudCourseStore
@@ -356,6 +359,7 @@ struct MobileTeachingCalendarView: View {
             VStack(spacing: 0) {
                 compactHeader
                     .accessibilityIdentifier("layout.calendar.compact")
+                CalendarShareSelectionBar { openScheduleSharing(selected: true) }
                 statusArea
                 ZStack {
                     content
@@ -369,7 +373,12 @@ struct MobileTeachingCalendarView: View {
             .accessibilityIdentifier("screen.calendar")
             .navigationBarHidden(true)
         }
-        .sheet(item: $presentedDetail) { selection in
+        .sheet(item: $presentedDetail, onDismiss: {
+            if shareAfterDetailDismiss {
+                shareAfterDetailDismiss = false
+                openScheduleSharing(selected: true)
+            }
+        }) { selection in
             detailSheet(selection)
                 .presentationDetents([.medium, .large])
         }
@@ -393,7 +402,8 @@ struct MobileTeachingCalendarView: View {
             rebaseYearPages()
             snapshotCache.invalidate()
         }
-        .sheet(isPresented: $showingScheduleSharing) { ScheduleSharingView() }
+        .onChange(of: model.calendarShareOwnerRevision) { _ in model.cancelCalendarShareSelection() }
+        .sheet(isPresented: $showingScheduleSharing) { ScheduleSharingView(sharesSelectedOccurrences: sharingSelectedOccurrences) }
         .onChange(of: selectedDate) { _ in
             if monthPageWindow?.transition == nil || monthPageWindow?.selectedDate != selectedDate {
                 resetMonthDetailsScroll()
@@ -423,13 +433,16 @@ struct MobileTeachingCalendarView: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 0) {
                     ZStack(alignment: .leading) {
-                        Text(periodTitle)
+                        ViewThatFits(in: .horizontal) {
+                            Text(periodTitle).fixedSize(horizontal: true, vertical: false)
+                            Text(periodHeading(abbreviatedMonths: true))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                        }
                             .id(periodTitle)
                             .transition(pageTransition)
                             .font(.title2.bold())
                             .foregroundStyle(theme.text)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.78)
                     }
                     .clipped()
                     .animation(TeachingCalendarNavigationMotion.pageAnimation, value: periodTitle)
@@ -499,7 +512,7 @@ struct MobileTeachingCalendarView: View {
 
     private var actionMenu: some View {
         Menu {
-            Button { showingScheduleSharing = true } label: {
+            Button { openScheduleSharing(selected: model.calendarShareSelection.isActive) } label: {
                 Label(ScheduleSharingCopy.text(model.appLanguage, "课表分享", "Schedule sharing"), systemImage: "square.and.arrow.up")
             }
             .accessibilityIdentifier("calendar.share-schedule")
@@ -538,6 +551,11 @@ struct MobileTeachingCalendarView: View {
                 .frame(width: 36, height: 36)
         }
         .accessibilityLabel("课表操作")
+    }
+
+    private func openScheduleSharing(selected: Bool) {
+        sharingSelectedOccurrences = selected
+        showingScheduleSharing = true
     }
 
     private var weekDateStrip: some View {
@@ -715,9 +733,12 @@ struct MobileTeachingCalendarView: View {
                     Text(fullDateFormatter.string(from: selectedDate))
                         .font(.subheadline.weight(.semibold))
                     Spacer(minLength: 8)
-                    Text(dayCourses.isEmpty ? "暂无课程" : "\(dayCourses.count) 门课")
+                    Text(ScheduleSharingCopy.courseSummary(dayCourses, language: model.appLanguage, emptyKey: "暂无课程", compact: true))
                         .font(.caption)
                         .foregroundStyle(theme.secondaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .accessibilityLabel(ScheduleSharingCopy.courseSummary(dayCourses, language: model.appLanguage, emptyKey: "暂无课程", compact: false))
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(theme.secondaryText)
@@ -752,6 +773,7 @@ struct MobileTeachingCalendarView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .buttonStyle(.plain)
+                    .modifier(CalendarShareItemModifier(occurrence: model.calendarShareOccurrence(course, on: selectedDate)))
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
@@ -775,6 +797,7 @@ struct MobileTeachingCalendarView: View {
                         .foregroundStyle(theme.secondaryText)
                     ForEach(Array(day.allDayEvents.prefix(3))) { item in
                         Button {
+                            if model.toggleCalendarShareEvent(item, on: day.date) { return }
                             if !presentCourseDeadline(item) { present(.day, on: day.date) }
                         } label: {
                             Text("\(monthDayCompactFormatter.string(from: day.date)) · \(item.kind == .exam ? model.localized("考试 · 无时间") + " · " : "")\(item.title)")
@@ -785,6 +808,7 @@ struct MobileTeachingCalendarView: View {
                                 .background(allDayEventTint(item.kind).opacity(0.10), in: Capsule())
                         }
                         .buttonStyle(.plain)
+                        .modifier(CalendarShareItemModifier(occurrence: model.calendarShareOccurrence(item, on: day.date)))
                     }
                     if day.allDayEvents.count > 3 {
                         Button("+\(day.allDayEvents.count - 3)") {
@@ -834,6 +858,7 @@ struct MobileTeachingCalendarView: View {
                                 let layout = CalendarTimelineLogic.allDayHeaderLayout(eventCount: day.allDayEvents.count)
                                 ForEach(Array(day.allDayEvents.prefix(layout.visibleEventCount))) { event in
                                     Button {
+                                        if model.toggleCalendarShareEvent(event, on: day.date) { return }
                                         AppHaptics.selection()
                                         if !presentCourseDeadline(event) {
                                             presentedWeekAgenda = MobileWeekAgendaSelection(date: day.date, events: day.allDayEvents)
@@ -850,6 +875,7 @@ struct MobileTeachingCalendarView: View {
                                             .padding(2)
                                     }
                                     .buttonStyle(.plain)
+                                    .modifier(CalendarShareItemModifier(occurrence: model.calendarShareOccurrence(event, on: day.date)))
                                     .accessibilityLabel(event.title + " · " + (event.time ?? model.localized("全天")))
                                     .accessibilityIdentifier("calendar.mobile.all-day.event." + event.id)
                                 }
@@ -1415,6 +1441,7 @@ struct MobileTeachingCalendarView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .buttonStyle(.plain)
+                    .modifier(CalendarShareItemModifier(occurrence: model.calendarShareOccurrence(course, on: day)))
                 }
             }
         }
@@ -1423,6 +1450,7 @@ struct MobileTeachingCalendarView: View {
         .padding(.vertical, 10)
         .background(theme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 10))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("calendar.mobile.month-day-summary-card")
         .accessibilityValue(StrictContractDateParser.string(from: day))
     }
@@ -1460,6 +1488,9 @@ struct MobileTeachingCalendarView: View {
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(theme.secondaryText)
                     }
+                    .contentShape(Rectangle())
+                    .onTapGesture { if let occurrence = model.calendarShareOccurrence(item) { model.toggleCalendarShareOccurrence(occurrence) } }
+                    .modifier(CalendarShareItemModifier(occurrence: model.calendarShareOccurrence(item)))
                 }
             }
             HStack {
@@ -1581,8 +1612,15 @@ struct MobileTeachingCalendarView: View {
 
     @ViewBuilder
     private func mobileDeadlineRow(_ item: PublicDeadlineItem) -> some View {
+        let occurrence = model.calendarShareOccurrence(item)
         HStack(alignment: .center, spacing: 6) {
-            if let url = item.officialURL {
+            if let occurrence {
+                Button {
+                    if !model.toggleCalendarShareOccurrence(occurrence), let url = item.officialURL { openURL(url) }
+                } label: { mobileDeadlineRowContent(item) }
+                    .buttonStyle(.plain)
+                    .modifier(CalendarShareItemModifier(occurrence: occurrence))
+            } else if let url = item.officialURL {
                 Link(destination: url) { mobileDeadlineRowContent(item) }
                     .buttonStyle(.plain)
             } else {
@@ -1655,6 +1693,7 @@ struct MobileTeachingCalendarView: View {
             ForEach(selection.events) { event in
                 if event.kind == .assignment {
                     Button {
+                        if model.toggleCalendarShareEvent(event, on: selection.date) { return }
                         presentedWeekAgenda = nil
                         if !presentCourseDeadline(event) { present(.day, on: selection.date) }
                     } label: {
@@ -1663,6 +1702,7 @@ struct MobileTeachingCalendarView: View {
                                   detailText: [event.time, event.assignmentItem?.courseName,
                                                event.assignmentItem?.status.map { model.localized($0) }].compactMap { $0 }.joined(separator: " · "))
                     }.buttonStyle(.plain)
+                    .modifier(CalendarShareItemModifier(occurrence: model.calendarShareOccurrence(event, on: selection.date)))
                 } else {
                 agendaRow(
                     title: event.title,
@@ -1670,6 +1710,9 @@ struct MobileTeachingCalendarView: View {
                     tint: allDayEventTint(event.kind),
                     deadlineItem: event.deadlineItem
                 )
+                .contentShape(Rectangle())
+                .onTapGesture { model.toggleCalendarShareEvent(event, on: selection.date) }
+                .modifier(CalendarShareItemModifier(occurrence: model.calendarShareOccurrence(event, on: selection.date)))
                 }
             }
         }
@@ -1770,19 +1813,26 @@ struct MobileTeachingCalendarView: View {
 
     private func detailSheet(_ selection: MobileCalendarDetailSelection) -> some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 12) {
-                    switch selection.content {
-                    case .day:
-                        yearNavigationCommands(selection.date)
-                        fullDayDetail(selection.date)
-                    case let .course(course):
-                        courseDetailCard(course, on: selection.date)
-                    case let .holiday(holiday):
-                        holidayDetailCard(holiday, on: selection.date)
-                    }
+            VStack(spacing: 0) {
+                CalendarShareSelectionBar {
+                    shareAfterDetailDismiss = true
+                    presentedDetail = nil
                 }
-                .padding(16)
+                ScrollView {
+                    VStack(spacing: 12) {
+                        switch selection.content {
+                        case .day:
+                            yearNavigationCommands(selection.date)
+                            fullDayDetail(selection.date)
+                        case let .course(course):
+                            courseDetailCard(course, on: selection.date)
+                        case let .holiday(holiday):
+                            holidayDetailCard(holiday, on: selection.date)
+                        }
+                    }
+                    .padding(16)
+                }
+                .accessibilityIdentifier("calendar.mobile.detail-scroll")
             }
             .background(theme.background)
             .navigationTitle(detailTitle(selection))
@@ -1859,6 +1909,9 @@ struct MobileTeachingCalendarView: View {
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(theme.secondaryText)
                 }
+                .contentShape(Rectangle())
+                .onTapGesture { if let occurrence = model.calendarShareOccurrence(item) { model.toggleCalendarShareOccurrence(occurrence) } }
+                .modifier(CalendarShareItemModifier(occurrence: model.calendarShareOccurrence(item)))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1939,9 +1992,10 @@ struct MobileTeachingCalendarView: View {
                 detailRow("教学周", course.weekText)
             }
             if let source = course.sharedScheduleName {
-                Text(ScheduleSharingCopy.text(model.appLanguage, "好友课表：\(source)", "Shared schedule: \(source)"))
+                Text(ScheduleSharingCopy.sourceLabel(source, language: model.appLanguage))
                     .font(.caption).foregroundStyle(theme.secondaryText)
             }
+            CalendarShareDetailButton(occurrence: model.calendarShareOccurrence(course, on: day))
             CourseDeletionControl(course: course, date: day) { presentedDetail = nil }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2024,6 +2078,7 @@ struct MobileTeachingCalendarView: View {
 
     private func presentCourse(_ course: Course, on day: Date) {
         guard !suppressesEventSelection else { return }
+        if model.toggleCalendarShareOccurrence(course, on: day) { return }
         present(.course(course), on: day)
     }
 
@@ -2038,6 +2093,10 @@ struct MobileTeachingCalendarView: View {
     }
 
     private var periodTitle: String {
+        periodHeading(abbreviatedMonths: false)
+    }
+
+    private func periodHeading(abbreviatedMonths: Bool) -> String {
         TeachingCalendarLogic.periodTitle(
             for: selectedDate,
             // The compact header keeps the date readable beside its action
@@ -2045,7 +2104,8 @@ struct MobileTeachingCalendarView: View {
             modeRawValue: mode == .week ? MobileCalendarMode.month.rawValue : mode.rawValue,
             teachingWeekNumber: mode == .week ? nil : teachingWeekNumber(on: selectedDate),
             language: model.appLanguage,
-            calendar: calendar
+            calendar: calendar,
+            abbreviatedMonths: abbreviatedMonths
         )
     }
 
@@ -2804,7 +2864,7 @@ struct MobileTeachingCalendarView: View {
             resetMonthDetailsScroll()
         }
         navigate(to: day)
-        settleMonthPosition(to: usesLandscapeMonthStops ? .detailRaised : .collapsed)
+        settleMonthPosition(to: usesLandscapeMonthStops || model.calendarShareSelection.isActive ? .detailRaised : .collapsed)
     }
 
     private func requestMonthDaySelection(_ day: Date) {

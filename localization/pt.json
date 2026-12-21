@@ -1669,5 +1669,20 @@
   "已暂停": "Pausado",
   "统一调度教学云与 QMplus。开启后台刷新后，教学云优先复用有效会话，过期时可静默重登；遇到密码错误、验证码或 MFA 会自动暂停。": "Coordena Teaching Cloud e QMplus. Com a atualização em segundo plano ativa, o Teaching Cloud reutiliza sessões válidas e pode refazer o login silenciosamente ao expirar, pausando em caso de erro de senha, CAPTCHA ou MFA.",
   "统一调度教学云与 QMplus。后台刷新由 iOS 系统按电量与使用习惯安排，教学云会话过期时可静默重登；返回前台时会补刷 QMplus。": "Coordena Teaching Cloud e QMplus. O iOS agenda a atualização em segundo plano dinamicamente; o Teaching Cloud pode refazer login silenciosamente e o QMplus atualiza ao retornar ao primeiro plano.",
-  "空教室暂时无法获取，请稍后重试。": "Não foi possível consultar as salas livres no momento. Tente novamente em instantes."
+  "空教室暂时无法获取，请稍后重试。": "Não foi possível consultar as salas livres no momento. Tente novamente em instantes.",
+  "已导入的好友课表也会删除。": "Os horários importados de amigos também serão excluídos.",
+  "自定义日程设置、收藏与已导入的好友课表也会删除。": "As configurações do calendário personalizado, os favoritos e os horários importados de amigos também serão excluídos.",
+  "好友课表": "Horário de um amigo",
+  "暂无个人课程": "Sem aulas próprias",
+  "好友课程 {count} 门": "Aulas de amigos: {count}",
+  "好友": "Amigos",
+  "友": "A",
+  "课表分享": "Compartilhar horário",
+  "已选 {count} 项": "Seleção: {count}",
+  "分享所选": "Compartilhar seleção",
+  "取消多选": "Cancelar seleção",
+  "长按课程可多选分享": "Mantenha uma aula pressionada para selecionar e compartilhar várias",
+  "已选日程": "Eventos selecionados",
+  "多选课程": "Selecionar aulas",
+  "已选择": "Selecionado"
 }

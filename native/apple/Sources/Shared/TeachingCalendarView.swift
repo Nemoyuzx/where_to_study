@@ -739,7 +739,8 @@ enum TeachingCalendarLogic {
         modeRawValue: String,
         teachingWeekNumber: Int? = nil,
         language: AppLanguage = .simplifiedChinese,
-        calendar: Calendar = .shanghai
+        calendar: Calendar = .shanghai,
+        abbreviatedMonths: Bool = false
     ) -> String {
         let year = calendar.component(.year, from: date)
         let month = calendar.component(.month, from: date)
@@ -748,12 +749,13 @@ enum TeachingCalendarLogic {
             formatter.calendar = calendar
             formatter.locale = language.locale
             formatter.timeZone = calendar.timeZone
+            let monthPattern = abbreviatedMonths ? "MMM" : "MMMM"
             switch modeRawValue {
             case CalendarMode.day.rawValue:
-                formatter.dateFormat = language.dateFormat(chinese: "yyyy年M月d日", english: "MMMM d, yyyy")
+                formatter.dateFormat = language.dateFormat(chinese: "yyyy年M月d日", english: "\(monthPattern) d, yyyy")
                 return formatter.string(from: date)
             case CalendarMode.week.rawValue:
-                formatter.dateFormat = language.dateFormat(chinese: "yyyy年M月", english: "MMMM yyyy")
+                formatter.dateFormat = language.dateFormat(chinese: "yyyy年M月", english: "\(monthPattern) yyyy")
                 let context = weekContext(
                     for: date,
                     teachingWeekNumber: teachingWeekNumber,
@@ -764,7 +766,7 @@ enum TeachingCalendarLogic {
             case CalendarMode.year.rawValue:
                 return "\(year)"
             default:
-                formatter.dateFormat = language.dateFormat(chinese: "yyyy年M月", english: "MMMM yyyy")
+                formatter.dateFormat = language.dateFormat(chinese: "yyyy年M月", english: "\(monthPattern) yyyy")
                 return formatter.string(from: date)
             }
         }
@@ -1099,7 +1101,9 @@ enum TeachingCalendarLogic {
 
 struct TeachingCalendarView: View {
     @State private var showingScheduleSharing = false
+    @State private var sharingSelectedOccurrences = false
     @Environment(\.appTheme) private var theme
+    @Environment(\.openURL) private var openURL
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var dailyInfo: DailyInfoStore
     @EnvironmentObject private var calendarDeadlines: CalendarDeadlineStore
@@ -1191,7 +1195,8 @@ struct TeachingCalendarView: View {
         .coordinateSpace(name: Self.calendarCoordinateSpace)
         .onChange(of: model.qmplusEnabled) { _ in presentedTimelineAgenda = nil }
         .onChange(of: model.calendarDataOwnerRevision) { _ in presentedTimelineAgenda = nil }
-        .sheet(isPresented: $showingScheduleSharing) { ScheduleSharingView() }
+        .onChange(of: model.calendarShareOwnerRevision) { _ in model.cancelCalendarShareSelection() }
+        .sheet(isPresented: $showingScheduleSharing) { ScheduleSharingView(sharesSelectedOccurrences: sharingSelectedOccurrences) }
         .onChange(of: mode) { _ in
             dismissYearPopover()
             presentedTimelineAgenda = nil
@@ -1218,6 +1223,7 @@ struct TeachingCalendarView: View {
     private var calendarPanelContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             dateControls
+            CalendarShareSelectionBar { openScheduleSharing(selected: true) }
             if let status = holidayStatus {
                 Text(status)
                     .font(.caption)
@@ -1261,6 +1267,11 @@ struct TeachingCalendarView: View {
         #else
         .frame(maxWidth: .infinity, alignment: .topLeading)
         #endif
+    }
+
+    private func openScheduleSharing(selected: Bool) {
+        sharingSelectedOccurrences = selected
+        showingScheduleSharing = true
     }
 
     @ViewBuilder
@@ -1420,7 +1431,7 @@ struct TeachingCalendarView: View {
                 .disabled(model.schedule == nil || model.isRefreshingSchedule || model.isImportingCalendar)
             }
             HStack(spacing: 8) {
-                Button { showingScheduleSharing = true } label: {
+                Button { openScheduleSharing(selected: model.calendarShareSelection.isActive) } label: {
                     Label(ScheduleSharingCopy.text(model.appLanguage, "课表分享", "Schedule sharing"), systemImage: "square.and.arrow.up")
                 }
                 .accessibilityIdentifier("calendar.share-schedule")
@@ -1809,6 +1820,8 @@ struct TeachingCalendarView: View {
 
     private func desktopMonthEventRow(_ event: DesktopMonthEvent) -> some View {
         let tint = desktopMonthEventTint(event.kind)
+        let date = StrictContractDateParser.date(from: String(event.id.prefix(10)))
+        let occurrence = date.flatMap { calendarAgendaOccurrence(calendarAgendaDisplayItem(event), on: $0) }
         let usesCustomBrandTint = theme.configuration.preset != .default
             && (event.kind == .course || event.kind == .workday)
         return HStack(spacing: 4) {
@@ -1834,6 +1847,12 @@ struct TeachingCalendarView: View {
         .frame(maxWidth: .infinity, minHeight: 15, maxHeight: 15, alignment: .leading)
         .background(tint.opacity(0.15))
         .clipShape(RoundedRectangle(cornerRadius: 3))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if let occurrence, model.toggleCalendarShareOccurrence(occurrence) { return }
+            if let date { selectMonthDay(date) }
+        }
+        .modifier(CalendarShareItemModifier(occurrence: occurrence))
         .accessibilityIdentifier("calendar.desktop.month-event.\(event.id)")
     }
 
@@ -1995,7 +2014,7 @@ struct TeachingCalendarView: View {
             detail = "\(model.localized(holiday.type == "holiday" ? "休" : "班")) \(holiday.name)"
             detailTint = holidayColor(holiday)
         } else {
-            detail = dayCourses.isEmpty ? "无课" : "\(dayCourses.count) 门课"
+            detail = ScheduleSharingCopy.courseSummary(dayCourses, language: model.appLanguage, emptyKey: "无课", compact: true)
             detailTint = monthTextColor(
                 selected: isSelected,
                 inMonth: inMonth,
@@ -2692,7 +2711,7 @@ struct TeachingCalendarView: View {
                             .font(.caption)
                             .foregroundStyle(theme.secondaryText)
                     }
-                    .modifier(CourseManagementModifier(course: course, date: day))
+                    .modifier(CourseManagementModifier(course: course, date: day, allowsShareSelection: true))
                 }
             }
             if !assignments.isEmpty {
@@ -2748,7 +2767,7 @@ struct TeachingCalendarView: View {
                                 .foregroundStyle(theme.secondaryText)
                         }
                     }
-                    .modifier(CourseManagementModifier(course: course, date: day))
+                    .modifier(CourseManagementModifier(course: course, date: day, allowsShareSelection: true))
                 }
             }
         }
@@ -2762,7 +2781,7 @@ struct TeachingCalendarView: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(AppTheme.assignment)
             ForEach(items, id: \.teachingCloudDisplayID) { item in
-                Link(destination: CalendarDeadlineSources.assignments) {
+                shareableCalendarRow(model.calendarShareOccurrence(item), destination: CalendarDeadlineSources.assignments) {
                     HStack(alignment: .top, spacing: 8) {
                         Text(item.title)
                             .font(.subheadline.weight(.semibold))
@@ -2773,7 +2792,6 @@ struct TeachingCalendarView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(9)
@@ -2824,12 +2842,7 @@ struct TeachingCalendarView: View {
                 .foregroundStyle(theme.text)
             ForEach(items) { item in
                 HStack(alignment: .top, spacing: 8) {
-                    if let destination = item.officialURL {
-                        Link(destination: destination) {
-                            compactDeadlineContent(item)
-                        }
-                        .buttonStyle(.plain)
-                    } else {
+                    shareableCalendarRow(model.calendarShareOccurrence(item), destination: item.officialURL) {
                         compactDeadlineContent(item)
                     }
                     Text(deadlineTime(item.deadline))
@@ -2981,6 +2994,9 @@ struct TeachingCalendarView: View {
                     }
                     .padding(10)
                     .background(theme.background, in: RoundedRectangle(cornerRadius: 8))
+                    .contentShape(Rectangle())
+                    .onTapGesture { if let occurrence = model.calendarShareOccurrence(item) { model.toggleCalendarShareOccurrence(occurrence) } }
+                    .modifier(CalendarShareItemModifier(occurrence: model.calendarShareOccurrence(item)))
                 }
             }
             HStack {
@@ -3080,16 +3096,26 @@ struct TeachingCalendarView: View {
     @ViewBuilder
     private func publicDeadlineRow(_ item: PublicDeadlineItem) -> some View {
         HStack(alignment: .center, spacing: 6) {
-            if let url = item.officialURL {
-                Link(destination: url) {
-                    publicDeadlineRowContent(item)
-                }
-                .buttonStyle(.plain)
-            } else {
+            shareableCalendarRow(model.calendarShareOccurrence(item), destination: item.officialURL) {
                 publicDeadlineRowContent(item)
             }
             favoriteButton(item)
         }
+    }
+
+    private func shareableCalendarRow<Content: View>(_ occurrence: CalendarShareOccurrence?, destination: URL?, @ViewBuilder content: () -> Content) -> some View {
+        Group {
+            if let occurrence {
+                Button {
+                    if !model.toggleCalendarShareOccurrence(occurrence), let destination { openURL(destination) }
+                } label: { content() }.buttonStyle(.plain)
+            } else if let destination {
+                Link(destination: destination) { content() }.buttonStyle(.plain)
+            } else {
+                content()
+            }
+        }
+        .modifier(CalendarShareItemModifier(occurrence: occurrence))
     }
 
     private func publicDeadlineRowContent(_ item: PublicDeadlineItem) -> some View {
@@ -3292,6 +3318,77 @@ struct TeachingCalendarView: View {
         }
     }
 
+    private func calendarAgendaOccurrence(_ event: CalendarAgendaDisplayItem, on date: Date) -> CalendarShareOccurrence? {
+        switch event.kind {
+        case .course:
+            guard let course = courses(on: date).first(where: { event.id == $0.id || event.id.hasSuffix("|course|\($0.id)") }) else { return nil }
+            return model.calendarShareOccurrence(course, on: date)
+        case .assignment:
+            if let item = event.assignmentItem { return model.calendarShareOccurrence(item) }
+            let prefix = StrictContractDateParser.string(from: date) + "|assignment|"
+            let id = event.id.hasPrefix(prefix) ? String(event.id.dropFirst(prefix.count))
+                : event.id.hasPrefix("assignment-") ? String(event.id.dropFirst("assignment-".count)) : event.id
+            if let item = assignmentItems(on: date).first(where: { $0.teachingCloudDisplayID.eventID == id }) {
+                return model.calendarShareOccurrence(item)
+            }
+            return model.calendarShareOccurrence(.init(id: id, title: event.title, time: event.time, kind: .assignment), on: date)
+        case .customDeadline:
+            guard let item = event.deadlineItem else { return nil }
+            return model.calendarShareOccurrence(item)
+        default: return nil
+        }
+    }
+
+    private func calendarAgendaSelectableRow(_ event: CalendarAgendaDisplayItem, date: Date, dismiss: @escaping () -> Void) -> some View {
+        let tint = calendarAgendaTint(event.kind)
+        let occurrence = calendarAgendaOccurrence(event, on: date)
+        return HStack(alignment: .top, spacing: 9) {
+            Circle()
+                .fill(tint)
+                .frame(width: 8, height: 8)
+                .padding(.top, 5)
+            if let occurrence {
+                Button {
+                    if model.toggleCalendarShareOccurrence(occurrence) { return }
+                    if event.kind == .assignment,
+                       presentCourseDeadline(selection: event.courseSelection, assignment: event.assignmentItem) { dismiss() }
+                    else if let url = event.destinationURL ?? event.deadlineItem?.officialURL { openURL(url) }
+                } label: {
+                    calendarAgendaRowContent(event)
+                }
+                .buttonStyle(.plain)
+            } else if event.kind == .assignment,
+               courseDeadlineSelection(selection: event.courseSelection, assignment: event.assignmentItem) != nil {
+                Button {
+                    if presentCourseDeadline(selection: event.courseSelection, assignment: event.assignmentItem) {
+                        dismiss()
+                    }
+                } label: {
+                    calendarAgendaRowContent(event)
+                }
+                .buttonStyle(.plain)
+            } else if let destination = event.destinationURL
+                ?? event.deadlineItem?.officialURL {
+                Link(destination: destination) {
+                    calendarAgendaRowContent(event)
+                }
+                .buttonStyle(.plain)
+            } else {
+                calendarAgendaRowContent(event)
+            }
+            if let deadlineItem = event.deadlineItem {
+                favoriteButton(deadlineItem)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            tint.opacity(0.08),
+            in: RoundedRectangle(cornerRadius: 8)
+        )
+        .modifier(CalendarShareItemModifier(occurrence: occurrence))
+    }
+
     private func calendarAgendaDialog(
         _ selection: CalendarAgendaSelection,
         titleKey: String,
@@ -3330,41 +3427,7 @@ struct TeachingCalendarView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(selection.events) { event in
-                                let tint = calendarAgendaTint(event.kind)
-                                HStack(alignment: .top, spacing: 9) {
-                                    Circle()
-                                        .fill(tint)
-                                        .frame(width: 8, height: 8)
-                                        .padding(.top, 5)
-                                    if event.kind == .assignment,
-                                       courseDeadlineSelection(selection: event.courseSelection, assignment: event.assignmentItem) != nil {
-                                        Button {
-                                            if presentCourseDeadline(selection: event.courseSelection, assignment: event.assignmentItem) {
-                                                dismiss()
-                                            }
-                                        } label: {
-                                            calendarAgendaRowContent(event)
-                                        }
-                                        .buttonStyle(.plain)
-                                    } else if let destination = event.destinationURL
-                                        ?? event.deadlineItem?.officialURL {
-                                        Link(destination: destination) {
-                                            calendarAgendaRowContent(event)
-                                        }
-                                        .buttonStyle(.plain)
-                                    } else {
-                                        calendarAgendaRowContent(event)
-                                    }
-                                    if let deadlineItem = event.deadlineItem {
-                                        favoriteButton(deadlineItem)
-                                    }
-                                }
-                                .padding(10)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(
-                                    tint.opacity(0.08),
-                                    in: RoundedRectangle(cornerRadius: 8)
-                                )
+                                calendarAgendaSelectableRow(event, date: selection.date, dismiss: dismiss)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)

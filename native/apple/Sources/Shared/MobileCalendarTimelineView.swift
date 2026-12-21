@@ -70,6 +70,7 @@ enum MobileCalendarAllDayLayout {
 
 struct MobileCalendarTimelineView: View {
     @Environment(\.appTheme) private var theme
+    @EnvironmentObject private var model: AppModel
     let days: [CalendarTimelineDay]
     let selectedDate: Date
     let showsWeekColumns: Bool
@@ -321,9 +322,10 @@ struct MobileCalendarTimelineView: View {
                     anchorY: yPosition(minute: moment.minute), badgeY: positions[moment.minute] ?? yPosition(minute: moment.minute),
                     anchorYs: moment.anchorMinutes.map { yPosition(minute: $0) },
                     pendingStatusLabel: pendingStatusLabel,
+                    shareOccurrence: moment.events.count == 1 ? moment.events.first.flatMap { model.calendarShareOccurrence($0, on: day.date) } : nil,
                     onSelect: {
                         if moment.events.count > 1, let onSelectDeadlineOverflow { onSelectDeadlineOverflow(day.date, moment.events) }
-                        else if let event = moment.events.first { onSelectDeadline?(day.date, event) }
+                        else if let event = moment.events.first, !model.toggleCalendarShareEvent(event, on: day.date) { onSelectDeadline?(day.date, event) }
                     })
                     .offset(x: CGFloat(index) * dayWidth + 4)
                     .accessibilityIdentifier("calendar.mobile.deadline.\(StrictContractDateParser.string(from: day.date)).\(moment.minute)")
@@ -393,6 +395,7 @@ struct MobileCalendarTimelineView: View {
             }
         }
         .buttonStyle(.plain)
+        .modifier(CalendarShareItemModifier(occurrence: model.calendarShareOccurrence(placement.course, on: date), showsCheckmark: width >= 90))
         .position(x: x + width / 2, y: (top + bottom) / 2)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(

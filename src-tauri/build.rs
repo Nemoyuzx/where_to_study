@@ -44,6 +44,7 @@ fn main() {
         "fetch_deadline_calendar",
         "fetch_custom_deadline_calendar",
         "fetch_assignment_calendar",
+        "set_interface_language",
     ];
 
     tauri_build::try_build(

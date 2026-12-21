@@ -5,7 +5,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use chrono::{Datelike, NaiveDate, Weekday};
 use flate2::{Decompress, FlushDecompress, Status};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::Path;
 
@@ -50,6 +50,26 @@ impl SharedCourse {
         )
     }
 
+    fn from_course(course: &Course, weeks: impl IntoIterator<Item = i64>) -> ServiceResult<Self> {
+        let convert = |number| {
+            u8::try_from(number).map_err(|_| ServiceError::new("个人课表的星期或周次无效。"))
+        };
+        let slot =
+            |number| u8::try_from(number).map_err(|_| ServiceError::new("个人课表的节次无效。"));
+        Ok(Self {
+            name: course.name.clone(),
+            teacher: course.teacher.clone(),
+            room: course.room.clone(),
+            weekday: convert(course.weekday)?,
+            start_slot: slot(course.start_slot)?,
+            end_slot: slot(course.end_slot)?,
+            weeks: weeks
+                .into_iter()
+                .map(convert)
+                .collect::<ServiceResult<_>>()?,
+        })
+    }
+
     fn normalized(mut self) -> ServiceResult<Self> {
         if self.name.trim().is_empty()
             || [&self.name, &self.teacher, &self.room]
@@ -73,6 +93,13 @@ impl SharedCourse {
 pub struct SharedTimetable {
     start: NaiveDate,
     courses: Vec<SharedCourse>,
+}
+
+/// A particular meeting of a personal course. The course ID is never exported.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct CourseOccurrence {
+    pub date: NaiveDate,
+    pub course_id: String,
 }
 
 #[derive(Deserialize)]
@@ -158,42 +185,66 @@ impl SharedTimetable {
         }
         let courses = ordinary
             .filter(|course| names.is_empty() || names.contains(&course.name))
-            .map(|course| {
-                let convert = |number| {
-                    u8::try_from(number)
-                        .map_err(|_| ServiceError::new("个人课表的星期或周次无效。"))
-                };
-                let slot = |number| {
-                    u8::try_from(number).map_err(|_| ServiceError::new("个人课表的节次无效。"))
-                };
-                Ok(SharedCourse {
-                    name: course.name.clone(),
-                    teacher: course.teacher.clone(),
-                    room: course.room.clone(),
-                    weekday: convert(course.weekday)?,
-                    start_slot: slot(course.start_slot)?,
-                    end_slot: slot(course.end_slot)?,
-                    weeks: course
-                        .week_numbers
-                        .iter()
-                        .copied()
-                        .map(convert)
-                        .collect::<ServiceResult<_>>()?,
-                })
-            })
+            .map(|course| SharedCourse::from_course(course, course.week_numbers.iter().copied()))
+            .collect::<ServiceResult<_>>()?;
+        Self::validated(&schedule.term_start_date, courses)
+    }
+
+    /// Share only the chosen dated meetings from the effective personal schedule.
+    pub fn from_occurrences(
+        schedule: &ScheduleResponse,
+        occurrences: &[CourseOccurrence],
+    ) -> ServiceResult<Self> {
+        if occurrences.is_empty() {
+            return Err(ServiceError::new("请选择至少一次本人课程。"));
+        }
+        let start = parse_share_start(&schedule.term_start_date)?;
+        let mut by_id: BTreeMap<&str, Vec<(usize, &Course)>> = BTreeMap::new();
+        for (index, course) in schedule
+            .courses
+            .iter()
+            .enumerate()
+            .filter(|(_, course)| is_shareable(course))
+        {
+            if !course.id.trim().is_empty() {
+                by_id
+                    .entry(course.id.as_str())
+                    .or_default()
+                    .push((index, course));
+            }
+        }
+        // Keep distinct schedule rows separate, while collecting the chosen weeks of each row.
+        let mut selected: BTreeMap<usize, BTreeSet<i64>> = BTreeMap::new();
+        for occurrence in occurrences {
+            let week = (occurrence.date - start).num_days().div_euclid(7) + 1;
+            let mut matching = by_id
+                .get(occurrence.course_id.as_str())
+                .into_iter()
+                .flatten()
+                .filter(|(_, course)| crate::academic::occurs_on(course, occurrence.date, start));
+            let Some((index, _)) = matching.next() else {
+                return Err(ServiceError::new(format!(
+                    "{} 未找到选中的本人课程，请重新选择。",
+                    occurrence.date
+                )));
+            };
+            if matching.next().is_some() || !(1..=MAX_WEEKS as i64).contains(&week) {
+                return Err(ServiceError::new(format!(
+                    "{} 的课程无法唯一确定或超出分享范围，请重新选择。",
+                    occurrence.date
+                )));
+            }
+            selected.entry(*index).or_default().insert(week);
+        }
+        let courses = selected
+            .into_iter()
+            .map(|(index, weeks)| SharedCourse::from_course(&schedule.courses[index], weeks))
             .collect::<ServiceResult<_>>()?;
         Self::validated(&schedule.term_start_date, courses)
     }
 
     fn validated(start: &str, courses: Vec<SharedCourse>) -> ServiceResult<Self> {
-        let start = NaiveDate::parse_from_str(start, "%Y-%m-%d")
-            .ok()
-            .filter(|date| {
-                date.to_string() == start
-                    && date.weekday() == Weekday::Mon
-                    && (2000..=2099).contains(&date.year())
-            })
-            .ok_or_else(|| ServiceError::new("共享课表的第一周周一不符合 WTS1。"))?;
+        let start = parse_share_start(start)?;
         if !(1..=MAX_COURSES).contains(&courses.len()) {
             return Err(ServiceError::new("共享课表须包含 1–512 条普通排课。"));
         }
@@ -222,21 +273,7 @@ impl SharedTimetable {
     }
 
     pub fn write_new(&self, path: &Path) -> ServiceResult<()> {
-        let parent = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let text = self.encode()?;
-        let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(export_error)?;
-        temporary
-            .write_all(text.as_bytes())
-            .and_then(|_| temporary.write_all(b"\n"))
-            .and_then(|_| temporary.as_file().sync_all())
-            .map_err(export_error)?;
-        temporary
-            .persist_noclobber(path)
-            .map_err(|error| export_error(error.error))?;
-        Ok(())
+        write_share_text_new(path, &self.encode()?)
     }
 
     pub fn start(&self) -> NaiveDate {
@@ -329,6 +366,24 @@ fn export_error(error: std::io::Error) -> ServiceError {
     ServiceError::new(format!("无法创建共享课表文件：{error}"))
 }
 
+/// Save an export as a new UTF-8 file without overwriting an existing path.
+pub fn write_share_text_new(path: &Path, text: &str) -> ServiceResult<()> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(export_error)?;
+    temporary
+        .write_all(text.as_bytes())
+        .and_then(|_| temporary.write_all(b"\n"))
+        .and_then(|_| temporary.as_file().sync_all())
+        .map_err(export_error)?;
+    temporary
+        .persist_noclobber(path)
+        .map_err(|error| export_error(error.error))?;
+    Ok(())
+}
+
 pub fn selectable_names(schedule: &ScheduleResponse) -> Vec<String> {
     schedule
         .courses
@@ -340,9 +395,20 @@ pub fn selectable_names(schedule: &ScheduleResponse) -> Vec<String> {
         .collect()
 }
 
-fn is_shareable(course: &Course) -> bool {
+pub fn is_shareable(course: &Course) -> bool {
     course.event_date.as_deref().unwrap_or_default().is_empty()
         && matches!(course.event_kind.as_deref(), None | Some("" | "course"))
+}
+
+fn parse_share_start(start: &str) -> ServiceResult<NaiveDate> {
+    NaiveDate::parse_from_str(start, "%Y-%m-%d")
+        .ok()
+        .filter(|date| {
+            date.to_string() == start
+                && date.weekday() == Weekday::Mon
+                && (2000..=2099).contains(&date.year())
+        })
+        .ok_or_else(|| ServiceError::new("共享课表的第一周周一不符合 WTS1。"))
 }
 
 pub(crate) fn valid_field(value: &str) -> bool {
@@ -639,6 +705,69 @@ mod tests {
             assert!(!text.contains(forbidden), "{forbidden}");
         }
         assert!(SharedTimetable::from_schedule(&schedule, &["期末".into()]).is_err());
+    }
+
+    #[test]
+    fn dated_export_only_keeps_selected_meetings_and_never_expands_same_names() {
+        let row = |id: &str, name: &str, weekday, slot| Course {
+            id: id.into(),
+            name: name.into(),
+            teacher: "老师".into(),
+            room: "教1".into(),
+            weekday,
+            start_slot: slot,
+            end_slot: slot,
+            week_numbers: vec![1, 2, 3],
+            ..Default::default()
+        };
+        let mut schedule = ScheduleResponse {
+            term_start_date: "2026-09-07".into(),
+            courses: vec![
+                row("math-first", "数学", 1, 0),
+                row("math-other", "数学", 1, 2),
+                row("physics", "物理", 2, 4),
+                Course {
+                    event_kind: Some("exam".into()),
+                    ..row("exam", "考试", 1, 0)
+                },
+                Course {
+                    event_kind: Some("shared-course".into()),
+                    ..row("friend", "好友课", 1, 0)
+                },
+            ],
+            ..Default::default()
+        };
+        let picked = |date: &str, id: &str| CourseOccurrence {
+            date: NaiveDate::parse_from_str(date, "%Y-%m-%d").unwrap(),
+            course_id: id.into(),
+        };
+        let choices = [
+            picked("2026-09-07", "math-first"),
+            picked("2026-09-21", "math-first"),
+            picked("2026-09-15", "physics"),
+            picked("2026-09-07", "math-first"),
+        ];
+        let result = SharedTimetable::from_occurrences(&schedule, &choices).unwrap();
+        assert_eq!(result.courses().len(), 2);
+        assert_eq!(result.courses()[0].weeks(), [1, 3]);
+        assert_eq!(result.courses()[0].start_slot, 0);
+        assert_eq!(result.courses()[1].weeks(), [2]);
+        assert_eq!(result.courses_on(picked("2026-09-14", "").date).count(), 0);
+        let wire = result.encode().unwrap();
+        assert!(!wire.contains("math-first") && !wire.contains("好友课") && !wire.contains("考试"));
+        assert_eq!(SharedTimetable::decode(&wire).unwrap(), result);
+        for selection in [
+            picked("2026-09-08", "math-first"),
+            picked("2026-09-07", "exam"),
+            picked("2026-09-07", "friend"),
+            picked("2026-08-31", "math-first"),
+            picked("2026-09-07", "数学"),
+        ] {
+            assert!(SharedTimetable::from_occurrences(&schedule, &[selection]).is_err());
+        }
+        assert!(SharedTimetable::from_occurrences(&schedule, &[]).is_err());
+        schedule.courses.push(row("math-first", "重名ID", 1, 3));
+        assert!(SharedTimetable::from_occurrences(&schedule, &choices).is_err());
     }
 
     #[test]

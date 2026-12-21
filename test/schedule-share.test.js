@@ -163,3 +163,52 @@ test('QR selection respects the 512 UTF-8 byte boundary and full-size expansion 
   assert.deepEqual(Buffer.from(noncanonical.slice(6),'base64url'), Buffer.from(packed.slice(6),'base64url'))
   await assert.rejects(decodeShareInput(noncanonical))
 })
+
+test('simultaneous library changes use fresh records, reject stale edits and preserve unreadable data',async()=>{
+  let storage=null
+  const calls=[]
+  const {updateShared,editShared,SHARED_STORAGE_KEY}=await import('../src/schedule-share.js')
+  const descriptor=Object.getOwnPropertyDescriptor(globalThis,'navigator')
+  globalThis.window={localStorage:{getItem:()=>storage,setItem:(_,v)=>{storage=v},removeItem:()=>{storage=null}}}
+  let queue=Promise.resolve()
+  const locks={request:(key,change)=>{
+    calls.push(key)
+    const job=queue.then(change)
+    queue=job.catch(()=>{})
+    return job
+  }}
+  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{locks}})
+  try {
+    const second={...doc,start:'2026-09-14'}
+    const [a,b]=await Promise.all([
+      updateShared(rows=>appendShared(rows,doc,'A','a')),
+      updateShared(rows=>appendShared(rows,second,'B','b')),
+    ])
+    assert.deepEqual(calls,[SHARED_STORAGE_KEY,SHARED_STORAGE_KEY])
+    assert.equal(a.length,1)
+    assert.equal(b.length,2)
+    const enabled=await updateShared(rows=>editShared(rows,a[0],true))
+    assert.equal(enabled[1].title,'B')
+    await assert.rejects(updateShared(rows=>editShared(rows,a[0])),/changed/)
+    await assert.rejects(updateShared(rows=>editShared(rows,{...enabled[0],document:second})),/changed/)
+    assert.deepEqual(readShared().records,enabled)
+    await updateShared(rows=>editShared(rows,enabled[0]))
+    assert.deepEqual(readShared().records,[b[1]])
+    storage='invalid data'
+    await assert.rejects(updateShared(()=>[]),/storage/)
+    assert.equal(storage,'invalid data')
+  } finally {
+    delete globalThis.window
+    if(descriptor)Object.defineProperty(globalThis,'navigator',descriptor)
+    else delete globalThis.navigator
+  }
+})
+
+test('overlay orders by actual exam time and shared classes stay out of exports',()=>{
+  const date=doc.start
+  const exams=[{...first,event_kind:'exam',event_date:date,start_time:'14:15',end_time:'15:00',name:'Late'}]
+  const record=appendShared([], doc, 'Friend', 'a')[0]
+  const lookup=overlayLookup(createScheduleLookup(exams,date),[{...record,enabled:true}])
+  assert.deepEqual(lookup.stateFor(date).dayCourses.map(item=>item.name),['Friend · 数学','Late'])
+  assert.equal(exportGroups({courses:[{...first,sharedId:'a'}]}).length,0)
+})

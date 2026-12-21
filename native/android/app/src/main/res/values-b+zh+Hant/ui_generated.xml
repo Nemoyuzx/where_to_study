@@ -881,6 +881,7 @@
     <string name="ui_generated_fee09598ad7872">"正在讀取後勤部最新通知與目前生效時刻表。"</string>
     <string name="ui_generated_ff89a1a38ca3a7">"自定義日程頂層必須是對象。"</string>
     <string name="ui_generated_ff93bd2c081d35">"在瀏覽器中打開教學雲平台作業列表"</string>
+    <string name="calendar_share_selected_count">"已選 {count} 項"</string>
     <string name="ui_generated_f3827d8daa152f">"排除已過節次"</string>
     <string name="ui_generated_aa1259dcc001cc">"推測"</string>
     <string name="ui_generated_db1e8167606d54">"真實資料"</string>
@@ -1033,4 +1034,17 @@
     <string name="ui_generated_0d0405a120873b">"統一排程教學雲與 QMplus。開啟背景重新整理後，教學雲優先沿用有效工作階段，過期時可靜默重新登入；遇到密碼錯誤、驗證碼或 MFA 會自動暫停。"</string>
     <string name="ui_generated_261723696d0b69">"統一排程教學雲與 QMplus。背景重新整理交由 iOS 系統依電量與使用習慣安排，教學雲工作階段過期時可靜默重新登入；返回前景時會補刷 QMplus。"</string>
     <string name="ui_generated_c52c1943744f0a">"暫時無法取得空教室資訊，請稍後再試。"</string>
+    <string name="ui_generated_0568582fc600ce">"已匯入的好友課表也會刪除。"</string>
+    <string name="ui_generated_6b6b3420470399">"自訂行程設定、收藏與已匯入的好友課表也會刪除。"</string>
+    <string name="ui_generated_63934f698f0c0b">"好友課表"</string>
+    <string name="ui_generated_6cff27d97590de">"暫無個人課程"</string>
+    <string name="ui_generated_b9b1480dd6ecef">"好友"</string>
+    <string name="ui_generated_23fa6f37cdf008">"友"</string>
+    <string name="ui_generated_4960f07c1957ce">"課表分享"</string>
+    <string name="ui_generated_7512ca72601551">"分享所選"</string>
+    <string name="ui_generated_9b5ee88e58d0a2">"取消多選"</string>
+    <string name="ui_generated_af0961c24f01f2">"長按課程可多選分享"</string>
+    <string name="ui_generated_b5b17c18db7e38">"已選行程"</string>
+    <string name="ui_generated_50452ee77c3dba">"多選課程"</string>
+    <string name="ui_generated_3f4ebc4aad9793">"已選擇"</string>
 </resources>

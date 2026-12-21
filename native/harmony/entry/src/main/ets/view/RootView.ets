@@ -8,6 +8,8 @@ import { settings } from '@kit.BasicServicesKit';
 import { vibrator } from '@kit.SensorServiceKit';
 import { SharedScheduleStore } from '../store/SharedScheduleStore';
 import { ScheduleSharingView } from './ScheduleSharingView';
+import { CalendarSelectionPayload } from '../common/CalendarCourseSelection';
+import { ScheduleSnapshot } from '../common/Models';
 import { AppModel } from '../model/AppModel';
 import { AppLaunchConfiguration } from '../model/LaunchSupport';
 import { AppSection, AppSectionInfo } from '../common/AppSection';
@@ -61,6 +63,8 @@ export struct RootView {
   @Consumer('appModel') model: AppModel = new AppModel();
   @Consumer('sharedSchedules') sharedSchedules: SharedScheduleStore = new SharedScheduleStore();
   @Local sharingPresented: boolean = false;
+  @Local sharingSelection: CalendarSelectionPayload | null = null;
+  @Local sharingSelectionSnapshot: ScheduleSnapshot | null = null;
   @Local currentSection: AppSection = AppSection.planner;
   // 初始值按屏幕宽度预估，避免宽屏启动首帧闪 Tabs（BUG-022 修复）。
   @Local containerWidth: number = DeviceState.screenWidthVp();
@@ -125,10 +129,30 @@ export struct RootView {
 
   @Monitor('model.runtimeMode')
   onSharingModeChanged(): void {
-    this.sharingPresented = false;
+    this.closeScheduleSharing();
     if (!this.model.isSampleMode()) {
       void this.sharedSchedules.load().catch((): void => {});
     }
+  }
+
+  @Monitor('model.schedule', 'model.runtimeMode', 'model.account', 'model.termStartDate',
+    'model.isRefreshingSchedule', 'model.assignmentNoticeEpoch', 'qmPlusSession.assignmentNoticeEpoch',
+    'model.calendarDailyInfoRevision', 'model.customDeadlinesURL', 'model.customDeadlinesEnabled', 'model.qmplusEnabled')
+  onCalendarSelectionSourceChanged(): void {
+    this.calendarSession.courseSelection.clear();
+    if (this.sharingSelection !== null) { this.closeScheduleSharing(); }
+  }
+
+  private openScheduleSharing(selection: CalendarSelectionPayload | null): void {
+    this.sharingSelection = selection;
+    this.sharingSelectionSnapshot = selection === null ? null : this.model.schedule;
+    this.sharingPresented = true;
+  }
+
+  private closeScheduleSharing(): void {
+    this.sharingPresented = false;
+    this.sharingSelection = null;
+    this.sharingSelectionSnapshot = null;
   }
 
   @Monitor('model.qmplusEnabled', 'model.localHydrationReady')
@@ -205,7 +229,7 @@ export struct RootView {
     if (this.qmPlusSession.loginPresented) {
       this.qmPlusSession.closeLogin();
     } else if (this.sharingPresented) {
-      this.sharingPresented = false;
+      this.closeScheduleSharing();
     } else if (this.settingsSession.showingLanguagePicker) {
       this.settingsSession.showingLanguagePicker = false;
     } else if (this.settingsSession.showingPrivacyPolicy) {
@@ -214,6 +238,8 @@ export struct RootView {
       this.settingsFavoriteManagerVisible = false;
     } else if (this.currentSection === AppSection.courses && this.courseSession.selectedCourseSource.length > 0) {
       this.courseSession.closeCourse();
+    } else if (this.currentSection === AppSection.calendar && this.calendarSession.courseSelection.active) {
+      this.calendarSession.courseSelection.clear();
     } else {
       return false;
     }
@@ -674,7 +700,9 @@ export struct RootView {
         ScheduleSharingView({
           store: this.sharedSchedules, keyboardVisible: this.keyboardVisible,
           keyboardInset: Math.max(0, this.keyboardHeight - this.consumedBottom),
-          onClose: (): void => { this.sharingPresented = false; }
+          selectedDocument: this.sharingSelection?.document ?? null, selectedSnapshot: this.sharingSelectionSnapshot,
+          selectedText: this.sharingSelection?.text ?? '', selectedCount: this.sharingSelection?.count ?? 0,
+          onClose: (): void => { this.closeScheduleSharing(); }
         })
           .width('100%')
           .height('100%')
@@ -796,7 +824,7 @@ export struct RootView {
         if (this.currentSection === AppSection.planner) {
           PlannerView({ phoneContentBottomInset: 0 })
         } else if (this.currentSection === AppSection.calendar) {
-          CalendarSectionView({ session: this.calendarSession, onShare: (): void => { this.sharingPresented = true; }, containerWidth: this.containerWidth - this.sidebarWidth(), compactLandscape: this.usePhoneRail(), qmPlusSession: this.qmPlusSession,
+          CalendarSectionView({ session: this.calendarSession, onShare: (selection: CalendarSelectionPayload | null): void => { this.openScheduleSharing(selection); }, containerWidth: this.containerWidth - this.sidebarWidth(), compactLandscape: this.usePhoneRail(), qmPlusSession: this.qmPlusSession,
             onOpenCourse: (source: string, id: string): boolean => this.openCalendarCourse(source, id) })
             .direction(Direction.Ltr)
         } else if (this.currentSection === AppSection.courses) {
@@ -925,7 +953,7 @@ export struct RootView {
         if (this.currentSection === AppSection.planner) {
           PlannerView({ phoneContentBottomInset: 0 })
         } else if (this.currentSection === AppSection.calendar) {
-          CalendarSectionView({ session: this.calendarSession, onShare: (): void => { this.sharingPresented = true; }, containerWidth: this.containerWidth, qmPlusSession: this.qmPlusSession,
+          CalendarSectionView({ session: this.calendarSession, onShare: (selection: CalendarSelectionPayload | null): void => { this.openScheduleSharing(selection); }, containerWidth: this.containerWidth, qmPlusSession: this.qmPlusSession,
             hasPhoneNavigation: this.phoneBarVisible(),
             phoneNavigationGlobalTop: this.phoneNavigationGlobalTop,
             phoneNavigationGlobalBottom: this.phoneNavigationGlobalBottom,
@@ -1049,6 +1077,9 @@ export struct RootView {
   }
 
   selectSection(section: AppSection): void {
+    if (section !== AppSection.calendar && this.currentSection === AppSection.calendar) {
+      this.calendarSession.courseSelection.clear();
+    }
     if (section !== AppSection.settings) { this.settingsSession.clearTransientPasswords(); }
     if (section !== AppSection.settings && this.languageTransitionTarget !== null) { this.cancelLanguageTransition(true); }
     hilog.info(0x0000, 'RootView', 'selectSection -> %{public}s', section);

@@ -881,6 +881,7 @@
     <string name="ui_generated_fee09598ad7872">"กำลังอ่านประกาศล่าสุดของฝ่ายสนับสนุนและตารางเวลาที่มีผลอยู่"</string>
     <string name="ui_generated_ff89a1a38ca3a7">"ราก JSON ของกำหนดการที่กำหนดเองต้องเป็นออบเจ็กต์"</string>
     <string name="ui_generated_ff93bd2c081d35">"เปิดรายการงานของแพลตฟอร์มการเรียนในเบราว์เซอร์"</string>
+    <string name="calendar_share_selected_count">"เลือกแล้ว {count} รายการ"</string>
     <string name="ui_generated_f3827d8daa152f">"ข้ามคาบที่จบแล้ว"</string>
     <string name="ui_generated_aa1259dcc001cc">"คาดการณ์"</string>
     <string name="ui_generated_db1e8167606d54">"ข้อมูลจริง"</string>
@@ -1033,4 +1034,17 @@
     <string name="ui_generated_0d0405a120873b">"จัดการซิงค์ Teaching Cloud และ QMplus ร่วมกัน เมื่อเปิดรีเฟรชพื้นหลัง Teaching Cloud จะใช้เซสชันเดิมก่อนและเข้าสู่ระบบใหม่แบบเงียบเมื่อหมดอายุ โดยหยุดอัตโนมัติหากรหัสผ่านผิด มี CAPTCHA หรือ MFA"</string>
     <string name="ui_generated_261723696d0b69">"จัดการซิงค์ Teaching Cloud และ QMplus ร่วมกัน iOS จัดตารางรีเฟรชพื้นหลังอัตโนมัติ Teaching Cloud สามารถเข้าสู่ระบบใหม่แบบเงียบเมื่อเซสชันหมดอายุ และ QMplus จะอัปเดตเมื่อกลับมาอยู่เบื้องหน้า"</string>
     <string name="ui_generated_c52c1943744f0a">"ไม่สามารถเรียกดูข้อมูลห้องเรียนว่างได้ชั่วคราว โปรดลองอีกครั้งในอีกสักครู่"</string>
+    <string name="ui_generated_0568582fc600ce">"ตารางเรียนของเพื่อนที่นำเข้าจะถูกลบด้วย"</string>
+    <string name="ui_generated_6b6b3420470399">"การตั้งค่าปฏิทินแบบกำหนดเอง รายการโปรด และตารางเรียนของเพื่อนที่นำเข้าจะถูกลบด้วย"</string>
+    <string name="ui_generated_63934f698f0c0b">"ตารางเรียนของเพื่อน"</string>
+    <string name="ui_generated_6cff27d97590de">"ไม่มีวิชาเรียนของฉัน"</string>
+    <string name="ui_generated_b9b1480dd6ecef">"เพื่อน"</string>
+    <string name="ui_generated_23fa6f37cdf008">"พ"</string>
+    <string name="ui_generated_4960f07c1957ce">"แชร์ตารางเรียน"</string>
+    <string name="ui_generated_7512ca72601551">"แชร์ที่เลือก"</string>
+    <string name="ui_generated_9b5ee88e58d0a2">"ยกเลิกการเลือก"</string>
+    <string name="ui_generated_af0961c24f01f2">"แตะวิชาค้างไว้เพื่อเลือกและแชร์หลายวิชา"</string>
+    <string name="ui_generated_b5b17c18db7e38">"กิจกรรมที่เลือก"</string>
+    <string name="ui_generated_50452ee77c3dba">"เลือกวิชา"</string>
+    <string name="ui_generated_3f4ebc4aad9793">"เลือกแล้ว"</string>
 </resources>

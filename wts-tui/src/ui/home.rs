@@ -30,7 +30,12 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         _ => "未获取课表".to_string(),
     };
     let title = Paragraph::new(format!("{} · {}", today_date_label(), week_text))
-        .block(theme.card_block().borders(Borders::ALL).title("概览"))
+        .block(
+            theme
+                .card_block()
+                .borders(Borders::ALL)
+                .title("概览 · x 日程分享"),
+        )
         .style(theme.strong_text());
 
     frame.render_widget(title, chunks[0]);

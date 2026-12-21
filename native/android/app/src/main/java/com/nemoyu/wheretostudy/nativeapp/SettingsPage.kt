@@ -1860,7 +1860,8 @@ class SettingsPage internal constructor(
                 activity.performControlHaptic(it)
                 AlertDialog.Builder(activity)
                     .setTitle("清除全部本地数据？")
-                    .setMessage("将删除保存的账号、密码、个人课表、空教室缓存、自定义日程地址、收藏和设置。此操作无法撤销。")
+                    .setMessage(activity.uiText("将删除保存的账号、密码、个人课表、空教室缓存、自定义日程地址、收藏和设置。此操作无法撤销。") +
+                        "\n" + activity.uiText("已导入的好友课表也会删除。"))
                     .setNegativeButton("取消") { _, _ -> activity.performControlHaptic() }
                     .setPositiveButton("确认清除") { _, _ ->
                         activity.performControlHaptic()
@@ -2156,8 +2157,8 @@ class SettingsPage internal constructor(
             ("应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。\n\n" +
                 "The app may retrieve pinned holiday-calendar data through unpkg; Android may read the OS holiday calendar when permitted. Requests contain only CN and year. iOS marks rest days only from authoritative rest-day data."),
         "课表分享 / Schedule sharing" to
-            ("只分享你选中的普通课程，包括课程名、教师、地点、学期起始日期、周次和节次。文本与二维码为明文，发送前请核对内容。仅在你主动粘贴或导入时读取分享内容。预览确认后，好友课表独立保存在本机，可单独删除，也会随清除本地数据一起移除。\n\n" +
-                "Only selected classes are shared, including names, teachers, locations, term start, weeks and periods. Text and QR codes are readable by recipients. Check the contents before sending. Shared data is read only when you paste or import it. After you confirm the preview, the schedule is stored separately on this device. Delete it individually or clear local data to remove it."),
+            ("课表分享只包含你选中的本人普通课程，包括课程名、教师、地点、学期起始日期、周次和节次。混选考试、作业截止或自定义日程时，仅发送日期、时间、类型和标题的文字清单，并过滤链接及控制字符。好友课表不能二次分享。文本与二维码为明文，发送前请核对内容。仅在你主动粘贴或导入时读取分享内容。预览确认后，好友课表独立保存在本机，可单独删除，也会随清除本地数据一起移除。\n\n" +
+                "Timetable sharing includes only your selected classes, including names, teachers, locations, term start, weeks and periods. Selections containing exams, assignment deadlines or custom events are shared only as text with dates, times, types and titles; links and control characters are removed. Friends’ timetables cannot be reshared. Text and QR codes are readable by recipients. Check the contents before sending. Shared data is read only when you paste or import it. After you confirm the preview, the schedule is stored separately on this device. Delete it individually or clear local data to remove it."),
         "服务时间与空教室预测 / Service hours and classroom forecasts" to
             ("服务时间与其它日期空教室预测通过 HTTPS 从 where-to-study.cn 的公开接口获取。服务时间的校区、分类、搜索和日期筛选在本机进行。预测请求的查询参数仅包含你选定的校区和日期。个人课表只在本机参与筛选，查询不会上传账号、密码或个人课表。营业状态根据常规时段和北京时间当前时刻估算，空教室预测根据历史样本生成，两者均仅供参考。\n\n" +
                 "Service hours and classroom forecasts for other dates come from public HTTPS endpoints on where-to-study.cn. Campus, category, search, and date filters for service hours run on your device. A forecast request includes only the selected campus and date as query parameters. Personal schedules are used locally for filtering. These queries do not upload account details, passwords, or personal schedules. Estimated opening status uses standard hours and the current Beijing time. Classroom forecasts use historical observations. Both are for reference only."),

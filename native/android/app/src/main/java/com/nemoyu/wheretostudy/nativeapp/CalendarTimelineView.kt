@@ -137,6 +137,10 @@ class CalendarTimelineView(
     private val compact: Boolean = false,
     private val showDayHeader: Boolean = true,
     private val onDeadlinesSelected: ((Calendar, List<TimelineDeadline>) -> Unit)? = null,
+    private val onCourseLongPressed: ((Calendar, Course) -> Boolean)? = null,
+    private val onDeadlinesLongPressed: ((Calendar, List<TimelineDeadline>) -> Boolean)? = null,
+    private val isCourseShareSelected: ((Calendar, Course) -> Boolean)? = null,
+    private val isDeadlineShareSelected: ((TimelineDeadline) -> Boolean)? = null,
 ) : LinearLayout(context) {
     init {
         layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -148,6 +152,9 @@ class CalendarTimelineView(
     }
 
     fun updateDays(days: List<TimelineDay>) { removeAllViews(); populate(days) }
+    fun refreshShareSelection() {
+        uiDescendants(this).filterIsInstance<CalendarTimelineCanvas>().forEach { it.refreshShareSelection() }
+    }
 
     private fun populate(days: List<TimelineDay>) {
 
@@ -181,6 +188,10 @@ class CalendarTimelineView(
             onDaySelected = onDaySelected,
             onCourseSelected = onCourseSelected,
             onDeadlinesSelected = onDeadlinesSelected,
+            onCourseLongPressed = onCourseLongPressed,
+            onDeadlinesLongPressed = onDeadlinesLongPressed,
+            isCourseShareSelected = isCourseShareSelected,
+            isDeadlineShareSelected = isDeadlineShareSelected,
             compact = compact,
             showDayHeader = showDayHeader,
             showCourseSlots = true,
@@ -223,6 +234,10 @@ private class CalendarTimelineCanvas(
     private val onDaySelected: ((Calendar) -> Unit)? = null,
     private val onCourseSelected: ((Calendar, Course) -> Unit)? = null,
     private val onDeadlinesSelected: ((Calendar, List<TimelineDeadline>) -> Unit)? = null,
+    private val onCourseLongPressed: ((Calendar, Course) -> Boolean)? = null,
+    private val onDeadlinesLongPressed: ((Calendar, List<TimelineDeadline>) -> Boolean)? = null,
+    private val isCourseShareSelected: ((Calendar, Course) -> Boolean)? = null,
+    private val isDeadlineShareSelected: ((TimelineDeadline) -> Boolean)? = null,
     private val compact: Boolean,
     private val showDayHeader: Boolean,
     private val showCourseSlots: Boolean,
@@ -271,6 +286,22 @@ private class CalendarTimelineCanvas(
     private var touchDownX = 0f
     private var touchDownY = 0f
     private var touchMoved = false
+    private var longPressConsumed = false
+    private val longPress = Runnable {
+        if (!touchMoved) {
+            val deadlines = deadlineAt(touchDownX, touchDownY)
+            val course = if (deadlines == null) courseAt(touchDownX, touchDownY) else null
+            longPressConsumed = when {
+                deadlines != null -> onDeadlinesLongPressed?.invoke(deadlines.first.date.clone() as Calendar, deadlines.second) == true
+                course != null -> onCourseLongPressed?.invoke(course.date.clone() as Calendar, course.course) == true
+                else -> false
+            }
+        }
+    }
+    private val shareOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = dp(2).toFloat()
+    }
     private val minuteInvalidation = object : Runnable {
         override fun run() {
             invalidate()
@@ -313,7 +344,22 @@ private class CalendarTimelineCanvas(
 
     override fun onDetachedFromWindow() {
         removeCallbacks(minuteInvalidation)
+        removeCallbacks(longPress)
         super.onDetachedFromWindow()
+    }
+
+    fun refreshShareSelection() {
+        if (layer == TimelineLayer.DAYS) {
+            contentDescription = buildDayContentDescription()
+            invalidate()
+        }
+    }
+
+    private fun drawShareOutline(canvas: Canvas, bounds: RectF, radius: Float) {
+        shareOutline.color = Palette.onPrimary
+        val inset = dp(2).toFloat()
+        val outline = RectF(bounds).apply { inset(inset, inset) }
+        if (outline.width() > 0 && outline.height() > 0) canvas.drawRoundRect(outline, radius, radius, shareOutline)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -338,16 +384,23 @@ private class CalendarTimelineCanvas(
                 touchDownX = event.x
                 touchDownY = event.y
                 touchMoved = false
+                longPressConsumed = false
+                if (onCourseLongPressed != null || onDeadlinesLongPressed != null) {
+                    removeCallbacks(longPress)
+                    postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+                }
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
                 if (abs(event.x - touchDownX) > touchSlop || abs(event.y - touchDownY) > touchSlop) {
                     touchMoved = true
+                    removeCallbacks(longPress)
                 }
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                if (!touchMoved) {
+                removeCallbacks(longPress)
+                if (!touchMoved && !longPressConsumed) {
                     val deadlineHit = deadlineAt(event.x, event.y)
                     if (deadlineHit != null) {
                         onDeadlinesSelected?.invoke(deadlineHit.first.date.clone() as Calendar, deadlineHit.second)
@@ -372,6 +425,7 @@ private class CalendarTimelineCanvas(
             }
             MotionEvent.ACTION_CANCEL -> {
                 touchMoved = true
+                removeCallbacks(longPress)
                 return false
             }
         }
@@ -703,13 +757,16 @@ private class CalendarTimelineCanvas(
                     )
                     drawLines(
                         placement.course.teacher.takeIf(String::isNotEmpty)
-                            ?.let { "教师：$it" }
+                            ?.let { context.uiText("教师：") + it }
                             ?: context.uiText("教师未标注"),
                         textPaint,
                         3,
                     )
                 }
                 canvas.restore()
+                if (isCourseShareSelected?.invoke(day.date, placement.course) == true) {
+                    drawShareOutline(canvas, blockBounds, cornerRadius)
+                }
             }
         }
     }
@@ -752,6 +809,9 @@ private class CalendarTimelineCanvas(
                     slotLabelStrokePaint.color = Palette.onPrimary
                     canvas.drawCircle(left + dp(3), bounds.top, dp(3).toFloat(), slotLabelStrokePaint)
                     slotLabelStrokePaint.color = border
+                }
+                if (items.any { isDeadlineShareSelected?.invoke(it) == true }) {
+                    drawShareOutline(canvas, bounds, dp(5).toFloat())
                 }
             }
         }
@@ -890,13 +950,15 @@ private class CalendarTimelineCanvas(
         val date = SimpleDateFormat("yyyy年M月d日", Locale.CHINA).apply { timeZone = shanghai }.format(day.date.time)
         val holidays = holidayBadge(day.holidays)
         val courses = day.courses.joinToString("，") {
-            "${if (it.eventKind == "exam") context.uiText("考试") + " · " else ""}${context.uiText(it.timeRange)} ${it.name} ${it.room}"
+            "${if (isCourseShareSelected?.invoke(day.date, it) == true) context.uiText("已选择") + " · " else ""}" +
+                "${if (it.eventKind == "exam") context.uiText("考试") + " · " else ""}${context.uiText(it.timeRange)} ${it.name} ${it.room}"
         }
         listOf(
             context.uiText(date),
             holidays,
             courses.ifEmpty { context.uiText("无课") },
-            day.deadlines.joinToString("，") { "%02d:%02d".format(Locale.ROOT, it.minute / 60, it.minute % 60) + " ${it.title}" +
+            day.deadlines.joinToString("，") { (if (isDeadlineShareSelected?.invoke(it) == true) context.uiText("已选择") + " · " else "") +
+                "%02d:%02d".format(Locale.ROOT, it.minute / 60, it.minute % 60) + " ${it.title}" +
                 if (it.clearlyPending) " · " + context.uiText("未提交") else "" },
             if (day.deadlines.isNotEmpty()) context.uiText("（北京时间）") else "",
         ).filter(String::isNotEmpty).joinToString(if (AppLocale.isEnglish(context)) ", " else "，")

@@ -1,4 +1,4 @@
-use chrono::{Datelike, Duration, NaiveDate};
+use chrono::{DateTime, Datelike, Duration, NaiveDate};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Borders, Cell, Paragraph, Row, Table, Wrap};
@@ -27,7 +27,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         .split(area);
 
     let title = Paragraph::new(format!(
-        "{}年{}月 · u 自定义日程 · ←→ 切换月份 · 空格 回到今天 · s 课表分享",
+        "{}年{}月 · x 选分享 · u 自定义日程 · ←→ 切换月份 · 空格 回到今天 · s 课表分享",
         year,
         month_index + 1
     ))
@@ -54,9 +54,12 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         .filter(|response| response.start_date == first_day.to_string())
         .map_or(&[][..], |response| response.items.as_slice());
     let mut custom_counts = std::collections::HashMap::new();
+    let timezone = where_to_study_lib::config::now_in_app_clock().timezone();
     for item in custom_items {
-        if let Some(date) = item.primary_deadline.get(..10) {
-            *custom_counts.entry(date).or_insert(0_usize) += 1;
+        if let Ok(date) = DateTime::parse_from_rfc3339(&item.primary_deadline) {
+            *custom_counts
+                .entry(date.with_timezone(&timezone).date_naive())
+                .or_insert(0_usize) += 1;
         }
     }
     let important_events = app.all_query_events();
@@ -96,7 +99,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         if let Some((kind, _)) = &holiday {
             content = format!("{}{}", kind, content);
         }
-        let custom_count = custom_counts.get(date_key.as_str()).copied().unwrap_or(0);
+        let custom_count = custom_counts.get(&date).copied().unwrap_or(0);
         if custom_count > 0 {
             if area.width < 45 {
                 content.push('*');
@@ -319,7 +322,7 @@ mod tests {
                     name: "校内市集".into(),
                     event_type: "custom".into(),
                     source_type: "custom".into(),
-                    primary_deadline: "2026-08-15T19:00:00+08:00".into(),
+                    primary_deadline: "2026-08-14T19:00:00Z".into(),
                     organizer: None,
                     official_url: None,
                     source_name: None,

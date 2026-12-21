@@ -7,10 +7,12 @@ use ratatui::{
     widgets::{Borders, List, ListItem, ListState, Paragraph, Wrap},
     Frame,
 };
+use std::path::Path;
 use where_to_study_lib::{
     config::today_in_app_tz,
-    course_deletions::{self, CourseDeletion},
+    course_deletions::CourseDeletion,
     error::{ServiceError, ServiceResult},
+    terminal_course_deletions,
 };
 
 pub struct CourseManager {
@@ -31,13 +33,18 @@ impl CourseManager {
     }
 }
 
-pub fn persist(app: &mut App, records: Vec<CourseDeletion>) -> ServiceResult<()> {
+fn update_deletions(
+    app: &mut App,
+    operation: impl FnOnce(&Path, &str) -> ServiceResult<Vec<CourseDeletion>>,
+) -> ServiceResult<()> {
+    if app.credentials_changing {
+        return Err(ServiceError::new("账号正在更新，请稍后修改课程删除记录。"));
+    }
     let path = app
         .course_deletion_path
         .as_ref()
         .ok_or_else(|| ServiceError::new("请先保存账号；课程删除记录尚未准备好。"))?;
-    course_deletions::save(path, &app.account_scope, &records)?;
-    app.course_deletions = records;
+    app.course_deletions = operation(path, &app.account_scope)?;
     app.recompute_schedule();
     Ok(())
 }
@@ -49,11 +56,9 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
     if let Some(rule) = manager.pending.take() {
         match key.code {
             KeyCode::Char('y') | KeyCode::Char('Y') => {
-                let mut records = app.course_deletions.clone();
-                if !records.iter().any(|existing| existing.id == rule.id) {
-                    records.push(rule);
-                }
-                match persist(app, records) {
+                match update_deletions(app, |path, scope| {
+                    terminal_course_deletions::add(path, scope, rule)
+                }) {
                     Ok(()) => app.set_status("课程已从本地课表删除；按 u 查看记录并恢复".into()),
                     Err(error) => app.set_error(error.message),
                 }
@@ -97,13 +102,10 @@ pub fn handle_key(app: &mut App, key: KeyEvent) {
         }
         KeyCode::Enter if manager.showing_deleted => {
             if let Some(rule) = app.course_deletions.get(manager.cursor) {
-                let records = app
-                    .course_deletions
-                    .iter()
-                    .filter(|item| item.id != rule.id)
-                    .cloned()
-                    .collect();
-                match persist(app, records) {
+                let id = rule.id.clone();
+                match update_deletions(app, |path, scope| {
+                    terminal_course_deletions::remove(path, scope, &id)
+                }) {
                     Ok(()) => app.set_status("已恢复课程删除记录".into()),
                     Err(error) => app.set_error(error.message),
                 }
@@ -234,6 +236,7 @@ mod tests {
     use super::*;
     use crossterm::event::KeyModifiers;
     use ratatui::{backend::TestBackend, Terminal};
+    use where_to_study_lib::course_deletions;
 
     fn key(character: char) -> KeyEvent {
         KeyEvent::new(KeyCode::Char(character), KeyModifiers::NONE)
@@ -305,6 +308,67 @@ mod tests {
         handle_key(&mut app, key('u'));
         handle_key(&mut app, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
         assert_eq!(app.schedule.as_ref().unwrap().courses.len(), 1);
+    }
+
+    #[test]
+    fn two_terminals_do_not_overwrite_each_others_local_deletions_or_restorations() {
+        let directory = crate::color_theme::tests::TestDirectory::new();
+        let path = directory.0.join("deletions.json");
+        let mut first = fixture();
+        let mut second = fixture();
+        second.account_scope = first.account_scope.clone();
+        first.course_deletion_path = Some(path.clone());
+        second.course_deletion_path = Some(path.clone());
+        second.course_manager.as_mut().unwrap().date = NaiveDate::from_ymd_opt(2026, 3, 9).unwrap();
+        handle_key(&mut first, key('x'));
+        handle_key(&mut second, key('x'));
+        let first_rule = first
+            .course_manager
+            .as_ref()
+            .unwrap()
+            .pending
+            .as_ref()
+            .unwrap()
+            .clone();
+        let second_rule = second
+            .course_manager
+            .as_ref()
+            .unwrap()
+            .pending
+            .as_ref()
+            .unwrap()
+            .clone();
+        let mut another_term = first.raw_schedule.clone().unwrap();
+        another_term.term_id = "different-semester".into();
+        let old_rule =
+            CourseDeletion::create(&another_term, &another_term.courses[0].id, None).unwrap();
+        // Another process commits a different semester while both previews are open.
+        course_deletions::save(&path, &first.account_scope, std::slice::from_ref(&old_rule))
+            .unwrap();
+        handle_key(&mut first, key('y'));
+        handle_key(&mut second, key('y'));
+        let saved = course_deletions::load(&path, &first.account_scope).unwrap();
+        assert!(
+            saved.contains(&first_rule)
+                && saved.contains(&second_rule)
+                && saved.contains(&old_rule)
+        );
+        handle_key(&mut first, key('u'));
+        first.course_manager.as_mut().unwrap().cursor = first
+            .course_deletions
+            .iter()
+            .position(|rule| rule.id == first_rule.id)
+            .unwrap();
+        handle_key(
+            &mut first,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        );
+        let saved = course_deletions::load(&path, &first.account_scope).unwrap();
+        assert!(
+            !saved.contains(&first_rule)
+                && saved.contains(&second_rule)
+                && saved.contains(&old_rule)
+        );
     }
 
     #[test]

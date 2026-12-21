@@ -33,6 +33,7 @@ pub mod scoped_cache;
 #[path = "../../src-tauri/src/session_cache.rs"]
 pub mod session_cache;
 pub mod shared_timetables;
+pub mod terminal_course_deletions;
 mod terminal_data;
 
 pub mod qm_snapshot;

@@ -132,6 +132,7 @@
 "其他学期" = "Học kỳ khác";
 "其它日期空教室" = "Phòng trống vào ngày khác";
 "内置示例模式已开启，不会连接教务服务或读写真实用户数据。" = "Đã bật chế độ mẫu tích hợp; ứng dụng không kết nối dịch vụ học vụ hay đọc/ghi dữ liệu người dùng thật.";
+"分享所选" = "Chia sẻ mục đã chọn";
 "分类" = "Danh mục";
 "分钟" = "Phút";
 "分钟前" = "phút trước";
@@ -152,8 +153,10 @@
 "占用" = "Đang sử dụng";
 "历史预测，非实时数据。" = "Dự báo từ lịch sử, không phải dữ liệu trực tiếp.";
 "参考日期" = "Ngày tham chiếu";
+"友" = "B";
 "反馈时请说明应用版本、系统版本、操作步骤和错误提示。请勿发送密码、令牌或包含个人信息的课表截图。" = "Khi phản hồi, hãy nêu phiên bản ứng dụng, phiên bản hệ điều hành, các bước tái hiện và thông báo lỗi. Đừng gửi mật khẩu, mã thông báo hoặc ảnh thời khóa biểu có thông tin cá nhân.";
 "取消" = "Hủy";
+"取消多选" = "Hủy chọn";
 "取消收藏" = "Bỏ yêu thích";
 "另有 %d 门课程" = "Thêm %d môn học";
 "只在已确认的微软官方登录页填写并提交一次账号和密码。MFA、验证码、账号选择、保持登录与风险确认仍须本人操作。未识别页面不会自动填写。" = "Chỉ trên trang đăng nhập Microsoft chính thức đã nhận diện, ứng dụng điền và gửi mỗi bước tài khoản hoặc mật khẩu một lần. MFA, CAPTCHA, chọn tài khoản, duy trì đăng nhập và xác nhận rủi ro vẫn do bạn tự thực hiện. Trang không nhận diện sẽ không được tự điền.";
@@ -196,8 +199,12 @@
 "夏令营" = "Chương trình hè";
 "夏令营 DDL" = "Hạn chót chương trình hè";
 "夏令营/预推免 DDL" = "Hạn chót chương trình hè / tuyển sớm";
+"多选课程" = "Chọn lớp";
 "大号" = "Cỡ lớn";
 "天气、黄历和 DDL 来自第三方公开服务；校内竞赛通知由脚本从学校内部网站公开通知页提取整理，各卡片底部会标明具体来源。" = "Dữ liệu thời tiết, lịch vạn niên và hạn chót đến từ dịch vụ công khai của bên thứ ba. Thông báo cuộc thi trong trường được tập lệnh trích xuất từ trang thông báo công khai trên trang nội bộ của trường; nguồn cụ thể được ghi ở cuối mỗi thẻ.";
+"好友" = "Bạn bè";
+"好友课程 {count} 门" = "Lớp của bạn bè: {count}";
+"好友课表" = "Thời khóa biểu của bạn bè";
 "如何清除本地数据？" = "Làm sao xóa dữ liệu cục bộ?";
 "如未配置邮件应用，可复制以上地址到你使用的邮箱。" = "Nếu chưa thiết lập ứng dụng thư, bạn có thể sao chép địa chỉ trên vào dịch vụ email mình dùng.";
 "学分" = "Tín chỉ";
@@ -243,6 +250,7 @@
 "已安全保存，留空保持不变" = "Đã lưu an toàn; để trống nếu không đổi";
 "已安排 %d 条课前提醒，重新打开应用时自动补充" = "Đã lên lịch %d lời nhắc trước giờ học; các lời nhắc sắp tới sẽ được bổ sung khi mở lại ứng dụng";
 "已安排未来 %d 个有课日的课程摘要" = "Đã lên lịch tóm tắt môn học cho %d ngày có lớp sắp tới";
+"已导入的好友课表也会删除。" = "Thời khóa biểu của bạn bè đã nhập cũng sẽ bị xóa.";
 "已展开" = "Đã mở rộng";
 "已开启" = "Đã bật";
 "已批改" = "Đã chấm";
@@ -256,6 +264,9 @@
 "已结束" = "Đã kết thúc";
 "已设置独立的教学云平台密码" = "Đã lưu mật khẩu riêng cho nền tảng học tập";
 "已过时段" = "Khoảng thời gian đã qua";
+"已选 {count} 项" = "Đã chọn {count} mục";
+"已选择" = "Đã chọn";
+"已选日程" = "Sự kiện đã chọn";
 "已驳回" = "Bị trả lại";
 "帮助与支持" = "Trợ giúp và hỗ trợ";
 "常见问题" = "Câu hỏi thường gặp";
@@ -399,6 +410,7 @@
 "显示数据仅供参考，请以实际情况为准。\nDisplayed data is for reference only; please rely on the actual official information." = "Dữ liệu hiển thị chỉ để tham khảo; hãy đối chiếu với thông tin chính thức.";
 "显示课程地点" = "Hiện địa điểm lớp học";
 "晚餐" = "Bữa tối";
+"暂无个人课程" = "Không có lớp học của tôi";
 "暂无匹配地点" = "Không tìm thấy địa điểm phù hợp";
 "暂无匹配空教室" = "Không có phòng học trống phù hợp";
 "暂无已收藏日程可导入" = "Chưa có sự kiện yêu thích để nhập";
@@ -658,6 +670,7 @@
 "自定义日程查询范围不正确或超过 370 天。" = "Khoảng ngày tra cứu lịch tùy chỉnh không hợp lệ hoặc vượt 370 ngày.";
 "自定义日程源" = "Nguồn lịch tùy chỉnh";
 "自定义日程源校验成功：%@，%lld 项" = "Đã xác minh nguồn lịch tùy chỉnh: %@, %lld mục";
+"自定义日程设置、收藏与已导入的好友课表也会删除。" = "Cài đặt lịch tùy chỉnh, mục yêu thích và thời khóa biểu của bạn bè đã nhập cũng sẽ bị xóa.";
 "自定义日程设置已保存" = "Đã lưu cài đặt lịch tùy chỉnh";
 "自定义日程返回 HTTP %d。" = "Nguồn lịch tùy chỉnh trả về HTTP %d.";
 "自定义日程顶层必须是对象。" = "Gốc JSON lịch tùy chỉnh phải là đối tượng.";
@@ -717,6 +730,7 @@
 "课程详情" = "Chi tiết môn học";
 "课程进行中" = "Đang trong giờ học";
 "课表中没有可导入的课程日期" = "Thời khóa biểu không có ngày học để nhập";
+"课表分享" = "Chia sẻ thời khóa biểu";
 "课表操作" = "Thao tác thời khóa biểu";
 "调休工作日" = "Ngày làm bù";
 "账号已更改，获取课表后将重新安排摘要" = "Tài khoản đã thay đổi; tóm tắt sẽ được lên lịch lại sau khi tải thời khóa biểu";
@@ -751,6 +765,7 @@
 "重要事件" = "Sự kiện quan trọng";
 "重要事件暂不可用" = "Sự kiện quan trọng tạm không khả dụng";
 "重试" = "Thử lại";
+"长按课程可多选分享" = "Nhấn giữ một lớp để chọn và chia sẻ nhiều lớp";
 "降水 %@%%" = "Lượng mưa %@%%";
 "隐私说明" = "Chính sách quyền riêng tư";
 "非教学周" = "Ngoài tuần học";

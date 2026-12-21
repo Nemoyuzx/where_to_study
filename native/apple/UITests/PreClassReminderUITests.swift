@@ -20,7 +20,10 @@ final class PreClassReminderUITests: XCTestCase {
         XCTAssertEqual(enabled.value as? String, "0")
         let first = app.textFields["settings.pre-class.offset.0"]
         XCTAssertEqual(first.value as? String, "10")
-        enabled.tap()
+        // The native switch is at the trailing edge of the accessibility row.
+        enabled.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        capture("pre-class-toggle-attempt-\(language)")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: enabled)], timeout: 5), .completed)
         XCTAssertEqual(enabled.value as? String, "1")
         XCTAssertEqual(app.switches["settings.daily-course.enabled"].value as? String, "0")
         XCTAssertFalse(app.alerts.firstMatch.exists, "Review demo must never request system permission")
@@ -45,14 +48,17 @@ final class PreClassReminderUITests: XCTestCase {
         second.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         second.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2) + "20")
         XCTAssertEqual(second.value as? String, "20")
+        dismissKeyboardIfNeeded(in: app)
         for index in 2 ... 4 {
             reveal(add, in: app)
             add.tap()
             let field = app.textFields["settings.pre-class.offset.\(index)"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5), app.debugDescription)
             reveal(field, in: app)
             field.tap()
             field.typeText(String((index + 1) * 10))
             XCTAssertEqual(field.value as? String, String((index + 1) * 10))
+            if index < 4 { dismissKeyboardIfNeeded(in: app) }
         }
         let dismissNumberPad = app.buttons["settings.pre-class.dismiss-keyboard"]
         XCTAssertTrue(dismissNumberPad.waitForExistence(timeout: 5))
@@ -87,11 +93,32 @@ final class PreClassReminderUITests: XCTestCase {
 
     private func reveal(_ element: XCUIElement, in app: XCUIApplication, downward: Bool = false) {
         for _ in 0 ..< 16 {
-            if element.exists && element.isHittable { return }
-            if downward { app.swipeDown() } else { app.swipeUp() }
+            guard let viewport = app.scrollViews.allElementsBoundByIndex.max(by: { $0.frame.height < $1.frame.height }) else { break }
+            let frame = viewport.frame.intersection(app.frame)
+            let keyboard = app.keyboards.firstMatch
+            let tabBar = app.tabBars.firstMatch
+            var bottom = frame.maxY
+            if tabBar.exists, tabBar.frame.minY > frame.minY { bottom = min(bottom, tabBar.frame.minY) }
+            if keyboard.exists, keyboard.frame.minY > frame.minY { bottom = min(bottom, keyboard.frame.minY) }
+            if element.exists && element.isHittable && element.frame.minY >= frame.minY && element.frame.maxY <= bottom { return }
+            guard bottom - frame.minY > 50 else { break }
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            let upper = origin.withOffset(CGVector(dx: frame.midX - app.frame.minX, dy: frame.minY - app.frame.minY + 15))
+            let lower = origin.withOffset(CGVector(dx: frame.midX - app.frame.minX, dy: bottom - app.frame.minY - 15))
+            let moveDown = element.exists ? element.frame.minY < frame.minY : downward
+            if moveDown { upper.press(forDuration: 0.02, thenDragTo: lower) }
+            else { lower.press(forDuration: 0.02, thenDragTo: upper) }
         }
         XCTAssertTrue(element.waitForExistence(timeout: 5))
         XCTAssertTrue(element.isHittable)
+    }
+
+    private func dismissKeyboardIfNeeded(in app: XCUIApplication) {
+        guard app.keyboards.firstMatch.exists else { return }
+        let done = app.buttons["settings.pre-class.dismiss-keyboard"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
     }
 
     private func capture(_ name: String) {

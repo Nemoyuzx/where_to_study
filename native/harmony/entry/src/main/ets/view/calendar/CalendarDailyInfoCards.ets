@@ -4,6 +4,9 @@ import { AppTheme } from '../../common/AppTheme';
 import { DeadlineVisual } from '../../common/DeadlineVisual';
 import { DateParts, StrictDates } from '../../common/StrictDates';
 import { AppModel } from '../../model/AppModel';
+import { CalendarCourseSelection, CalendarSelectionEntry, CalendarSelectionKind } from '../../common/CalendarCourseSelection';
+import { CalendarCourseworkItem, CalendarCourseworkProjection } from './CalendarCourseworkProjection';
+import { QMPlusSession } from '../QMPlusSession';
 import {
   AlmanacInfo, AssignmentDeadlineItem, CalendarDailyInfoSources, PublicDeadlineItem,
   PublicDeadlineKindInfo, PublicDeadlineSnapshot, PublicDeadlineSource
@@ -17,6 +20,9 @@ import { ShuttleQueryLayout } from '../ShuttleQueryLayout';
 export struct CalendarDailyInfoCards {
   @Consumer('appModel') model: AppModel = new AppModel();
   @Param day: DateParts = StrictDates.todayParts();
+  @Param courseSelection: CalendarCourseSelection = new CalendarCourseSelection();
+  @Param qmPlusSession: QMPlusSession = new QMPlusSession();
+  @Param selectionInteractive: boolean = true;
   private favoriteFeedbackRevision: number = 0;
   @Local almanacAdviceWidth: number = 0;
   @Local almanacFontScale: number = 1;
@@ -133,6 +139,20 @@ export struct CalendarDailyInfoCards {
           })
       }
       this.sourceLink('第三方来源：北京邮电大学云课堂', CalendarDailyInfoSources.assignments)
+      if (this.courseSelection.active) {
+        ForEach(this.qmItems(), (item: CalendarCourseworkItem) => {
+          Column({ space: 2 }) {
+            Text((this.courseSelection.contains(this.qmSelection(item).key) ? '✓ ' : '') + item.title)
+              .fontSize(13).fontColor(AppTheme.text())
+            Text('QMplus · ' + this.deadlineTime(item.deadline)).fontSize(11).fontColor(AppTheme.secondaryText())
+          }.width('100%').padding(6).alignItems(HorizontalAlign.Start).borderRadius(6)
+            .backgroundColor(this.courseSelection.contains(this.qmSelection(item).key) ? AppTheme.selection() : Color.Transparent)
+            .accessibilitySelected(this.courseSelection.contains(this.qmSelection(item).key))
+            .gesture(GestureGroup(GestureMode.Exclusive,
+              LongPressGesture({ repeat: false }).onAction(() => this.selectEntry(this.qmSelection(item), true)),
+              TapGesture().onAction(() => this.selectEntry(this.qmSelection(item), false))))
+        }, (item: CalendarCourseworkItem) => 'selected-qm.' + item.key)
+      }
     }
     .padding(14)
     .width('100%')
@@ -140,6 +160,32 @@ export struct CalendarDailyInfoCards {
     .border({ radius: 10, width: 1, color: AppTheme.border() })
     .backgroundColor(AppTheme.surface())
     .alignItems(HorizontalAlign.Start)
+  }
+
+  private assignmentSelection(item: AssignmentDeadlineItem): CalendarSelectionEntry {
+    return CalendarCourseSelection.fromDeadline(CalendarSelectionKind.assignment, 'ucloud.' + item.key(),
+      item.title, item.deadline, this.day);
+  }
+
+  private customSelection(item: PublicDeadlineItem): CalendarSelectionEntry {
+    return CalendarCourseSelection.fromDeadline(CalendarSelectionKind.custom, this.model.favoriteDeadlineKey(item),
+      item.name, item.deadline, this.day);
+  }
+
+  private qmSelection(item: CalendarCourseworkItem): CalendarSelectionEntry {
+    return CalendarCourseSelection.fromDeadline(item.kind === 'quiz' ? CalendarSelectionKind.quiz :
+      CalendarSelectionKind.assignment, item.key, item.title, item.deadline, this.day);
+  }
+
+  private selectEntry(entry: CalendarSelectionEntry, longPress: boolean): void {
+    if (this.selectionInteractive && (longPress || this.courseSelection.active)) {
+      this.courseSelection.toggleEntry(this.model.schedule, entry);
+    }
+  }
+
+  private qmItems(): CalendarCourseworkItem[] {
+    return this.model.qmplusEnabled && !this.model.isSampleMode() ?
+      CalendarCourseworkProjection.qm(this.date(), this.qmPlusSession.snapshot) : [];
   }
 
   @Builder
@@ -151,7 +197,7 @@ export struct CalendarDailyInfoCards {
         .borderRadius(2)
         .backgroundColor(AppTheme.assignment())
       Column({ space: 2 }) {
-        Text(item.title)
+        Text((this.courseSelection.contains(this.assignmentSelection(item).key) ? '✓ ' : '') + item.title)
           .fontSize(13)
           .fontWeight(FontWeight.Medium)
           .fontColor(AppTheme.text())
@@ -166,6 +212,14 @@ export struct CalendarDailyInfoCards {
     }
     .width('100%')
     .alignItems(VerticalAlign.Top)
+    .backgroundColor(this.courseSelection.contains(this.assignmentSelection(item).key) ? AppTheme.selection() : Color.Transparent)
+    .borderRadius(6)
+    .accessibilitySelected(this.courseSelection.contains(this.assignmentSelection(item).key))
+    .accessibilityDescription(item.title + ' · ' + this.date() + ' · ' + this.deadlineTime(item.deadline))
+    .id('calendar.selection.assignment.' + item.key())
+    .gesture(GestureGroup(GestureMode.Exclusive,
+      LongPressGesture({ repeat: false }).onAction(() => this.selectEntry(this.assignmentSelection(item), true)),
+      TapGesture().onAction(() => this.selectEntry(this.assignmentSelection(item), false))))
   }
 
   private assignmentSubtitle(item: AssignmentDeadlineItem): string {
@@ -448,7 +502,7 @@ export struct CalendarDailyInfoCards {
         .borderRadius(9)
         .backgroundColor(DeadlineVisual.surfaceForItem(item))
       Column({ space: 2 }) {
-        Text(item.name)
+        Text((item.source === PublicDeadlineSource.custom && this.courseSelection.contains(this.customSelection(item).key) ? '✓ ' : '') + item.name)
           .fontSize(13)
           .fontWeight(FontWeight.Medium)
           .fontColor(AppTheme.text())
@@ -460,11 +514,18 @@ export struct CalendarDailyInfoCards {
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
-      .onClick(() => {
-        if (item.officialURL !== null) {
-          this.open(item.officialURL as string);
-        }
-      })
+      .accessibilitySelected(item.source === PublicDeadlineSource.custom && this.courseSelection.contains(this.customSelection(item).key))
+      .accessibilityDescription(item.name + ' · ' + this.date() + ' · ' + this.deadlineTime(item.deadline))
+      .id('calendar.selection.deadline.' + this.model.favoriteDeadlineKey(item))
+      .gesture(GestureGroup(GestureMode.Exclusive,
+        LongPressGesture({ repeat: false }).onAction(() => {
+          if (item.source === PublicDeadlineSource.custom) { this.selectEntry(this.customSelection(item), true); }
+        }),
+        TapGesture().onAction(() => {
+          if (this.courseSelection.active) {
+            if (item.source === PublicDeadlineSource.custom) { this.selectEntry(this.customSelection(item), false); }
+          } else if (item.officialURL !== null) { this.open(item.officialURL as string); }
+        })))
       Button() {
         SymbolGlyph(this.model.isFavoriteDeadline(item) ?
           $r('sys.symbol.star_fill') : $r('sys.symbol.star'))
@@ -476,6 +537,7 @@ export struct CalendarDailyInfoCards {
       .width(34)
       .height(34)
       .backgroundColor(Color.Transparent)
+      .enabled(!this.courseSelection.active)
       .accessibilityText(this.model.text(this.model.isFavoriteDeadline(item) ? '取消收藏' : '收藏'))
       .onClick(() => {
         const ownerRevision: number = this.favoriteFeedbackRevision;

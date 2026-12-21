@@ -1669,5 +1669,20 @@
   "已暂停": "Dijeda",
   "统一调度教学云与 QMplus。开启后台刷新后，教学云优先复用有效会话，过期时可静默重登；遇到密码错误、验证码或 MFA 会自动暂停。": "Menyelaras Teaching Cloud dan QMplus. Apabila muat semula latar belakang aktif, Teaching Cloud guna semula sesi sah dan boleh log masuk semula secara senyap apabila tamat tempoh, serta jeda automatik jika ralat kata laluan, CAPTCHA atau MFA.",
   "统一调度教学云与 QMplus。后台刷新由 iOS 系统按电量与使用习惯安排，教学云会话过期时可静默重登；返回前台时会补刷 QMplus。": "Menyelaras Teaching Cloud dan QMplus. iOS menjadualkan muat semula latar belakang secara dinamik; Teaching Cloud boleh log masuk semula secara senyap apabila sesi tamat, dan QMplus menyusul apabila kembali ke latar depan.",
-  "空教室暂时无法获取，请稍后重试。": "Maklumat bilik kuliah kosong tidak dapat diperoleh buat sementara waktu. Sila cuba lagi sebentar lagi."
+  "空教室暂时无法获取，请稍后重试。": "Maklumat bilik kuliah kosong tidak dapat diperoleh buat sementara waktu. Sila cuba lagi sebentar lagi.",
+  "已导入的好友课表也会删除。": "Jadual waktu rakan yang diimport juga akan dipadamkan.",
+  "自定义日程设置、收藏与已导入的好友课表也会删除。": "Tetapan kalendar tersuai, kegemaran dan jadual waktu rakan yang diimport juga akan dipadamkan.",
+  "好友课表": "Jadual waktu rakan",
+  "暂无个人课程": "Tiada kelas sendiri",
+  "好友课程 {count} 门": "Kelas rakan: {count}",
+  "好友": "Rakan",
+  "友": "R",
+  "课表分享": "Kongsi jadual waktu",
+  "已选 {count} 项": "{count} dipilih",
+  "分享所选": "Kongsi pilihan",
+  "取消多选": "Batal pilihan",
+  "长按课程可多选分享": "Tekan lama pada kelas untuk memilih dan berkongsi beberapa kelas",
+  "已选日程": "Acara dipilih",
+  "多选课程": "Pilih kelas",
+  "已选择": "Dipilih"
 }

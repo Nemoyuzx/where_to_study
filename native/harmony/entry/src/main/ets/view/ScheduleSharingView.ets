@@ -1,6 +1,7 @@
 import { KeyboardAvoidMode, LengthMetrics } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { AppLanguage } from '../common/AppLocalization';
+import { ScheduleSharingLocalization } from '../common/ScheduleSharingLocalization';
 import { AppTheme } from '../common/AppTheme';
 import { Course, ScheduleSnapshot, SlotMetadata } from '../common/Models';
 import { ScheduleLogic } from '../common/ScheduleLogic';
@@ -17,9 +18,7 @@ import { ScheduleShareSystem } from './ShareSystem';
 enum SharePage { outgoing = 'export', incoming = 'import', saved = 'saved' }
 
 export function scheduleSharingTitle(language: AppLanguage): string {
-  if (language === AppLanguage.simplifiedChinese) { return '课表分享'; }
-  if (language === AppLanguage.traditionalChinese) { return '課表分享'; }
-  return 'Schedule sharing';
+  return ScheduleSharingLocalization.text(language, '课表分享', 'Schedule sharing', '課表分享');
 }
 
 class ShareCourseChoice {
@@ -39,6 +38,10 @@ class ShareCourseChoice {
 export struct ScheduleSharingView {
   @Consumer('appModel') model: AppModel = new AppModel();
   @Require @Param store: SharedScheduleStore;
+  @Param selectedDocument: ScheduleShareDocument | null = null;
+  @Param selectedSnapshot: ScheduleSnapshot | null = null;
+  @Param selectedText: string = '';
+  @Param selectedCount: number = 0;
   @Param keyboardVisible: boolean = false;
   @Param keyboardInset: number = 0;
   private previousKeyboardMode: KeyboardAvoidMode | null = null;
@@ -86,8 +89,21 @@ export struct ScheduleSharingView {
     const context = this.getUIContext();
     this.previousKeyboardMode = context.getKeyboardAvoidMode();
     context.setKeyboardAvoidMode(KeyboardAvoidMode.NONE);
-    this.updateChoices();
-    if (this.choices.length === 0 && !this.model.isSampleMode()) { this.page = SharePage.incoming; }
+    if (this.selectedText.length > 0) {
+      this.page = SharePage.outgoing;
+    } else if (this.selectedDocument !== null) {
+      const snapshot: ScheduleSnapshot | null = this.sourceSchedule();
+      if (snapshot !== null) {
+        try {
+          this.payload = ScheduleShareCodec.encodeDocument(this.selectedDocument);
+          this.exportedCourses = ScheduleShareCodec.decode(this.payload).courses;
+          this.generatedSchedule = snapshot;
+        } catch (error) { this.showError(error as Error); }
+      }
+    } else {
+      this.updateChoices();
+      if (this.choices.length === 0 && !this.model.isSampleMode()) { this.page = SharePage.incoming; }
+    }
     if (!this.model.isSampleMode()) {
       void this.store.load().catch((error: Error): void => {
         if (this.active) { this.showError(error); }
@@ -107,6 +123,10 @@ export struct ScheduleSharingView {
 
   @Monitor('model.schedule', 'model.runtimeMode')
   onScheduleChanged(): void {
+    if (this.selectionShare()) {
+      if (this.model.schedule !== this.selectedSnapshot) { this.resetPayload(); this.onClose(); }
+      return;
+    }
     this.updateChoices();
     if (this.model.isSampleMode()) {
       this.inputRevision++;
@@ -121,11 +141,15 @@ export struct ScheduleSharingView {
   }
 
   private localized(zh: string, en: string): string {
-    const translated: string = this.model.text(zh);
-    return translated !== zh || this.model.resolvedLanguage() === AppLanguage.simplifiedChinese ? translated : en;
+    return ScheduleSharingLocalization.text(this.model.resolvedLanguage(), zh, en);
   }
 
+  private selectionShare(): boolean { return this.selectedDocument !== null || this.selectedText.length > 0; }
+
   private sourceSchedule(): ScheduleSnapshot | null {
+    if (this.selectedDocument !== null) {
+      return this.model.schedule === this.selectedSnapshot ? this.selectedSnapshot : null;
+    }
     return this.model.isSampleMode() ? this.demoSchedule : this.model.schedule;
   }
 
@@ -294,6 +318,23 @@ export struct ScheduleSharingView {
     } finally {
       this.busy = false;
     }
+  }
+
+  private async sendSelectedText(systemShare: boolean): Promise<void> {
+    if (this.busy || !this.active || this.selectedText.length === 0 || this.model.schedule !== this.selectedSnapshot) {
+      return;
+    }
+    this.clearStatus();
+    this.busy = true;
+    try {
+      if (systemShare) { await ScheduleShareSystem.sharePlainText(this.selectedText); }
+      else {
+        await ScheduleShareSystem.copyPlainText(this.selectedText);
+        if (this.active) { this.status = this.localized('已复制分享文本', 'Share text copied'); }
+      }
+    } catch (error) {
+      if (this.active) { this.showError(error as Error); }
+    } finally { this.busy = false; }
   }
 
   private async readInput(scan: boolean | null): Promise<void> {
@@ -534,13 +575,15 @@ export struct ScheduleSharingView {
         }
         .type(ButtonType.Normal).stateEffect(true).width(44).height(44).padding(0)
         .backgroundColor(AppTheme.surfaceVariant()).borderRadius(12)
+        .accessibilityGroup(true)
         .accessibilityText(this.localized('关闭课表分享', 'Close schedule sharing'))
+        .accessibilityDescription(this.localized('关闭课表分享', 'Close schedule sharing'))
         .id('schedule-sharing.close').onClick(() => {
           if (this.keyboardVisible) { this.getUIContext().getFocusController().clearFocus(); }
           this.onClose();
         })
       }.width('100%')
-      if (!this.model.isSampleMode()) {
+      if (!this.model.isSampleMode() && !this.selectionShare()) {
         Row({ space: 4 }) {
           ForEach(this.pages, (page: SharePage) => {
             this.segment(this.tabTitle(page), 'tab.' + page, () => this.page === page,
@@ -563,7 +606,8 @@ export struct ScheduleSharingView {
     .padding({ left: 4, right: 4, top: 4, bottom: 4 })
     .backgroundColor(isSelected() ? AppTheme.surface() : Color.Transparent)
     .border({ width: 1, color: isSelected() ? AppTheme.border() : Color.Transparent, radius: 10 })
-    .enabled(!this.busy).accessibilityText(label).accessibilitySelected(isSelected())
+    .enabled(!this.busy).accessibilityGroup(true).accessibilityText(label).accessibilityDescription(label)
+    .accessibilitySelected(isSelected())
     .id('schedule-sharing.' + id).onClick(onClick)
   }
 
@@ -579,7 +623,8 @@ export struct ScheduleSharingView {
     .width(fullWidth ? '100%' : undefined)
     .padding({ left: 12, right: 12, top: 8, bottom: 8 })
     .backgroundColor(primary ? AppTheme.primaryFill() : AppTheme.surfaceVariant())
-    .accessibilityText(label).enabled(enabled() && !this.busy).id('schedule-sharing.' + id).onClick(onClick)
+    .accessibilityGroup(true).accessibilityText(label).accessibilityDescription(label)
+    .enabled(enabled() && !this.busy).id('schedule-sharing.' + id).onClick(onClick)
   }
 
   @Builder
@@ -588,7 +633,8 @@ export struct ScheduleSharingView {
       Text(label).fontSize(13).fontColor(AppTheme.primary()).fontWeight(FontWeight.Medium)
     }.type(ButtonType.Normal).stateEffect(true).backgroundColor(Color.Transparent).borderRadius(8)
       .padding({ left: 6, right: 6, top: 4, bottom: 4 }).constraintSize({ minHeight: 44 })
-      .enabled(enabled() && !this.busy).accessibilityText(label).id('schedule-sharing.' + id).onClick(onClick)
+      .enabled(enabled() && !this.busy).accessibilityGroup(true).accessibilityText(label).accessibilityDescription(label)
+      .id('schedule-sharing.' + id).onClick(onClick)
   }
 
   @Builder
@@ -608,8 +654,12 @@ export struct ScheduleSharingView {
 
   @Builder
   outgoing() {
-    if (this.hasPayload()) {
+    if (this.selectedText.length > 0) {
+      this.selectedTextPreview()
+    } else if (this.hasPayload()) {
       this.outgoingActions()
+    } else if (this.selectedDocument !== null) {
+      this.action(this.localized('更改分享范围', 'Change class selection'), 'edit', () => { this.onClose(); })
     } else if (this.choices.length === 0) {
       Column({ space: 10 }) {
         this.subtitle(this.localized('暂无可分享的普通课程。获取课表后可回来分享，也可直接导入好友课表。',
@@ -683,6 +733,21 @@ export struct ScheduleSharingView {
   }
 
   @Builder
+  selectedTextPreview() {
+    Column({ space: 8 }) {
+      this.heading(this.localized('分享预览', 'Share preview'))
+      this.subtitle(this.localized('已选 {count} 项', '{count} selected').replace('{count}', this.selectedCount.toString()))
+      Text(this.selectedText).fontSize(14).fontColor(AppTheme.text()).width('100%')
+        .id('schedule-sharing.selected-text')
+    }.width('100%').padding(12).borderRadius(14).backgroundColor(AppTheme.surface()).alignItems(HorizontalAlign.Start)
+    Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) } }) {
+      this.action(this.localized('复制文本', 'Copy text'), 'copy', () => { void this.sendSelectedText(false); }, () => true, true)
+      this.action(this.localized('华为分享', 'System share'), 'system-share', () => { void this.sendSelectedText(true); })
+    }.width('100%')
+    this.action(this.localized('更改分享范围', 'Change class selection'), 'edit', () => { this.onClose(); })
+  }
+
+  @Builder
   choiceLabel(choice: ShareCourseChoice) {
     Column({ space: 2 }) {
       Text(choice.name).fontSize(15).fontWeight(FontWeight.Medium).fontColor(AppTheme.text()).width('100%')
@@ -706,7 +771,10 @@ export struct ScheduleSharingView {
       }.width('100%')
     }.type(ButtonType.Normal).stateEffect(true).width('100%').constraintSize({ minHeight: 44 }).padding(12)
       .backgroundColor(Color.Transparent).borderRadius(0)
+      .accessibilityGroup(true)
       .accessibilityText(choice.name + ' · ' + (choice.teacher.length > 0 ? choice.teacher + ' · ' : '') +
+        this.entryCount(choice.courses.length))
+      .accessibilityDescription(choice.name + ' · ' + (choice.teacher.length > 0 ? choice.teacher + ' · ' : '') +
         this.entryCount(choice.courses.length))
       .accessibilityRole(AccessibilityRoleType.CHECKBOX).accessibilityChecked(this.selectedKeys.includes(choice.key))
       .accessibilitySelected(this.selectedKeys.includes(choice.key)).id('schedule-sharing.course.' + index.toString())
@@ -717,8 +785,9 @@ export struct ScheduleSharingView {
   outgoingActions() {
     Column({ space: 8 }) {
       this.heading(this.localized('分享预览', 'Share preview'))
-      this.subtitle((this.model.isSampleMode() ? this.localized('内置示例课表', 'Built-in sample schedule') :
-        this.localized('个人课表', 'Personal schedule')) + ' · ' + this.entryCount(this.exportedCourses.length))
+      this.subtitle((this.selectedDocument !== null ? this.localized('已选日程', 'Selected schedule') :
+        this.model.isSampleMode() ? this.localized('内置示例课表', 'Built-in sample schedule') :
+          this.localized('个人课表', 'Personal schedule')) + ' · ' + this.entryCount(this.exportedCourses.length))
       this.subtitle(this.localized('第一周开始：', 'First week begins: ') + (this.generatedSchedule?.termStartDate ?? ''))
     }.width('100%').padding(12).borderRadius(14).backgroundColor(AppTheme.surface()).alignItems(HorizontalAlign.Start)
     this.courseList(() => this.exportedCourses.slice(0, 1), true)
@@ -745,7 +814,9 @@ export struct ScheduleSharingView {
           } else {
             QRCode(this.qrText).width('100%').height('100%').color(Color.Black).backgroundColor(Color.White)
           }
-        }.width('100%').aspectRatio(1).accessibilityText(this.localized('课表分享二维码', 'Schedule share QR code'))
+        }.width('100%').aspectRatio(1).accessibilityGroup(true)
+          .accessibilityText(this.localized('课表分享二维码', 'Schedule share QR code'))
+          .accessibilityDescription(this.localized('课表分享二维码', 'Schedule share QR code'))
           .id('schedule-sharing.qr')
       }.width('100%').constraintSize({ maxWidth: this.scrollHeight > 16 ? Math.min(256, this.scrollHeight - 16) : 256 })
         .padding(12).backgroundColor(Color.White)
@@ -758,6 +829,7 @@ export struct ScheduleSharingView {
         'This share is too long for a QR code. Copy the text, use system share, or choose fewer classes.'))
     }
     this.action(this.localized('更改分享范围', 'Change class selection'), 'edit', () => {
+      if (this.selectedDocument !== null) { this.onClose(); return; }
       this.resetPayload();
       this.clearStatus();
       this.top();
@@ -899,7 +971,8 @@ export struct ScheduleSharingView {
             .accessibilityLevel('no')
         }.width('100%')
       }.type(ButtonType.Normal).stateEffect(true).width('100%').constraintSize({ minHeight: 44 }).padding(12)
-        .backgroundColor(Color.Transparent).borderRadius(0).accessibilityText(record.title)
+        .backgroundColor(Color.Transparent).borderRadius(0).accessibilityGroup(true).accessibilityText(record.title)
+        .accessibilityDescription(record.title)
         .enabled(!this.busy).id('schedule-sharing.saved.' + record.id).onClick(() => this.openRecord(record))
       this.visibilityToggle(record.id, record.title)
     }.width('100%').alignItems(HorizontalAlign.Start)
@@ -921,7 +994,9 @@ export struct ScheduleSharingView {
       }.width('100%')
     }.type(ButtonType.Normal).stateEffect(true).width('100%').constraintSize({ minHeight: 44 }).borderRadius(0)
       .backgroundColor(Color.Transparent).padding({ left: 12, right: 12 }).enabled(!this.busy)
+      .accessibilityGroup(true)
       .accessibilityText(this.localized('在日历中显示', 'Show in calendar') + ' · ' + title)
+      .accessibilityDescription(this.localized('在日历中显示', 'Show in calendar') + ' · ' + title)
       .accessibilityRole(AccessibilityRoleType.SWITCH).accessibilityChecked(this.overlayVisible(id))
       .id('schedule-sharing.visible.' + id).onClick(() => { void this.setVisible(id, !this.overlayVisible(id)); })
   }

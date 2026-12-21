@@ -229,11 +229,15 @@ class MainNavigationSmokeTest {
                 val surface = activity.findViewById<View>(R.id.calendar_swipe_surface)
                 val grid = activity.findViewById<ViewGroup>(R.id.calendar_month_grid)
                 val details = activity.findViewById<View>(R.id.calendar_month_selected_details)
+                val calendarState = (MainActivity::class.java.getDeclaredMethod("getActivitySession")
+                    .apply { isAccessible = true }.invoke(activity) as ActivitySessionState).calendar!!
                 assertEquals(
                     "Selecting a day must commit the middle anchor before rendering",
-                    activity.dp(TeachingCalendarLogic.monthCellHeightDp(expanded = false)),
-                    grid.getChildAt(0).height,
+                    TeachingCalendarLogic.monthDaySelectionTargetPosition(),
+                    calendarState.monthSheetPosition,
+                    .01f,
                 )
+                assertTrue(grid.getChildAt(0).height > 0)
                 assertEquals(
                     "月历与当日日程",
                     surface.createAccessibilityNodeInfo().contentDescription?.toString(),
@@ -597,24 +601,29 @@ class MainNavigationSmokeTest {
                     assertEquals(2, allDay.childCount)
                     val dayRow = allDay.getChildAt(1) as ViewGroup
                     assertEquals("Week all-day layout must expose Monday through Sunday", 7, dayRow.childCount)
-                    val cells = List(dayRow.childCount) { index -> dayRow.getChildAt(index) as TextView }
-                    cells.forEach { cell ->
-                        val label = cell.text.toString()
-                        assertTrue("Each week column must show its first item and +N: $label", label.isNotBlank())
-                        assertTrue("Each week column must end with +N: $label", Regex("\\+\\d+$").containsMatchIn(label))
-                        assertEquals("Each week column must expose one overflow count", 1, label.count { it == '+' })
-                        assertEquals(1, cell.maxLines)
-                        assertTrue(cell.isClickable)
+                    val columns = List(dayRow.childCount) { index ->
+                        val column = dayRow.getChildAt(index) as ViewGroup
+                        List(column.childCount) { child -> column.getChildAt(child) as TextView }
+                    }
+                    columns.forEach { cells ->
+                        assertTrue("Each week column must show event capsules and overflow", cells.size >= 2)
+                        assertEquals(1, cells.count { Regex("\\+\\d+").matches(it.text.toString()) })
+                        assertTrue(Regex("\\+\\d+").matches(cells.last().text.toString()))
+                        cells.forEach { cell ->
+                            assertTrue(cell.text.isNotBlank())
+                            assertEquals(1, cell.lineCount)
+                            assertTrue(cell.isClickable)
+                        }
                     }
 
                     selectedDateLabelBeforeWeekDialog = courseSummaryTitle(activity)
-                    val targetCell = cells.firstOrNull { cell ->
-                        val date = cell.contentDescription?.toString()
+                    val targetColumn = columns.firstOrNull { cells ->
+                        val date = cells.first().contentDescription?.toString()
                             ?.substringBefore("，全天")
                             .orEmpty()
                         date.isNotEmpty() && !selectedDateLabelBeforeWeekDialog.contains(date)
-                    } ?: cells.last()
-                    assertTrue(targetCell.performClick())
+                    } ?: columns.last()
+                    assertTrue(targetColumn.last().performClick())
                 }
                 assertTrue(
                     "The week dialog must expose the complete school-notice item",
@@ -668,12 +677,12 @@ class MainNavigationSmokeTest {
                     val capsules = itemViews.filterNot { it.text.toString().startsWith("+") }
                     assertEquals("Day all-day layout must expose at most the first three independent capsules", 3, capsules.size)
                     assertNotNull("Sample all-day data must expose a +N overflow control", overflow)
-                    assertTrue(capsules.all { it.isClickable && it.background != null && it.maxLines == 1 })
+                    assertTrue(capsules.all { it.isClickable && it.background != null && it.maxLines == 2 })
                     assertTrue(
                         "Independent day capsules must retain per-kind accent colors",
                         capsules.map { it.currentTextColor }.distinct().size >= 2,
                     )
-                    assertTrue(capsules.first().performClick())
+                    assertTrue(checkNotNull(overflow).performClick())
                 }
                 val dayDialogBounds = checkNotNull(
                     device.wait(
@@ -1055,9 +1064,11 @@ class MainNavigationSmokeTest {
                     assertFalse(containsSpinner(settings))
                     // The independently configurable pre-class reminder adds
                     // a native switch alongside the daily summary control.
-                    assertEquals(13, countSwitches(settings))
+                    assertEquals(16, countSwitches(settings))
+                    val languageSelector = activity.findViewById<TextView>(R.id.settings_language_selector)
+                    assertTrue(languageSelector.isClickable)
+                    assertTrue(languageSelector.height > 0)
                     listOf(
-                        R.id.settings_language_selector,
                         R.id.settings_campus_selector,
                         R.id.settings_widget_course_limit_selector,
                         R.id.settings_widget_preview_size_selector,
@@ -1149,11 +1160,9 @@ class MainNavigationSmokeTest {
                 }
                 instrumentation.waitForIdleSync()
                 scenario.onActivity { activity ->
-                    val selector = activity.findViewById<ViewGroup>(R.id.settings_language_selector)
-                    val row = selector.getChildAt(1) as ViewGroup
-                    repeat(row.childCount) { index ->
-                        assertTextIsNotEllipsized(row.getChildAt(index) as TextView)
-                    }
+                    val selector = activity.findViewById<TextView>(R.id.settings_language_selector)
+                    assertTrue(selector.isClickable)
+                    assertTextIsNotEllipsized(selector)
                     assertTextIsNotEllipsized(
                         activity.findViewById<Switch>(R.id.settings_custom_deadlines_switch),
                     )
@@ -1294,10 +1303,8 @@ class MainNavigationSmokeTest {
         try {
             ActivityScenario.launch<MainActivity>(launchIntent).use { scenario ->
                 scenario.onActivity { activity ->
-                    assertEquals(
-                        "Empty Classrooms",
-                        activity.findViewById<TextView>(R.id.navigation_planner).text.toString(),
-                    )
+                    val planner = activity.findViewById<TextView>(R.id.navigation_planner)
+                    assertEquals("Empty Rooms", planner.text.toString().ifEmpty { planner.contentDescription.toString() })
                     val returnedContestName = "北邮校内创新竞赛通知"
                     assertEquals(
                         "Third-party and academic content must remain verbatim",
@@ -1319,21 +1326,14 @@ class MainNavigationSmokeTest {
                 scenario.onActivity { activity ->
                     val page = checkNotNull(activity.findViewById<View?>(R.id.page_settings))
                     val text = descendantText(page)
-                    assertTrue(text.contains("App Settings"))
+                    assertTrue(text.contains("Settings"))
                     assertTrue(text.contains("Language"))
                     assertTrue(text.contains("Account"))
                     assertTrue(text.contains("protected by Android Keystore"))
-                    val languageSelector = activity.findViewById<ViewGroup>(
-                        R.id.settings_language_selector,
-                    )
-                    val languageRow = languageSelector.getChildAt(1) as ViewGroup
-                    val selectedLanguage = (0 until languageRow.childCount)
-                        .map { index -> languageRow.getChildAt(index) as TextView }
-                        .single { it.isSelected }
-                    assertEquals("English", selectedLanguage.text.toString())
-                    (0 until languageRow.childCount).forEach { index ->
-                        assertTextIsNotEllipsized(languageRow.getChildAt(index) as TextView)
-                    }
+                    val languageSelector = activity.findViewById<TextView>(R.id.settings_language_selector)
+                    assertEquals("English", languageSelector.text.toString())
+                    assertTrue(languageSelector.isClickable)
+                    assertTextIsNotEllipsized(languageSelector)
                 }
                 scenario.onActivity { activity ->
                     assertTrue(activity.findViewById<View>(R.id.navigation_calendar).performClick())
@@ -1352,13 +1352,14 @@ class MainNavigationSmokeTest {
                     val allDay = activity.findViewById<ViewGroup>(R.id.calendar_all_day_strip)
                     assertTrue(
                         "English assignment labels must be read from the always-visible all-day strip",
-                        descendantText(allDay).contains("Assignment DDL"),
+                        descendantText(allDay).contains("Assignments"),
                     )
-                    assertTrue((allDay.getChildAt(1) as ViewGroup).getChildAt(0).performClick())
+                    val dayColumn = (allDay.getChildAt(1) as ViewGroup).getChildAt(0) as ViewGroup
+                    assertTrue(dayColumn.getChildAt(dayColumn.childCount - 1).performClick())
                 }
                 assertTrue(
                     device.wait(
-                        Until.hasObject(By.textContains("Campus Contest Notices")),
+                        Until.hasObject(By.textContains("On-campus Competition Notices")),
                         UI_TIMEOUT_MILLIS,
                     ),
                 )
@@ -1412,7 +1413,7 @@ class MainNavigationSmokeTest {
                         originalGeometry,
                         phoneNavigationGeometry(activity),
                     )
-                    val expectedLabels = listOf("Empty Classrooms", "Teaching Calendar", "Courses", "Query", "Settings")
+                    val expectedLabels = listOf("Empty Rooms", "Academic Calendar", "Courses", "Search", "Settings")
                     val displayedLabels = phoneNavigationLabels(activity)
                     if (displayedLabels.all(String::isEmpty)) {
                         assertEquals(expectedLabels, listOf(R.id.navigation_planner, R.id.navigation_calendar,
@@ -1532,10 +1533,9 @@ class MainNavigationSmokeTest {
                 )
 
                 val query = activity.findViewById<ViewGroup>(R.id.planner_query_surface)
-                val campusControl = findClickableText(
-                    query,
-                    AppMetadata.campuses.mapTo(mutableSetOf()) { it.name },
-                )
+                val campusControl = uiDescendants(query).filterIsInstance<TextView>().firstOrNull { control ->
+                    control.isClickable && !control.isSelected && AppMetadata.campuses.any { it.name == control.text.toString() }
+                }
                 assertNotNull("Planner query must expose a clickable campus control", campusControl)
                 val hapticsBeforeCampusSelection = activity.controlHapticEventCount
                 assertTrue(campusControl!!.performClick())
@@ -2094,8 +2094,10 @@ class MainNavigationSmokeTest {
                     "Settings must not use dropdown Spinners for segmented multi-value choices",
                     containsSpinner(settingsPage),
                 )
+                val language = activity.findViewById<TextView>(R.id.settings_language_selector)
+                assertTrue("The language picker must be a reachable action", language.isClickable)
+                assertTrue(language.contentDescription?.isNotBlank() == true)
                 listOf(
-                    R.id.settings_language_selector,
                     R.id.settings_campus_selector,
                     R.id.settings_widget_course_limit_selector,
                     R.id.settings_widget_preview_size_selector,
@@ -2106,7 +2108,7 @@ class MainNavigationSmokeTest {
                 }
                 assertEquals(
                     "Every Boolean setting must remain a native animated Switch",
-                    12,
+                    16,
                     countSwitches(settingsPage),
                 )
 
@@ -3020,18 +3022,31 @@ class MainNavigationSmokeTest {
         scenario: ActivityScenario<MainActivity>,
     ) {
         scenario.onActivity { activity ->
+            val state = (MainActivity::class.java.getDeclaredMethod("getActivitySession")
+                .apply { isAccessible = true }.invoke(activity) as ActivitySessionState).calendar!!
+            if (state.monthSheetPosition >= TeachingCalendarLogic.monthSheetWeekPosition) {
+                assertTrue(activity.findViewById<View>(R.id.calendar_month_drag_handle).performClick())
+            }
+        }
+        Thread.sleep(400L)
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        scenario.onActivity { activity ->
             val swipeSurface = activity.findViewById<View>(R.id.calendar_swipe_surface)
             val grid = activity.findViewById<ViewGroup>(R.id.calendar_month_grid)
             val firstRow = grid.getChildAt(0)
-            val details = activity.findViewById<View>(R.id.calendar_month_selected_details)
-            val initiallyExpanded = details.visibility != View.VISIBLE
+            val state = (MainActivity::class.java.getDeclaredMethod("getActivitySession")
+                .apply { isAccessible = true }.invoke(activity) as ActivitySessionState).calendar!!
+            assertTrue(state.monthSheetPosition <= TeachingCalendarLogic.monthSheetDetailsPosition)
+            val initiallyExpanded = state.monthSheetPosition < .5f
             val density = activity.resources.displayMetrics.density
-            val collapsedHeight = activity.dp(TeachingCalendarLogic.monthCellHeightDp(false))
-            val expandedHeight = activity.dp(TeachingCalendarLogic.monthCellHeightDp(true))
+            val initialHeight = firstRow.layoutParams.height
             val direction = if (initiallyExpanded) -1f else 1f
             val startedAt = SystemClock.uptimeMillis()
-            val x = swipeSurface.width / 2f
-            val y = swipeSurface.height / 2f
+            val handle = activity.findViewById<View>(R.id.calendar_month_drag_handle)
+            val handleLocation = IntArray(2).also(handle::getLocationOnScreen)
+            val surfaceLocation = IntArray(2).also(swipeSurface::getLocationOnScreen)
+            val x = handleLocation[0] - surfaceLocation[0] + handle.width / 2f
+            val y = handleLocation[1] - surfaceLocation[1] + handle.height / 2f
 
             fun dispatch(action: Int, offsetDp: Float, elapsedMillis: Long) {
                 MotionEvent.obtain(
@@ -3053,7 +3068,7 @@ class MainNavigationSmokeTest {
 
             assertTrue(
                 "Month row height must follow an in-progress drag instead of waiting for release",
-                firstRow.layoutParams.height in (collapsedHeight + 1) until expandedHeight,
+                if (initiallyExpanded) firstRow.layoutParams.height < initialHeight else firstRow.layoutParams.height > initialHeight,
             )
             dispatch(MotionEvent.ACTION_CANCEL, direction * 66f, 112L)
         }
@@ -3067,7 +3082,8 @@ class MainNavigationSmokeTest {
     ) {
         val grid = activity.findViewById<ViewGroup>(R.id.calendar_month_grid)
         val viewport = activity.findViewById<View>(R.id.calendar_month_grid_viewport)
-        val collapsedRowHeight = activity.dp(TeachingCalendarLogic.monthCellHeightDp(false))
+        val collapsedRowHeight = grid.getChildAt(0).height
+        assertTrue(collapsedRowHeight > 0)
         val selectedWeekIndex = grid.tag as Int
         expectedWeekIndex?.let {
             assertEquals("The tapped non-first week must remain selected", it, selectedWeekIndex)

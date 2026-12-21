@@ -46,6 +46,9 @@ export default function scheduleSharingPresentationDeviceTest() {
         const share: Component = await sharingControl(driver, 'tab.export');
         const importTab: Component = await sharingControl(driver, 'tab.import');
         const friends: Component = await sharingControl(driver, 'tab.saved');
+        expect(await share.getDescription() || await share.getText()).assertEqual('分享');
+        expect(await importTab.getDescription() || await importTab.getText()).assertEqual('导入');
+        expect(await friends.getDescription() || await friends.getText()).assertEqual('好友');
         const shareBounds: Rect = await share.getBounds();
         const importBounds: Rect = await importTab.getBounds();
         const friendsBounds: Rect = await friends.getBounds();

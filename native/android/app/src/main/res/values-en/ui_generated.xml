@@ -881,6 +881,7 @@
     <string name="ui_generated_fee09598ad7872">"Reading the latest Logistics Department notice and currently active timetable."</string>
     <string name="ui_generated_ff89a1a38ca3a7">"The custom schedule root must be an object."</string>
     <string name="ui_generated_ff93bd2c081d35">"Open the Teaching Cloud Platform assignment list in your browser."</string>
+    <string name="calendar_share_selected_count">"{count} selected"</string>
     <string name="ui_generated_f3827d8daa152f">"Skip past periods"</string>
     <string name="ui_generated_aa1259dcc001cc">"Estimated"</string>
     <string name="ui_generated_db1e8167606d54">"Observed"</string>
@@ -1033,4 +1034,17 @@
     <string name="ui_generated_0d0405a120873b">"Coordinates Teaching Cloud and QMplus together. When background refresh is on, Teaching Cloud reuses valid sessions and can silently re-sign in on expiry, pausing automatically on credential errors, CAPTCHA, or MFA."</string>
     <string name="ui_generated_261723696d0b69">"Coordinates Teaching Cloud and QMplus together. iOS schedules background refresh dynamically; Teaching Cloud can silently re-sign in on expiry, and QMplus catches up upon returning to the foreground."</string>
     <string name="ui_generated_c52c1943744f0a">"Classroom availability is temporarily unavailable. Try again shortly."</string>
+    <string name="ui_generated_0568582fc600ce">"Imported friends’ timetables will also be deleted."</string>
+    <string name="ui_generated_6b6b3420470399">"Custom calendar settings, favorites, and imported friend schedules will also be deleted."</string>
+    <string name="ui_generated_63934f698f0c0b">"Friend schedule"</string>
+    <string name="ui_generated_6cff27d97590de">"No personal classes"</string>
+    <string name="ui_generated_b9b1480dd6ecef">"Friends"</string>
+    <string name="ui_generated_23fa6f37cdf008">"F"</string>
+    <string name="ui_generated_4960f07c1957ce">"Schedule sharing"</string>
+    <string name="ui_generated_7512ca72601551">"Share selected"</string>
+    <string name="ui_generated_9b5ee88e58d0a2">"Cancel selection"</string>
+    <string name="ui_generated_af0961c24f01f2">"Touch and hold a class to select and share"</string>
+    <string name="ui_generated_b5b17c18db7e38">"Selected events"</string>
+    <string name="ui_generated_50452ee77c3dba">"Select classes"</string>
+    <string name="ui_generated_3f4ebc4aad9793">"Selected"</string>
 </resources>

@@ -221,7 +221,7 @@ impl LocalDataCoordinator {
     fn update_account_scope<P, T>(
         &self,
         prepare: impl FnOnce() -> Result<P, String>,
-        scope_state: impl FnOnce(&P) -> (bool, bool),
+        scope_changed: impl FnOnce(&P) -> bool,
         persist_revocation: impl FnOnce() -> Result<(), String>,
         revoke_existing_account: impl FnOnce() -> Result<(), String>,
         clear_account_scope: impl FnOnce() -> Result<(), String>,
@@ -230,7 +230,7 @@ impl LocalDataCoordinator {
         self.update_account_scope_at(
             self.begin(),
             prepare,
-            scope_state,
+            scope_changed,
             persist_revocation,
             revoke_existing_account,
             clear_account_scope,
@@ -243,7 +243,7 @@ impl LocalDataCoordinator {
         &self,
         expected: LocalDataGeneration,
         prepare: impl FnOnce() -> Result<P, String>,
-        scope_state: impl FnOnce(&P) -> (bool, bool),
+        scope_changed: impl FnOnce(&P) -> bool,
         persist_revocation: impl FnOnce() -> Result<(), String>,
         revoke_existing_account: impl FnOnce() -> Result<(), String>,
         clear_account_scope: impl FnOnce() -> Result<(), String>,
@@ -260,7 +260,7 @@ impl LocalDataCoordinator {
             ));
         }
         let plan = prepare().map_err(|message| AccountScopeUpdateError::new(message, false))?;
-        let (changed, account_available) = scope_state(&plan);
+        let changed = scope_changed(&plan);
         if changed {
             persist_revocation().map_err(|message| AccountScopeUpdateError::new(message, false))?;
             self.generation.fetch_add(1, Ordering::AcqRel);
@@ -271,8 +271,9 @@ impl LocalDataCoordinator {
         }
         match commit(plan) {
             Ok(result) => {
-                self.account_access_revoked
-                    .store(!account_available, Ordering::Release);
+                // Successful commits clear the durable revocation marker,
+                // including saves of anonymous settings without credentials.
+                self.account_access_revoked.store(false, Ordering::Release);
                 Ok((result, changed))
             }
             Err(message) => Err(AccountScopeUpdateError::new(
@@ -585,7 +586,7 @@ mod local_data_coordination_tests {
             .update_account_scope_at(
                 queued_generation,
                 || -> Result<(), String> { panic!("stale save read or wrote credentials") },
-                |_| (false, true),
+                |_| false,
                 || Ok(()),
                 || Ok(()),
                 || Ok(()),
@@ -703,6 +704,42 @@ mod local_data_coordination_tests {
     }
 
     #[test]
+    fn native_tray_work_can_finish_while_an_async_ipc_command_waits_for_local_data() {
+        let coordinator = Arc::new(LocalDataCoordinator::new());
+        let generation = coordinator.begin();
+        let timeout = std::time::Duration::from_secs(2);
+        let (tray_requested, tray_pending) = mpsc::channel();
+        let (tray_applied, tray_finished) = mpsc::channel();
+        let worker_coordinator = Arc::clone(&coordinator);
+        let tray = thread::spawn(move || {
+            worker_coordinator.with_current_account(generation, || {
+                tray_requested.send(()).unwrap();
+                tray_finished
+                    .recv_timeout(timeout)
+                    .map_err(|e| e.to_string())
+            })
+        });
+        tray_pending.recv_timeout(timeout).unwrap();
+
+        // Match the execution mode used by #[tauri::command(async)]. The
+        // simulated native event loop can service a tray callback while the
+        // IPC command waits for the same account gate on the runtime worker.
+        let (ipc_started, started) = mpsc::channel();
+        let (ipc_result, result) = mpsc::channel();
+        tauri::async_runtime::spawn(async move {
+            ipc_started.send(()).unwrap();
+            ipc_result
+                .send(coordinator.with_current_account(generation, || Ok(())))
+                .unwrap();
+        });
+        started.recv_timeout(timeout).unwrap();
+        assert_eq!(result.try_recv(), Err(mpsc::TryRecvError::Empty));
+        tray_applied.send(()).unwrap();
+        assert_eq!(result.recv_timeout(timeout).unwrap(), Ok(()));
+        assert_eq!(tray.join().unwrap(), Ok(()));
+    }
+
+    #[test]
     fn clear_before_write_rejects_stale_disk_and_memory_results() {
         let directory = tempfile::tempdir().expect("create temporary directory");
         let path = directory.path().join("cache.json");
@@ -764,7 +801,7 @@ mod local_data_coordination_tests {
         let (saved_account, changed) = coordinator
             .update_account_scope(
                 || Ok(("account-a", "account-b")),
-                |(old, new)| (old != new, !new.is_empty()),
+                |(old, new)| old != new,
                 || Ok(()),
                 || Ok(()),
                 || clear_cache_paths(&[&schedule, &classrooms]),
@@ -792,7 +829,7 @@ mod local_data_coordination_tests {
         let (saved_account, changed) = coordinator
             .update_account_scope(
                 || Ok(("account-a", "")),
-                |(old, new)| (old != new, !new.is_empty()),
+                |(old, new)| old != new,
                 || Ok(()),
                 || Ok(()),
                 || clear_cache_paths(&[&schedule, &classrooms]),
@@ -808,6 +845,24 @@ mod local_data_coordination_tests {
             coordinator.with_current(account_a_request, || Ok(())),
             Err(LocalDataAccessError::Stale)
         );
+        assert!(!coordinator.account_access_revoked());
+    }
+
+    #[test]
+    fn guest_preference_save_does_not_revoke_access_to_saved_preferences() {
+        let coordinator = LocalDataCoordinator::new();
+        let (_, changed) = coordinator
+            .update_account_scope(
+                || Ok("guest preferences"),
+                |_| false,
+                || panic!("saving guest preferences must not revoke an account"),
+                || panic!("there are no credentials to delete"),
+                || panic!("there is no account scope to clear"),
+                Ok,
+            )
+            .unwrap();
+        assert!(!changed);
+        assert!(!coordinator.account_access_revoked());
     }
 
     #[test]
@@ -821,7 +876,7 @@ mod local_data_coordination_tests {
         let (_, changed) = coordinator
             .update_account_scope(
                 || Ok(("account-a", "account-a")),
-                |(old, new)| (old != new, !new.is_empty()),
+                |(old, new)| old != new,
                 || Ok(()),
                 || Ok(()),
                 || {
@@ -868,7 +923,7 @@ mod local_data_coordination_tests {
         coordinator
             .update_account_scope(
                 || Ok(true),
-                |changed| (*changed, true),
+                |changed| *changed,
                 || Ok(()),
                 || Ok(()),
                 || Ok(()),
@@ -894,7 +949,7 @@ mod local_data_coordination_tests {
 
         let update = coordinator.update_account_scope(
             || Ok(true),
-            |changed| (*changed, true),
+            |changed| *changed,
             || Ok(()),
             || Ok(()),
             || clear_cache_paths(&[&schedule, &classrooms]),
@@ -928,7 +983,7 @@ mod local_data_coordination_tests {
         let error = coordinator
             .update_account_scope(
                 || Ok(true),
-                |changed| (*changed, true),
+                |changed| *changed,
                 || Ok(()),
                 || {
                     revoked_credentials.store(true, Ordering::Release);
@@ -1019,7 +1074,7 @@ mod local_data_coordination_tests {
         let error = coordinator
             .update_account_scope(
                 || Ok(true),
-                |changed| (*changed, true),
+                |changed| *changed,
                 || Err("revocation marker unavailable".to_string()),
                 || panic!("credential deletion must not run"),
                 || panic!("cache clear must not run"),
@@ -1045,7 +1100,7 @@ mod local_data_coordination_tests {
         coordinator
             .update_account_scope(
                 || Ok("account-a"),
-                |account| (false, !account.is_empty()),
+                |_| false,
                 || panic!("same account recovery does not revoke twice"),
                 || panic!("same account recovery does not delete credentials"),
                 || panic!("same account recovery does not clear twice"),
@@ -1139,7 +1194,11 @@ fn load_saved_settings_sync(
             if LOCAL_DATA.account_access_revoked()
                 || settings_store::account_access_revoked(&app).map_err(|error| error.message)?
             {
-                return Ok(SavedSettings::with_defaults());
+                // QMplus has an independent feature preference and account.
+                // Academic revocation only suppresses the ordinary settings.
+                let mut settings = SavedSettings::with_defaults();
+                settings.qmplus_enabled = qmplus_feature::enabled(&app).unwrap_or(false);
+                return Ok(settings);
             }
             settings_store::load(&app).map_err(|error| error.message)
         })
@@ -1165,7 +1224,7 @@ fn save_saved_settings_sync(
     let update = LOCAL_DATA.update_account_scope_at(
         generation,
         || settings_store::prepare_save(payload).map_err(|error| error.message),
-        |plan| (plan.account_changed(), plan.has_account()),
+        |plan| plan.account_changed(),
         || settings_store::mark_account_access_revoked(&app).map_err(|error| error.message),
         || {
             classrooms::clear_session();
@@ -1586,7 +1645,9 @@ fn course_edits_response(
     })
 }
 
-#[tauri::command]
+// The tray worker publishes under LOCAL_DATA and waits for the native UI
+// thread. Commands acquiring that gate also need to run off the UI thread.
+#[tauri::command(async)]
 fn load_course_deletions(app: tauri::AppHandle) -> Result<CourseEditsResponse, String> {
     let generation = LOCAL_DATA.begin();
     LOCAL_DATA
@@ -1602,7 +1663,7 @@ fn load_course_deletions(app: tauri::AppHandle) -> Result<CourseEditsResponse, S
         .map_err(LocalDataAccessError::message)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_schedule_course(
     app: tauri::AppHandle,
     payload: CourseEditRequest,
@@ -1643,7 +1704,7 @@ fn delete_schedule_course(
     Ok(response)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn restore_schedule_course(
     app: tauri::AppHandle,
     payload: CourseEditRequest,
@@ -1685,7 +1746,7 @@ fn refresh_after_course_edit(app: &tauri::AppHandle) {
     let _ = app;
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn import_schedule_to_calendar(app: tauri::AppHandle) -> Result<String, String> {
     let generation = LOCAL_DATA.begin();
     LOCAL_DATA
@@ -1700,14 +1761,19 @@ fn import_schedule_to_calendar(app: tauri::AppHandle) -> Result<String, String> 
         .map_err(LocalDataAccessError::message)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn import_favorite_deadlines_to_calendar(
     app: tauri::AppHandle,
     items: Vec<DeadlineItem>,
 ) -> Result<String, String> {
-    calendar_export::export_favorites_and_open(&app, &items)
-        .map(|path| path.to_string_lossy().to_string())
-        .map_err(|error| error.message)
+    let generation = LOCAL_DATA.begin();
+    LOCAL_DATA
+        .with_current(generation, || {
+            calendar_export::export_favorites_and_open(&app, &items)
+                .map(|path| path.to_string_lossy().to_string())
+                .map_err(|error| error.message)
+        })
+        .map_err(LocalDataAccessError::message)
 }
 
 #[derive(serde::Deserialize)]
@@ -1721,9 +1787,15 @@ async fn fetch_classrooms(
     app: tauri::AppHandle,
     payload: TodayClassroomsRequest,
 ) -> Result<ClassroomsCacheResponse, String> {
-    fetch_today_classrooms(app, Some(payload.campus_id), payload.target_date, false)
-        .await
-        .map_err(LocalDataAccessError::message)
+    fetch_today_classrooms(
+        app,
+        LOCAL_DATA.begin(),
+        Some(payload.campus_id),
+        payload.target_date,
+        false,
+    )
+    .await
+    .map_err(LocalDataAccessError::message)
 }
 
 // Only the saved academic pair can be used for SJD. Never read an old
@@ -1746,11 +1818,11 @@ fn classroom_scope(saved: Option<&credential_store::Credentials>) -> &str {
 
 async fn fetch_today_classrooms(
     app: tauri::AppHandle,
+    generation: LocalDataGeneration,
     campus_id: Option<String>,
     target_date: Option<String>,
     notify: bool,
 ) -> Result<ClassroomsCacheResponse, LocalDataAccessError> {
-    let generation = LOCAL_DATA.begin();
     let today = config::today_in_app_tz().to_string();
     if target_date.as_ref().is_some_and(|date| date != &today) {
         return Err(LocalDataAccessError::Operation(
@@ -2175,6 +2247,33 @@ async fn set_interface_language(app: tauri::AppHandle, payload: String) -> Resul
     Ok(())
 }
 
+#[cfg(test)]
+#[test]
+fn interface_language_command_is_authorized_only_in_the_local_main_window() {
+    use tauri::ipc::Origin;
+
+    // Exercise the same generated Tauri ACL that handles runtime IPC requests,
+    // without opening a window or starting any network/background activity.
+    let mut context: tauri::Context<tauri::Wry> = tauri::generate_context!(test = true);
+    let authority = context.runtime_authority_mut();
+    let command = "set_interface_language";
+    assert!(authority
+        .resolve_access(command, "main", "main", &Origin::Local)
+        .is_some());
+    assert!(authority
+        .resolve_access(command, "qmplus", "qmplus", &Origin::Local)
+        .is_none());
+    let remote = Origin::Remote {
+        url: tauri::Url::parse("https://qmplus.qmul.ac.uk/my/").unwrap(),
+    };
+    assert!(authority
+        .resolve_access(command, "qmplus", "qmplus", &remote)
+        .is_none());
+    assert!(authority
+        .resolve_access(command, "main", "main", &remote)
+        .is_none());
+}
+
 #[cfg(not(mobile))]
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -2393,8 +2492,9 @@ impl ScheduledClassroomRefreshError {
 #[cfg(not(mobile))]
 async fn fetch_today_classrooms_from_saved_settings(
     app: tauri::AppHandle,
+    generation: LocalDataGeneration,
 ) -> Result<ClassroomsCacheResponse, ScheduledClassroomRefreshError> {
-    fetch_today_classrooms(app, None, None, true)
+    fetch_today_classrooms(app, generation, None, None, true)
         .await
         .map_err(ScheduledClassroomRefreshError::from_local_data)
 }
@@ -3166,7 +3266,7 @@ struct DesktopTaskRetry {
 }
 
 #[cfg(not(mobile))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 struct PersistedDesktopTaskDates {
     classroom_refresh_date: Option<NaiveDate>,
     notification_date: Option<NaiveDate>,
@@ -3280,6 +3380,16 @@ impl DesktopScheduleState {
         }
     }
 
+    fn account_scope_changed(&mut self, today: NaiveDate, access_revoked: bool) {
+        // A successful account switch can refresh its new classroom cache
+        // today. A clear that leaves access revoked must not immediately
+        // recreate the cache as an unrelated background query.
+        self.classroom_refresh_date = access_revoked.then_some(today);
+        self.classroom_retry = None;
+        self.notification_date = None;
+        self.notification_retry = None;
+    }
+
     fn mark_completed(&mut self, task: DesktopScheduledTask, date: NaiveDate) {
         match task {
             DesktopScheduledTask::RebuildTrayForDate => self.tray_date = date,
@@ -3385,8 +3495,14 @@ fn due_desktop_tasks(
 }
 
 #[cfg(not(mobile))]
-fn refresh_today_classrooms_and_emit(app: &tauri::AppHandle) -> DesktopTaskOutcome {
-    match tauri::async_runtime::block_on(fetch_today_classrooms_from_saved_settings(app.clone())) {
+fn refresh_today_classrooms_and_emit(
+    app: &tauri::AppHandle,
+    generation: LocalDataGeneration,
+) -> DesktopTaskOutcome {
+    match tauri::async_runtime::block_on(fetch_today_classrooms_from_saved_settings(
+        app.clone(),
+        generation,
+    )) {
         Ok(_) => DesktopTaskOutcome::Completed,
         Err(error) => {
             if let Some(message) = error.message() {
@@ -3452,13 +3568,13 @@ fn daily_course_notification_content(
 #[cfg(not(mobile))]
 fn send_daily_course_notification(
     app: &tauri::AppHandle,
+    generation: LocalDataGeneration,
     today: NaiveDate,
     expected_preferences: DesktopNotificationPreferences,
 ) -> Result<bool, String> {
     if !expected_preferences.enabled {
         return Ok(false);
     }
-    let generation = LOCAL_DATA.begin();
     let course_revision = COURSE_EDITS_REVISION.load(Ordering::SeqCst);
     let summary = daily_course_notification_content(app, today, generation)?;
     LOCAL_DATA
@@ -3521,6 +3637,7 @@ fn notification_delivery_is_current(
 #[cfg(not(mobile))]
 fn run_desktop_scheduled_task(
     app: &tauri::AppHandle,
+    generation: LocalDataGeneration,
     task: DesktopScheduledTask,
     today: NaiveDate,
     notification_preferences: DesktopNotificationPreferences,
@@ -3531,12 +3648,12 @@ fn run_desktop_scheduled_task(
             DesktopTaskOutcome::Completed
         }
         DesktopScheduledTask::RefreshClassroomsAndTray => {
-            let outcome = refresh_today_classrooms_and_emit(app);
+            let outcome = refresh_today_classrooms_and_emit(app, generation);
             refresh_tray_courses(app.clone(), true);
             outcome
         }
         DesktopScheduledTask::SendCourseNotification => {
-            match send_daily_course_notification(app, today, notification_preferences) {
+            match send_daily_course_notification(app, generation, today, notification_preferences) {
                 Ok(false) => return DesktopTaskOutcome::Superseded,
                 Ok(true) => {}
                 Err(error) => {
@@ -3560,18 +3677,27 @@ fn schedule_desktop_background_tasks(app: tauri::AppHandle) {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(std::thread::current());
         let started_at = desktop_now();
-        let persisted = load_persisted_desktop_task_dates(&app);
+        let mut last_generation = LOCAL_DATA.begin();
+        let persisted = LOCAL_DATA
+            .with_current(last_generation, || {
+                Ok(load_persisted_desktop_task_dates(&app))
+            })
+            .unwrap_or_default();
         let mut state = DesktopScheduleState::after_startup(started_at, persisted);
         let mut last_preferences = desktop_notification_preferences();
-        let mut last_generation = LOCAL_DATA.begin();
 
         loop {
             let now = desktop_now();
-            let preferences = desktop_notification_preferences();
             let generation = LOCAL_DATA.begin();
+            let Ok(access_revoked) =
+                LOCAL_DATA.with_current(generation, || Ok(LOCAL_DATA.account_access_revoked()))
+            else {
+                continue;
+            };
+            let mut preferences = desktop_notification_preferences();
+            preferences.enabled &= !access_revoked;
             if generation != last_generation {
-                state.notification_date = None;
-                state.notification_retry = None;
+                state.account_scope_changed(now.date(), access_revoked);
                 last_generation = generation;
             }
             if preferences != last_preferences {
@@ -3580,15 +3706,26 @@ fn schedule_desktop_background_tasks(app: tauri::AppHandle) {
             }
             let mut completed = false;
             for task in due_desktop_tasks(now, state, preferences.enabled, preferences.minutes) {
-                let outcome = run_desktop_scheduled_task(&app, task, now.date(), preferences);
+                if LOCAL_DATA.begin() != generation {
+                    break;
+                }
+                let outcome =
+                    run_desktop_scheduled_task(&app, generation, task, now.date(), preferences);
                 state.record_result(task, now.date(), desktop_now(), outcome);
                 completed |= outcome != DesktopTaskOutcome::Superseded;
             }
             if completed {
-                persist_desktop_task_dates(&app, &state);
+                let _ = LOCAL_DATA.with_current(generation, || {
+                    persist_desktop_task_dates(&app, &state);
+                    Ok(())
+                });
+            }
+            if LOCAL_DATA.begin() != generation {
+                continue;
             }
             let now = desktop_now();
-            let preferences = desktop_notification_preferences();
+            let mut preferences = desktop_notification_preferences();
+            preferences.enabled &= !access_revoked;
             // A preceding refresh may finish after midnight or a custom trigger.
             // Re-evaluate due work before choosing a strictly future wake-up.
             if !due_desktop_tasks(now, state, preferences.enabled, preferences.minutes).is_empty() {
@@ -4034,6 +4171,35 @@ mod background_schedule_tests {
     }
 
     #[test]
+    fn account_scope_change_reschedules_the_new_accounts_classroom_refresh() {
+        let now = date_time(8, 30, 0);
+        let mut state = DesktopScheduleState::after_startup(
+            now,
+            PersistedDesktopTaskDates {
+                classroom_refresh_date: Some(now.date()),
+                notification_date: Some(now.date()),
+            },
+        );
+        assert!(due_desktop_tasks(now, state, true, 450).is_empty());
+        state.classroom_retry = Some(DesktopTaskRetry {
+            date: now.date(),
+            attempts: MAX_CLASSROOM_REFRESH_RETRIES,
+            next_attempt_at: now + CLASSROOM_REFRESH_RETRY_DELAY,
+        });
+        state.account_scope_changed(now.date(), false);
+        assert!(state.classroom_retry.is_none());
+        assert_eq!(
+            due_desktop_tasks(now, state, true, 450),
+            vec![
+                DesktopScheduledTask::RefreshClassroomsAndTray,
+                DesktopScheduledTask::SendCourseNotification,
+            ]
+        );
+        state.account_scope_changed(now.date(), true);
+        assert!(due_desktop_tasks(now, state, false, 450).is_empty());
+    }
+
+    #[test]
     fn startup_before_seven_keeps_the_seven_oclock_refresh_due() {
         let state = DesktopScheduleState::after_startup(
             date_time(6, 0, 0),
@@ -4163,14 +4329,11 @@ fn setup_app(app: &mut tauri::App) -> tauri::Result<()> {
             enabled: !account_access_revoked && settings.daily_course_notifications_enabled,
             minutes: settings.daily_course_notification_minutes,
         };
-        course_reminders::configure(
-            app.app_handle(),
-            &if account_access_revoked {
-                SavedSettings::with_defaults()
-            } else {
-                settings
-            },
-        );
+        course_reminders::initialize(&if account_access_revoked {
+            SavedSettings::with_defaults()
+        } else {
+            settings
+        });
         setup_tray(app)?;
         let handle = app.app_handle().clone();
         tauri::async_runtime::spawn_blocking(move || {
@@ -4269,7 +4432,7 @@ pub fn run() {
             fetch_deadline_calendar,
             fetch_custom_deadline_calendar,
             fetch_assignment_calendar,
-            set_interface_language
+            set_interface_language,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

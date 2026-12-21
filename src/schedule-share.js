@@ -3,7 +3,7 @@ import {createScheduleLookup, courseTimeBounds, FALLBACK_SLOTS, isValidTermStart
 export const SHARE_PREFIX = 'WTS1:'
 export const MAX_SHARE_BYTES = 128 * 1024
 const MAX_RECORDS = 16
-const STORAGE_KEY = 'wts-shared-timetables-v1'
+export const SHARED_STORAGE_KEY = 'wts-shared-timetables-v1'
 const bytes = new TextEncoder()
 function check(value, code='invalid') { if (!value) throw new Error(code) }
 function exactKeys(object,keys) {
@@ -54,7 +54,7 @@ export function decodeShare(text) {
 export function exportGroups(schedule) {
   const groups=new Map()
   for (const course of schedule?.courses || []) {
-    if ((course.event_kind && course.event_kind!=='course') || course.event_date || course.sharedOwner || !course.week_numbers?.length) continue
+    if ((course.event_kind && course.event_kind!=='course') || course.event_date || course.sharedOwner || course.sharedId || !course.week_numbers?.length) continue
     const key=JSON.stringify([course.name,course.teacher || ''])
     if (!groups.has(key)) groups.set(key,{key,name:course.name,teacher:course.teacher,rows:[]})
     groups.get(key).rows.push(course)
@@ -83,7 +83,7 @@ export function appendShared(records,document,title,id) {
 }
 export function readShared() {
   try {
-    const text=window.localStorage.getItem(STORAGE_KEY)
+    const text=window.localStorage.getItem(SHARED_STORAGE_KEY)
     if (!text) return {records:[]}
     check(text.length<=(MAX_SHARE_BYTES+512)*MAX_RECORDS)
     const saved=JSON.parse(text)
@@ -98,8 +98,31 @@ export function readShared() {
   } catch {return {records:[],error:true}}
 }
 export function writeShared(records) {
-  if (records.length) window.localStorage.setItem(STORAGE_KEY,JSON.stringify(records))
-  else window.localStorage.removeItem(STORAGE_KEY)
+  if (records.length) window.localStorage.setItem(SHARED_STORAGE_KEY,JSON.stringify(records))
+  else window.localStorage.removeItem(SHARED_STORAGE_KEY)
+}
+
+// Read the current library inside the write lock, never overwrite it with a
+// tab's last render. Only the specific record seen by the user can be edited.
+export async function updateShared(change) {
+  const commit = () => {
+    const current = readShared()
+    check(!current.error, 'storage')
+    const next = change(current.records)
+    writeShared(next)
+    return next
+  }
+  const locks = globalThis.navigator?.locks
+  return locks ? locks.request(SHARED_STORAGE_KEY, commit) : commit()
+}
+
+export function editShared(records, expected, enabled) {
+  const index = records.findIndex(r => r.id === expected.id)
+  const current = records[index]
+  check(current && current.title === expected.title && current.enabled === expected.enabled
+    && signature(current.document) === signature(expected.document), 'changed')
+  if (enabled === undefined) return records.filter((_,i) => i !== index)
+  return records.map((record,i) => i === index ? {...record,enabled} : record)
 }
 
 export function sharedCourses(record) {
@@ -122,7 +145,9 @@ export function overlayLookup(personal,records) {
     const state=personal.stateFor(date)
     const others=layers.flatMap(layer=>layer.coursesFor(date))
     if (!others.length) return state
-    return {...state,dayCourses:[...state.dayCourses,...others].sort((a,b)=>a.start_slot-b.start_slot)}
+    return {...state,dayCourses:[...state.dayCourses,...others].sort((a,b) =>
+      (courseTimeBounds(a,FALLBACK_SLOTS).startMinutes ?? -1)
+      - (courseTimeBounds(b,FALLBACK_SLOTS).startMinutes ?? -1))}
   }
   return {stateFor,courseCountFor:date=>layers.reduce((n,layer)=>n+layer.courseCountFor(date),personal.courseCountFor(date))}
 }

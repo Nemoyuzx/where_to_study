@@ -39,8 +39,9 @@ pub fn draw(frame: &mut Frame, app: &mut App, theme: &Theme) {
             area,
         );
     }
-    if let Some(panel) = &mut app.sharing_panel {
-        panel.draw(frame, &app.shared_timetables, app.schedule.as_ref(), theme);
+    if let Some(mut panel) = app.sharing_panel.take() {
+        panel.draw(frame, app, theme);
+        app.sharing_panel = Some(panel);
         return;
     }
 

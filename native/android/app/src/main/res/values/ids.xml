@@ -87,6 +87,7 @@
     <item name="information_query_grades_refresh" type="id" />
     <item name="calendar_exam_menu_item" type="id" />
     <item name="calendar_shared_timetable_menu_item" type="id" />
+    <item name="calendar_share_select_menu_item" type="id" />
     <item name="information_query_content" type="id" />
     <item name="information_query_shuttle_status" type="id" />
     <item name="information_query_shuttle_refresh" type="id" />
@@ -135,6 +136,7 @@
     <item name="calendar_mode_week" type="id" />
     <item name="calendar_mode_month" type="id" />
     <item name="calendar_mode_year" type="id" />
+    <item name="calendar_share_selection_bar" type="id" />
     <item name="calendar_period_label" type="id" />
     <item name="calendar_overflow_button" type="id" />
     <item name="calendar_import_menu_item" type="id" />

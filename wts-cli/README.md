@@ -216,7 +216,16 @@ WTS_QMPLUS_SNAPSHOT="$HOME/.config/where-to-study/qmplus.json" \
 # where-to-study-cli share export --from '/快照目录/my-schedule.json' --course 数学 --course 英语
 ```
 
-可重复指定 `--course`，省略时导出本学期可见的普通课程。`--from -` 从标准输入读取本人课表快照。WTS1 是一行明文，包含课程名、教师、教室和排课时间。分享前请核对范围，仅将所选分享文本发送给接收者。
+可重复指定 `--course`，同时省略 `--course` 与 `--occurrence` 时导出本学期可见的普通课程。`--from -` 从标准输入读取本人课表快照。WTS1 是一行明文，包含课程名、教师、教室和排课时间。分享前请核对范围，仅将所选分享文本发送给接收者。
+
+需要分享特定日期的单次课程时，可使用下列方式。课程 ID 从本人 `courses --json` 快照中的 `courses[].id` 取得。`--occurrence` 可重复并组合不同日期，不能与 `--course` 同时使用。导出文件仍为 WTS1，只包含指定课程在选定日期的排课。
+
+```bash
+where-to-study-cli share export --from my-schedule.json \
+  --occurrence 2026-09-07:COURSE_ID_1 \
+  --occurrence 2026-09-21:COURSE_ID_1 \
+  --occurrence 2026-09-15:COURSE_ID_2
+```
 
 以下是好友课表操作。导入读取标准输入，先预览，再在控制终端输入 `y` 确认。新导入的课表默认隐藏，启用后才会加入好友排课查询。
 
@@ -231,7 +240,7 @@ where-to-study-cli share show --json
 # where-to-study-cli share clear
 ```
 
-`share clear` 清除全部本地好友课表，执行前需要确认。`share show --date YYYY-MM-DD` 查看指定北京日期的已启用好友排课，无需登录，也不受本人学期限制。`schedule` 和 `week` 可加 `--with-shared`，在本人课程之外单独显示已启用好友的排课。好友备注仅保存在本机，CLI 和 TUI 共用好友列表。
+`share clear` 清除全部本地好友课表，执行前显示待删除列表并需要确认。若确认期间其它终端修改列表，须重新确认。`share show --date YYYY-MM-DD` 查看指定北京日期的已启用好友排课，无需登录，也不受本人学期限制。`schedule` 和 `week` 可加 `--with-shared`，在本人课程之外单独显示已启用好友的排课。即使指定日期超出本人学期，只要该日期或周内存在已启用的好友排课，也可以查看对应安排。好友备注仅保存在本机，CLI 和 TUI 共用好友列表。
 
 ## 凭据与隐私
 

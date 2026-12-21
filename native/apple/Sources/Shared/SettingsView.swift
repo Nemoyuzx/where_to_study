@@ -322,8 +322,13 @@ struct SettingsView: View {
                 AppHaptics.impact()
             }
         } message: {
-            Text("此操作会删除本机保存的账户密码、个人课表、空教室、节假日缓存、自定义日程设置与收藏，且无法撤销。")
+            Text(model.localized("此操作会删除本机保存的账户密码、个人课表、空教室和节假日缓存，且无法撤销。") + "\n" + additionalLocalDataClearNotice)
         }
+    }
+
+    private var additionalLocalDataClearNotice: String {
+        AppLocalization.string("自定义日程设置、收藏与已导入的好友课表也会删除。", language: model.appLanguage,
+                               englishFallback: "Custom calendar settings, favorites, and imported friend schedules will also be deleted.")
     }
 
     @ViewBuilder
@@ -1163,7 +1168,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Label("本地数据", systemImage: "externaldrive")
                     .font(.headline)
-                Text("清除已保存的教务账户与密码、个人课表、空教室、节假日缓存、自定义日程设置与收藏，并恢复本地设置。")
+                Text(model.localized("清除已保存的教务账户与密码、个人课表、空教室和节假日缓存，并恢复本地设置。") + "\n" + additionalLocalDataClearNotice)
                     .font(.callout)
                     .foregroundStyle(theme.secondaryText)
                 Button(role: .destructive) {

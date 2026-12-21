@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Where To Study 鸿蒙 UI 冒烟测试（hdc + uitest）。
 # 对应 iOS 端 native/apple/UITests/PrimaryNavigationSmokeTests 的关键断言：
-# 1) 三个一级页面可导航；2) review-demo 示例模式展示本地数据；
+# 1) 一级页面可导航；2) review-demo 示例模式展示本地数据；
 # 3) 设置页账号/密码触摸聚焦与输入；4) 教学日历日/周/月/年四视图切换；
 # 5) 宽屏（折叠屏展开/2in1/PC）侧栏导航与 macOS 时间线几何一致性。
 # 用法：./scripts/native-harmony-ui-smoke.sh [deviceSerial] [wide|phone]
@@ -175,7 +175,7 @@ assert_phone_navigation_bottom_clearance() {
     return
   fi
   failed=0
-  for id in navigation.planner navigation.calendar navigation.query navigation.settings; do
+  for id in navigation.planner navigation.calendar navigation.courses navigation.query navigation.settings; do
     bounds="$(find_id "$id")"
     if [[ -z "$bounds" ]]; then
       failed=1
@@ -191,7 +191,7 @@ assert_phone_navigation_bottom_clearance() {
   done
   if [[ "$failed" -eq 0 ]]; then
     PASS=$((PASS + 1))
-    echo "  ✓ 四个手机导航控件底部净空均不小于 28vp"
+    echo "  ✓ 五个手机导航控件底部净空均不小于 28vp"
   else
     FAIL=$((FAIL + 1))
   fi

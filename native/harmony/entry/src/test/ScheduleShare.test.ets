@@ -2,6 +2,14 @@ import { describe, expect, it } from '@ohos/hypium';
 import { Course, ScheduleSnapshot } from '../main/ets/common/Models';
 import { DateParts } from '../main/ets/common/StrictDates';
 import { ScheduleShareCodec, ScheduleShareDocument, ScheduleShareError, ScheduleShareErrorCode } from '../main/ets/common/ScheduleShare';
+import { AppLanguage } from '../main/ets/common/AppLocalization';
+import { AppLocalizationCatalog } from '../main/ets/common/AppLocalizationCatalog';
+import { ScheduleSharingLocalization } from '../main/ets/common/ScheduleSharingLocalization';
+import { SharedCalendarProjection, SharedCalendarCourse, SharedCalendarBlock } from '../main/ets/view/calendar/SharedCalendarProjection';
+import { CalendarTimelineDay, CalendarTimelineLogic } from '../main/ets/view/calendar/CalendarLogic';
+import { CalendarCourseSelection, CalendarSelectionKind, CalendarSelectionPayload } from '../main/ets/common/CalendarCourseSelection';
+import { ExamArrangement, ExamSchedule } from '../main/ets/common/AcademicModels';
+import { ScheduleLogic } from '../main/ets/common/ScheduleLogic';
 import { SharedScheduleRecord, SharedScheduleStorage, SharedScheduleStore } from '../main/ets/store/SharedScheduleStore';
 
 const fixture: string = 'WTS1:{"v":1,"start":"2026-09-07","courses":' +
@@ -45,6 +53,21 @@ class MemorySharedScheduleStorage implements SharedScheduleStorage {
 
 export default function scheduleShareTest() {
   describe('ScheduleShareTest', () => {
+    it('uses_consistent_sharing_and_calendar_language_fallbacks', 0, () => {
+      expect(ScheduleSharingLocalization.text(AppLanguage.japanese, '未加入词典的测试文案', 'English fallback'))
+        .assertEqual('English fallback');
+      expect(ScheduleSharingLocalization.text(AppLanguage.japanese, '课表分享', 'Schedule sharing'))
+        .assertEqual(AppLocalizationCatalog.text('课表分享', AppLanguage.japanese) ?? 'Schedule sharing');
+      expect(SharedCalendarProjection.title(AppLanguage.japanese))
+        .assertEqual(AppLocalizationCatalog.text('好友课表', AppLanguage.japanese) ?? 'Shared classes');
+      expect(SharedCalendarProjection.countLabel(2, AppLanguage.arabic)).assertEqual(
+        (AppLocalizationCatalog.text('好友课程 {count} 门', AppLanguage.arabic) ?? 'Shared classes: {count}').replace('{count}', '2'));
+      expect(SharedCalendarProjection.noPersonalClasses(AppLanguage.traditionalChinese))
+        .assertEqual(AppLocalizationCatalog.text('暂无个人课程', AppLanguage.traditionalChinese) ?? '暫無個人課程');
+      expect(SharedCalendarProjection.countLabel(1, AppLanguage.simplifiedChinese)).assertEqual('好友课程 1 门');
+      expect(ScheduleSharingLocalization.text(AppLanguage.traditionalChinese, '取消', 'Cancel')).assertEqual('取消');
+    });
+
     it('uses_the_shared_wire_format_and_only_exports_ordinary_course_fields', 0, () => {
       const snapshot: ScheduleSnapshot = new ScheduleSnapshot('private-term-id', '2026-09-07',
         '2026-12-14T00:00:00+08:00', [ordinaryCourse(), ordinaryCourse('exam')], null, 'private-account');
@@ -128,6 +151,125 @@ export default function scheduleShareTest() {
       expect(ScheduleShareCodec.isShareableCourse(projected)).assertFalse();
       expect(ScheduleShareCodec.coursesOn(document, new DateParts(2026, 9, 21), 'other')[0].id)
         .assertEqual('shared.other.0');
+    });
+
+    it('groups_overlapping_friends_and_refreshes_calendar_when_visibility_changes', 0, () => {
+      const date: DateParts = new DateParts(2026, 9, 7);
+      const first: ScheduleShareDocument = ScheduleShareCodec.decode(fixture);
+      const second: ScheduleShareDocument = ScheduleShareCodec.decode(fixture.replace('数学', '化学')
+        .replace('"s":0,"e":1', '"s":1,"e":2'));
+      const disjoint: ScheduleShareDocument = ScheduleShareCodec.decode(fixture.replace('数学', '体育')
+        .replace('"s":0,"e":1', '"s":4,"e":5'));
+      const records: SharedScheduleRecord[] = [
+        new SharedScheduleRecord('friend-a', '好友甲', true, '', first),
+        new SharedScheduleRecord('friend-b', '好友乙', true, '', second),
+        new SharedScheduleRecord('friend-c', '好友丙', true, '', disjoint),
+        new SharedScheduleRecord('friend-hidden', '好友丁', false, '', first)
+      ];
+      const projection: SharedCalendarProjection = new SharedCalendarProjection();
+      const shared: SharedCalendarCourse[] = projection.coursesOn(records, date);
+      expect(shared.length).assertEqual(3);
+      const day: CalendarTimelineDay = new CalendarTimelineDay(date, [ordinaryCourse()], [], shared);
+      const blocks: SharedCalendarBlock[] = day.sharedBlocks;
+      expect(blocks.length).assertEqual(2);
+      expect(blocks[0].entries.length).assertEqual(2);
+      expect(blocks[0].conflictsWithPersonal).assertTrue();
+      expect(blocks[1].conflictsWithPersonal).assertFalse();
+      expect(day.hasSharedConflict).assertTrue();
+      expect(CalendarTimelineLogic.sharedPlacements([day]).length).assertEqual(2);
+      const hidden: SharedScheduleRecord[] = records.map((record: SharedScheduleRecord): SharedScheduleRecord =>
+        new SharedScheduleRecord(record.id, record.title, record.id === 'friend-c', '', record.document));
+      const remaining: SharedCalendarCourse[] = projection.coursesOn(hidden, date);
+      expect(remaining.length).assertEqual(1);
+      expect(remaining[0].owner).assertEqual('好友丙');
+      expect(new CalendarTimelineDay(date, [ordinaryCourse()], [], remaining).hasSharedConflict).assertFalse();
+    });
+
+    it('shares_only_selected_occurrences_and_invalidates_selection_on_a_new_schedule', 0, () => {
+      const course: Course = ordinaryCourse();
+      const snapshot: ScheduleSnapshot = new ScheduleSnapshot('term', '2026-09-07', '', [course]);
+      const selection: CalendarCourseSelection = new CalendarCourseSelection();
+      const first: DateParts = new DateParts(2026, 9, 7);
+      const third: DateParts = new DateParts(2026, 9, 21);
+      selection.toggle(snapshot, course, first);
+      selection.toggle(snapshot, course, third);
+      selection.toggle(snapshot, course, new DateParts(2026, 9, 14)); // No course this week.
+      expect(selection.entries.length).assertEqual(2);
+      expect(selection.document(snapshot)?.courses[0].weekNumbers.join(',')).assertEqual('1');
+      expect(selection.document(snapshot)?.courses[1].weekNumbers.join(',')).assertEqual('3');
+      selection.toggle(snapshot, course, first);
+      expect(selection.isSelected(course, first)).assertFalse();
+      expect(selection.document(snapshot)?.courses[0].weekNumbers.join(',')).assertEqual('3');
+      const refreshed: ScheduleSnapshot = new ScheduleSnapshot('term', '2026-09-07', 'later', [course]);
+      expect(selection.document(refreshed)).assertNull();
+      selection.toggle(refreshed, course, first);
+      expect(selection.entries.length).assertEqual(1);
+      selection.clear();
+      expect(selection.active).assertFalse();
+      expect(selection.entries.length).assertEqual(0);
+      selection.toggle(snapshot, course, third);
+      selection.toggle(snapshot, course, first);
+      expect(selection.preview(snapshot, '已选日程', (kind: CalendarSelectionKind): string => kind, '无时间')
+        ?.document?.courses.map((row): string => row.weekNumbers.join(',')).join('/')).assertEqual('3/1');
+      expect(CalendarCourseSelection.eligible(snapshot, ordinaryCourse('shared-course'), first)).assertFalse();
+    });
+
+    it('previews_mixed_calendar_entries_as_text_without_ids_seats_links_or_submission_fields', 0, () => {
+      const course: Course = ordinaryCourse();
+      const exam: ExamArrangement = new ExamArrangement('private-exam-id', '测试考试', '2026-09-08',
+        '10:00', '11:00', '教学楼', 'private-seat', '');
+      const snapshot: ScheduleSnapshot = new ScheduleSnapshot('term', '2026-09-07', '', [course],
+        new ExamSchedule('term', 'private-account', '', 'fresh', '', [exam]));
+      const selection: CalendarCourseSelection = new CalendarCourseSelection();
+      selection.toggle(snapshot, course, new DateParts(2026, 9, 7));
+      const examDate: DateParts = new DateParts(2026, 9, 8);
+      selection.toggleEntry(snapshot, CalendarCourseSelection.fromDeadline(CalendarSelectionKind.custom,
+        'custom-private-id', '自定义\u2060活动\u202e', '2026-09-09', new DateParts(2026, 9, 9)));
+      selection.toggleEntry(snapshot, CalendarCourseSelection.fromDeadline(CalendarSelectionKind.assignment,
+        'assignment-private-id', '作业 h\u200bttps://private.example/task', '2026-09-08 18:30:00', examDate));
+      selection.toggle(snapshot, ScheduleLogic.effectiveCoursesOn(examDate, snapshot)[0], examDate);
+      const payload: CalendarSelectionPayload | null = selection.preview(snapshot, '已选日程',
+        (kind: CalendarSelectionKind): string => kind, '无时间');
+      expect(payload?.document).assertNull();
+      expect(payload?.count).assertEqual(4);
+      expect(payload?.text).assertEqual('已选日程\n2026-09-07 08:00–09:35 · course · 数学\n' +
+        '2026-09-08 10:00–11:00 · exam · 测试考试\n2026-09-08 18:30 · assignment · 作业\n' +
+        '2026-09-09 无时间 · custom · 自定义活动');
+    });
+
+    it('shares_custom_deadlines_in_Shanghai_time_and_keeps_different_instants_independently_selectable', 0, () => {
+      const sourceDate: DateParts = new DateParts(2026, 9, 6);
+      const localDate: DateParts = new DateParts(2026, 9, 7);
+      const first = CalendarCourseSelection.fromDeadline(CalendarSelectionKind.custom, 'same-id',
+        '活动一', '2026-09-06T17:30:00Z', sourceDate);
+      const second = CalendarCourseSelection.fromDeadline(CalendarSelectionKind.custom, 'same-id',
+        '活动二', '2026-09-06T18:45:00Z', sourceDate);
+      const sameMinute = CalendarCourseSelection.fromDeadline(CalendarSelectionKind.custom, 'same-id',
+        '活动三', '2026-09-06T17:30:01Z', sourceDate);
+      const dateOnly = CalendarCourseSelection.fromDeadline(CalendarSelectionKind.custom, 'date-only',
+        '全天活动', '2026-09-06', sourceDate);
+      expect(first.date).assertEqual('2026-09-07');
+      expect(first.time).assertEqual('01:30');
+      expect(second.time).assertEqual('02:45');
+      expect(dateOnly.date).assertEqual('2026-09-06');
+      expect(dateOnly.time).assertEqual('');
+      expect(first.key === second.key).assertFalse();
+      expect(first.key === sameMinute.key).assertFalse();
+      expect(CalendarCourseSelection.fromDeadline(CalendarSelectionKind.custom, 'same-id',
+        '活动一', '2026-09-06T17:30:00Z', localDate).key).assertEqual(first.key);
+      const selection: CalendarCourseSelection = new CalendarCourseSelection();
+      selection.toggleEntry(null, first);
+      selection.toggleEntry(null, second);
+      selection.toggleEntry(null, sameMinute);
+      expect(selection.entries.length).assertEqual(3);
+      expect(selection.preview(null, '已选日程', (kind: CalendarSelectionKind): string => kind, '无时间')?.text)
+        .assertEqual('已选日程\n2026-09-07 01:30 · custom · 活动一\n' +
+          '2026-09-07 01:30 · custom · 活动三\n2026-09-07 02:45 · custom · 活动二');
+      expect(selection.entries[1].key).assertEqual(second.key);
+      selection.toggleEntry(null, first);
+      expect(selection.entries.length).assertEqual(2);
+      expect(selection.contains(second.key)).assertTrue();
+      expect(selection.contains(sameMinute.key)).assertTrue();
     });
 
     it('serializes_persistence_and_rejects_order_independent_duplicates_after_restart', 0, async () => {

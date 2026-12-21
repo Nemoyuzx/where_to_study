@@ -13,6 +13,7 @@ function fixture(){
     {loader:'ts',target:'es2022'}).code)
   const owner=new (create(Object.fromEntries(sections.map(value=>[value,value])),{info(){}}))()
   Object.assign(owner,{currentSection:'planner',languageTransitionTarget:null,settingsFavoriteManagerVisible:false,
+    calendarSession:{courseSelection:{clear(){events.push('clearCalendarSelection')}}},
     settingsSession:{clearTransientPasswords(){events.push('clearDraft')},takeLanguageRequest(){return 'en'},
       showingLanguagePicker:true,showingPrivacyPolicy:true},
     qmPlusSession:{loginVisible:false,closeLogin(){events.push('closeLogin')}},
@@ -30,7 +31,7 @@ test('Harmony phone selection colors and accessibility derive directly from one 
 })
 test('rapid and repeated route selections stay single-owned after late local language work',async()=>{
   const {owner,pending}=fixture()
-  const sessions={settings:owner.settingsSession,qm:owner.qmPlusSession}
+  const sessions={settings:owner.settingsSession,qm:owner.qmPlusSession,calendar:owner.calendarSession}
   for(const section of [...sections,'settings','settings','courses','query','planner','calendar','calendar']){
     owner.selectSection(section)
     assert.deepEqual(sections.filter(value=>owner.currentSection===value),[section])
@@ -42,10 +43,24 @@ test('rapid and repeated route selections stay single-owned after late local lan
   assert.equal(owner.currentSection,selected)
   assert.equal(owner.settingsSession,sessions.settings)
   assert.equal(owner.qmPlusSession,sessions.qm)
+  assert.equal(owner.calendarSession,sessions.calendar)
   assert.equal((root.match(/this\.currentSection\s*=(?!=)/g)||[]).length,1,
     'page load, presentation and delayed callbacks cannot write a previous route')
   const appear=root.slice(root.indexOf('  aboutToAppear()'),root.indexOf('  aboutToDisappear()'))
   assert.doesNotMatch(appear,/currentSection\s*=(?!=)/)
+})
+
+test('calendar occurrence selection is cleared only when leaving the calendar route',()=>{
+  const {owner,events}=fixture()
+  owner.selectSection('calendar')
+  owner.selectSection('calendar')
+  assert.equal(events.filter(value=>value==='clearCalendarSelection').length,0)
+  owner.selectSection('query')
+  owner.selectSection('courses')
+  assert.equal(events.filter(value=>value==='clearCalendarSelection').length,1)
+  owner.selectSection('calendar')
+  owner.selectSection('settings')
+  assert.equal(events.filter(value=>value==='clearCalendarSelection').length,2)
 })
 test('route changes preserve existing language retirement and close only an actually visible old login',()=>{
   const {owner,events}=fixture()

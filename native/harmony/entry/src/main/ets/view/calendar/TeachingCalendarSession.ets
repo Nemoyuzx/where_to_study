@@ -2,12 +2,14 @@
 // selectedDate 使用上海时区日历日（DateParts，不可变，切换即新建实例）。
 import { DateParts, StrictDates } from '../../common/StrictDates';
 import { TeachingCalendarLogic } from './CalendarLogic';
+import { CalendarCourseSelection } from '../../common/CalendarCourseSelection';
 
 @ObservedV2
 export class TeachingCalendarSession {
   @Trace selectedDate: DateParts = StrictDates.todayParts();
   @Trace modeRawValue: string = '周';
   @Trace monthSheetPosition: number = TeachingCalendarLogic.monthSheetExpandedPosition;
+  readonly courseSelection: CalendarCourseSelection = new CalendarCourseSelection();
   private preferredDayOfMonth: number = this.selectedDate.day;
 
   selectDate(date: DateParts): void {

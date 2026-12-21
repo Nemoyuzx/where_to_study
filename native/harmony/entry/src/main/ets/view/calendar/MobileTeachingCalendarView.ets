@@ -3,6 +3,7 @@
 // 日/周（时间线 + 日期条）、月（可展开网格 + 日程卡）、年（12 个月迷你网格 +
 // 详情卡片）四种视图，支持左右滑动翻页与月视图上下滑动展开/收起。
 import { AppModel } from '../../model/AppModel';
+import { CalendarCourseSelection, CalendarSelectionEntry, CalendarSelectionKind } from '../../common/CalendarCourseSelection';
 import { QMPlusSession } from '../QMPlusSession';
 import { CalendarCourseworkItem, CalendarCourseworkProjection, CalendarDeadlineMoments } from './CalendarCourseworkProjection';
 import { Course, HolidayItem } from '../../common/Models';
@@ -1038,7 +1039,7 @@ export struct MobileTeachingCalendarView {
               this.stripForeground(this.firstHoliday(day)))
         }
         if (this.sharedCoursesOn(day).length > 0) {
-          SharedCalendarMarker({ english: this.isEnglish(),
+          SharedCalendarMarker({ language: this.model.resolvedLanguage(),
             tint: day.equals(this.selectedDate()) ? AppTheme.onPrimary() : AppTheme.secondaryText() })
         }
       }
@@ -1050,7 +1051,7 @@ export struct MobileTeachingCalendarView {
     .id('calendar.mobile.date-strip.' + StrictDates.formatDateParts(day))
     .accessibilityText(CalendarFormatters.fullDate(day, this.model.resolvedLanguage()) +
       (this.sharedCoursesOn(day).length > 0 ? ' · ' +
-        SharedCalendarProjection.countLabel(this.sharedCoursesOn(day).length, this.isEnglish()) : ''))
+        SharedCalendarProjection.countLabel(this.sharedCoursesOn(day).length, this.model.resolvedLanguage()) : ''))
     .backgroundColor(day.equals(this.selectedDate()) ? AppTheme.selectedDate() : Color.Transparent)
     .borderRadius(10)
     .border({
@@ -1141,7 +1142,7 @@ export struct MobileTeachingCalendarView {
         Stack({ alignContent: Alignment.TopStart }) {
           Column() {
             this.selectedDateCourses(
-              TeachingCalendarLogic.timelineCourseSummaryDate(renderMode, renderDate))
+              TeachingCalendarLogic.timelineCourseSummaryDate(renderMode, renderDate), interactive)
           }
           .width('100%')
           .height(TeachingCalendarLogic.courseSummaryViewportHeight(this.coursesOn(
@@ -1185,6 +1186,7 @@ export struct MobileTeachingCalendarView {
           }
           Column() {
             MobileCalendarTimelineView({
+              courseSelection: this.session.courseSelection,
               days: this.timelineDays(renderMode, renderDate),
               placements: MobileCalendarTimelineView.placementsFor(
                 this.timelineDays(renderMode, renderDate)),
@@ -1284,7 +1286,7 @@ export struct MobileTeachingCalendarView {
         .maxLines(1)
         .layoutWeight(1)
       Text(this.coursesOn(renderDate).length === 0 && this.sharedCoursesOn(renderDate).length > 0 ?
-        SharedCalendarProjection.noPersonalClasses(this.isEnglish()) :
+        SharedCalendarProjection.noPersonalClasses(this.model.resolvedLanguage()) :
         this.model.text(this.coursesOn(renderDate).length === 0 ? '暂无课程' :
           this.coursesOn(renderDate).length.toString() + ' 门课'))
         .fontSize(11)
@@ -1315,7 +1317,7 @@ export struct MobileTeachingCalendarView {
   }
 
   @Builder
-  selectedDateCourses(renderDate: DateParts) {
+  selectedDateCourses(renderDate: DateParts, interactive: boolean) {
     Column({ space: TeachingCalendarLogic.courseSummaryRowSpacing }) {
       if (this.coursesOn(renderDate).length === 0) {
         Text(this.model.text('暂无课程'))
@@ -1331,7 +1333,7 @@ export struct MobileTeachingCalendarView {
               .borderRadius(1.5)
               .backgroundColor(AppTheme.primaryFill())
             Column({ space: 1 }) {
-              Text(course.name)
+              Text((this.session.courseSelection.isSelected(course, renderDate) ? '✓ ' : '') + course.name)
                 .fontSize(12)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(AppTheme.text())
@@ -1343,10 +1345,18 @@ export struct MobileTeachingCalendarView {
             }
             .layoutWeight(1)
             .alignItems(HorizontalAlign.Start)
-            CourseRemovalButton({ course: course, date: renderDate })
+            if (!this.session.courseSelection.active) { CourseRemovalButton({ course: course, date: renderDate }) }
           }
           .width('100%')
           .height(TeachingCalendarLogic.courseSummaryRowHeight)
+          .backgroundColor(this.session.courseSelection.isSelected(course, renderDate) ? AppTheme.selection() : Color.Transparent)
+          .borderRadius(6)
+          .accessibilitySelected(this.session.courseSelection.isSelected(course, renderDate))
+          .accessibilityDescription(this.occurrenceAccessibilityLabel(course, renderDate))
+          .id('calendar.selection.summary.' + StrictDates.formatDateParts(renderDate) + '.' + course.id)
+          .gesture(GestureGroup(GestureMode.Exclusive,
+            LongPressGesture({ repeat: false }).onAction(() => this.toggleCourseOccurrence(course, renderDate, true, interactive)),
+            TapGesture().onAction(() => this.toggleCourseOccurrence(course, renderDate, false, interactive))))
         }, (course: Course, index: number) => 'selected-course.' + course.id + '.' + index.toString())
       }
     }
@@ -1380,7 +1390,8 @@ export struct MobileTeachingCalendarView {
           .fontWeight(FontWeight.Medium)
           .fontColor(AppTheme.secondaryText())
         ForEach(this.allDayItemsOn(renderDate).slice(0, 3), (item: CalendarAllDayItem) => {
-          Text(CalendarFormatters.monthDayCompact(renderDate, this.model.resolvedLanguage()) + ' · ' + item.title)
+          Text((this.allDaySelected(renderDate, item) ? '✓ ' : '') +
+            CalendarFormatters.monthDayCompact(renderDate, this.model.resolvedLanguage()) + ' · ' + item.title)
             .fontSize(10.5)
             .fontWeight(FontWeight.Medium)
             .fontColor(item.tint)
@@ -1390,11 +1401,10 @@ export struct MobileTeachingCalendarView {
             .padding({ left: 10, right: 10 })
             .borderRadius(6)
             .backgroundColor(item.fill)
-            .onClick(() => {
-              if (interactive) {
-                this.activateCoursework(renderDate, item, CalendarMode.day);
-              }
-            })
+            .accessibilitySelected(this.allDaySelected(renderDate, item))
+            .gesture(GestureGroup(GestureMode.Exclusive,
+              LongPressGesture({ repeat: false }).onAction(() => { if (interactive) { this.selectAllDay(renderDate, item, true); } }),
+              TapGesture().onAction(() => { if (interactive) { this.activateCoursework(renderDate, item, CalendarMode.day); } })))
         }, (item: CalendarAllDayItem) => 'selected-all-day-item.' + item.id + AppTheme.colorKey())
         if (this.allDayItemsOn(renderDate).length > 3) {
           Text('+' + (this.allDayItemsOn(renderDate).length - 3).toString())
@@ -1434,7 +1444,8 @@ export struct MobileTeachingCalendarView {
       ForEach(this.weekDates(renderDate), (day: DateParts) => {
         Column() {
           if (this.allDayItemsOn(day).length > 0) {
-            Text(this.allDayItemsOn(day).length === 1 ? this.allDayItemsOn(day)[0].title :
+            Text(this.allDayItemsOn(day).length === 1 ?
+              (this.allDaySelected(day, this.allDayItemsOn(day)[0]) ? '✓ ' : '') + this.allDayItemsOn(day)[0].title :
               '+' + this.allDayItemsOn(day).length.toString())
               .fontSize(CalendarTypography.fontSize(9.5, this.isPc))
               .fontWeight(FontWeight.Bold)
@@ -1445,14 +1456,18 @@ export struct MobileTeachingCalendarView {
               .padding({ left: 2, right: 2 })
               .borderRadius(5).backgroundColor(this.allDayItemsOn(day)[0].fill)
               .accessibilityText(this.weekAllDayLabel(day))
-              .onClick(() => {
-                if (!interactive) { return; }
-                if (this.allDayItemsOn(day).length === 1) {
-                  this.activateCoursework(day, this.allDayItemsOn(day)[0], CalendarMode.week);
-                } else {
-                  this.presentAllDayDialog(day, CalendarMode.week);
-                }
-              })
+              .gesture(GestureGroup(GestureMode.Exclusive,
+                LongPressGesture({ repeat: false }).onAction(() => {
+                  if (!interactive) { return; }
+                  if (this.allDayItemsOn(day).length === 1) { this.selectAllDay(day, this.allDayItemsOn(day)[0], true); }
+                  else { this.presentAllDayDialog(day, CalendarMode.week); }
+                }),
+                TapGesture().onAction(() => {
+                  if (!interactive) { return; }
+                  if (this.allDayItemsOn(day).length === 1) {
+                    this.activateCoursework(day, this.allDayItemsOn(day)[0], CalendarMode.week);
+                  } else { this.presentAllDayDialog(day, CalendarMode.week); }
+                })))
           }
         }.layoutWeight(1).padding(2)
       }, (day: DateParts) => 'week-all-day-compact.' + StrictDates.formatDateParts(day))
@@ -1474,11 +1489,14 @@ export struct MobileTeachingCalendarView {
         Column({ space: 0 }) {
           ForEach(this.allDayItemsOn(day).slice(0, MobileCalendarTimelineLayout.expandedVisibleAllDayEventCount(
             this.allDayItemsOn(day).length)), (item: CalendarAllDayItem) => {
-            Text(item.title).fontSize(CalendarTypography.fontSize(9.5, this.isPc))
+            Text((this.allDaySelected(day, item) ? '✓ ' : '') + item.title).fontSize(CalendarTypography.fontSize(9.5, this.isPc))
               .fontWeight(FontWeight.Bold).fontColor(item.tint).width('100%')
               .height(26).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               .padding(4).borderRadius(6).backgroundColor(item.fill)
-              .onClick(() => { if (interactive) { this.activateCoursework(day, item, CalendarMode.week); } })
+              .accessibilitySelected(this.allDaySelected(day, item))
+              .gesture(GestureGroup(GestureMode.Exclusive,
+                LongPressGesture({ repeat: false }).onAction(() => { if (interactive) { this.selectAllDay(day, item, true); } }),
+                TapGesture().onAction(() => { if (interactive) { this.activateCoursework(day, item, CalendarMode.week); } })))
           }, (item: CalendarAllDayItem) => item.id + AppTheme.colorKey())
           if (MobileCalendarTimelineLayout.expandedHiddenAllDayEventCount(this.allDayItemsOn(day).length) > 0) {
             Text('+' + MobileCalendarTimelineLayout.expandedHiddenAllDayEventCount(this.allDayItemsOn(day).length).toString())
@@ -1559,7 +1577,34 @@ export struct MobileTeachingCalendarView {
     return result;
   }
 
+  private allDaySelection(day: DateParts, item: CalendarAllDayItem): CalendarSelectionEntry | null {
+    if (item.coursework !== null) {
+      return CalendarCourseSelection.fromDeadline(item.coursework.kind === 'quiz' ? CalendarSelectionKind.quiz :
+        CalendarSelectionKind.assignment, item.coursework.key, item.coursework.title, item.coursework.deadline, day);
+    }
+    if (item.deadlineItem !== null && item.deadlineItem.source === PublicDeadlineSource.custom) {
+      return CalendarCourseSelection.fromDeadline(CalendarSelectionKind.custom,
+        this.model.favoriteDeadlineKey(item.deadlineItem), item.deadlineItem.name, item.deadlineItem.deadline, day);
+    }
+    const exam: Course | undefined = this.coursesOn(day).find((course: Course): boolean =>
+      course.eventKind === 'exam' && course.id === item.id);
+    return exam === undefined ? null : CalendarCourseSelection.fromCourse(this.model.schedule, exam, day);
+  }
+
+  private allDaySelected(day: DateParts, item: CalendarAllDayItem): boolean {
+    const entry: CalendarSelectionEntry | null = this.allDaySelection(day, item);
+    return entry !== null && this.session.courseSelection.contains(entry.key);
+  }
+
+  private selectAllDay(day: DateParts, item: CalendarAllDayItem, longPress: boolean): boolean {
+    if (!longPress && !this.session.courseSelection.active) { return false; }
+    const entry: CalendarSelectionEntry | null = this.allDaySelection(day, item);
+    if (entry !== null) { this.session.courseSelection.toggleEntry(this.model.schedule, entry); }
+    return this.session.courseSelection.active;
+  }
+
   private activateCoursework(day: DateParts, item: CalendarAllDayItem, mode: CalendarMode): void {
+    if (this.selectAllDay(day, item, false)) { return; }
     if (item.coursework !== null && item.coursework.courseID !== null) {
       if (this.onOpenCourse(item.coursework.source, item.coursework.courseID)) { this.allDayDialogDay = null; return; }
     }
@@ -1628,16 +1673,17 @@ export struct MobileTeachingCalendarView {
               // 可以原位更新，避免点选日期时销毁并重建整组每日信息卡片。
               ForEach([this.renderedMonthDate(renderDate, interactive)], (day: DateParts) => {
                 Column({ space: 10 }) {
-                  this.daySummaryCard(day)
+                  this.daySummaryCard(day, true, interactive)
                   if (this.sharedCoursesOn(day).length > 0) {
-                    SharedCalendarCourseList({ entries: this.sharedCoursesOn(day), english: this.isEnglish() })
+                    SharedCalendarCourseList({ entries: this.sharedCoursesOn(day), language: this.model.resolvedLanguage() })
                       .padding({ left: 14, right: 14, bottom: 6 })
                   }
                 }
                 .width('100%')
                 .id('calendar.mobile.month-summary.' + StrictDates.formatDateParts(day))
               }, (day: DateParts) => 'month-summary.' + StrictDates.formatDateParts(day))
-              CalendarDailyInfoCards({ day: this.renderedMonthDate(renderDate, interactive) })
+              CalendarDailyInfoCards({ day: this.renderedMonthDate(renderDate, interactive), courseSelection: this.session.courseSelection,
+                qmPlusSession: this.qmPlusSession, selectionInteractive: interactive })
             }
             .width('100%')
             .alignItems(HorizontalAlign.Start)
@@ -1853,7 +1899,7 @@ export struct MobileTeachingCalendarView {
               .backgroundColor(AppTheme.nowIndicator())
           }
           if (this.sharedCoursesOn(day).length > 0) {
-            SharedCalendarMarker({ english: this.isEnglish(),
+            SharedCalendarMarker({ language: this.model.resolvedLanguage(),
               tint: this.monthForeground(day, this.renderedMonthDate(renderDate, interactive)) })
               .id('calendar.mobile.month-shared.' + StrictDates.formatDateParts(day))
           } else if (this.monthEvents(day).length > 0 && TeachingCalendarLogic.monthUsesInlineMarker(
@@ -1919,7 +1965,7 @@ export struct MobileTeachingCalendarView {
     .accessibilityText(CalendarFormatters.fullDate(day, this.model.resolvedLanguage()) +
       (this.monthEvents(day).length > 0 ? ' · ' + this.monthEvents(day).length.toString() + ' ' + this.model.text('事件') : '') +
       (this.sharedCoursesOn(day).length > 0 ? ' · ' +
-        SharedCalendarProjection.countLabel(this.sharedCoursesOn(day).length, this.isEnglish()) : ''))
+        SharedCalendarProjection.countLabel(this.sharedCoursesOn(day).length, this.model.resolvedLanguage()) : ''))
     .onClick(() => {
       if (!interactive) {
         return;
@@ -2442,7 +2488,7 @@ export struct MobileTeachingCalendarView {
             ForEach(this.dialogItemsOn(this.allDayDialogDay as DateParts),
               (item: CalendarAllDayItem) => {
                 Row({ space: 6 }) {
-                  Text(item.title)
+                  Text((this.allDaySelected(this.allDayDialogDay as DateParts, item) ? '✓ ' : '') + item.title)
                     .fontSize(13)
                     .fontWeight(FontWeight.Medium)
                     .fontColor(item.tint)
@@ -2492,9 +2538,13 @@ export struct MobileTeachingCalendarView {
                 .borderRadius(6)
                 .backgroundColor(item.fill)
                 .alignItems(VerticalAlign.Center)
-                .onClick(() => {
-                  if (item.coursework !== null) { this.activateCoursework(this.allDayDialogDay as DateParts, item, mode); }
-                })
+                .accessibilitySelected(this.allDaySelected(this.allDayDialogDay as DateParts, item))
+                .gesture(GestureGroup(GestureMode.Exclusive,
+                  LongPressGesture({ repeat: false }).onAction(() => this.selectAllDay(this.allDayDialogDay as DateParts, item, true)),
+                  TapGesture().onAction(() => {
+                    if (this.selectAllDay(this.allDayDialogDay as DateParts, item, false)) { return; }
+                    if (item.coursework !== null) { this.activateCoursework(this.allDayDialogDay as DateParts, item, mode); }
+                  })))
               }, (item: CalendarAllDayItem) => 'all-day-dialog.' + mode + '.' + item.id + AppTheme.colorKey())
           }
           .width('100%')
@@ -2551,7 +2601,8 @@ export struct MobileTeachingCalendarView {
         Scroll() {
           Column({ space: 10 }) {
             this.daySummaryCard(this.presentedDay as DateParts, false)
-            CalendarDailyInfoCards({ day: this.presentedDay as DateParts })
+            CalendarDailyInfoCards({ day: this.presentedDay as DateParts, courseSelection: this.session.courseSelection,
+              qmPlusSession: this.qmPlusSession })
             Text(this.model.text('跳转到'))
               .fontSize(12)
               .fontColor(AppTheme.secondaryText())
@@ -2633,8 +2684,20 @@ export struct MobileTeachingCalendarView {
     .width('100%')
   }
 
+  private occurrenceAccessibilityLabel(course: Course, date: DateParts): string {
+    return course.name + ' · ' + StrictDates.formatDateParts(date) + ' · ' + this.model.courseTimeText(course) +
+      (this.session.courseSelection.active ? ' · ' +
+        this.model.text(this.session.courseSelection.isSelected(course, date) ? '已选择' : '未选择') : '');
+  }
+
+  private toggleCourseOccurrence(course: Course, date: DateParts, longPress: boolean, interactive: boolean = true): void {
+    if (interactive && (longPress || this.session.courseSelection.active)) {
+      this.session.courseSelection.toggle(this.model.schedule, course, date);
+    }
+  }
+
   @Builder
-  daySummaryCard(day: DateParts, framed: boolean = true) {
+  daySummaryCard(day: DateParts, framed: boolean = true, interactive: boolean = true) {
     Column({ space: 10 }) {
       Text(CalendarFormatters.fullDate(day, this.model.resolvedLanguage()))
         .fontSize(16)
@@ -2656,7 +2719,7 @@ export struct MobileTeachingCalendarView {
 
       if (this.coursesOn(day).length === 0) {
         Text(this.mode() === CalendarMode.month && this.sharedCoursesOn(day).length > 0 ?
-          SharedCalendarProjection.noPersonalClasses(this.isEnglish()) : this.model.text('暂无课程'))
+          SharedCalendarProjection.noPersonalClasses(this.model.resolvedLanguage()) : this.model.text('暂无课程'))
           .fontSize(14)
           .fontColor(AppTheme.secondaryText())
       } else {
@@ -2668,7 +2731,7 @@ export struct MobileTeachingCalendarView {
               .borderRadius(2)
               .backgroundColor(AppTheme.primaryFill())
             Column({ space: 2 }) {
-              Text(course.name)
+              Text((this.session.courseSelection.isSelected(course, day) ? '✓ ' : '') + course.name)
                 .fontSize(14)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(AppTheme.text())
@@ -2678,10 +2741,18 @@ export struct MobileTeachingCalendarView {
             }
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1)
-            CourseRemovalButton({ course: course, date: day })
+            if (!this.session.courseSelection.active) { CourseRemovalButton({ course: course, date: day }) }
           }
           .width('100%')
           .alignItems(VerticalAlign.Top)
+          .backgroundColor(this.session.courseSelection.isSelected(course, day) ? AppTheme.selection() : Color.Transparent)
+          .borderRadius(6)
+          .accessibilitySelected(this.session.courseSelection.isSelected(course, day))
+          .accessibilityDescription(this.occurrenceAccessibilityLabel(course, day))
+          .id('calendar.selection.detail.' + StrictDates.formatDateParts(day) + '.' + course.id)
+          .gesture(GestureGroup(GestureMode.Exclusive,
+            LongPressGesture({ repeat: false }).onAction(() => this.toggleCourseOccurrence(course, day, true, interactive)),
+            TapGesture().onAction(() => this.toggleCourseOccurrence(course, day, false, interactive))))
         }, (course: Course, index: number) => 'summary-course.' + course.id + '.' + index.toString())
       }
     }

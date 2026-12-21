@@ -6,6 +6,12 @@ use where_to_study_lib::public_queries::{TodayShuttlePresentation, TodayShuttleR
 
 const WEEKDAY_LABELS: [&str; 7] = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
+fn occurs_in_display_term(course: &Course, date: NaiveDate, start: NaiveDate) -> bool {
+    academic::occurs_on(course, date, start)
+        && (academic::is_exam(course)
+            || (0..crate::commands::TERM_VALIDITY_WEEKS * 7).contains(&(date - start).num_days()))
+}
+
 pub fn day_courses(schedule: &ScheduleResponse, date: NaiveDate) -> Vec<&Course> {
     let Ok(start) = NaiveDate::parse_from_str(&schedule.term_start_date, "%Y-%m-%d") else {
         return vec![];
@@ -13,7 +19,7 @@ pub fn day_courses(schedule: &ScheduleResponse, date: NaiveDate) -> Vec<&Course>
     let mut courses: Vec<&Course> = schedule
         .courses
         .iter()
-        .filter(|course| academic::occurs_on(course, date, start))
+        .filter(|course| occurs_in_display_term(course, date, start))
         .collect();
     sort_day_courses(&mut courses);
     courses
@@ -41,7 +47,7 @@ pub(crate) fn week_courses(
         } else if (1..=7).contains(&course.weekday) {
             let offset = (course.weekday - first_weekday).rem_euclid(7) as usize;
             let (day, courses) = &mut days[offset];
-            if academic::occurs_on(course, *day, term_start) {
+            if occurs_in_display_term(course, *day, term_start) {
                 courses.push(course);
             }
         }
@@ -496,6 +502,45 @@ mod academic_tests {
         for (date, courses) in week {
             assert_eq!(ids(&courses), ids(&day_courses(&schedule, date)));
         }
+    }
+
+    #[test]
+    fn date_views_exclude_recurring_lessons_beyond_the_term_but_keep_exams() {
+        let start = NaiveDate::from_ymd_opt(2026, 3, 2).unwrap();
+        let date = start + Duration::weeks(26);
+        let schedule = ScheduleResponse {
+            term_start_date: start.to_string(),
+            courses: vec![
+                Course {
+                    id: "outside-lesson".into(),
+                    weekday: 1,
+                    week_numbers: vec![27],
+                    ..Default::default()
+                },
+                Course {
+                    id: "dated-exam".into(),
+                    event_kind: Some("exam".into()),
+                    event_date: Some(date.to_string()),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            day_courses(&schedule, date)
+                .iter()
+                .map(|course| course.id.as_str())
+                .collect::<Vec<_>>(),
+            ["dated-exam"]
+        );
+        assert_eq!(
+            week_courses(&schedule, date)[0]
+                .1
+                .iter()
+                .map(|course| course.id.as_str())
+                .collect::<Vec<_>>(),
+            ["dated-exam"]
+        );
     }
 
     #[test]

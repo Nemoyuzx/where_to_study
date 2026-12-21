@@ -1,5 +1,6 @@
 package com.nemoyu.wheretostudy.nativeapp
 
+import java.util.Calendar
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -76,6 +77,34 @@ class SharedTimetableTest {
         assertEquals(sharedTimetableCourseKind, nextTerm.eventKind)
         assertEquals(480 to 575, AcademicScheduleLogic.interval(nextTerm))
         assertTrue(ScheduleLogic.courses(null, requireNotNull(CampusPublicDay.calendar("2027-03-01"))).isEmpty())
+    }
+
+    @Test fun annualOverlayCountsDoNotMaterializeCalendarRowsForEveryDay() {
+        val rows = (0 until 128).map { index ->
+            SharedTimetableCourse("Synthetic course $index", "Teacher", "Room",
+                index % 7 + 1, index % 14, index % 14, (1..53).toList())
+        }
+        val records = (0 until 4).map { index ->
+            StoredSharedTimetable("fixture-$index", "Partner $index", SharedTimetable("2026-01-05", rows), visible = true)
+        }
+        val start = requireNotNull(CampusPublicDay.calendar("2026-01-01"))
+        val dates = List(365) { offset -> (start.clone() as Calendar).apply { add(Calendar.DATE, offset) } }
+        val cache = SharedTimetableProjection::class.java.getDeclaredField("byDate").apply { isAccessible = true }
+        val legacy = SharedTimetableProjection(records)
+        val legacyStarted = System.nanoTime()
+        val expected = dates.map { legacy.coursesOn(it).size }
+        val legacyElapsed = System.nanoTime() - legacyStarted
+        val materializedRows = (cache.get(legacy) as Map<*, *>).values.sumOf { (it as List<*>).size }
+        assertTrue(materializedRows > 25_000)
+
+        val counts = SharedTimetableProjection(records)
+        val countStarted = System.nanoTime()
+        assertEquals(expected, dates.map(counts::courseCountOn))
+        val countElapsed = System.nanoTime() - countStarted
+        assertTrue("Year markers must avoid building and holding each dated course", (cache.get(counts) as Map<*, *>).isEmpty())
+        val day = dates[12]
+        assertEquals(counts.coursesOn(day).size, counts.courseCountOn(day))
+        println("Annual shared timetable: $materializedRows projected rows, legacy ${legacyElapsed / 1_000_000} ms, counts ${countElapsed / 1_000_000} ms")
     }
 
     @Test fun qrRoundTripUsesTheSameUtf8Payload() {

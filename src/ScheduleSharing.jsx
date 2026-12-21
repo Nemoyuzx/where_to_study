@@ -3,9 +3,10 @@ import {
   BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardPaste, Copy,
   FileUp, QrCode, Share2, Trash2, UserRound, UsersRound, X,
 } from 'lucide-react'
+import { uiText } from './ui-text.js'
 import { FALLBACK_SLOTS, addDays } from './planner-domain.js'
 import {
-  MAX_SHARE_BYTES, appendShared, decodeShare, encodeShare, exportGroups,
+  MAX_SHARE_BYTES, appendShared, decodeShare, editShared, encodeShare, exportGroups,
 } from './schedule-share.js'
 import { decodeShareInput, qrDisplayWidth, readShareImage, shareQrImage } from './schedule-qr.js'
 import './ScheduleSharing.css'
@@ -34,6 +35,7 @@ const copy = {
     saved: '课表已保存。打开开关即可在教学日历中显示。', readFailed: '无法从所选文件读取课表。',
     invalid: '无法识别此课表分享文本。', size: '课表文本过大，最多支持 128 KiB。',
     duplicate: '这份课表已经导入。', limit: '好友课表已达上限，请先删除一份。',
+    changed: '课表已在其他窗口更改，请核对后重试。',
     storage: '无法更新本机的好友课表，请重试。', libraryError: '无法读取本机已保存的好友课表。',
     defaultName: '好友课表', emptyFriends: '还没有保存好友课表。', showCalendar: '在日历中显示',
     view: '查看课表', delete: '删除课表', confirmDelete: '删除这份好友课表？',
@@ -58,6 +60,7 @@ const copy = {
     saved: 'Saved. Turn on the switch to show it in your calendar.', readFailed: 'Unable to read a schedule from this file.',
     invalid: 'This text is not a valid shared schedule.', size: 'The schedule text exceeds the 128 KiB limit.',
     duplicate: 'This schedule has already been imported.', limit: 'Friend schedules are full. Delete one first.',
+    changed: 'This schedule changed in another window. Review the latest version and try again.',
     storage: 'Unable to update friend schedules on this device. Try again.', libraryError: 'Unable to read saved friend schedules on this device.',
     defaultName: 'Friend schedule', emptyFriends: 'No saved friend schedules yet.', showCalendar: 'Show in calendar',
     view: 'View schedule', delete: 'Delete schedule', confirmDelete: 'Delete this friend schedule?',
@@ -73,6 +76,7 @@ function errorText(error, labels, fallback = labels.invalid) {
     case 'invalid': return labels.invalid
     case 'size': return labels.size
     case 'duplicate': return labels.duplicate
+    case 'changed': return labels.changed
     case 'limit': return labels.limit
     default: return fallback
   }
@@ -191,17 +195,18 @@ function SavedSchedule({ record, labels, dayLabels, week, setWeek, onBack, onDel
   )
 }
 
-export default function ScheduleSharing({ schedule, library, onSave, onClose, language }) {
+export default function ScheduleSharing({ picked, schedule, library, onSave, onClose, language }) {
   const locale = String(language).toLowerCase().startsWith('zh') ? 'zh' : 'en'
-  const labels = copy[locale]
+  const labels = {...copy[locale], title:uiText(language,'课表分享','Schedule sharing'),
+    friends:uiText(language,'好友','Friends'), defaultName:uiText(language,'好友课表','Friend schedule')}
   const dayLabels = weekdays[locale]
   const groups = useMemo(() => exportGroups(schedule), [schedule])
   const records = library?.records ?? []
-  const [page, setPage] = useState(() => groups.length ? 'export' : records.length ? 'friends' : 'import')
+  const [page, setPage] = useState(() => picked || groups.length ? 'export' : records.length ? 'friends' : 'import')
   const [showRaw, setShowRaw] = useState(false)
   const [selectAll, setSelectAll] = useState(true)
   const [selection, setSelection] = useState(() => new Set())
-  const [share, setShare] = useState(null)
+  const [share, setShare] = useState(() => picked?.preview ? {schedule, ...picked.preview} : null)
   const [showQr, setShowQr] = useState(false)
   const [qr, setQr] = useState(null)
   const [input, setInput] = useState('')
@@ -209,7 +214,9 @@ export default function ScheduleSharing({ schedule, library, onSave, onClose, la
   const [title, setTitle] = useState('')
   const [viewId, setViewId] = useState(null)
   const [week, setWeek] = useState(1)
-  const [deleteId, setDeleteId] = useState(null)
+  const [pendingDelete, setPendingDelete] = useState(null)
+  const deleteId = pendingDelete?.id
+  const writing = useRef(false)
   const [status, setStatus] = useState(null)
   const [reading, setReading] = useState(false)
   const baseId = useId()
@@ -231,7 +238,7 @@ export default function ScheduleSharing({ schedule, library, onSave, onClose, la
   const panel = useRef(null)
   const scopeButton = useRef(null)
   const currentFriend = records.find((record) => record.id === viewId)
-  const deleteFriend = records.find((record) => record.id === deleteId)
+  const deleteFriend = pendingDelete
 
   useEffect(() => {
     const element = dialog.current
@@ -306,7 +313,7 @@ export default function ScheduleSharing({ schedule, library, onSave, onClose, la
     setReading(false)
     setShowRaw(false)
     setPage(next)
-    setDeleteId(null)
+    setPendingDelete(null)
     setStatus(null)
     setShowQr(false)
     setQr(null)
@@ -402,39 +409,41 @@ export default function ScheduleSharing({ schedule, library, onSave, onClose, la
     }, labels.readFailed)
   }
 
-  function persist(next) {
+  async function persist(change) {
+    if (writing.current) return false
+    writing.current = true
     try {
-      onSave(next)
+      await onSave(change)
       setStatus(null)
       return true
-    } catch {
-      notify(labels.storage, true)
+    } catch (error) {
+      if (error?.message === 'changed') setPendingDelete(null)
+      notify(errorText(error, labels, labels.storage), true)
       return false
+    } finally {
+      writing.current = false
     }
   }
 
   function toggleRecord(id, enabled) {
-    persist(records.map((item) => item.id === id ? { ...item, enabled } : item))
+    const target = records.find(record => record.id === id)
+    if (target) void persist(current => editShared(current, target, enabled))
   }
 
-  function savePreview() {
+  async function savePreview() {
     if (library?.error) {
       notify(labels.libraryError, true)
       return
     }
-    try {
-      const next = appendShared(records, preview, title.trim() || labels.defaultName, crypto.randomUUID())
-      if (!persist(next)) return
-      setPreview(null)
-      setViewId(null)
-      setInput('')
-      setTitle('')
-      changePage('friends')
-      tabs.current.friends?.focus()
-      notify(labels.saved)
-    } catch (error) {
-      notify(errorText(error, labels), true)
-    }
+    const name = title.trim() || labels.defaultName
+    if (!await persist(current => appendShared(current, preview, name, crypto.randomUUID()))) return
+    setPreview(null)
+    setViewId(null)
+    setInput('')
+    setTitle('')
+    changePage('friends')
+    tabs.current.friends?.focus()
+    notify(labels.saved)
   }
 
   function refocusRecord(attribute, id) {
@@ -448,23 +457,23 @@ export default function ScheduleSharing({ schedule, library, onSave, onClose, la
 
   function requestDelete(id) {
     setStatus(null)
-    setDeleteId(id)
+    setPendingDelete(records.find(record => record.id === id))
   }
 
   function closeDelete() {
     refocusRecord('data-delete-schedule', deleteId)
-    setDeleteId(null)
+    setPendingDelete(null)
   }
 
-  function confirmDelete() {
-    if (!persist(records.filter((record) => record.id !== deleteId))) return
+  async function confirmDelete() {
+    if (!pendingDelete || !await persist(current => editShared(current, pendingDelete))) return
     if (viewId === deleteId) setViewId(null)
-    setDeleteId(null)
+    setPendingDelete(null)
     tabs.current.friends?.focus()
     notify(labels.removed)
   }
 
-  const allowSystemShare = sharedText.length > 0 && typeof navigator.share === 'function' &&
+  const allowSystemShare = sharedText.length > 0 && typeof globalThis.navigator?.share === 'function' &&
     (typeof navigator.canShare !== 'function' || navigator.canShare({ text: sharedText }))
 
   return (
@@ -491,47 +500,52 @@ export default function ScheduleSharing({ schedule, library, onSave, onClose, la
             <X size={20} aria-hidden="true" />
           </button>
         </header>
-        <div className="wts-share-tabs" role="tablist" aria-label={labels.title} onKeyDown={navigateTabs}>
+        {!picked && <div className="wts-share-tabs" role="tablist" aria-label={labels.title} onKeyDown={navigateTabs}>
           {pages.map((name) => (
             <button key={name} type="button" role="tab" id={`${baseId}-tab-${name}`} data-page={name}
               ref={(element) => { tabs.current[name] = element }}
               aria-controls={`${baseId}-panel`} aria-selected={page === name} tabIndex={page === name ? 0 : -1}
               onClick={() => changePage(name)}>{labels[name]}</button>
           ))}
-        </div>
-        <div className="wts-share-body" ref={panel} role="tabpanel" id={`${baseId}-panel`} aria-labelledby={`${baseId}-tab-${page}`}>
+        </div>}
+        <div className="wts-share-body" ref={panel} role={picked ? 'region' : 'tabpanel'} id={`${baseId}-panel`}
+          aria-labelledby={picked ? `${baseId}-title` : `${baseId}-tab-${page}`}>
+          {picked?.error && <p className="wts-share-status" role="alert">{errorText(picked.error, labels)}</p>}
           {status ? <p className="wts-share-status" role={status.failed ? 'alert' : 'status'}>{status.message}</p> : null}
-          {page === 'export' && (sharedText ? (
+          {page === 'export' && !picked?.error && (sharedText ? (
             <>
               <button type="button" className="wts-share-button wts-share-quiet wts-share-back" onClick={() => {
+                if (picked) return onClose()
                 resetShare()
                 requestAnimationFrame(() => scopeButton.current?.focus())
               }}><ChevronLeft size={16} aria-hidden="true" />{labels.backPick}</button>
               <div className="wts-share-between">
-                <h3 className="wts-share-section-title" tabIndex={-1} ref={shareHeading}>{labels.ready}</h3>
-                <span className="wts-share-count">{labels.count(share.document.courses.length)}</span>
+                <h3 className="wts-share-section-title" tabIndex={-1} ref={shareHeading}>{share.document ? labels.ready : uiText(language,'已选日程','Selected events') + uiText(language,'（北京时间）',' (Beijing time)')}</h3>
+                {share.document && <span className="wts-share-count">{labels.count(share.document.courses.length)}</span>}
               </div>
-              <CourseRows document={share.document} labels={labels} dayLabels={dayLabels} className="wts-share-preview" />
-              <p className="wts-share-note">{labels.ownHelp}</p>
+              {share.document ? <>
+                <CourseRows document={share.document} labels={labels} dayLabels={dayLabels} className="wts-share-preview" />
+                <p className="wts-share-note">{labels.ownHelp}</p>
+              </> : <p className="wts-share-agenda" dir="auto">{sharedText}</p>}
               <div className="wts-share-actions">
                 <button type="button" className="wts-share-button wts-share-primary" onClick={copyShare}>
                   <Copy size={16} aria-hidden="true" />{labels.copy}
                 </button>
                 {allowSystemShare ? <button type="button" className="wts-share-button" onClick={systemShare}>
                   <Share2 size={16} aria-hidden="true" />{labels.share}</button> : null}
-                <button type="button" className="wts-share-button" aria-expanded={showQr} onClick={() => {
+                {share.document && <button type="button" className="wts-share-button" aria-expanded={showQr} onClick={() => {
                   setQr(null)
                   setShowQr(!showQr)
                   setShowRaw(false)
-                }}><QrCode size={16} aria-hidden="true" />{showQr ? labels.hideQr : labels.showQr}</button>
+                }}><QrCode size={16} aria-hidden="true" />{showQr ? labels.hideQr : labels.showQr}</button>}
               </div>
               {showQr ? qr?.image ? (
                 <div ref={qrPanel} className="wts-share-qr"><img src={qr.image} width={qr.modules} height={qr.modules} alt={labels.qrAlt} /></div>
               ) : <p ref={qrPanel} className="wts-share-note" role="status">{qr?.failed ? labels.qrFailed : labels.qrLoading}</p> : null}
-              <button type="button" className="wts-share-button wts-share-quiet" aria-expanded={showRaw}
+              {share.document && <button type="button" className="wts-share-button wts-share-quiet" aria-expanded={showRaw}
                 aria-controls={`${baseId}-text`} onClick={() => { setShowRaw(!showRaw); setShowQr(false) }}>
                 {labels.raw}<ChevronDown size={15} aria-hidden="true" />
-              </button>
+              </button>}
               <textarea className="wts-share-text" ref={output} id={`${baseId}-text`} aria-label={labels.input}
                 hidden={!showRaw} readOnly value={sharedText} dir="ltr" />
             </>

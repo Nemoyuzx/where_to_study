@@ -881,6 +881,7 @@
     <string name="ui_generated_fee09598ad7872">"後勤部の最新通知と現在有効な時刻表を確認中です。"</string>
     <string name="ui_generated_ff89a1a38ca3a7">"カスタム予定の最上位はオブジェクトである必要があります。"</string>
     <string name="ui_generated_ff93bd2c081d35">"ブラウザーで教育クラウドプラットフォームの課題一覧を開く"</string>
+    <string name="calendar_share_selected_count">"{count} 件選択中"</string>
     <string name="ui_generated_f3827d8daa152f">"終了した時限を除く"</string>
     <string name="ui_generated_aa1259dcc001cc">"予測"</string>
     <string name="ui_generated_db1e8167606d54">"実測データ"</string>
@@ -1033,4 +1034,17 @@
     <string name="ui_generated_0d0405a120873b">"教学雲と QMplus を一括管理します。バックグラウンド更新が有効な場合、教学雲は有効なセッションを優先利用し、期限切れ時は静かに再ログインしますが、認証エラーや MFA 時は自動停止します。"</string>
     <string name="ui_generated_261723696d0b69">"教学雲と QMplus を一括管理します。iOS のバックグラウンド更新はシステムが最適化し、教学雲は期限切れ時に静かに再ログイン、QMplus はフォアグラウンド復帰時に補完更新します。"</string>
     <string name="ui_generated_c52c1943744f0a">"空き教室の情報を一時的に取得できません。しばらくしてからもう一度お試しください。"</string>
+    <string name="ui_generated_0568582fc600ce">"読み込んだ友だちの時間割も削除されます。"</string>
+    <string name="ui_generated_6b6b3420470399">"カスタム予定の設定、お気に入り、読み込んだ友だちの時間割も削除されます。"</string>
+    <string name="ui_generated_63934f698f0c0b">"友だちの時間割"</string>
+    <string name="ui_generated_6cff27d97590de">"自分の授業はありません"</string>
+    <string name="ui_generated_b9b1480dd6ecef">"友だち"</string>
+    <string name="ui_generated_23fa6f37cdf008">"友"</string>
+    <string name="ui_generated_4960f07c1957ce">"時間割の共有"</string>
+    <string name="ui_generated_7512ca72601551">"選択項目を共有"</string>
+    <string name="ui_generated_9b5ee88e58d0a2">"選択を解除"</string>
+    <string name="ui_generated_af0961c24f01f2">"授業を長押しして複数選択し、共有できます"</string>
+    <string name="ui_generated_b5b17c18db7e38">"選択した予定"</string>
+    <string name="ui_generated_50452ee77c3dba">"授業を選択"</string>
+    <string name="ui_generated_3f4ebc4aad9793">"選択済み"</string>
 </resources>

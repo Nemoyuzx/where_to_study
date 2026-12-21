@@ -2,12 +2,14 @@ use crate::error::{ServiceError, ServiceResult};
 use crate::schedule_share::{
     read_text, valid_field, SharedCourse, SharedTimetable, MAX_SHARE_BYTES,
 };
-use crate::terminal_data::{config_root, ensure_private_directory, write_atomically};
+use crate::terminal_data::{
+    check_private_file as check_regular_file, config_root, lock_private_file, write_atomically,
+};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const MAX_RECORDS: usize = 16;
 const MAX_STORAGE_BYTES: usize = MAX_RECORDS * (MAX_SHARE_BYTES * 2 + 1024) + 64;
@@ -159,6 +161,20 @@ impl SharedTimetableStore {
         })
     }
 
+    /// Toggle the entry the interactive list displayed, even if another terminal has written since.
+    pub fn toggle_if_current(
+        &self,
+        expected: &SharedSchedule,
+    ) -> ServiceResult<(Vec<SharedSchedule>, bool)> {
+        let _lock = self.lock()?;
+        let mut entries = self.load()?;
+        let Some(entry) = entries.iter_mut().find(|entry| same_entry(entry, expected)) else {
+            return Ok((entries, false));
+        };
+        entry.enabled = !entry.enabled;
+        Ok((self.persist(entries)?, true))
+    }
+
     pub fn remove(&self, name: &str) -> ServiceResult<Vec<SharedSchedule>> {
         self.update(|entries| {
             let index = entries
@@ -176,6 +192,19 @@ impl SharedTimetableStore {
             fs::remove_file(&self.path).map_err(io_error)?;
         }
         Ok(())
+    }
+
+    /// Recover an unreadable local library without clearing a valid replacement.
+    pub fn clear_unreadable_confirmed(&self) -> ServiceResult<bool> {
+        let _lock = self.lock()?;
+        if self.load().is_ok() {
+            return Ok(false);
+        }
+        if check_regular_file(&self.path).map_err(io_error)? {
+            fs::remove_file(&self.path).map_err(io_error)?;
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     /// Remove the same entry the interactive preview presented, under the write lock.
@@ -218,28 +247,13 @@ impl SharedTimetableStore {
     }
 
     fn lock(&self) -> ServiceResult<File> {
-        let parent = self
-            .path
-            .parent()
-            .ok_or_else(|| ServiceError::new("好友课表路径缺少父目录。"))?;
-        ensure_private_directory(parent).map_err(io_error)?;
         let path = self.path.with_extension("lock");
-        check_regular_file(&path).map_err(io_error)?;
-        let mut options = OpenOptions::new();
-        options.read(true).write(true).create(true).truncate(false);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let file = options.open(path).map_err(io_error)?;
-        file.try_lock().map_err(|error| match error {
-            fs::TryLockError::WouldBlock => {
+        lock_private_file(&path).map_err(|error| match error.kind() {
+            io::ErrorKind::WouldBlock => {
                 ServiceError::new("另一终端正在更新好友课表，请稍后重试。")
             }
-            fs::TryLockError::Error(error) => io_error(error),
-        })?;
-        Ok(file)
+            _ => io_error(error),
+        })
     }
 
     fn update(
@@ -290,28 +304,6 @@ pub fn normalize_name(value: &str) -> ServiceResult<&str> {
         ));
     }
     Ok(name)
-}
-
-fn check_regular_file(path: &Path) -> io::Result<bool> {
-    let metadata = match fs::symlink_metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(error),
-    };
-    if !metadata.is_file() || metadata.file_type().is_symlink() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "需要普通文件"));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if metadata.permissions().mode() & 0o077 != 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "文件权限须仅限当前用户",
-            ));
-        }
-    }
-    Ok(true)
 }
 
 fn io_error(error: io::Error) -> ServiceError {
@@ -442,6 +434,40 @@ mod tests {
             ConfirmedDeletion::Applied(ref entries) if entries.is_empty(),
         ));
         assert!(store.load().unwrap().is_empty());
+    }
+
+    #[test]
+    fn stale_interactive_toggle_never_enables_a_same_name_replacement() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = SharedTimetableStore {
+            path: temp.path().join("friends.json"),
+        };
+        let original = SharedTimetable::decode(FIXTURE).unwrap();
+        let shown = store.add("同名好友", original.clone()).unwrap();
+        store.remove("同名好友").unwrap();
+        let replacement = SharedTimetable::decode(&FIXTURE.replace("数学", "替换课程")).unwrap();
+        store.add("同名好友", replacement.clone()).unwrap();
+        let (entries, applied) = store.toggle_if_current(&shown[0]).unwrap();
+        assert!(!applied);
+        assert_eq!(entries[0].timetable, replacement);
+        assert!(!entries[0].enabled);
+        let (entries, applied) = store.toggle_if_current(&entries[0]).unwrap();
+        assert!(applied && entries[0].enabled);
+    }
+
+    #[test]
+    fn unreadable_library_clear_does_not_delete_a_valid_replacement() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = SharedTimetableStore {
+            path: temp.path().join("friends.json"),
+        };
+        write_atomically(&store.path, b"bad json").unwrap();
+        assert!(store.load().is_err());
+        assert!(store.clear_unreadable_confirmed().unwrap());
+        let timetable = SharedTimetable::decode(FIXTURE).unwrap();
+        store.add("新好友", timetable).unwrap();
+        assert!(!store.clear_unreadable_confirmed().unwrap());
+        assert_eq!(store.load().unwrap().len(), 1);
     }
 
     #[cfg(unix)]

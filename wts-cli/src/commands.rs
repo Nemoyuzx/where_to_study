@@ -8,13 +8,14 @@ use where_to_study_lib::error::{ServiceError, ServiceResult};
 use where_to_study_lib::models::Course;
 use where_to_study_lib::models::{ScheduleRequest, ScheduleResponse};
 use where_to_study_lib::public_queries::first_remaining_classroom_slot;
-use where_to_study_lib::shared_timetables::{courses_on, SharedTimetableStore};
+use where_to_study_lib::shared_timetables::{courses_on, SharedSchedule, SharedTimetableStore};
+use where_to_study_lib::terminal_course_deletions;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::credentials;
 use crate::output;
 
-const TERM_VALIDITY_WEEKS: i64 = 26;
+pub(crate) const TERM_VALIDITY_WEEKS: i64 = 26;
 
 pub struct EventsOptions {
     pub search: Option<String>,
@@ -187,7 +188,6 @@ pub async fn delete_course(
     let path = credentials::deletion_path(&credentials.account_scope)?;
     let raw = raw_schedule(&credentials).await?;
     let rule = CourseDeletion::create(&raw, &course_id, date.as_deref())?;
-    let mut records = saved_deletions(&credentials)?;
     let scope = rule.date.as_deref().unwrap_or("本学期整门课程");
     if !yes {
         use std::io::Write;
@@ -204,10 +204,8 @@ pub async fn delete_course(
             return Ok(());
         }
     }
-    if !records.iter().any(|existing| existing.id == rule.id) {
-        records.push(rule.clone());
-    }
-    course_deletions::save(&path, &credentials.account_scope, &records)?;
+    ensure_credentials_current(&credentials)?;
+    terminal_course_deletions::add(&path, &credentials.account_scope, rule.clone())?;
     println!(
         "已删除本地课程「{}」。恢复：where-to-study-cli course-restore {}",
         rule.name, rule.id
@@ -236,16 +234,11 @@ pub fn course_deletions(json: bool) -> ServiceResult<()> {
 
 pub fn restore_course(deletion_id: String) -> ServiceResult<()> {
     let credentials = require_credentials()?;
-    let mut records = saved_deletions(&credentials)?;
-    let before = records.len();
-    records.retain(|record| record.id != deletion_id);
-    if before == records.len() {
-        return Err(ServiceError::new("当前账号中没有该课程删除记录。"));
-    }
-    course_deletions::save(
+    ensure_credentials_current(&credentials)?;
+    terminal_course_deletions::remove(
         &credentials::deletion_path(&credentials.account_scope)?,
         &credentials.account_scope,
-        &records,
+        &deletion_id,
     )?;
     println!("已恢复该课程删除记录，下次查询课表时生效。");
     Ok(())
@@ -520,10 +513,10 @@ pub async fn schedule(date: Option<String>, json: bool, with_shared: bool) -> Se
     let credentials = require_credentials()?;
     let target_date = parse_date(date.as_deref())?;
     let schedule = effective_schedule(&credentials).await?;
-    let week = schedule_week_for_query(&schedule, target_date, false)?;
     let shared = with_shared
         .then(|| SharedTimetableStore::open().and_then(|store| store.load()))
         .transpose()?;
+    let week = schedule_week_for_query(&schedule, target_date, false, shared.as_deref())?;
     if json {
         let mut payload = day_schedule_json(&schedule, target_date, week);
         if let Some(entries) = &shared {
@@ -547,10 +540,10 @@ pub async fn week(date: Option<String>, json: bool, with_shared: bool) -> Servic
     let credentials = require_credentials()?;
     let target_date = parse_date(date.as_deref())?;
     let schedule = effective_schedule(&credentials).await?;
-    let week = schedule_week_for_query(&schedule, target_date, true)?;
     let shared = with_shared
         .then(|| SharedTimetableStore::open().and_then(|store| store.load()))
         .transpose()?;
+    let week = schedule_week_for_query(&schedule, target_date, true, shared.as_deref())?;
     if json {
         let mut payload = week_schedule_json(&schedule, target_date, week);
         if let Some(entries) = &shared {
@@ -924,6 +917,7 @@ fn schedule_week_for_query(
     schedule: &ScheduleResponse,
     date: NaiveDate,
     weekly: bool,
+    shared: Option<&[SharedSchedule]>,
 ) -> ServiceResult<i64> {
     schedule_week_number(schedule, date).or_else(|error| {
         let start = schedule_term_start(schedule)?;
@@ -932,12 +926,13 @@ fn schedule_week_for_query(
         } else {
             date
         };
-        let present = (0..if weekly { 7 } else { 1 }).any(|offset| {
-            schedule.courses.iter().any(|course| {
-                academic::is_exam(course)
-                    && academic::occurs_on(course, first + chrono::Duration::days(offset), start)
-            })
-        });
+        let present =
+            (0..if weekly { 7 } else { 1 }).any(|offset| {
+                let day = first + chrono::Duration::days(offset);
+                schedule.courses.iter().any(|course| {
+                    academic::is_exam(course) && academic::occurs_on(course, day, start)
+                }) || shared.is_some_and(|entries| !courses_on(entries, day).is_empty())
+            });
         if present {
             Ok(0)
         } else {
@@ -1081,7 +1076,10 @@ mod tests {
             ..Default::default()
         });
         let date = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
-        assert_eq!(schedule_week_for_query(&schedule, date, false).unwrap(), 0);
+        assert_eq!(
+            schedule_week_for_query(&schedule, date, false, None).unwrap(),
+            0
+        );
         let json = day_schedule_json(&schedule, date, 0);
         assert!(json["week_number"].is_null());
         assert_eq!(json["courses"][0]["event_date"], "2026-09-01");
@@ -1246,5 +1244,33 @@ mod tests {
         assert!(
             schedule_week_number(&schedule, NaiveDate::from_ymd_opt(2026, 9, 1).unwrap()).is_err()
         );
+    }
+
+    #[test]
+    fn visible_friends_allow_a_date_or_week_outside_the_personal_semester() {
+        let schedule = fixture_schedule();
+        let date = NaiveDate::from_ymd_opt(2026, 9, 7).unwrap();
+        let timetable = where_to_study_lib::schedule_share::SharedTimetable::decode(include_str!(
+            "../../contracts/v1/fixtures/schedule-share-v1.txt"
+        ))
+        .unwrap();
+        let mut entries = vec![SharedSchedule {
+            name: "好友".into(),
+            enabled: true,
+            timetable,
+        }];
+        assert!(schedule_week_for_query(&schedule, date, false, None).is_err());
+        assert_eq!(
+            schedule_week_for_query(&schedule, date, false, Some(&entries)).unwrap(),
+            0
+        );
+        let later = date + chrono::Duration::days(3);
+        assert_eq!(
+            schedule_week_for_query(&schedule, later, true, Some(&entries)).unwrap(),
+            0
+        );
+        assert!(schedule_week_for_query(&schedule, later, false, Some(&entries)).is_err());
+        entries[0].enabled = false;
+        assert!(schedule_week_for_query(&schedule, date, false, Some(&entries)).is_err());
     }
 }

@@ -41,3 +41,14 @@ test('without personal classes the panel presents import or the saved library, w
   assert.match(friends, /role="switch" aria-label="在日历中显示 · A &amp; B"/)
   assert.doesNotMatch(friends, /checked=""|<select/)
 })
+
+test('mixed events render their text for confirmation without import, schedule code or QR actions', () => {
+  const text = '2026-09-07 · 20:00 · Exam · Calculus'
+  const markup = renderToStaticMarkup(createElement(module.exports.default, {
+    schedule:null, picked:{preview:{text}}, library:{records:[]}, language:'en',
+  }))
+  assert.match(markup,/Selected events/)
+  assert.ok(markup.includes(text))
+  assert.match(markup,/Copy text/)
+  assert.doesNotMatch(markup,/Show QR|WTS1:|role="tab"|Import schedule/)
+})

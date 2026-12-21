@@ -7,6 +7,7 @@ import widgetSyncDeviceTest from './WidgetSyncDevice.test';
 import settingsPresentationDeviceTest from './SettingsPresentationDevice.test';
 import scheduleSharingPresentationDeviceTest from './ScheduleSharingPresentationDevice.test';
 import scheduleShareTransportDeviceTest from './ScheduleShareTransportDevice.test';
+import calendarSelectionDeviceTest from './CalendarSelectionDevice.test';
 
 export default function testsuite() {
   primaryNavigationSmokeTest();
@@ -17,4 +18,5 @@ export default function testsuite() {
   settingsPresentationDeviceTest();
   scheduleSharingPresentationDeviceTest();
   scheduleShareTransportDeviceTest();
+  calendarSelectionDeviceTest();
 }

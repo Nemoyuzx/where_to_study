@@ -391,3 +391,12 @@
   .wts-share-dialog :is([aria-pressed="true"],[aria-selected="true"]) { border: 2px solid Highlight; }
   .wts-share-toggle span::after { background: ButtonText; }
 }
+
+.wts-share-agenda {
+  white-space: pre-wrap;
+  line-height: 1.8;
+  padding: 12px;
+  background: var(--surface-subtle);
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+}

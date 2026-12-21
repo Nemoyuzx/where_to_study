@@ -240,7 +240,11 @@ final class AppModel: ObservableObject {
     #endif
     @Published private(set) var hasSavedTeachingCloudPassword = false
     @Published private(set) var useAcademicPasswordForTeachingCloud = false
-    @Published private(set) var assignmentCredentialRevision = 0
+    @Published private(set) var assignmentCredentialRevision = 0 {
+        didSet {
+            if assignmentCredentialRevision != oldValue { cancelCalendarShareSelection() }
+        }
+    }
     @Published private(set) var courseDataClearRevision = 0
     @Published var termID: String
     @Published var termStartDate: String
@@ -250,9 +254,15 @@ final class AppModel: ObservableObject {
     @Published var selectedSlots = Set(SlotMetadata.defaults.indices)
     @Published var selectedBuildings = Set<String>()
     @Published var usePersonalSchedule = true
-    @Published var schedule: ScheduleSnapshot?
+    @Published var schedule: ScheduleSnapshot? {
+        didSet {
+            if schedule != oldValue { cancelCalendarShareSelection() }
+        }
+    }
     @Published private(set) var courseDeletions: [CourseDeletion] = []
     @Published private(set) var receivedSchedules: [ReceivedSchedule] = []
+    @Published private(set) var calendarShareSelection = CalendarShareSelection()
+    private var calendarShareSuppressedTap: (id: CalendarShareOccurrence.ID, token: UUID)?
     private var receivedScheduleRevision = 0
     @Published var classroomsCache: ClassroomsCache?
     @Published private(set) var holidaysByYear = [Int: HolidaysSnapshot]()
@@ -331,6 +341,10 @@ final class AppModel: ObservableObject {
     // Presentation tasks must discard frozen account data at the same boundary
     // as disk/network work, even when the selected date has not changed.
     var calendarDataOwnerRevision: Int { localDataGeneration + courseDeletionRevision + assignmentCredentialRevision + receivedScheduleRevision }
+    var calendarShareOwnerRevision: Int {
+        localDataGeneration &+ courseDeletionRevision &+ assignmentCredentialRevision &+
+            Int(truncatingIfNeeded: qmplus.credentialAuthorization.credentialRevision)
+    }
     private var scheduleRefreshToken = 0
     private var classroomRefreshToken = 0
     private var classroomRefreshTasks = [String: Task<Void, Never>]()
@@ -739,17 +753,186 @@ final class AppModel: ObservableObject {
         visibleReceivedScheduleOverlays.flatMap { $0.courses(on: date, language: appLanguage) }
     }
 
+    func isCalendarShareEligible(_ course: Course) -> Bool {
+        schedule != nil && !course.isSharedSchedule
+    }
+
+    private func calendarShareOccurrenceID(_ course: Course, on date: Date) -> CalendarShareOccurrence.ID {
+        .init(kind: course.isExam ? .exam : .course, sourceID: course.id, date: StrictContractDateParser.string(from: date))
+    }
+
+    func isCalendarShareSelected(_ course: Course, on date: Date) -> Bool {
+        calendarShareSelection.contains(calendarShareOccurrenceID(course, on: date))
+    }
+
+    func calendarShareOccurrence(_ course: Course, on date: Date) -> CalendarShareOccurrence? {
+        guard isCalendarShareEligible(course) else { return nil }
+        let id = calendarShareOccurrenceID(course, on: date)
+        if course.isExam {
+            let time = course.minuteInterval != nil ? "\(course.startTime ?? "")–\(course.endTime ?? "")" : ""
+            return .init(id: id, ownerRevision: calendarShareOwnerRevision, title: course.name, time: time, course: nil)
+        }
+        guard let week = weekNumber(on: date), course.weekNumbers.contains(week),
+              SlotMetadata.defaults.indices.contains(course.startSlot), SlotMetadata.defaults.indices.contains(course.endSlot) else { return nil }
+        let row = SharedScheduleCourse(n: course.name, t: course.teacher, r: course.room, d: course.weekday,
+                                       s: course.startSlot, e: course.endSlot, w: [week])
+        return .init(id: id, ownerRevision: calendarShareOwnerRevision, title: course.name, time: row.period, course: row)
+    }
+
+    func calendarShareOccurrence(_ event: CalendarAllDayEvent, on date: Date) -> CalendarShareOccurrence? {
+        if event.kind == .exam {
+            guard let exam = courses(on: date).first(where: { $0.isExam && $0.id == event.id }) else { return nil }
+            return calendarShareOccurrence(exam, on: date)
+        }
+        let kind: CalendarShareOccurrence.Kind
+        let sourceID: String
+        var eventDate = date
+        var time = event.time ?? ""
+        switch event.kind {
+        case .assignment:
+            kind = .assignment
+            sourceID = event.assignmentItem?.teachingCloudDisplayID.eventID ?? event.id
+        case .customDeadline:
+            kind = .custom
+            sourceID = event.deadlineItem?.favoriteID ?? event.id
+            if let deadline = event.deadlineItem?.deadline, let explicit = CalendarDeadlineMomentLogic.explicitDate(deadline) {
+                eventDate = explicit
+                let parts = Calendar.shanghai.dateComponents([.hour, .minute], from: explicit)
+                time = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+            }
+        default: return nil
+        }
+        return .init(id: .init(kind: kind, sourceID: sourceID, date: StrictContractDateParser.string(from: eventDate)), ownerRevision: calendarShareOwnerRevision, title: event.title,
+                     time: AcademicTime.minute(time) != nil ? time : "", course: nil)
+    }
+
+    func calendarShareOccurrence(_ item: AssignmentDeadlineItem) -> CalendarShareOccurrence? {
+        guard let date = StrictContractDateParser.date(from: item.deadlineDay) else { return nil }
+        let event = CalendarAllDayEvent(id: item.teachingCloudDisplayID.eventID, title: item.title,
+                                        time: item.deadlineTime, kind: .assignment, assignmentItem: item)
+        return calendarShareOccurrence(event, on: date)
+    }
+
+    func calendarShareOccurrence(_ item: PublicDeadlineItem) -> CalendarShareOccurrence? {
+        guard item.source == .custom else { return nil }
+        let explicit = CalendarDeadlineMomentLogic.explicitDate(item.deadline)
+        guard let date = explicit ?? StrictContractDateParser.date(from: String(item.deadline.prefix(10))) else { return nil }
+        let time = explicit.map { value in
+            let parts = Calendar.shanghai.dateComponents([.hour, .minute], from: value)
+            return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        }
+        return calendarShareOccurrence(.init(id: item.id, title: item.name, time: time, kind: .customDeadline, deadlineItem: item), on: date)
+    }
+
+    @discardableResult
+    func toggleCalendarShareEvent(_ event: CalendarAllDayEvent, on date: Date) -> Bool {
+        guard let occurrence = calendarShareOccurrence(event, on: date) else { return false }
+        return toggleCalendarShareOccurrence(occurrence)
+    }
+
+    @discardableResult
+    func beginCalendarShareSelection(_ course: Course, on date: Date) -> Bool {
+        guard let occurrence = calendarShareOccurrence(course, on: date) else { return false }
+        return beginCalendarShareSelection(occurrence)
+    }
+
+    @discardableResult
+    func beginCalendarShareSelection(_ occurrence: CalendarShareOccurrence) -> Bool {
+        guard canShareCalendarOccurrence(occurrence) else { return false }
+        var selection = calendarShareSelection
+        selection.isActive = true
+        if !selection.contains(occurrence.id) { selection.occurrences.append(occurrence) }
+        calendarShareSelection = selection
+        return true
+    }
+
+    func beginCalendarShareSelectionFromLongPress(_ occurrence: CalendarShareOccurrence) {
+        guard beginCalendarShareSelection(occurrence) else { return }
+        calendarShareSuppressedTap = (occurrence.id, UUID())
+    }
+
+    func endCalendarShareLongPress(_ occurrence: CalendarShareOccurrence) {
+        guard let suppressed = calendarShareSuppressedTap, suppressed.id == occurrence.id else { return }
+        // A SwiftUI Button can also deliver its tap when a simultaneous long
+        // press is released. Consume that tap, then allow subsequent taps.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            if self?.calendarShareSuppressedTap?.token == suppressed.token { self?.calendarShareSuppressedTap = nil }
+        }
+    }
+
+    @discardableResult
+    func toggleCalendarShareOccurrence(_ course: Course, on date: Date) -> Bool {
+        guard calendarShareSelection.isActive, let occurrence = calendarShareOccurrence(course, on: date) else { return false }
+        return toggleCalendarShareOccurrence(occurrence)
+    }
+
+    @discardableResult
+    func toggleCalendarShareOccurrence(_ occurrence: CalendarShareOccurrence) -> Bool {
+        guard calendarShareSelection.isActive, canShareCalendarOccurrence(occurrence) else { return false }
+        if calendarShareSuppressedTap?.id == occurrence.id {
+            calendarShareSuppressedTap = nil
+            return true
+        }
+        if let index = calendarShareSelection.occurrences.firstIndex(where: { $0.id == occurrence.id }) {
+            calendarShareSelection.occurrences.remove(at: index)
+        } else {
+            calendarShareSelection.occurrences.append(occurrence)
+        }
+        return true
+    }
+
+    private func canShareCalendarOccurrence(_ occurrence: CalendarShareOccurrence) -> Bool {
+        guard occurrence.ownerRevision == calendarShareOwnerRevision else { return false }
+        guard occurrence.id.kind == .course || occurrence.id.kind == .exam else { return true }
+        guard let date = StrictContractDateParser.date(from: occurrence.id.date),
+              let current = courses(on: date).first(where: { $0.id == occurrence.id.sourceID }),
+              !current.isSharedSchedule else { return false }
+        return calendarShareOccurrence(current, on: date) == occurrence
+    }
+
+    func cancelCalendarShareSelection() {
+        calendarShareSuppressedTap = nil
+        guard calendarShareSelection.isActive else { return }
+        calendarShareSelection = CalendarShareSelection()
+    }
+
+    func calendarShareText() throws -> String {
+        guard calendarShareSelection.isActive, !calendarShareSelection.occurrences.isEmpty,
+              calendarShareSelection.occurrences.allSatisfy(canShareCalendarOccurrence) else {
+            throw ScheduleSharingError.unavailable
+        }
+        if calendarShareSelection.isCourseOnly {
+            guard let schedule else { throw ScheduleSharingError.unavailable }
+            return try ScheduleSharingCodec.encode(.init(v: 1, start: schedule.termStartDate,
+                courses: calendarShareSelection.occurrences.compactMap(\.course)))
+        }
+        return calendarShareSelection.orderedForSharing.map { $0.textLine(language: appLanguage) }.joined(separator: "\n")
+    }
+
     func addReceivedSchedule(_ payload: SharedSchedulePayload, name: String) throws {
         guard allowsReceivedSchedules else { throw ScheduleSharingError.unavailable }
         let checked = try ScheduleSharingCodec.validated(payload)
         let name = try ScheduleSharingCodec.name(name)
         var schedules = Self.readReceivedSchedules(from: defaults)
-        let courses = Set(checked.courses)
-        guard !schedules.contains(where: { $0.payload.start == checked.start && Set($0.payload.courses) == courses }) else {
+        let signature = try Self.receivedScheduleSignature(checked)
+        let duplicate = try schedules.contains { schedule in
+            guard schedule.payload.start == checked.start else { return false }
+            return try Self.receivedScheduleSignature(schedule.payload) == signature
+        }
+        guard !duplicate else {
             throw ScheduleSharingError.duplicate
         }
         schedules.append(.init(id: UUID(), name: name, payload: checked, overlayEnabled: false))
         try writeReceivedSchedules(schedules)
+    }
+
+    private static func receivedScheduleSignature(_ payload: SharedSchedulePayload) throws -> [Data] {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        // Data preserves the UTF-8 spelling, unlike Swift String equality.
+        // Sorting permits reordered rows while retaining their multiplicity.
+        return try payload.courses.map { try encoder.encode($0) }.sorted { $0.lexicographicallyPrecedes($1) }
     }
 
     func setReceivedScheduleOverlay(_ id: UUID, enabled: Bool) throws {
@@ -1250,6 +1433,7 @@ final class AppModel: ObservableObject {
 
     func setQMplusEnabled(_ enabled: Bool) {
         guard !isSampleMode else { return }
+        if qmplusEnabled != enabled { cancelCalendarShareSelection() }
         qmplusEnabled = enabled
         qmplus.setFeatureEnabled(enabled)
         defaults.set(enabled, forKey: Self.qmplusEnabledKey)
@@ -1616,6 +1800,7 @@ final class AppModel: ObservableObject {
             return
         }
         isRefreshingSchedule = true
+        cancelCalendarShareSelection()
         scheduleRefreshToken &+= 1
         let refreshToken = scheduleRefreshToken
         setStatusMessage("正在获取个人课表…")
@@ -2189,6 +2374,7 @@ final class AppModel: ObservableObject {
     }
 
     private func invalidatePendingAccountRequests() {
+        cancelCalendarShareSelection()
         SJDAPIClient.sessions.reset()
         UCloudAssignmentClient.resetSessions()
         gradeStore.reset()

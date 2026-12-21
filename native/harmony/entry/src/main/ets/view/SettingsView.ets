@@ -1649,7 +1649,8 @@ export struct SettingsView {
         .onClick(() => {
           this.getUIContext().showAlertDialog({
             title: this.model.text('清除全部本地数据？'),
-            message: this.model.text('将删除保存的账号、密码、个人课表、空教室缓存、自定义日程设置、收藏、QMplus 会话和独立保存的登录资料及其它设置。此操作无法撤销。'),
+            message: this.model.text('将删除保存的账号、密码、个人课表、空教室缓存、自定义日程设置、收藏、QMplus 会话和独立保存的登录资料及其它设置。此操作无法撤销。') + '\n' +
+              this.model.text('已导入的好友课表也会删除。'),
             primaryButton: {
               value: this.model.text('取消'),
               action: () => {

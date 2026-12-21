@@ -45,6 +45,7 @@
     "allow-fetch-exams",
     "allow-fetch-deadline-calendar",
     "allow-fetch-custom-deadline-calendar",
-    "allow-fetch-assignment-calendar"
+    "allow-fetch-assignment-calendar",
+    "allow-set-interface-language"
   ]
 }

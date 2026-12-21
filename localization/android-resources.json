@@ -5834,5 +5834,9 @@
   "workday_marker": {
     "key": "班",
     "file": "strings.xml"
+  },
+  "calendar_share_selected_count": {
+    "key": "已选 {count} 项",
+    "file": "ui_generated.xml"
   }
 }

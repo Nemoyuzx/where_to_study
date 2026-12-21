@@ -132,6 +132,7 @@
 "其他学期" = "Other term";
 "其它日期空教室" = "Rooms on other dates";
 "内置示例模式已开启，不会连接教务服务或读写真实用户数据。" = "Built-in demo mode is enabled. It does not connect to academic services or access real user data.";
+"分享所选" = "Share selected";
 "分类" = "Category";
 "分钟" = "Minutes";
 "分钟前" = "min before";
@@ -152,8 +153,10 @@
 "占用" = "Occupied";
 "历史预测，非实时数据。" = "Estimated from past records, not live availability.";
 "参考日期" = "Sample dates";
+"友" = "F";
 "反馈时请说明应用版本、系统版本、操作步骤和错误提示。请勿发送密码、令牌或包含个人信息的课表截图。" = "Include your app version, OS version, steps to reproduce, and any error message. Do not send passwords, tokens, or schedule screenshots containing personal information.";
 "取消" = "Cancel";
+"取消多选" = "Cancel selection";
 "取消收藏" = "Remove favorite";
 "另有 %d 门课程" = "%d more courses";
 "只在已确认的微软官方登录页填写并提交一次账号和密码。MFA、验证码、账号选择、保持登录与风险确认仍须本人操作。未识别页面不会自动填写。" = "Each account/password step is filled and submitted once, only on a recognized official Microsoft sign-in page. MFA, CAPTCHA, account selection, staying signed in, and risk confirmations still require your action. Unknown pages are not filled.";
@@ -196,8 +199,12 @@
 "夏令营" = "Summer Camp";
 "夏令营 DDL" = "Summer Camp Deadlines";
 "夏令营/预推免 DDL" = "Summer Camp / Pre-admission Deadlines";
+"多选课程" = "Select classes";
 "大号" = "Large";
 "天气、黄历和 DDL 来自第三方公开服务；校内竞赛通知由脚本从学校内部网站公开通知页提取整理，各卡片底部会标明具体来源。" = "Weather, almanac, and deadline data comes from public third-party services. On-campus notices are extracted by a script from public pages on the school's internal website; each card identifies its source.";
+"好友" = "Friends";
+"好友课程 {count} 门" = "Friend classes: {count}";
+"好友课表" = "Friend schedule";
 "如何清除本地数据？" = "How do I clear local data?";
 "如未配置邮件应用，可复制以上地址到你使用的邮箱。" = "If no mail app is configured, copy the address above into your preferred email service.";
 "学分" = "Credits";
@@ -243,6 +250,7 @@
 "已安全保存，留空保持不变" = "Saved securely; leave blank to keep it";
 "已安排 %d 条课前提醒，重新打开应用时自动补充" = "%d before-class reminders scheduled; reopening the app adds upcoming reminders";
 "已安排未来 %d 个有课日的课程摘要" = "Course summaries scheduled for %d upcoming class days";
+"已导入的好友课表也会删除。" = "Imported friends’ timetables will also be deleted.";
 "已展开" = "Expanded";
 "已开启" = "Enabled";
 "已批改" = "Graded";
@@ -256,6 +264,9 @@
 "已结束" = "Finished";
 "已设置独立的教学云平台密码" = "A separate Teaching Cloud password is saved";
 "已过时段" = "Past period";
+"已选 {count} 项" = "{count} selected";
+"已选择" = "Selected";
+"已选日程" = "Selected events";
 "已驳回" = "Returned";
 "帮助与支持" = "Help & Support";
 "常见问题" = "Frequently Asked Questions";
@@ -399,6 +410,7 @@
 "显示数据仅供参考，请以实际情况为准。\nDisplayed data is for reference only; please rely on the actual official information." = "Displayed data is for reference only; please rely on the actual official information.";
 "显示课程地点" = "Show course location";
 "晚餐" = "Dinner";
+"暂无个人课程" = "No personal classes";
 "暂无匹配地点" = "No matching places";
 "暂无匹配空教室" = "No matching empty rooms";
 "暂无已收藏日程可导入" = "There are no favorite events to import";
@@ -658,6 +670,7 @@
 "自定义日程查询范围不正确或超过 370 天。" = "The custom schedule range is invalid or exceeds 370 days.";
 "自定义日程源" = "Custom Schedule Feed";
 "自定义日程源校验成功：%@，%lld 项" = "Custom feed validated: %@, %lld items";
+"自定义日程设置、收藏与已导入的好友课表也会删除。" = "Custom calendar settings, favorites, and imported friend schedules will also be deleted.";
 "自定义日程设置已保存" = "Custom schedule settings saved";
 "自定义日程返回 HTTP %d。" = "The custom schedule feed returned HTTP %d.";
 "自定义日程顶层必须是对象。" = "The custom schedule root must be an object.";
@@ -717,6 +730,7 @@
 "课程详情" = "Course Details";
 "课程进行中" = "Class in progress";
 "课表中没有可导入的课程日期" = "No course dates are available to import";
+"课表分享" = "Schedule sharing";
 "课表操作" = "Schedule actions";
 "调休工作日" = "Adjusted workday";
 "账号已更改，获取课表后将重新安排摘要" = "The account changed; summaries will be rescheduled after fetching the schedule";
@@ -751,6 +765,7 @@
 "重要事件" = "Important Events";
 "重要事件暂不可用" = "Important Events Unavailable";
 "重试" = "Retry";
+"长按课程可多选分享" = "Touch and hold a class to select and share";
 "降水 %@%%" = "Precipitation %@%%";
 "隐私说明" = "Privacy Policy";
 "非教学周" = "Outside teaching weeks";

@@ -43,6 +43,16 @@ impl ScheduleView {
             .unwrap_or(today.weekday().num_days_from_monday() as usize)
     }
 
+    pub fn selected_date(&self, today: NaiveDate) -> NaiveDate {
+        self.monday(today)
+            .checked_add_days(Days::new(self.weekday(today) as u64))
+            .unwrap_or(today)
+    }
+
+    pub fn selected_slot(&self) -> usize {
+        self.slot
+    }
+
     pub fn key(&mut self, key: KeyEvent, today: NaiveDate) -> bool {
         if !key.modifiers.is_empty() {
             return false;
@@ -184,9 +194,13 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
     .areas(area);
     frame.render_widget(Line::styled(title, theme.strong_text()), heading);
     let hint = match app.schedule_view.page {
-        Page::Grid if area.width < 66 => "←→ 周 · [ ] 日 · ↑↓ 节 · Enter 详情 · a 周安排",
-        Page::Grid => "←→ 切周 · 空格 本周 · [ ] 选星期 · ↑↓ 节次 · Enter 详情 · a 周安排 · s 分享",
-        _ => "Esc 课表 · ↑↓ / PgUp/PgDn 浏览 · ←→ 切周",
+        Page::Grid if area.width < 66 => {
+            "←→ 周 · [ ] 日 · x 选分享 · ↑↓ 节 · Enter 详情 · a 周安排"
+        }
+        Page::Grid => {
+            "←→ 切周 · 空格 本周 · [ ] 选星期 · ↑↓ 节次 · Enter 详情 · x 选分享 · a 周安排 · s 分享"
+        }
+        _ => "Esc 课表 · x 选分享 · ↑↓ / PgUp/PgDn 浏览 · ←→ 切周",
     };
     frame.render_widget(Line::styled(hint, theme.muted_text()), footer);
 
@@ -333,23 +347,25 @@ fn draw_grid(
                     .filter(|entry| entry.occurs(slot))
                     .partition(|entry| entry.friend.is_some());
                 let mut lines = Vec::new();
-                if !own.is_empty() && (friends.is_empty() || viewport >= 2) {
-                    lines.push(Line::from(
-                        own.iter()
-                            .map(|entry| entry.name)
-                            .collect::<Vec<_>>()
-                            .join("、"),
-                    ));
-                }
-                if !friends.is_empty() {
-                    lines.push(Line::from(format!(
-                        "友 {}",
-                        friends
-                            .iter()
-                            .map(|entry| entry.name)
-                            .collect::<Vec<_>>()
-                            .join("、")
-                    )));
+                let own_names = own
+                    .iter()
+                    .map(|entry| entry.name)
+                    .collect::<Vec<_>>()
+                    .join("、");
+                let friend_names = friends
+                    .iter()
+                    .map(|entry| entry.name)
+                    .collect::<Vec<_>>()
+                    .join("、");
+                if !own.is_empty() && !friends.is_empty() && viewport < 2 {
+                    lines.push(Line::from(format!("{own_names} · 友 {friend_names}")));
+                } else {
+                    if !own.is_empty() {
+                        lines.push(Line::from(own_names));
+                    }
+                    if !friends.is_empty() {
+                        lines.push(Line::from(format!("友 {friend_names}")));
+                    }
                 }
                 height = height.max(lines.len() as u16);
                 Cell::from(ratatui::text::Text::from(lines)).style(
@@ -478,7 +494,7 @@ mod tests {
             enabled: true,
             timetable: SharedTimetable::decode(&fixture).unwrap(),
         });
-        for (width, height) in [(32, 8), (100, 26)] {
+        for (width, height) in [(32, 3), (32, 8), (100, 26)] {
             let visible = render(&mut app, width, height);
             assert!(visible.contains("本人"), "{visible}");
             assert!(visible.contains("友数学"), "{visible}");

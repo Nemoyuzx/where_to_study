@@ -1669,5 +1669,20 @@
   "已暂停": "Duraklatıldı",
   "统一调度教学云与 QMplus。开启后台刷新后，教学云优先复用有效会话，过期时可静默重登；遇到密码错误、验证码或 MFA 会自动暂停。": "Teaching Cloud ve QMplus eşitlemesini birlikte yönetir. Arka plan yenileme açıkken Teaching Cloud geçerli oturumu yeniden kullanır, süre dolunca sessizce yeniden giriş yapabilir ve parola hatası, CAPTCHA veya MFA durumunda otomatik duraklatılır.",
   "统一调度教学云与 QMplus。后台刷新由 iOS 系统按电量与使用习惯安排，教学云会话过期时可静默重登；返回前台时会补刷 QMplus。": "Teaching Cloud ve QMplus eşitlemesini birlikte yönetir. iOS arka plan yenilemeyi dinamik planlar; Teaching Cloud süre dolunca sessizce yeniden giriş yapabilir, QMplus ön plana dönünce eşitlenir.",
-  "空教室暂时无法获取，请稍后重试。": "Boş derslik bilgileri geçici olarak alınamıyor. Lütfen biraz sonra tekrar deneyin."
+  "空教室暂时无法获取，请稍后重试。": "Boş derslik bilgileri geçici olarak alınamıyor. Lütfen biraz sonra tekrar deneyin.",
+  "已导入的好友课表也会删除。": "İçe aktarılan arkadaş ders programları da silinecek.",
+  "自定义日程设置、收藏与已导入的好友课表也会删除。": "Özel takvim ayarları, favoriler ve içe aktarılan arkadaş ders programları da silinecek.",
+  "好友课表": "Arkadaşın ders programı",
+  "暂无个人课程": "Kişisel ders yok",
+  "好友课程 {count} 门": "Arkadaşların dersleri: {count}",
+  "好友": "Arkadaşlar",
+  "友": "A",
+  "课表分享": "Ders programını paylaş",
+  "已选 {count} 项": "{count} öğe seçildi",
+  "分享所选": "Seçimi paylaş",
+  "取消多选": "Seçimi iptal et",
+  "长按课程可多选分享": "Birden çok dersi seçip paylaşmak için bir derse basılı tutun",
+  "已选日程": "Seçili etkinlikler",
+  "多选课程": "Dersleri seç",
+  "已选择": "Seçili"
 }

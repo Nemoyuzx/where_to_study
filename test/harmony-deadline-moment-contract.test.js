@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import test from 'node:test'
+import {transformSync} from 'esbuild'
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
 const root = '../native/harmony/entry/src/'
@@ -31,8 +32,44 @@ test('Harmony shows a six-vp red pending dot only through existing evidence, wit
   assert.match(projection, /CourseCloudScope\.submissionCounts\(\[item\]\)\.pending > 0/)
   assert.match(projection, /item\.kind === 'assignment' && CourseCloudScope\.submissionCounts/)
   assert.match(projection, /item\.kind === 'assignment' && item\.pending/)
-  assert.match(marker, /this\.onOpenCoursework\(moment\.items\[0\], day\.date\)/)
+  assert.match(marker, /TapGesture\(\)\.onAction\(\(\) => this\.toggleCoursework\(moment\.items\[0\], day\.date, false\)\)/)
+  assert.match(marker, /LongPressGesture\(\{ repeat: false \}\)\.onAction\(\(\) => this\.toggleCoursework\(moment\.items\[0\], day\.date, true\)\)/)
   assert.match(marker, /this\.onMoreCoursework\(moment\.items, day\.date\)/)
+})
+
+test('Harmony deadline text opens coursework normally and delegates only selection gestures to multi-select', () => {
+  const start = timeline.indexOf('  private toggleCoursework(')
+  assert.ok(start >= 0)
+  const dispatch = timeline.slice(start, timeline.indexOf('  @Builder', start))
+  const create = new Function(transformSync('class TimelineHarness {\n' + dispatch + '\n}\nreturn TimelineHarness',
+    {loader: 'ts', target: 'es2022'}).code)
+  const owner = new (create())()
+  const item = {key: 'assignment-a', title: 'Example assignment'}
+  const date = {year: 2026, month: 9, day: 21}
+  const snapshot = {termID: 'synthetic'}
+  const occurrence = {item, date}
+  const opened = [], selected = []
+  Object.assign(owner, {
+    sharedInteractionEnabled: true,
+    model: {schedule: snapshot},
+    courseworkEntry: (value, day) => { assert.equal(value, item); assert.equal(day, date); return occurrence },
+    courseSelection: {active: false, toggleEntry(source, entry) {
+      selected.push([source, entry]); this.active = true
+    }},
+    onOpenCoursework(value, day) { opened.push([value, day]) },
+  })
+  owner.toggleCoursework(item, date, false)
+  assert.deepEqual(opened, [[item, date]])
+  assert.deepEqual(selected, [])
+  owner.toggleCoursework(item, date, true)
+  owner.toggleCoursework(item, date, false)
+  assert.deepEqual(selected, [[snapshot, occurrence], [snapshot, occurrence]])
+  assert.deepEqual(opened, [[item, date]])
+  owner.sharedInteractionEnabled = false
+  owner.toggleCoursework(item, date, true)
+  owner.toggleCoursework(item, date, false)
+  assert.equal(opened.length, 1)
+  assert.equal(selected.length, 2)
 })
 
 test('both Harmony timelines use the full catalogue and cover Beijing dates and class-scoped identity', () => {

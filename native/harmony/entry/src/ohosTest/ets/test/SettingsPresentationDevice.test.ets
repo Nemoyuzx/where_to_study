@@ -264,13 +264,17 @@ async function safeSwipeStartFraction(driver: Driver, bounds: Rect, x: number): 
   throw new Error('设置页当前视口没有可安全开始滚动的非输入框位置');
 }
 
-async function scrollToSetting(driver: Driver, id: string): Promise<Component> {
+async function scrollToSetting(driver: Driver, id: string, maximumCenterFraction: number = 1): Promise<Component> {
   const scroll: Component = await driver.findComponent(ON.id('settings_scroll'));
   await scroll.scrollToTop();
   for (let attempt: number = 0; attempt < 18; attempt++) {
     const target: Component | null = await visibleSetting(driver, id);
-    if (target !== null) { return target; }
     const bounds = await scroll.getBounds();
+    if (target !== null) {
+      const targetBounds: Rect = await target.getBounds();
+      const center: number = (targetBounds.top + targetBounds.bottom) / 2;
+      if (center <= bounds.top + (bounds.bottom - bounds.top) * maximumCenterFraction) { return target; }
+    }
     // UiTest.getDisplayDensity returns physical x/y DPI, not the vp scale.
     // Reuse the SDK's logical pixel ratio from PrimaryNavigationSmoke.
     const pixelsPerVp: number = display.getDefaultDisplaySync().densityPixels;
@@ -290,6 +294,32 @@ async function scrollToSetting(driver: Driver, id: string): Promise<Component> {
     await driver.swipe(x, yStart, x, yEnd, 700);
   }
   throw new Error('连续 18 次在 settings_scroll 内向下滑动仍未显示 ' + id);
+}
+
+async function waitForLanguageOverlayToFinish(): Promise<void> {
+  const ui: UIContext = await targetUIContext();
+  const deadline: number = Date.now() + 4500;
+  while (Date.now() < deadline) {
+    if (ui.getAttachedFrameNodeById('language_transition_overlay') === null) { return; }
+    await nextRenderSample();
+  }
+  throw new Error('语言目标布局稳定后遮罩未在截止时间内退场');
+}
+
+async function visibleLanguageChoiceAfterRecovery(driver: Driver): Promise<Component> {
+  let choice: Component | null = await visibleSetting(driver, 'settings.language.current');
+  if (choice !== null) { return choice; }
+  // A mounted frame can be clipped by the Scroll viewport after Home resumes
+  // the window. Reveal the same choice before asserting its accessibility text.
+  const scroll: Component = await driver.findComponent(ON.id('settings_scroll'));
+  const viewport: Rect = await scroll.getBounds();
+  const x: number = Math.round(viewport.left + display.getDefaultDisplaySync().densityPixels * 18);
+  const start: number = await safeSwipeStartFraction(driver, viewport, x);
+  await driver.swipe(x, Math.round(viewport.top + (viewport.bottom - viewport.top) * start),
+    x, Math.round(viewport.top + (viewport.bottom - viewport.top) * Math.max(0.12, start - 0.38)), 700);
+  choice = await visibleSetting(driver, 'settings.language.current');
+  if (choice === null) { throw new Error('返回前台后无法滚出已挂载的语言选项'); }
+  return choice;
 }
 
 async function withFailureEvidence(driver: Driver, label: string, cause: Object): Promise<Error> {
@@ -362,7 +392,9 @@ export default function settingsPresentationDeviceTest() {
       const driver: Driver = await launchReviewDemo();
       try {
         await openSettings(driver);
-        const arrow: Component = await scrollToSetting(driver, 'settings.qmplus.details-toggle');
+        // Measure the entire header and the expanded controls from one viewport.
+        // Finding a partially exposed header at the bottom would leave the switch off-screen.
+        const arrow: Component = await scrollToSetting(driver, 'settings.qmplus.details-toggle', 0.45);
         const before: Rect = await arrow.getBounds();
         const enabled: Component = await driver.findComponent(ON.id('settings.qmplus.enabled'));
         const switchBounds: Rect = await enabled.getBounds();
@@ -479,10 +511,12 @@ export default function settingsPresentationDeviceTest() {
         await languageRow.click();
         expect(await hasID(driver, 'settings.language.back')).assertTrue();
         await (await driver.findComponent(ON.id('settings.language.option.en'))).click();
-        const englishBounds: Rect = await observeLanguageAnchorUntilStable(
+        await observeLanguageAnchorUntilStable(
           driver, 'settings.language.open', 'settings.language.current', 'English', before);
+        await waitForLanguageOverlayToFinish();
         const afterEnglish: Component | null = await visibleSetting(driver, 'settings.language.open');
         if (afterEnglish === null) { throw new Error('切为英文后语言卡不再位于原视口'); }
+        const englishBounds: Rect = await afterEnglish.getBounds();
         const englishDelta: number = englishBounds.top - before.top;
         const englishRowHeight: number = Math.max(before.bottom - before.top,
           englishBounds.bottom - englishBounds.top);
@@ -498,10 +532,12 @@ export default function settingsPresentationDeviceTest() {
         await afterEnglish.click();
         expect(await hasID(driver, 'settings.language.back')).assertTrue();
         await (await driver.findComponent(ON.id('settings.language.option.zh-Hans'))).click();
-        const chineseBounds: Rect = await observeLanguageAnchorUntilStable(
+        await observeLanguageAnchorUntilStable(
           driver, 'settings.language.open', 'settings.language.current', '简体中文', before);
+        await waitForLanguageOverlayToFinish();
         const afterChinese: Component | null = await visibleSetting(driver, 'settings.language.open');
         if (afterChinese === null) { throw new Error('切回中文后语言卡不再位于原视口'); }
+        const chineseBounds: Rect = await afterChinese.getBounds();
         const chineseDelta: number = chineseBounds.top - before.top;
         const chineseRowHeight: number = Math.max(before.bottom - before.top,
           chineseBounds.bottom - chineseBounds.top);
@@ -627,8 +663,7 @@ export default function settingsPresentationDeviceTest() {
           // FrameNode 读取，不能将API异常伪装成 overlay=null。
           if (resumedUI.getAttachedFrameNodeById('language_transition_overlay') === null &&
             resumedUI.getAttachedFrameNodeById('settings.language.current.target.en') !== null) {
-            expect(await (await driver.findComponent(ON.id('settings.language.current'))).getText())
-              .assertEqual('English');
+            expect(await (await visibleLanguageChoiceAfterRecovery(driver)).getText()).assertEqual('English');
             return;
           }
           await nextRenderSample();

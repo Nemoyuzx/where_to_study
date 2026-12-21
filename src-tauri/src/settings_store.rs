@@ -215,10 +215,6 @@ impl SettingsSavePlan {
     pub fn account_changed(&self) -> bool {
         self.account_changed
     }
-
-    pub fn has_account(&self) -> bool {
-        !self.credentials.account.trim().is_empty()
-    }
 }
 
 pub fn prepare_save(request: SaveSettingsRequest) -> ServiceResult<SettingsSavePlan> {

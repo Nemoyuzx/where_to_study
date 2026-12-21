@@ -43,8 +43,8 @@ final class AcademicQueryUITests: XCTestCase {
                 let picker = app.segmentedControls["queries.mode"]
                 XCTAssertTrue(picker.waitForExistence(timeout: 10))
                 let names = language == "en"
-                    ? ["Shuttle Search", "Important Events"]
-                    : ["班车查询", "重要事件"]
+                    ? ["Shuttle Search", "Important Events", "Service Hours"]
+                    : ["班车查询", "重要事件", "服务时间"]
                 for name in names {
                     let segment = picker.buttons[name]
                     XCTAssertTrue(segment.exists, "Missing full accessible title: \(name)")
@@ -61,7 +61,7 @@ final class AcademicQueryUITests: XCTestCase {
                     // The system appearance transition can outlive XCTest's
                     // idle check; capture the settled palette, not its first frame.
                     RunLoop.current.run(until: Date().addingTimeInterval(0.6))
-                    XCTAssertTrue(picker.buttons[names[1]].isSelected)
+                    XCTAssertTrue(picker.buttons[names[names.count - 1]].isSelected)
                     capture("query-icons-\(language)-\(category)-\(appearance == .dark ? "dark" : "light")")
                 }
                 app.terminate()
@@ -79,7 +79,7 @@ final class AcademicQueryUITests: XCTestCase {
         let assignments = app.segmentedControls.buttons["Assignment Deadlines"]
         XCTAssertTrue(assignments.waitForExistence(timeout: 10))
         assignments.tap()
-        XCTAssertTrue(app.staticTexts["Sample assignments; no teaching cloud connection"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Sample assignments; no Teaching Cloud connection"].waitForExistence(timeout: 10))
         let cloudAction = app.descendants(matching: .any)["assignments.open-teaching-cloud"].firstMatch
         XCTAssertTrue(cloudAction.waitForExistence(timeout: 5))
         XCTAssertEqual(cloudAction.label, "Open Teaching Cloud Platform")

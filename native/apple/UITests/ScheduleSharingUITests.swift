@@ -3,6 +3,94 @@ import UIKit
 
 @MainActor
 final class ScheduleSharingUITests: XCTestCase {
+    func testLongPressSelectsIndividualOccurrencesAcrossDayAndMonthAndPreviewsMixedEvents() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone occurrence selection")
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-test-schedule-sharing"]
+        app.launchEnvironment["WHERE_TO_STUDY_UI_LANGUAGE"] = "en"
+        app.launchEnvironment["WHERE_TO_STUDY_UI_CALENDAR_MODE"] = "日"
+        app.launch()
+        defer { app.terminate() }
+        let calendarTab = app.tabBars.buttons["Academic Calendar"]
+        XCTAssertTrue(calendarTab.waitForExistence(timeout: 8))
+        calendarTab.tap()
+        let course = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "09:50-12:15，数据挖掘，")).firstMatch
+        reveal(course, in: app)
+        XCTAssertTrue(course.isHittable)
+        course.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).press(forDuration: 0.8)
+        let count = app.staticTexts["calendar.share-selection.count"].firstMatch
+        attach("apple-ios-calendar-selection-after-long-press", app: app)
+        XCTAssertTrue(count.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(count.label, "1 selected")
+
+        app.segmentedControls.firstMatch.buttons["Month"].tap()
+        let nextWeek = app.buttons["calendar.mobile.month-day-number.\(shanghaiDateKey(daysFromNow: 7))"].firstMatch
+        XCTAssertTrue(nextWeek.waitForExistence(timeout: 8))
+        nextWeek.tap()
+        let summary = app.descendants(matching: .any)["calendar.mobile.month-day-summary-card"].firstMatch
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", shanghaiDateKey(daysFromNow: 7)), object: summary)], timeout: 8), .completed)
+        let monthCourse = app.buttons["calendar.share-selection.item.sample-data-mining.\(shanghaiDateKey(daysFromNow: 7))"].firstMatch
+        reveal(monthCourse, in: app)
+        attach("apple-ios-calendar-selection-month-detail", app: app)
+        XCTAssertTrue(monthCourse.isHittable, app.debugDescription)
+        monthCourse.tap()
+        XCTAssertEqual(count.label, "2 selected")
+        attach("apple-ios-calendar-selection-two-occurrences", app: app)
+
+        app.segmentedControls.firstMatch.buttons["Year"].tap()
+        let yearDay = app.buttons["calendar.mobile.year-day.\(shanghaiDateKey(daysFromNow: 7))"].firstMatch
+        reveal(yearDay, in: app)
+        XCTAssertTrue(yearDay.isHittable)
+        yearDay.tap()
+        let detail = app.buttons["calendar.share-selection.detail.sample-data-mining.\(shanghaiDateKey(daysFromNow: 7))"].firstMatch
+        let detailViewport = app.scrollViews["calendar.mobile.detail-scroll"].firstMatch
+        XCTAssertTrue(detailViewport.waitForExistence(timeout: 5))
+        for _ in 0..<5 where !detail.isHittable { detailViewport.swipeUp() }
+        attach("apple-ios-calendar-selection-year-detail", app: app)
+        XCTAssertTrue(detail.isHittable)
+        XCTAssertTrue(detail.isSelected)
+        detail.tap()
+        XCTAssertFalse(detail.isSelected)
+        detail.tap()
+        XCTAssertTrue(detail.isSelected)
+        let detailShare = app.buttons["calendar.share-selection.share"].firstMatch
+        reveal(detailShare, in: app)
+        detailShare.tap()
+        let previewCount = app.staticTexts["schedule-sharing.selection-count"].firstMatch
+        XCTAssertTrue(previewCount.waitForExistence(timeout: 5))
+        XCTAssertEqual(previewCount.label, "2 selected")
+        XCTAssertTrue(app.buttons["schedule-sharing.generate-qr"].exists)
+        let viewText = app.buttons["View sharing text"].firstMatch
+        reveal(viewText, in: app)
+        viewText.tap()
+        let wire = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "WTS1:")).firstMatch
+        XCTAssertTrue(wire.waitForExistence(timeout: 5))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(wire.label.dropFirst(5).utf8)) as? [String: Any])
+        let rows = try XCTUnwrap(object["courses"] as? [[String: Any]])
+        XCTAssertEqual(rows.compactMap { $0["n"] as? String }, ["数据挖掘", "数据挖掘"])
+        XCTAssertEqual(rows.compactMap { $0["w"] as? [Int] }, [[1], [2]])
+        app.buttons["schedule-sharing.done"].tap()
+
+        app.segmentedControls.firstMatch.buttons["Day"].tap()
+        app.buttons["Today"].firstMatch.tap()
+        let assignment = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", " · 示例课程作业")).firstMatch
+        reveal(assignment, in: app)
+        XCTAssertTrue(assignment.isHittable)
+        assignment.tap()
+        XCTAssertEqual(count.label, "3 selected")
+        app.buttons["calendar.share-selection.share"].tap()
+        XCTAssertTrue(previewCount.waitForExistence(timeout: 5))
+        XCTAssertEqual(previewCount.label, "3 selected")
+        XCTAssertFalse(app.buttons["schedule-sharing.generate-qr"].exists)
+        XCTAssertTrue(app.buttons["schedule-sharing.send-text"].exists)
+        attach("apple-ios-mixed-calendar-share", app: app)
+        app.buttons["schedule-sharing.done"].tap()
+        app.buttons["calendar.share-selection.cancel"].tap()
+        XCTAssertFalse(count.exists)
+    }
+
     func testPreviewThenShowSharedCourseAlongsideAnOverlappingPersonalCourse() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone schedule sharing")
         continueAfterFailure = false
@@ -93,6 +181,21 @@ final class ScheduleSharingUITests: XCTestCase {
                                  "An overlapping shared class needs its own lane")
         attach("apple-ios-shared-schedule-overlap", app: app)
 
+        let modes = app.segmentedControls.firstMatch
+        let dateKey = shanghaiDateKey()
+        modes.buttons["Week"].tap()
+        XCTAssertTrue(received.waitForExistence(timeout: 5), "Week mode must keep the friend course")
+        modes.buttons["Month"].tap()
+        let monthDay = app.descendants(matching: .any)["calendar.mobile.month-day-cell.\(dateKey)"].firstMatch
+        XCTAssertTrue(monthDay.waitForExistence(timeout: 8))
+        XCTAssertTrue(monthDay.label.contains("Overlap exercise"), monthDay.label)
+        modes.buttons["Year"].tap()
+        let yearDay = app.buttons["calendar.mobile.year-day.\(dateKey)"].firstMatch
+        reveal(yearDay, in: app)
+        XCTAssertTrue(yearDay.waitForExistence(timeout: 8))
+        XCTAssertTrue(yearDay.label.contains("Overlap exercise"), yearDay.label)
+        attach("apple-ios-friend-year-projection", app: app)
+
         openSharing(in: app)
         app.buttons["schedule-sharing.mode.friends"].tap()
         let disableOverlay = app.switches["schedule-sharing.show-overlay"].firstMatch
@@ -100,6 +203,13 @@ final class ScheduleSharingUITests: XCTestCase {
         XCTAssertEqual(disableOverlay.value as? String, "1")
         disableOverlay.tap()
         app.buttons["schedule-sharing.done"].firstMatch.tap()
+        reveal(yearDay, in: app)
+        let hiddenInYear = NSPredicate { object, _ in
+            guard let day = object as? XCUIElement, day.exists else { return false }
+            return !day.label.contains("Overlap exercise")
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: hiddenInYear, object: yearDay)], timeout: 8), .completed)
+        modes.buttons["Day"].tap()
         XCTAssertTrue(personal.waitForExistence(timeout: 5))
         XCTAssertFalse(received.exists)
 
@@ -148,6 +258,41 @@ final class ScheduleSharingUITests: XCTestCase {
         XCTAssertTrue(entry.isHittable)
     }
 
+    func testTabletCalendarLongPressOpensOccurrencePreview() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad occurrence selection")
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-test-schedule-sharing"]
+        app.launchEnvironment["WHERE_TO_STUDY_UI_LANGUAGE"] = "en"
+        app.launchEnvironment["WHERE_TO_STUDY_UI_CALENDAR_MODE"] = "日"
+        app.launch()
+        defer { app.terminate() }
+        let calendar = app.buttons["navigation.calendar"].firstMatch
+        XCTAssertTrue(calendar.waitForExistence(timeout: 8))
+        calendar.tap()
+        let course = app.descendants(matching: .any)["calendar.share-selection.item.sample-data-mining.\(shanghaiDateKey())"].firstMatch
+        reveal(course, in: app)
+        XCTAssertTrue(course.isHittable)
+        course.tap()
+        let detail = app.buttons["calendar.share-selection.detail.sample-data-mining.\(shanghaiDateKey())"].firstMatch
+        attach("apple-ipad-calendar-course-ordinary-tap", app: app)
+        XCTAssertTrue(detail.waitForExistence(timeout: 5), "Ordinary taps still open course details: \(app.debugDescription)")
+        app.buttons["Done"].firstMatch.tap()
+        reveal(course, in: app)
+        course.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).press(forDuration: 0.8)
+        let count = app.staticTexts["calendar.share-selection.count"].firstMatch
+        XCTAssertTrue(count.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(count.label, "1 selected")
+        app.buttons["calendar.share-selection.share"].tap()
+        XCTAssertTrue(app.staticTexts["schedule-sharing.selection-count"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["schedule-sharing.selection-count"].label, "1 selected")
+        attach("apple-ipad-calendar-occurrence-share", app: app)
+        app.buttons["schedule-sharing.done"].tap()
+        app.buttons["calendar.share-selection.cancel"].tap()
+        XCTAssertFalse(count.exists)
+    }
+
     private func openSharing(in app: XCUIApplication) {
         let menu = app.buttons["Schedule actions"].firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
@@ -167,6 +312,16 @@ final class ScheduleSharingUITests: XCTestCase {
         let date = calendar.dateComponents([.year, .month, .day], from: previousMonday)
         let start = String(format: "%04d-%02d-%02d", date.year ?? 0, date.month ?? 0, date.day ?? 0)
         return #"WTS1:{"v":1,"start":"\#(start)","courses":[{"n":"Overlap exercise","t":"QA teacher","r":"Room 1","d":\#(weekday),"s":2,"e":4,"w":[2]}]}"#
+    }
+
+    private func shanghaiDateKey(daysFromNow: Int = 0) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        formatter.dateFormat = "yyyy-MM-dd"
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = formatter.timeZone
+        return formatter.string(from: calendar.date(byAdding: .day, value: daysFromNow, to: .now) ?? .now)
     }
 
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) {

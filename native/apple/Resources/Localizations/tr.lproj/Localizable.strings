@@ -132,6 +132,7 @@
 "其他学期" = "Diğer dönem";
 "其它日期空教室" = "Başka tarihlerde boş derslikler";
 "内置示例模式已开启，不会连接教务服务或读写真实用户数据。" = "Yerleşik demo modu açık. Akademik hizmetlere bağlanmaz veya gerçek kullanıcı verilerine erişmez.";
+"分享所选" = "Seçimi paylaş";
 "分类" = "Kategori";
 "分钟" = "Dakika";
 "分钟前" = "dakika önce";
@@ -152,8 +153,10 @@
 "占用" = "Dolu";
 "历史预测，非实时数据。" = "Geçmiş kayıtlara dayalı tahmin, canlı veri değil.";
 "参考日期" = "Örnek tarihler";
+"友" = "A";
 "反馈时请说明应用版本、系统版本、操作步骤和错误提示。请勿发送密码、令牌或包含个人信息的课表截图。" = "Uygulama ve işletim sistemi sürümünü, sorunu yeniden oluşturma adımlarını ve hata mesajını belirtin. Parola, belirteç veya kişisel bilgi içeren ders programı ekran görüntüsü göndermeyin.";
 "取消" = "İptal";
+"取消多选" = "Seçimi iptal et";
 "取消收藏" = "Favoriden kaldır";
 "另有 %d 门课程" = "%d ders daha";
 "只在已确认的微软官方登录页填写并提交一次账号和密码。MFA、验证码、账号选择、保持登录与风险确认仍须本人操作。未识别页面不会自动填写。" = "Hesap ve parola adımları yalnızca tanınan resmi Microsoft giriş sayfasında birer kez doldurulup gönderilir. MFA, CAPTCHA, hesap seçimi, oturumun açık kalması ve risk onayları size aittir. Bilinmeyen sayfalar doldurulmaz.";
@@ -196,8 +199,12 @@
 "夏令营" = "Yaz kampı";
 "夏令营 DDL" = "Yaz kampı son tarihleri";
 "夏令营/预推免 DDL" = "Yaz kampı / ön kabul son tarihleri";
+"多选课程" = "Dersleri seç";
 "大号" = "Büyük";
 "天气、黄历和 DDL 来自第三方公开服务；校内竞赛通知由脚本从学校内部网站公开通知页提取整理，各卡片底部会标明具体来源。" = "Hava durumu, geleneksel takvim ve son tarih verileri açık üçüncü taraf hizmetlerinden gelir. Kampüs duyuruları üniversitenin iç sitesindeki herkese açık sayfalardan betikle çıkarılır; her kart kaynağını belirtir.";
+"好友" = "Arkadaşlar";
+"好友课程 {count} 门" = "Arkadaşların dersleri: {count}";
+"好友课表" = "Arkadaşın ders programı";
 "如何清除本地数据？" = "Yerel verileri nasıl temizlerim?";
 "如未配置邮件应用，可复制以上地址到你使用的邮箱。" = "E-posta uygulaması ayarlı değilse yukarıdaki adresi kullandığınız e-posta hizmetine kopyalayın.";
 "学分" = "Kredi";
@@ -243,6 +250,7 @@
 "已安全保存，留空保持不变" = "Güvenle kaydedildi; korumak için boş bırakın";
 "已安排 %d 条课前提醒，重新打开应用时自动补充" = "%d ders öncesi hatırlatma planlandı; uygulama yeniden açılınca yaklaşanlar eklenir";
 "已安排未来 %d 个有课日的课程摘要" = "Gelecekteki %d ders günü için ders özeti planlandı";
+"已导入的好友课表也会删除。" = "İçe aktarılan arkadaş ders programları da silinecek.";
 "已展开" = "Genişletildi";
 "已开启" = "Açık";
 "已批改" = "Notlandırıldı";
@@ -256,6 +264,9 @@
 "已结束" = "Bitti";
 "已设置独立的教学云平台密码" = "Ayrı Teaching Cloud parolası kaydedildi";
 "已过时段" = "Geçmiş zaman aralığı";
+"已选 {count} 项" = "{count} öğe seçildi";
+"已选择" = "Seçili";
+"已选日程" = "Seçili etkinlikler";
 "已驳回" = "İade edildi";
 "帮助与支持" = "Yardım ve destek";
 "常见问题" = "Sık sorulan sorular";
@@ -399,6 +410,7 @@
 "显示数据仅供参考，请以实际情况为准。\nDisplayed data is for reference only; please rely on the actual official information." = "Gösterilen veriler yalnızca referans içindir; güncel resmi bilgileri esas alın.";
 "显示课程地点" = "Ders konumunu göster";
 "晚餐" = "Akşam yemeği";
+"暂无个人课程" = "Kişisel ders yok";
 "暂无匹配地点" = "Eşleşen yer yok";
 "暂无匹配空教室" = "Eşleşen boş sınıf yok";
 "暂无已收藏日程可导入" = "İçe aktarılacak favori etkinlik yok";
@@ -658,6 +670,7 @@
 "自定义日程查询范围不正确或超过 370 天。" = "Özel takvim aralığı geçersiz veya 370 günü aşıyor.";
 "自定义日程源" = "Özel takvim kaynağı";
 "自定义日程源校验成功：%@，%lld 项" = "Özel kaynak doğrulandı: %@, %lld öğe";
+"自定义日程设置、收藏与已导入的好友课表也会删除。" = "Özel takvim ayarları, favoriler ve içe aktarılan arkadaş ders programları da silinecek.";
 "自定义日程设置已保存" = "Özel takvim ayarları kaydedildi";
 "自定义日程返回 HTTP %d。" = "Özel takvim kaynağı HTTP %d döndürdü.";
 "自定义日程顶层必须是对象。" = "Özel takvimin kökü nesne olmalıdır.";
@@ -717,6 +730,7 @@
 "课程详情" = "Ders ayrıntıları";
 "课程进行中" = "Ders sürüyor";
 "课表中没有可导入的课程日期" = "Aktarılacak ders tarihi yok";
+"课表分享" = "Ders programını paylaş";
 "课表操作" = "Program işlemleri";
 "调休工作日" = "Telafi çalışma günü";
 "账号已更改，获取课表后将重新安排摘要" = "Hesap değişti; program alındıktan sonra özetler yeniden planlanacak";
@@ -751,6 +765,7 @@
 "重要事件" = "Önemli etkinlikler";
 "重要事件暂不可用" = "Önemli etkinlikler kullanılamıyor";
 "重试" = "Yeniden dene";
+"长按课程可多选分享" = "Birden çok dersi seçip paylaşmak için bir derse basılı tutun";
 "降水 %@%%" = "Yağış %@%%";
 "隐私说明" = "Gizlilik Politikası";
 "非教学周" = "Eğitim haftaları dışında";

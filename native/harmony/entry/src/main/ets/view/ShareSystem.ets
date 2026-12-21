@@ -39,7 +39,11 @@ export class ScheduleShareSystem {
   }
 
   static async copyText(text: string): Promise<void> {
-    const payload: string = ScheduleShareCodec.encodeDocument(ScheduleShareCodec.decode(text));
+    return ScheduleShareSystem.copyPlainText(ScheduleShareCodec.encodeDocument(ScheduleShareCodec.decode(text)));
+  }
+
+  static async copyPlainText(text: string): Promise<void> {
+    const payload: string = ScheduleShareSystem.checkedInput(text);
     try {
       const data: pasteboard.PasteData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, payload);
       const property: pasteboard.PasteDataProperty = data.getProperty();
@@ -63,7 +67,11 @@ export class ScheduleShareSystem {
   }
 
   static async shareText(text: string): Promise<void> {
-    const payload: string = ScheduleShareCodec.encodeDocument(ScheduleShareCodec.decode(text));
+    return ScheduleShareSystem.sharePlainText(ScheduleShareCodec.encodeDocument(ScheduleShareCodec.decode(text)));
+  }
+
+  static async sharePlainText(text: string): Promise<void> {
+    const payload: string = ScheduleShareSystem.checkedInput(text);
     if (!canIUse('SystemCapability.Collaboration.SystemShare')) {
       throw new ScheduleShareError(ScheduleShareErrorCode.systemUnavailable);
     }

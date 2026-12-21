@@ -54,7 +54,7 @@ final class SettingsPresentationUITests: XCTestCase {
         app.buttons["action.dismiss-app-support"].tap()
         XCTAssertTrue(app.staticTexts["screen.app-support"].waitForNonExistence(timeout: 5))
         let favorites = app.buttons["settings.favorite-management"]
-        reveal(favorites, app: app)
+        reveal(favorites, app: app, preferEarlier: true)
         favorites.tap()
         for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
             XCUIDevice.shared.orientation = orientation
@@ -121,10 +121,10 @@ final class SettingsPresentationUITests: XCTestCase {
 
     private func assertDrafts(_ app: XCUIApplication) {
         let reminder = app.textFields["settings.pre-class.offset.0"]
-        reveal(reminder, app: app)
+        reveal(reminder, app: app, preferEarlier: true)
         XCTAssertEqual(reminder.value as? String, "37")
         let primary = app.textFields["theme.custom.primary"]
-        reveal(primary, app: app)
+        reveal(primary, app: app, preferEarlier: true)
         XCTAssertEqual(primary.value as? String, "#123456")
     }
 
@@ -134,8 +134,8 @@ final class SettingsPresentationUITests: XCTestCase {
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: count) + value)
     }
 
-    private func reveal(_ element: XCUIElement, app: XCUIApplication) {
-        for _ in 0..<24 {
+    private func reveal(_ element: XCUIElement, app: XCUIApplication, preferEarlier: Bool = false) {
+        for attempt in 0..<24 {
             if element.exists && element.isHittable { return }
             let matchingScroll = element.exists
                 ? app.scrollViews.containing(.any, identifier: element.identifier).firstMatch
@@ -160,9 +160,11 @@ final class SettingsPresentationUITests: XCTestCase {
             guard !viewport.isNull, viewport.width > 40, bottom - top > 40 else { break }
             let center = (top + bottom) / 2
             let target = element.exists ? element.frame : .zero
-            let upward = target.isEmpty || target.midY > center
-            let requestedTravel = target.isEmpty ? 160 : max(16, abs(target.midY - center))
-            let travel = min(180, (bottom - top) * 0.55, requestedTravel)
+            // Lazy stacks may not expose an offscreen target at either end.
+            // Search in the likely direction first, then reverse if needed.
+            let upward = target.isEmpty ? (attempt < 12 ? !preferEarlier : preferEarlier) : target.midY > center
+            let requestedTravel = target.isEmpty ? (bottom - top) * 0.72 : max(16, abs(target.midY - center))
+            let travel = min(target.isEmpty ? 420 : 180, (bottom - top) * 0.72, requestedTravel)
             let startY = center + (upward ? travel / 2 : -travel / 2)
             let endY = center + (upward ? -travel / 2 : travel / 2)
             let origin = app.coordinate(withNormalizedOffset: .zero)

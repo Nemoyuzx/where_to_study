@@ -30,6 +30,10 @@ final class CoursesUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(courseRow.frame.minX, app.frame.minX)
             XCTAssertLessThanOrEqual(courseRow.frame.maxX, app.frame.maxX)
             courseRow.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["courses.ucloud.course.sample-course.activities"].firstMatch.waitForExistence(timeout: 5))
+            let info = app.buttons["courses.ucloud.course.sample-course.info"].firstMatch
+            XCTAssertTrue(info.isHittable)
+            info.tap()
             XCTAssertTrue(app.descendants(matching: .any)["course-detail.page"].waitForExistence(timeout: 5))
             let official = app.descendants(matching: .any)["course-detail.open-official"].firstMatch
             XCTAssertTrue(official.waitForExistence(timeout: 5))
@@ -47,7 +51,10 @@ final class CoursesUITests: XCTestCase {
             }
             navigate("queries", title: language == "en" ? "Search" : "查询", in: app)
             let queryModes = app.segmentedControls["queries.mode"]
-            XCTAssertEqual(queryModes.buttons.count, 2)
+            let publicNames = language == "en" ? ["Shuttle Search", "Important Events", "Service Hours"]
+                : ["班车查询", "重要事件", "服务时间"]
+            XCTAssertEqual(queryModes.buttons.count, publicNames.count)
+            for name in publicNames { XCTAssertTrue(queryModes.buttons[name].exists, name) }
             XCTAssertFalse(queryModes.buttons[language == "en" ? "Grades" : "成绩查询"].exists)
             navigate("settings", title: language == "en" ? "Settings" : "设置", in: app)
             XCTAssertEqual(app.secureTextFields.matching(NSPredicate(format: "identifier CONTAINS[c] %@", "qmplus")).count, 0)

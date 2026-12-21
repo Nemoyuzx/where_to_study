@@ -19,6 +19,7 @@ internal class ActivitySessionState(context: Context) {
     val preferences = AppPreferences(appContext)
     val newAssignments = NewAssignmentNotices(appContext)
     val sharedTimetables = SharedTimetableLibrary(appContext)
+    var pendingIncomingTimetable: String? = null
     var pendingSharedQrText: String? = null
     private val scheduleDelegate = lazy { ScheduleRepository(appContext, credentials, preferences) }
     val schedule by scheduleDelegate
@@ -122,6 +123,7 @@ internal class ActivitySessionState(context: Context) {
         mainHandler.removeCallbacksAndMessages(null)
         detachObservers()
         settings = null
+        pendingIncomingTimetable = null
         pendingSharedQrText = null
         customValidationToken++
         customValidationPending = false

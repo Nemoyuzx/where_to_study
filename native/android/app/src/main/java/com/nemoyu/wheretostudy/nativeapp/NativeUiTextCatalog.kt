@@ -1547,6 +1547,19 @@ internal object NativeUiTextCatalog {
         "统一调度教学云与 QMplus。开启后台刷新后，教学云优先复用有效会话，过期时可静默重登；遇到密码错误、验证码或 MFA 会自动暂停。" to R.string.ui_generated_0d0405a120873b,
         "统一调度教学云与 QMplus。后台刷新由 iOS 系统按电量与使用习惯安排，教学云会话过期时可静默重登；返回前台时会补刷 QMplus。" to R.string.ui_generated_261723696d0b69,
         "空教室暂时无法获取，请稍后重试。" to R.string.ui_generated_c52c1943744f0a,
+        "已导入的好友课表也会删除。" to R.string.ui_generated_0568582fc600ce,
+        "自定义日程设置、收藏与已导入的好友课表也会删除。" to R.string.ui_generated_6b6b3420470399,
+        "好友课表" to R.string.ui_generated_63934f698f0c0b,
+        "暂无个人课程" to R.string.ui_generated_6cff27d97590de,
+        "好友" to R.string.ui_generated_b9b1480dd6ecef,
+        "友" to R.string.ui_generated_23fa6f37cdf008,
+        "课表分享" to R.string.ui_generated_4960f07c1957ce,
+        "分享所选" to R.string.ui_generated_7512ca72601551,
+        "取消多选" to R.string.ui_generated_9b5ee88e58d0a2,
+        "长按课程可多选分享" to R.string.ui_generated_af0961c24f01f2,
+        "已选日程" to R.string.ui_generated_b5b17c18db7e38,
+        "多选课程" to R.string.ui_generated_50452ee77c3dba,
+        "已选择" to R.string.ui_generated_3f4ebc4aad9793,
     )
     fun resolve(context: Context, source: String): String? = resources[source]?.let(context::getString)
 }

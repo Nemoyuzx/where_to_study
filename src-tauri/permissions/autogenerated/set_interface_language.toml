@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-interface-language"
+description = "Enables the set_interface_language command without any pre-configured scope."
+commands.allow = ["set_interface_language"]
+
+[[permission]]
+identifier = "deny-set-interface-language"
+description = "Denies the set_interface_language command without any pre-configured scope."
+commands.deny = ["set_interface_language"]

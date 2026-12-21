@@ -10,6 +10,8 @@ import { CalendarMode, CalendarModeInfo } from './calendar/CalendarLogic';
 import { CalendarViewportPreloadController } from './calendar/CalendarViewportPreloadController';
 import { DateParts } from '../common/StrictDates';
 import { AppTheme } from '../common/AppTheme';
+import { CalendarSelectionKind, CalendarSelectionPayload } from '../common/CalendarCourseSelection';
+import { ScheduleSharingLocalization } from '../common/ScheduleSharingLocalization';
 import { QMPlusSession } from './QMPlusSession';
 import { scheduleSharingTitle } from './ScheduleSharingView';
 
@@ -22,7 +24,7 @@ export struct CalendarSectionView {
   @Param hasPhoneNavigation: boolean = false;
   @Param phoneNavigationGlobalTop: number = -1;
   @Param phoneNavigationGlobalBottom: number = -1;
-  @Event onShare: () => void = () => {};
+  @Event onShare: (selection: CalendarSelectionPayload | null) => void = () => {};
   @Event onOpenCourse: (source: string, id: string) => boolean = () => false;
   @Param session: TeachingCalendarSession = new TeachingCalendarSession();
   private viewportPreloader: CalendarViewportPreloadController =
@@ -58,17 +60,56 @@ export struct CalendarSectionView {
     }
   }
 
+  private selectionText(source: string, english: string): string {
+    return ScheduleSharingLocalization.text(this.model.resolvedLanguage(), source, english);
+  }
+
+  private selectionKindLabel(kind: CalendarSelectionKind): string {
+    if (kind === CalendarSelectionKind.exam) { return this.model.text('考试'); }
+    if (kind === CalendarSelectionKind.assignment) { return this.model.text('作业'); }
+    if (kind === CalendarSelectionKind.quiz) { return this.model.text('测验'); }
+    if (kind === CalendarSelectionKind.custom) { return this.model.text('自定义日程'); }
+    return this.model.text('课程');
+  }
+
   build() {
     Column() {
       Row({ space: 8 }) {
-        Button(scheduleSharingTitle(this.model.resolvedLanguage()))
-          .fontSize(13).fontWeight(FontWeight.Medium).fontColor(AppTheme.primary()).backgroundColor(AppTheme.surfaceVariant())
-          .type(ButtonType.Normal).stateEffect(true).borderRadius(11)
-          .padding({ left: 12, right: 12, top: 4, bottom: 4 })
-          .constraintSize({ minHeight: 32, maxWidth: '48%' })
-          .labelStyle({ maxLines: 2 })
-          .id('calendar.share')
-          .onClick(() => this.onShare())
+        if (this.session.courseSelection.active) {
+          Text(this.selectionText('已选 {count} 项', '{count} selected')
+            .replace('{count}', this.session.courseSelection.entries.length.toString()))
+            .fontSize(13).fontWeight(FontWeight.Medium).fontColor(AppTheme.text()).layoutWeight(1)
+            .id('calendar.selection.count')
+          Button(this.selectionText('取消多选', 'Cancel selection'))
+            .type(ButtonType.Normal).stateEffect(true).fontSize(12).fontColor(AppTheme.primary())
+            .backgroundColor(AppTheme.surfaceVariant()).borderRadius(11)
+            .constraintSize({ minHeight: 36, maxWidth: '36%' }).labelStyle({ maxLines: 2 })
+            .id('calendar.selection.cancel').onClick(() => this.session.courseSelection.clear())
+          Button(this.selectionText('分享所选', 'Share selected'))
+            .type(ButtonType.Normal).stateEffect(true).fontSize(13).fontWeight(FontWeight.Medium)
+            .fontColor(AppTheme.onPrimary()).backgroundColor(AppTheme.primaryFill()).borderRadius(11)
+            .constraintSize({ minHeight: 36, maxWidth: '36%' }).labelStyle({ maxLines: 2 })
+            .enabled(this.session.courseSelection.entries.length > 0)
+            .id('calendar.selection.share').onClick(() => {
+              const selection: CalendarSelectionPayload | null = this.session.courseSelection.preview(this.model.schedule,
+                this.selectionText('已选日程', 'Selected schedule'),
+                (kind: CalendarSelectionKind): string => this.selectionKindLabel(kind), this.model.text('无时间'));
+              if (selection !== null) { this.onShare(selection); }
+            })
+        } else {
+          if (this.model.schedule !== null && this.model.schedule.courses.length > 0) {
+            Text(this.selectionText('长按课程可多选分享', 'Long-press a class to select several'))
+              .fontSize(11).fontColor(AppTheme.secondaryText()).layoutWeight(1).maxLines(2)
+          } else { Blank() }
+          Button(scheduleSharingTitle(this.model.resolvedLanguage()))
+            .fontSize(13).fontWeight(FontWeight.Medium).fontColor(AppTheme.primary()).backgroundColor(AppTheme.surfaceVariant())
+            .type(ButtonType.Normal).stateEffect(true).borderRadius(11)
+            .padding({ left: 12, right: 12, top: 4, bottom: 4 })
+            .constraintSize({ minHeight: 32, maxWidth: '48%' })
+            .labelStyle({ maxLines: 2 })
+            .id('calendar.share')
+            .onClick(() => this.onShare(null))
+        }
       }
       .width('100%')
       .justifyContent(FlexAlign.End)

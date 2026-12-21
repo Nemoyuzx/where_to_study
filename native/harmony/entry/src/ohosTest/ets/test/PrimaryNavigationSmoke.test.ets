@@ -71,7 +71,7 @@ async function findTextPattern(
 }
 
 async function findTextByScrollingDown(
-  driver: Driver, text: string, attempts: number = 8
+  driver: Driver, text: string, attempts: number = 18
 ): Promise<Component | null> {
   let component: Component | null = await findText(driver, text, 600);
   if (component !== null) {
@@ -92,7 +92,7 @@ async function findTextByScrollingDown(
 
 async function phoneNavigationGeometry(driver: Driver): Promise<number[]> {
   const ids: string[] = [
-    'phone_navigation', 'navigation.planner', 'navigation.calendar', 'navigation.query',
+    'phone_navigation', 'navigation.planner', 'navigation.calendar', 'navigation.courses', 'navigation.query',
     'navigation.settings'
   ];
   const values: number[] = [];
@@ -122,7 +122,7 @@ async function expectPhoneNavigationBottomClearance(driver: Driver): Promise<voi
   const pixelsPerVp: number = display.getDefaultDisplaySync().densityPixels;
   expect(pixelsPerVp > 0).assertTrue();
   const navigationItemIDs: string[] = [
-    'navigation.planner', 'navigation.calendar', 'navigation.query', 'navigation.settings'
+    'navigation.planner', 'navigation.calendar', 'navigation.courses', 'navigation.query', 'navigation.settings'
   ];
   for (let index: number = 0; index < navigationItemIDs.length; index++) {
     const item: Component = await driver.findComponent(ON.id(navigationItemIDs[index]));
@@ -223,24 +223,32 @@ export default function primaryNavigationSmokeTest() {
       const driver: Driver = Driver.create();
       const banner: Component | null = await findText(driver, '示例数据 · 不连接北邮教务服务');
       expect(banner !== null).assertTrue();
-      const sampleCourse: Component | null = await findText(driver, '数据挖掘');
+      // The sample timetable is below the fold on shorter phones. Exercise the
+      // real scroll surface before asserting that the course is rendered.
+      const sampleCourse: Component | null = await findTextByScrollingDown(driver, '数据挖掘');
       expect(sampleCourse !== null).assertTrue();
       // 设置页本地安全说明与提醒开关
       const settingsTab: Component | null = await findText(driver, '设置');
       expect(settingsTab !== null).assertTrue();
       await settingsTab?.click();
       await driver.delayMs(1200);
-      const storageNote: Component | null = await findText(
+      const storageNote: Component | null = await findTextByScrollingDown(
         driver, '账号和密码仅保存于本机，并由 HarmonyOS ASSET 安全存储保护。');
       expect(storageNote !== null).assertTrue();
       expect(await findTextByScrollingDown(
-        driver, '每天 07:30 发送当日课程摘要') !== null).assertTrue();
+        driver, '每日课程摘要') !== null).assertTrue();
       const notificationToggle: Component = await driver.findComponent(
         ON.id('settings_daily_course_notification_toggle'));
       expect(notificationToggle !== null).assertTrue();
+      expect(await notificationToggle.isEnabled()).assertTrue();
       await notificationToggle.click();
       await driver.delayMs(800);
-      const simulatedMessage: Component | null = await findText(
+      expect(await findTextByScrollingDown(driver, '提醒时间（北京时间）') !== null).assertTrue();
+      const reminderTime: Component = await driver.findComponent(ON.id('settings_daily_course_notification_time'));
+      expect(reminderTime !== null).assertTrue();
+      expect(await reminderTime.isEnabled()).assertTrue();
+      expect(await reminderTime.getText()).assertEqual('07:30');
+      const simulatedMessage: Component | null = await findTextByScrollingDown(
         driver, '示例模式已模拟开启每日课程摘要，未申请通知权限');
       expect(simulatedMessage !== null).assertTrue();
     });
@@ -423,7 +431,10 @@ export default function primaryNavigationSmokeTest() {
       const selector: Component = await driver.findComponent(ON.id('courses.tab_picker'));
       expect(selector !== null).assertTrue();
       for (const tab of CoursePageContract.tabs) {
-        expect(await driver.findComponent(ON.id(CoursePageContract.accessibilityID(tab))) !== null).assertTrue();
+        const item: Component = await driver.findComponent(ON.id(CoursePageContract.accessibilityID(tab)));
+        expect(item !== null).assertTrue();
+        const description: string = await item.getDescription();
+        expect(description.length > 0 ? description : await item.getText()).assertEqual(CoursePageContract.title(tab));
       }
       expect(await (await driver.findComponent(ON.id(CoursePageContract.accessibilityID(CoursePageTab.current))))
         .isSelected()).assertTrue();
@@ -457,7 +468,10 @@ export default function primaryNavigationSmokeTest() {
         expect(Math.abs(bounds.top - firstBounds.top) <= 1).assertTrue();
         expect(Math.abs((bounds.right - bounds.left) -
           (firstBounds.right - firstBounds.left)) <= 2).assertTrue();
-        expect(await item.getDescription()).assertEqual(QueryPageContract.tabTitle(tab));
+        // UiTest exposes accessibilityText as node text on some SDK builds.
+        const description: string = await item.getDescription();
+        const accessibleLabel: string = description.length > 0 ? description : await item.getText();
+        expect(accessibleLabel).assertEqual(QueryPageContract.tabTitle(tab));
         expect(await item.isSelected()).assertEqual(tab === QueryPageTab.shuttle);
       }
       const middle: number = Math.round((selectorBounds.top + selectorBounds.bottom) / 2);

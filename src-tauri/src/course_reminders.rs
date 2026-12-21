@@ -18,6 +18,19 @@ struct Preferences {
     revision: u64,
 }
 
+impl Preferences {
+    fn from_settings(settings: &SavedSettings, revision: u64) -> Self {
+        let mut minutes = settings.course_reminder_minutes.clone();
+        minutes.sort_unstable();
+        Self {
+            enabled: settings.course_reminders_enabled,
+            minutes,
+            english: settings.ui_language == "en",
+            revision,
+        }
+    }
+}
+
 static PREFERENCES: Mutex<Preferences> = Mutex::new(Preferences {
     enabled: false,
     minutes: Vec::new(),
@@ -25,6 +38,13 @@ static PREFERENCES: Mutex<Preferences> = Mutex::new(Preferences {
     revision: 0,
 });
 static WORKER: Mutex<Option<std::thread::Thread>> = Mutex::new(None);
+
+pub fn initialize(settings: &SavedSettings) {
+    *PREFERENCES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        Preferences::from_settings(settings, 0);
+}
 
 pub fn wake() {
     if let Some(worker) = WORKER
@@ -55,18 +75,15 @@ pub fn configure(app: &tauri::AppHandle, settings: &SavedSettings) {
     let mut current = PREFERENCES
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut minutes = settings.course_reminder_minutes.clone();
-    minutes.sort_unstable();
-    let enabled = settings.course_reminders_enabled && !settings.account.trim().is_empty();
-    let english = settings.ui_language == "en";
-    if current.enabled == enabled && current.minutes == minutes && current.english == english {
+    let next = Preferences::from_settings(settings, current.revision);
+    if *current == next {
         return;
     }
-    let became_enabled = enabled && !current.enabled;
-    current.enabled = enabled;
-    current.minutes = minutes;
-    current.english = english;
-    current.revision = current.revision.wrapping_add(1);
+    let became_enabled = next.enabled && !current.enabled;
+    *current = Preferences {
+        revision: next.revision.wrapping_add(1),
+        ..next
+    };
     if let Err(error) = crate::desktop_notifications::clear_preclass(&app.config().identifier) {
         let _ = app.emit("schedule:daily-notification-error", error);
     }
@@ -376,6 +393,21 @@ mod tests {
             }],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn public_startup_preferences_restore_enabled_reminders() {
+        let settings = SavedSettings {
+            course_reminders_enabled: true,
+            course_reminder_minutes: vec![30, 10],
+            ui_language: "en".into(),
+            ..SavedSettings::with_defaults()
+        };
+        assert!(settings.account.is_empty());
+        let restored = Preferences::from_settings(&settings, 0);
+        assert_eq!(restored.minutes, [10, 30]);
+        assert!(restored.english);
+        assert!(restored.enabled);
     }
     #[test]
     fn custom_offsets_are_distinct_and_do_not_replay() {

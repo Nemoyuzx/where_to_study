@@ -305,6 +305,11 @@ class CourseDeletionAndCloudPasswordUiTest {
                 assertTrue(device.wait(Until.hasObject(By.res("android", "button1")), 5_000))
                 screenshot("${language.code}-whole-confirm")
                 clickLocalized(scenario, "删除")
+                val deletionDeadline = android.os.SystemClock.elapsedRealtime() + 5_000L
+                while (android.os.SystemClock.elapsedRealtime() < deletionDeadline &&
+                    loadUsableSchedule(context)?.courses?.any { it.sourceCourseID == "fixture-source" } != false) {
+                    android.os.SystemClock.sleep(30)
+                }
                 instrumentation.waitForIdleSync()
                 assertTrue(checkNotNull(loadUsableSchedule(context)).courses.none { it.sourceCourseID == "fixture-source" })
                 assertEquals(snapshot, ScheduleStore(context).load())
@@ -340,7 +345,7 @@ class CourseDeletionAndCloudPasswordUiTest {
                 }
                 assertEquals("fictional-cloud-replacement", SecureCredentialStore(context).load()?.teachingCloudPassword)
                 scenario.onActivity { activity ->
-                    button(activity, "使用教务密码").performClick()
+                    button(activity, "改用教务密码").performClick()
                 }
                 screenshot("${language.code}-cloud-fallback-pending")
                 scenario.onActivity { activity -> button(activity, "保存设置").performClick() }

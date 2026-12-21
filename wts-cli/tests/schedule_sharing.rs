@@ -33,6 +33,66 @@ fn export_reads_a_personal_snapshot_without_a_login_or_network() {
 }
 
 #[test]
+fn export_occurrences_uses_date_and_exact_course_id_without_whole_name_expansion() {
+    let binary = env!("CARGO_BIN_EXE_where-to-study-cli");
+    let snapshot = serde_json::json!({
+        "term_id": "2026-2027-1", "term_start_date": "2026-09-07", "fetched_at": "",
+        "courses": [
+            {"id":"first","name":"数学","week_numbers":[1,2,3],"weekday":1,"start_slot":0,"end_slot":1},
+            {"id":"same-name","name":"数学","week_numbers":[1,2,3],"weekday":1,"start_slot":2,"end_slot":3},
+            {"id":"physics","name":"物理","week_numbers":[1,2],"weekday":2,"start_slot":4,"end_slot":5},
+            {"id":"exam","name":"考试","event_kind":"exam","event_date":"2026-09-07","weekday":1,"start_slot":0,"end_slot":0}
+        ]
+    });
+    let run = |args: &[&str]| {
+        let mut child = Command::new(binary)
+            .args(["share", "export", "--from", "-"])
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // Invalid arguments can cause clap to exit before the input arrives.
+        let _ = child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(snapshot.to_string().as_bytes());
+        child.wait_with_output().unwrap()
+    };
+    let output = run(&[
+        "--occurrence",
+        "2026-09-21:first",
+        "--occurrence",
+        "2026-09-15:physics",
+        "--occurrence",
+        "2026-09-07:first",
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = std::str::from_utf8(&output.stdout).unwrap();
+    let payload: serde_json::Value =
+        serde_json::from_str(text.strip_prefix("WTS1:").unwrap()).unwrap();
+    assert_eq!(payload["courses"].as_array().unwrap().len(), 2);
+    assert_eq!(payload["courses"][0]["w"], serde_json::json!([1, 3]));
+    assert_eq!(payload["courses"][0]["s"], 0);
+    assert_eq!(payload["courses"][1]["w"], serde_json::json!([2]));
+    assert!(!text.contains("first") && !text.contains("same-name") && !text.contains("考试"));
+    for args in [
+        vec!["--occurrence", "2026-09-08:first"],
+        vec!["--occurrence", "2026-09-07:exam"],
+        vec!["--occurrence", "2026-9-7:first"],
+        vec!["--occurrence", "2026-09-07:first", "--course", "数学"],
+    ] {
+        assert!(!run(&args).status.success(), "{args:?}");
+    }
+}
+
+#[test]
 fn list_and_show_keep_hidden_imports_out_until_explicitly_enabled() {
     let mut nonce = [0_u8; 16];
     getrandom::fill(&mut nonce).unwrap();

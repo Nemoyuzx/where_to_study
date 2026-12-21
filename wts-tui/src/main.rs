@@ -1,4 +1,5 @@
 mod app;
+mod calendar_sharing;
 mod campus_query;
 mod cloud_sync;
 mod color_theme;
@@ -502,6 +503,18 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
         }
         return false;
     }
+    if (app.sharing_panel.is_some() || app.course_manager.is_some())
+        && app.credentials_saved
+        && !app.credentials_changing
+    {
+        if let Err(error) = reconcile_account(app, require_credentials()) {
+            app.set_error(error.message);
+        }
+        // Changed or removed credentials close the old account's pending edits and shares.
+        if app.sharing_panel.is_none() && app.course_manager.is_none() {
+            return false;
+        }
+    }
     if let Some(mut panel) = app.sharing_panel.take() {
         if panel.key(key, app) {
             app.sharing_panel = Some(panel);
@@ -596,14 +609,52 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
             *scroll = scroll.saturating_add_signed(offset);
         }
         KeyCode::Char('m') if matches!(app.selected_tab_index, 0 | 1 | 3 | 5) => {
+            if app.credentials_saved && !app.credentials_changing {
+                match reconcile_account(app, require_credentials()) {
+                    Ok(credentials) => load_course_deletions(app, &credentials.account_scope),
+                    Err(error) => app.set_error(error.message),
+                }
+            }
             app.course_manager = Some(course_manager::CourseManager::new());
         }
         KeyCode::Char('s')
             if matches!(app.selected_tab_index, 1 | 3) && key.modifiers.is_empty() =>
         {
-            app.sharing_panel = Some(sharing::SharingPanel::new(
-                (app.selected_tab_index == 3).then_some(app.calendar_month),
-            ));
+            if app.credentials_saved && !app.credentials_changing {
+                if let Err(error) = reconcile_account(app, require_credentials()) {
+                    app.set_error(error.message);
+                }
+            }
+            app.sharing_panel = Some(if app.selected_tab_index == 1 {
+                sharing::SharingPanel::new_at(app.schedule_view.selected_date(today_in_app_tz()))
+            } else {
+                sharing::SharingPanel::new(Some(app.calendar_month))
+            });
+        }
+        KeyCode::Char('x')
+            if matches!(app.selected_tab_index, 0 | 1 | 3) && key.modifiers.is_empty() =>
+        {
+            if app.credentials_changing {
+                app.set_error("账号正在更新，请稍后分享。".into());
+                return false;
+            }
+            if app.credentials_saved && !app.credentials_changing {
+                if let Err(error) = reconcile_account(app, require_credentials()) {
+                    app.set_error(error.message);
+                }
+            }
+            let today = today_in_app_tz();
+            let date = match app.selected_tab_index {
+                1 => app.schedule_view.selected_date(today),
+                3 if app.calendar_month.year() != today.year()
+                    || app.calendar_month.month() != today.month() =>
+                {
+                    app.calendar_month
+                }
+                _ => today,
+            };
+            let slot = (app.selected_tab_index == 1).then(|| app.schedule_view.selected_slot());
+            app.sharing_panel = Some(sharing::SharingPanel::choose_calendar(app, date, slot));
         }
         KeyCode::Char('u') if app.selected_tab_index == 3 && key.modifiers.is_empty() => {
             refresh_custom_calendar(app, tx);
@@ -632,7 +683,9 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
                 _ => app.set_status("设置页没有需要刷新的远程数据".to_string()),
             }
         }
-        KeyCode::Char('l') if key.modifiers.is_empty() => login_with_form(app, tx),
+        KeyCode::Char('l') if key.modifiers.is_empty() => {
+            login_with_form(app, tx, require_credentials)
+        }
         KeyCode::Char('o') if key.modifiers.is_empty() => clear_credentials(app, tx),
         KeyCode::Char(ch) if app.selected_tab_index == 2 && key.modifiers.is_empty() => {
             if let Some(slot) = slot_key_index(ch) {
@@ -891,12 +944,9 @@ fn private_query_credentials(app: &mut App, section: QuerySection) -> Option<Cre
     if app.credentials_changing || app.private_query_loading(section) {
         return None;
     }
-    let credentials = match require_credentials() {
+    let credentials = match reconcile_account(app, require_credentials()) {
         Ok(credentials) => credentials,
         Err(_) => {
-            app.clear_account_data();
-            app.credentials_saved = false;
-            app.saved_account.clear();
             let error = Some("请先到设置页保存账号和密码（s）。".into());
             if section == QuerySection::Exams {
                 app.exam_error = error;
@@ -906,12 +956,6 @@ fn private_query_credentials(app: &mut App, section: QuerySection) -> Option<Cre
             return None;
         }
     };
-    if app.saved_account != credentials.account || app.account_scope != credentials.account_scope {
-        app.clear_account_data();
-        app.saved_account = credentials.account.clone();
-        app.credentials_saved = true;
-        load_course_deletions(app, &credentials.account_scope);
-    }
     Some(credentials)
 }
 
@@ -1013,26 +1057,54 @@ fn begin_credential_change(app: &mut App) {
     app.credentials_changing = true;
 }
 
+fn reconcile_account(
+    app: &mut App,
+    result: ServiceResult<Credentials>,
+) -> ServiceResult<Credentials> {
+    match result {
+        Ok(credentials) => {
+            if !app.credentials_saved
+                || app.saved_account != credentials.account
+                || app.account_scope != credentials.account_scope
+            {
+                classrooms::clear_session();
+                where_to_study_lib::assignments::clear_cache();
+                app.clear_account_data();
+                app.saved_account = credentials.account.clone();
+                app.credentials_saved = true;
+                load_course_deletions(app, &credentials.account_scope);
+            }
+            app.has_teaching_cloud_password = credentials
+                .teaching_cloud_password
+                .as_ref()
+                .is_some_and(|value| !value.is_empty());
+            Ok(credentials)
+        }
+        Err(error) => {
+            if app.credentials_saved {
+                classrooms::clear_session();
+                where_to_study_lib::assignments::clear_cache();
+            }
+            app.clear_account_data();
+            app.credentials_saved = false;
+            app.saved_account.clear();
+            app.has_teaching_cloud_password = false;
+            Err(error)
+        }
+    }
+}
+
 fn refresh_grades(app: &mut App, tx: &mpsc::Sender<Message>, force: bool) {
     if app.credentials_changing {
         return;
     }
-    let credentials = match require_credentials() {
+    let credentials = match reconcile_account(app, require_credentials()) {
         Ok(credentials) => credentials,
         Err(_) => {
-            app.clear_account_data();
-            app.credentials_saved = false;
-            app.saved_account.clear();
             app.grade_error = Some("请先到设置页保存教务账号和密码（s）。".into());
             return;
         }
     };
-    if app.saved_account != credentials.account || app.account_scope != credentials.account_scope {
-        app.clear_account_data();
-        app.saved_account = credentials.account.clone();
-        app.credentials_saved = true;
-        load_course_deletions(app, &credentials.account_scope);
-    }
     if !force && app.restore_grade_cache() {
         return;
     }
@@ -1107,7 +1179,7 @@ fn handle_settings_input(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message
         KeyCode::Up => app.settings_focus = app.settings_focus.saturating_sub(1),
         KeyCode::Down => app.settings_focus = (app.settings_focus + 1).min(2),
         KeyCode::Enter if app.settings_focus < 2 => app.settings_focus += 1,
-        KeyCode::Enter => login_with_form(app, tx),
+        KeyCode::Enter => login_with_form(app, tx, require_credentials),
         KeyCode::Backspace if app.settings_focus == 0 => {
             app.login_account.pop();
             app.teaching_cloud_password.clear();
@@ -1222,7 +1294,11 @@ fn toggle_slot(app: &mut App, slot: usize, first_slot: usize) {
     app.room_scroll = 0;
 }
 
-fn login_with_form(app: &mut App, tx: &mpsc::Sender<Message>) {
+fn login_with_form(
+    app: &mut App,
+    tx: &mpsc::Sender<Message>,
+    load_saved: impl FnOnce() -> ServiceResult<Credentials>,
+) {
     if app.credentials_changing {
         return;
     }
@@ -1230,6 +1306,12 @@ fn login_with_form(app: &mut App, tx: &mpsc::Sender<Message>) {
     if account.is_empty() {
         app.set_error("请输入账号。".to_string());
         return;
+    }
+    if app.login_password.is_empty() && app.credentials_saved {
+        if let Err(error) = reconcile_account(app, load_saved()) {
+            app.set_error(error.message);
+            return;
+        }
     }
     if app.login_password.is_empty() {
         if app.credentials_saved && app.saved_account.trim() == account {
@@ -1364,24 +1446,19 @@ fn refresh_schedule(app: &mut App, tx: &mpsc::Sender<Message>) {
     if app.credentials_changing {
         return;
     }
-    if where_to_study_lib::scoped_cache::is_valid_account_scope(&app.account_scope)
-        && app.course_deletion_path.is_none()
-    {
-        app.set_error("本地课程删除记录不可用，请检查文件后重新保存账号。".into());
-        return;
-    }
-    let credentials = match require_credentials() {
+    let credentials = match reconcile_account(app, require_credentials()) {
         Ok(credentials) => credentials,
         Err(error) => {
             app.set_error(error.message);
             return;
         }
     };
-    if app.saved_account != credentials.account || app.account_scope != credentials.account_scope {
-        app.clear_account_data();
-        app.saved_account = credentials.account.clone();
-        app.credentials_saved = true;
+    if where_to_study_lib::scoped_cache::is_valid_account_scope(&app.account_scope) {
         load_course_deletions(app, &credentials.account_scope);
+        if app.course_deletion_path.is_none() {
+            app.set_error("本地课程删除记录不可用，请检查文件后重新保存账号。".into());
+            return;
+        }
     }
     let request_id = app.start_schedule_request();
     let tx = tx.clone();
@@ -1551,6 +1628,84 @@ mod tests {
         assert!(handle_paste(&mut app, "rq\n42", &tx));
         assert_eq!(app.login_password.as_str(), "rq42");
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn calendar_share_shortcut_starts_from_the_actual_selected_week_day_and_period() {
+        let mut app = App::new(false);
+        let (tx, _rx) = mpsc::channel();
+        switch_tab(&mut app, 1);
+        handle_key(&mut app, key(KeyCode::Right), &tx);
+        handle_key(&mut app, key(KeyCode::Down), &tx);
+        handle_key(&mut app, key(KeyCode::Down), &tx);
+        let date = app.schedule_view.selected_date(today_in_app_tz());
+        let monday =
+            date - chrono::Duration::days(i64::from(date.weekday().num_days_from_monday()));
+        let row = |id: &str, name: &str, slot| where_to_study_lib::models::Course {
+            id: id.into(),
+            name: name.into(),
+            weekday: i64::from(date.weekday().number_from_monday()),
+            start_slot: slot,
+            end_slot: slot,
+            week_numbers: vec![1],
+            ..Default::default()
+        };
+        app.schedule = Some(where_to_study_lib::models::ScheduleResponse {
+            term_start_date: monday.to_string(),
+            courses: vec![
+                row("earlier", "不应选中", 0),
+                row("focused", "已定位课程", 2),
+            ],
+            ..Default::default()
+        });
+        handle_key(&mut app, key(KeyCode::Char('x')), &tx);
+        assert!(app.sharing_panel.is_some());
+        handle_key(&mut app, key(KeyCode::Char(' ')), &tx);
+        handle_key(&mut app, key(KeyCode::Enter), &tx);
+        let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(100, 20)).unwrap();
+        terminal
+            .draw(|frame| ui::draw(frame, &mut app, &theme::LIGHT))
+            .unwrap();
+        let text = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>()
+            .replace(' ', "");
+        assert!(text.contains(&date.to_string()) && text.contains("已定位课程"));
+        assert!(!text.contains("不应选中"));
+    }
+
+    #[test]
+    fn missing_external_credentials_revoke_cached_personal_data_and_pending_shares() {
+        let mut app = App::new(false);
+        app.credentials_saved = true;
+        app.saved_account = "synthetic-account".into();
+        app.has_teaching_cloud_password = true;
+        app.set_raw_schedule(where_to_study_lib::models::ScheduleResponse::default());
+        app.sharing_panel = Some(crate::sharing::SharingPanel::new(None));
+        app.shared_timetables
+            .push(where_to_study_lib::shared_timetables::SharedSchedule {
+                name: "好友".into(),
+                enabled: true,
+                timetable: where_to_study_lib::schedule_share::SharedTimetable::decode(
+                    include_str!("../../contracts/v1/fixtures/schedule-share-v1.txt"),
+                )
+                .unwrap(),
+            });
+        assert!(
+            reconcile_account(&mut app, Err(ServiceError::new("missing credentials"))).is_err()
+        );
+        assert!(app.schedule.is_none() && app.raw_schedule.is_none());
+        assert!(app.sharing_panel.is_none());
+        assert!(
+            !app.credentials_saved
+                && app.saved_account.is_empty()
+                && !app.has_teaching_cloud_password
+        );
+        assert_eq!(app.shared_timetables.len(), 1);
     }
 
     #[test]
@@ -1812,7 +1967,13 @@ mod tests {
         app.account_scope = where_to_study_lib::scoped_cache::new_account_scope().unwrap();
         app.settings_editing = true;
 
-        login_with_form(&mut app, &tx);
+        let saved = Credentials {
+            account: app.saved_account.clone(),
+            password: temporary_password("saved"),
+            teaching_cloud_password: None,
+            account_scope: app.account_scope.clone(),
+        };
+        login_with_form(&mut app, &tx, || Ok(saved));
 
         assert!(!app.settings_editing);
         assert!(app.error_message.is_none());

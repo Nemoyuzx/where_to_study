@@ -12,12 +12,14 @@ use ratatui::Frame;
 use where_to_study_lib::config::today_in_app_tz;
 use where_to_study_lib::error::{ServiceError, ServiceResult};
 use where_to_study_lib::models::ScheduleResponse;
-use where_to_study_lib::schedule_share::{selectable_names, SharedTimetable, MAX_SHARE_BYTES};
+use where_to_study_lib::schedule_share::{
+    selectable_names, write_share_text_new, SharedTimetable, MAX_SHARE_BYTES,
+};
 use where_to_study_lib::shared_timetables::{
     courses_on, normalize_name, ConfirmedDeletion, SharedSchedule, SharedTimetableStore,
 };
 
-use crate::{app::App, theme::Theme};
+use crate::{app::App, calendar_sharing, theme::Theme};
 
 const MAX_FIELD_BYTES: usize = 4096;
 
@@ -33,7 +35,16 @@ enum Screen {
     Clear(Vec<SharedSchedule>),
     Remove(SharedSchedule),
     ExportCourse(ExportChoices),
+    ExportCalendar(calendar_sharing::Selection),
+    ExportCalendarPreview {
+        selection: calendar_sharing::Selection,
+        export: calendar_sharing::Export,
+    },
     ExportFile(SharedTimetable),
+    ExportTextFile {
+        text: String,
+        count: usize,
+    },
 }
 
 struct ExportChoices {
@@ -73,9 +84,13 @@ impl SharingPanel {
         let today = today_in_app_tz();
         let date = calendar_month
             .filter(|month| month.year() != today.year() || month.month() != today.month());
+        Self::new_at(date.unwrap_or(today))
+    }
+
+    pub fn new_at(date: NaiveDate) -> Self {
         Self {
             screen: Screen::Browse,
-            date: date.unwrap_or(today),
+            date,
             selected: 0,
             scroll: 0,
             input: String::new(),
@@ -85,10 +100,22 @@ impl SharingPanel {
         }
     }
 
+    pub fn choose_calendar(app: &App, date: NaiveDate, slot: Option<usize>) -> Self {
+        let mut panel = Self::new_at(date);
+        panel.switch_screen(Screen::ExportCalendar(calendar_sharing::Selection::new(
+            app, date, slot,
+        )));
+        panel
+    }
+
     pub fn key(&mut self, key: KeyEvent, app: &mut App) -> bool {
         if key.code == KeyCode::Esc {
             if matches!(self.screen, Screen::Browse) {
                 return false;
+            }
+            if let Screen::ExportCalendarPreview { selection, .. } = &self.screen {
+                self.switch_screen(Screen::ExportCalendar(selection.clone()));
+                return true;
             }
             self.switch_screen(Screen::Browse);
             return true;
@@ -107,6 +134,30 @@ impl SharingPanel {
                 }
             }
             Screen::ExportCourse(_) => self.export_key(key, app),
+            Screen::ExportCalendar(_) => self.calendar_key(key, app),
+            Screen::ExportCalendarPreview { selection, export } => {
+                if key.modifiers.is_empty() {
+                    match key.code {
+                        KeyCode::Enter if self.preview_drawn => {
+                            let next = match export.clone() {
+                                calendar_sharing::Export::Timetable(timetable) => {
+                                    Screen::ExportFile(timetable)
+                                }
+                                calendar_sharing::Export::Text(text) => Screen::ExportTextFile {
+                                    text,
+                                    count: selection.len(),
+                                },
+                            };
+                            self.switch_screen(next);
+                        }
+                        KeyCode::Down => self.scroll = self.scroll.saturating_add(1),
+                        KeyCode::Up => self.scroll = self.scroll.saturating_sub(1),
+                        KeyCode::PageDown => self.scroll = self.scroll.saturating_add(5),
+                        KeyCode::PageUp => self.scroll = self.scroll.saturating_sub(5),
+                        _ => {}
+                    }
+                }
+            }
             _ => match key.code {
                 KeyCode::Char('u') if key.modifiers == KeyModifiers::CONTROL => {
                     self.input.clear();
@@ -151,11 +202,10 @@ impl SharingPanel {
             self.input.clear();
             if text.len() > self.input_limit() {
                 self.reject_input();
-            } else if text
-                .trim()
-                .chars()
-                .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
-            {
+            } else if text.trim().chars().any(|c| {
+                (c.is_control() && (compressed || c != '\t'))
+                    || matches!(c, '\u{2028}' | '\u{2029}')
+            }) {
                 self.notice = Some(Notice::Error(
                     "请粘贴一行 WTS1、WTSZ1 或 WTSZ2 分享文本。".into(),
                 ));
@@ -167,7 +217,10 @@ impl SharingPanel {
             }
         } else if matches!(
             self.screen,
-            Screen::ImportFile | Screen::ImportName(_) | Screen::ExportFile(_)
+            Screen::ImportFile
+                | Screen::ImportName(_)
+                | Screen::ExportFile(_)
+                | Screen::ExportTextFile { .. }
         ) {
             if text.len() > self.input_limit().saturating_sub(self.input.len()) {
                 self.reject_input();
@@ -253,6 +306,53 @@ impl SharingPanel {
         }
     }
 
+    fn calendar_key(&mut self, key: KeyEvent, app: &App) {
+        if !key.modifiers.is_empty() {
+            return;
+        }
+        let Screen::ExportCalendar(selection) = &mut self.screen else {
+            return;
+        };
+        let entries = calendar_sharing::entries_on(app, selection.date);
+        selection.cursor = selection.cursor.min(entries.len().saturating_sub(1));
+        match key.code {
+            KeyCode::Left | KeyCode::Right | KeyCode::PageUp | KeyCode::PageDown => {
+                let days = match key.code {
+                    KeyCode::Left => -1,
+                    KeyCode::Right => 1,
+                    KeyCode::PageUp => -7,
+                    _ => 7,
+                };
+                selection.date = selection
+                    .date
+                    .checked_add_signed(Duration::days(days))
+                    .unwrap_or(selection.date);
+                selection.cursor = 0;
+            }
+            KeyCode::Up => selection.cursor = selection.cursor.saturating_sub(1),
+            KeyCode::Down => {
+                selection.cursor = (selection.cursor + 1).min(entries.len().saturating_sub(1))
+            }
+            KeyCode::Char(' ') => {
+                if let Some(entry) = entries.into_iter().nth(selection.cursor) {
+                    selection.toggle(entry);
+                    self.notice = None;
+                }
+            }
+            KeyCode::Enter => match selection.export(app) {
+                Ok(export) => {
+                    let next = Screen::ExportCalendarPreview {
+                        selection: selection.clone(),
+                        export,
+                    };
+                    self.switch_screen(next);
+                }
+                Err(error) => self.notice = Some(Notice::Error(error.message)),
+            },
+            _ => {}
+        }
+    }
+
     fn browse_key(&mut self, key: KeyEvent, app: &mut App) {
         match key.code {
             KeyCode::Left | KeyCode::Right | KeyCode::PageUp | KeyCode::PageDown => {
@@ -286,12 +386,20 @@ impl SharingPanel {
                 self.switch_screen(Screen::Clear(app.shared_timetables.clone()));
             }
             KeyCode::Char('e') => {
-                if let Some(schedule) = &app.schedule {
+                if app.credentials_changing {
+                    self.notice = Some(Notice::Error("账号正在更新，请稍后分享。".into()));
+                } else if let Some(schedule) = &app.schedule {
                     self.switch_screen(Screen::ExportCourse(ExportChoices::new(schedule)));
                 } else {
                     self.notice = Some(Notice::Error("先刷新本人课表，再离线导出。".into()));
                 }
             }
+            KeyCode::Char('x') if app.credentials_changing => {
+                self.notice = Some(Notice::Error("账号正在更新，请稍后分享。".into()))
+            }
+            KeyCode::Char('x') => self.switch_screen(Screen::ExportCalendar(
+                calendar_sharing::Selection::new(app, self.date, None),
+            )),
             KeyCode::Char('r') => match SharedTimetableStore::open().and_then(|store| store.load())
             {
                 Ok(entries) => {
@@ -305,12 +413,23 @@ impl SharingPanel {
             },
             KeyCode::Char(' ') => {
                 if let Some(entry) = app.shared_timetables.get(self.selected) {
+                    let selected_name = entry.name.clone();
                     match SharedTimetableStore::open()
-                        .and_then(|store| store.set_enabled(&entry.name, !entry.enabled))
+                        .and_then(|store| store.toggle_if_current(entry))
                     {
-                        Ok(entries) => {
+                        Ok((entries, applied)) => {
                             app.shared_timetables = entries;
-                            self.notice = None;
+                            self.selected = app
+                                .shared_timetables
+                                .iter()
+                                .position(|entry| entry.name == selected_name)
+                                .unwrap_or_else(|| {
+                                    self.selected
+                                        .min(app.shared_timetables.len().saturating_sub(1))
+                                });
+                            self.notice = (!applied).then(|| {
+                                Notice::Error("好友课表已在其他终端变更，请重新选择。".into())
+                            });
                             self.scroll = 0;
                         }
                         Err(error) => self.notice = Some(Notice::Error(error.message)),
@@ -323,7 +442,10 @@ impl SharingPanel {
 
     fn submit(&mut self, app: &mut App) {
         let result: ServiceResult<Screen> = match &self.screen {
-            Screen::Browse | Screen::ExportCourse(_) => return,
+            Screen::Browse
+            | Screen::ExportCourse(_)
+            | Screen::ExportCalendar(_)
+            | Screen::ExportCalendarPreview { .. } => return,
             Screen::ImportText => SharedTimetable::decode(&self.input).map(Screen::ImportName),
             Screen::ImportFile => read_file(Path::new(self.input.trim())).map(Screen::ImportName),
             Screen::ImportName(timetable) => {
@@ -349,9 +471,15 @@ impl SharingPanel {
                     SharedTimetableStore::open().and_then(|store| store.remove_confirmed(expected));
                 return self.complete_deletion(app, result, "已删除选中的好友课表。");
             }
+            Screen::ExportFile(_) | Screen::ExportTextFile { .. } if app.credentials_changing => {
+                Err(ServiceError::new("账号正在更新，请稍后分享。"))
+            }
             Screen::ExportFile(timetable) => timetable
                 .write_new(Path::new(self.input.trim()))
                 .map(|_| Screen::Browse),
+            Screen::ExportTextFile { text, .. } => {
+                write_share_text_new(Path::new(self.input.trim()), text).map(|_| Screen::Browse)
+            }
         };
         match result {
             Ok(screen) => {
@@ -360,6 +488,9 @@ impl SharingPanel {
                         Some(Notice::Success("已导入，按空格显示选中的课表。"))
                     }
                     Screen::ExportFile(_) => Some(Notice::Success("已创建 WTS1 文本文件。")),
+                    Screen::ExportTextFile { .. } => {
+                        Some(Notice::Success("已创建所选日程文本文件。"))
+                    }
                     _ => None,
                 };
                 self.switch_screen(screen);
@@ -394,13 +525,7 @@ impl SharingPanel {
         self.notice = Some(notice);
     }
 
-    pub fn draw(
-        &mut self,
-        frame: &mut Frame,
-        entries: &[SharedSchedule],
-        _schedule: Option<&ScheduleResponse>,
-        theme: &Theme,
-    ) {
+    pub fn draw(&mut self, frame: &mut Frame, app: &App, theme: &Theme) {
         let area = frame.area();
         let bordered = area.width >= 28 && area.height >= 12;
         let mut card = theme.card_block();
@@ -413,7 +538,10 @@ impl SharingPanel {
         let hints = key_hints(self.shortcuts(), inner.width, theme);
         let body_min = match self.screen {
             Screen::Browse => 4,
-            Screen::Preview { .. } | Screen::ExportCourse(_) => 3,
+            Screen::Preview { .. }
+            | Screen::ExportCourse(_)
+            | Screen::ExportCalendar(_)
+            | Screen::ExportCalendarPreview { .. } => 3,
             _ => 2,
         };
         let notice = match &self.notice {
@@ -455,7 +583,7 @@ impl SharingPanel {
             return;
         }
         match &self.screen {
-            Screen::Browse => self.draw_friends(frame, body, entries, theme),
+            Screen::Browse => self.draw_friends(frame, body, &app.shared_timetables, theme),
             Screen::Clear(expected) => {
                 let mut lines = vec![format!("清除全部 {} 份本地好友课表？", expected.len())];
                 lines.extend(expected.iter().map(deletion_summary));
@@ -469,6 +597,26 @@ impl SharingPanel {
                 self.draw_confirmation(frame, body, footer_height, &lines, theme);
             }
             Screen::ExportCourse(choices) => draw_export_choices(frame, body, choices, theme),
+            Screen::ExportCalendar(selection) => {
+                draw_calendar_choices(frame, body, selection, app, theme)
+            }
+            Screen::ExportCalendarPreview { selection, export } => {
+                let [heading, rows] =
+                    Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(body);
+                let format = match export {
+                    calendar_sharing::Export::Timetable(_) => "WTS1",
+                    calendar_sharing::Export::Text(_) => "明文日程",
+                };
+                frame.render_widget(
+                    Line::styled(
+                        format!("分享预览 · {} 项 · {format}", selection.len()),
+                        theme.strong_text(),
+                    ),
+                    heading,
+                );
+                draw_scrolling_lines(frame, rows, selection.preview_lines(), &mut self.scroll);
+                self.preview_drawn = footer_height > 0 && rows.height > 0 && body.width >= 20;
+            }
             Screen::Preview { name, timetable } => {
                 let [heading, summary, courses] = Layout::vertical([
                     Constraint::Length(1),
@@ -520,6 +668,10 @@ impl SharingPanel {
                             timetable.start(),
                             timetable.courses().len()
                         ),
+                    ),
+                    Screen::ExportTextFile { count, .. } => (
+                        "保存日程文本",
+                        format!("{count} 项所选日程 · 明文文件 · 北京时间"),
                     ),
                     _ => unreachable!(),
                 };
@@ -579,7 +731,11 @@ impl SharingPanel {
 
     fn mode_tabs(&self, width: u16, theme: &Theme) -> Line<'static> {
         let active = match self.screen {
-            Screen::ExportCourse(_) | Screen::ExportFile(_) => 0,
+            Screen::ExportCourse(_)
+            | Screen::ExportCalendar(_)
+            | Screen::ExportCalendarPreview { .. }
+            | Screen::ExportFile(_)
+            | Screen::ExportTextFile { .. } => 0,
             Screen::ImportFile
             | Screen::ImportText
             | Screen::ImportName(_)
@@ -618,6 +774,7 @@ impl SharingPanel {
                 ("e", "分享"),
                 ("i", "导入文件"),
                 ("p", "粘贴文本"),
+                ("x", "日程选分享"),
                 ("d", "删除一份"),
                 ("Esc", "返回"),
                 ("↑↓", "选好友"),
@@ -642,7 +799,20 @@ impl SharingPanel {
                 ("空格", "勾选"),
                 ("Esc", "返回"),
             ],
-            Screen::ExportFile(_) => &[("Enter", "保存"), ("Esc", "返回"), ("Ctrl+U", "清空")],
+            Screen::ExportCalendar(_) => &[
+                ("Enter", "预览"),
+                ("空格", "勾选"),
+                ("↑↓", "选择"),
+                ("←→", "日期"),
+                ("PgUp/PgDn", "切周"),
+                ("Esc", "返回"),
+            ],
+            Screen::ExportCalendarPreview { .. } => {
+                &[("Enter", "保存文件"), ("↑↓", "浏览"), ("Esc", "修改选择")]
+            }
+            Screen::ExportFile(_) | Screen::ExportTextFile { .. } => {
+                &[("Enter", "保存"), ("Esc", "返回"), ("Ctrl+U", "清空")]
+            }
         }
     }
 
@@ -778,24 +948,66 @@ fn draw_export_choices(frame: &mut Frame, body: Rect, choices: &ExportChoices, t
         ),
         heading,
     );
-    if choices.names.is_empty() {
-        frame.render_widget(Line::styled("暂无可分享课程。", theme.muted_text()), rows);
+    let entries = choices
+        .names
+        .iter()
+        .map(|name| (name.clone(), choices.selected.contains(name)))
+        .collect::<Vec<_>>();
+    draw_choice_rows(frame, rows, &entries, choices.cursor, theme);
+}
+
+fn draw_calendar_choices(
+    frame: &mut Frame,
+    body: Rect,
+    selection: &calendar_sharing::Selection,
+    app: &App,
+    theme: &Theme,
+) {
+    let [heading, rows] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(body);
+    frame.render_widget(
+        Line::styled(
+            format!("{} · 已选 {} 项", selection.date, selection.len()),
+            theme.strong_text(),
+        ),
+        heading,
+    );
+    let items = calendar_sharing::entries_on(app, selection.date);
+    let entries = items
+        .iter()
+        .map(|item| (item.label(), selection.is_selected(item)))
+        .collect::<Vec<_>>();
+    draw_choice_rows(
+        frame,
+        rows,
+        &entries,
+        selection.cursor.min(entries.len().saturating_sub(1)),
+        theme,
+    );
+}
+
+fn draw_choice_rows(
+    frame: &mut Frame,
+    rows: Rect,
+    choices: &[(String, bool)],
+    cursor: usize,
+    theme: &Theme,
+) {
+    if choices.is_empty() {
+        frame.render_widget(Line::styled("暂无可分享日程。", theme.muted_text()), rows);
         return;
     }
     let visible = usize::from(rows.height);
-    let first = choices
-        .cursor
+    let first = cursor
         .saturating_sub(visible / 2)
-        .min(choices.names.len().saturating_sub(visible));
+        .min(choices.len().saturating_sub(visible));
     let lines = choices
-        .names
         .iter()
         .enumerate()
         .skip(first)
         .take(visible)
-        .map(|(index, name)| {
-            let focused = index == choices.cursor;
-            let checked = choices.selected.contains(name);
+        .map(|(index, (name, checked))| {
+            let focused = index == cursor;
+            let checked = *checked;
             let marker = format!(
                 "{}{} ",
                 if focused { "▶ " } else { "  " },
@@ -942,12 +1154,7 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal
             .draw(|frame| {
-                panel.draw(
-                    frame,
-                    &app.shared_timetables,
-                    app.schedule.as_ref(),
-                    &crate::theme::LIGHT,
-                );
+                panel.draw(frame, app, &crate::theme::LIGHT);
             })
             .unwrap();
         terminal.backend().clone()
@@ -1124,6 +1331,17 @@ mod tests {
         panel.key(key(KeyCode::Enter), &mut app);
         assert!(matches!(panel.screen, Screen::ImportText));
         assert!(matches!(panel.notice, Some(Notice::Error(_))));
+    }
+
+    #[test]
+    fn pasted_plain_json_accepts_the_same_horizontal_whitespace_as_file_import() {
+        let payload = FIXTURE.trim().replace("\"start\":", "\t\"start\":");
+        let expected = SharedTimetable::read(payload.as_bytes()).unwrap();
+        let mut app = App::new(false);
+        let mut panel = SharingPanel::new(None);
+        panel.paste(&payload);
+        panel.key(key(KeyCode::Enter), &mut app);
+        assert!(matches!(&panel.screen, Screen::ImportName(timetable) if *timetable == expected));
     }
 
     #[test]

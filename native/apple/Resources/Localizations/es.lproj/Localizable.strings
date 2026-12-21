@@ -132,6 +132,7 @@
 "其他学期" = "Otro semestre";
 "其它日期空教室" = "Aulas en otras fechas";
 "内置示例模式已开启，不会连接教务服务或读写真实用户数据。" = "El modo de demostración está activado. No se conecta a los servicios académicos ni lee o escribe datos reales del usuario.";
+"分享所选" = "Compartir selección";
 "分类" = "Categoría";
 "分钟" = "Minutos";
 "分钟前" = "min antes";
@@ -152,8 +153,10 @@
 "占用" = "Ocupada";
 "历史预测，非实时数据。" = "Estimación histórica, sin datos en tiempo real.";
 "参考日期" = "Fechas de referencia";
+"友" = "A";
 "反馈时请说明应用版本、系统版本、操作步骤和错误提示。请勿发送密码、令牌或包含个人信息的课表截图。" = "Indica la versión de la app y del sistema, los pasos de reproducción y el error. No envíes contraseñas, tokens ni capturas del horario con información personal.";
 "取消" = "Cancelar";
+"取消多选" = "Cancelar selección";
 "取消收藏" = "Quitar favorito";
 "另有 %d 门课程" = "%d cursos más";
 "只在已确认的微软官方登录页填写并提交一次账号和密码。MFA、验证码、账号选择、保持登录与风险确认仍须本人操作。未识别页面不会自动填写。" = "Cada paso de cuenta y contraseña se completa y envía una sola vez, solo en una página oficial de inicio de sesión de Microsoft reconocida. MFA, CAPTCHA, selección de cuenta, mantener la sesión y las confirmaciones de riesgo requieren tu intervención. Las páginas desconocidas no se completan.";
@@ -196,8 +199,12 @@
 "夏令营" = "Programa de verano";
 "夏令营 DDL" = "Plazos de programas de verano";
 "夏令营/预推免 DDL" = "Plazos de programas de verano / preadmisión";
+"多选课程" = "Seleccionar clases";
 "大号" = "Grande";
 "天气、黄历和 DDL 来自第三方公开服务；校内竞赛通知由脚本从学校内部网站公开通知页提取整理，各卡片底部会标明具体来源。" = "El tiempo, el almanaque y los plazos proceden de servicios públicos de terceros. Los avisos del campus se extraen de páginas públicas del sitio interno; cada tarjeta indica la fuente.";
+"好友" = "Amigos";
+"好友课程 {count} 门" = "Clases de amigos: {count}";
+"好友课表" = "Horario de un amigo";
 "如何清除本地数据？" = "¿Cómo borro los datos locales?";
 "如未配置邮件应用，可复制以上地址到你使用的邮箱。" = "Si no tienes configurada una app de correo, copia la dirección anterior en tu servicio preferido.";
 "学分" = "Créditos";
@@ -243,6 +250,7 @@
 "已安全保存，留空保持不变" = "Guardada de forma segura; deja el campo vacío para conservarla";
 "已安排 %d 条课前提醒，重新打开应用时自动补充" = "%d recordatorios antes de clase programados; al reabrir la app se añaden los próximos";
 "已安排未来 %d 个有课日的课程摘要" = "Resúmenes programados para %d próximos días de clase";
+"已导入的好友课表也会删除。" = "También se eliminarán los horarios importados de tus amigos.";
 "已展开" = "Expandido";
 "已开启" = "Activado";
 "已批改" = "Calificado";
@@ -256,6 +264,9 @@
 "已结束" = "Finalizado";
 "已设置独立的教学云平台密码" = "Hay una contraseña independiente de la nube docente guardada";
 "已过时段" = "Periodo pasado";
+"已选 {count} 项" = "Selección: {count}";
+"已选择" = "Seleccionado";
+"已选日程" = "Eventos seleccionados";
 "已驳回" = "Devuelto";
 "帮助与支持" = "Ayuda y soporte";
 "常见问题" = "Preguntas frecuentes";
@@ -399,6 +410,7 @@
 "显示数据仅供参考，请以实际情况为准。\nDisplayed data is for reference only; please rely on the actual official information." = "Los datos mostrados son orientativos;\nconsulta la información oficial vigente.";
 "显示课程地点" = "Mostrar ubicación de la clase";
 "晚餐" = "Cena";
+"暂无个人课程" = "No hay clases propias";
 "暂无匹配地点" = "No hay lugares coincidentes";
 "暂无匹配空教室" = "No hay aulas libres que coincidan";
 "暂无已收藏日程可导入" = "No hay eventos favoritos para importar";
@@ -658,6 +670,7 @@
 "自定义日程查询范围不正确或超过 370 天。" = "El intervalo del horario personalizado no es válido o supera 370 días.";
 "自定义日程源" = "Fuente de horario personalizado";
 "自定义日程源校验成功：%@，%lld 项" = "Fuente validada: %@, %lld elementos";
+"自定义日程设置、收藏与已导入的好友课表也会删除。" = "También se eliminarán los ajustes del calendario personalizado, los favoritos y los horarios importados de tus amigos.";
 "自定义日程设置已保存" = "Ajustes del horario personalizado guardados";
 "自定义日程返回 HTTP %d。" = "La fuente del horario personalizado devolvió HTTP %d.";
 "自定义日程顶层必须是对象。" = "La raíz del horario personalizado debe ser un objeto.";
@@ -717,6 +730,7 @@
 "课程详情" = "Detalles de la clase";
 "课程进行中" = "Clase en curso";
 "课表中没有可导入的课程日期" = "No hay fechas de clases para importar";
+"课表分享" = "Compartir horario";
 "课表操作" = "Acciones del horario";
 "调休工作日" = "Día laborable compensatorio";
 "账号已更改，获取课表后将重新安排摘要" = "La cuenta cambió; los resúmenes se reprogramarán después de obtener el horario";
@@ -751,6 +765,7 @@
 "重要事件" = "Eventos importantes";
 "重要事件暂不可用" = "Eventos importantes no disponibles";
 "重试" = "Reintentar";
+"长按课程可多选分享" = "Mantén pulsada una clase para seleccionar y compartir varias";
 "降水 %@%%" = "Precipitación %@%%";
 "隐私说明" = "Política de privacidad";
 "非教学周" = "Fuera de las semanas lectivas";

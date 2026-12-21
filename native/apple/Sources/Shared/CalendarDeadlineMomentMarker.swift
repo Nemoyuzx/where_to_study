@@ -11,6 +11,7 @@ struct CalendarDeadlineMomentMarker: View {
     let badgeY: CGFloat
     var anchorYs: [CGFloat] = []
     var pendingStatusLabel = ""
+    var shareOccurrence: CalendarShareOccurrence?
     let onSelect: () -> Void
 
     var body: some View {
@@ -31,8 +32,7 @@ struct CalendarDeadlineMomentMarker: View {
                 Circle().fill(theme.primaryFill).frame(width: 4, height: 4)
                     .position(x: -1, y: y).allowsHitTesting(false)
             }
-            Button(action: onSelect) { badgeLabel }
-            .buttonStyle(.plain)
+            selectableBadge
             .position(x: width / 2, y: badgeY)
             .accessibilityLabel(accessibilityDescription)
             if moment.hasPendingSubmission {
@@ -43,6 +43,13 @@ struct CalendarDeadlineMomentMarker: View {
             }
         }
         .frame(width: width, height: height, alignment: .topLeading)
+    }
+
+    @ViewBuilder
+    private var selectableBadge: some View {
+        let button = Button(action: onSelect) { badgeLabel }.buttonStyle(.plain)
+        if let shareOccurrence { button.modifier(CalendarShareItemModifier(occurrence: shareOccurrence, showsCheckmark: false)) }
+        else { button }
     }
 
     private var horizontalPadding: CGFloat { width < 30 ? 0 : width < 70 ? 2 : 5 }

@@ -69,7 +69,7 @@ actor MobileYearProjectionWorker {
             for date in dates {
                 try Task.checkCancellation()
                 let dateKey = StrictContractDateParser.string(from: date, calendar: calendar)
-                let courses = coursesByDate[dateKey] ?? []
+                let courses = (coursesByDate[dateKey] ?? []) + input.receivedSchedules.flatMap { $0.courses(on: date, language: input.language) }
                 let holidays = holidaysByDate[dateKey] ?? []
                 var kinds = Self.visibleDeadlineKinds(
                     dateKey: dateKey, input: input, favorites: favoritesByDate[dateKey] ?? []

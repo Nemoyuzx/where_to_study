@@ -112,9 +112,9 @@ The app writes to the system calendar or schedules local notifications, includin
 
 ## 课表分享 / Schedule sharing
 
-只分享你选中的普通课程，包括课程名、教师、地点、学期起始日期、周次和节次。文本与二维码为明文，发送前请核对内容。仅在你主动粘贴或导入时读取分享内容。预览确认后，好友课表独立保存在本机，可单独删除，也会随清除本地数据一起移除。课程分享不附带学号、凭据、原始课程 ID、成绩或考试。分享内容不经过项目服务器。复制后，剪贴板和系统分享目标按其自身设置处理副本。删除本机记录无法撤回已发送的副本。
+课表码只含所选普通课程的课程名、教师、地点、学期起始日期、周次和节次。选择考试、作业截止或自定义日程时，生成的文字清单只保留日期、时间、类型和标题。文本与二维码为明文，发送前请核对内容。仅在你主动粘贴或导入时读取分享内容。预览确认后，好友课表独立保存在本机，可单独删除，也会随清除本地数据一起移除。分享时不附带学号、凭据、原始课程 ID、成绩、考号、座号或作业提交状态。分享内容不经过项目服务器。复制后，剪贴板和系统分享目标按其自身设置处理副本。删除本机记录无法撤回已发送的副本。
 
-Only selected classes are shared, including names, teachers, locations, term start, weeks and periods. Text and QR codes are readable by recipients. Check the contents before sending. Shared data is read only when you paste or import it. After you confirm the preview, the schedule is stored separately on this device. Delete it individually or clear local data to remove it. Account IDs, credentials, source course IDs, grades and exams are excluded. The project server does not handle these transfers. The system clipboard and chosen sharing destination handle copies under their own settings. Removing a local record cannot recall a sent copy.
+Schedule codes contain only selected classes, including names, teachers, locations, term start, weeks and periods. Selections including exams, assignment deadlines or custom events generate a plain text list of dates, times, types and titles only. Text and QR codes are readable by recipients. Check the contents before sending. Shared data is read only when you paste or import it. After you confirm the preview, the schedule is stored separately on this device. Delete it individually or clear local data to remove it. Account IDs, credentials, source course IDs, grades, exam and seat numbers, and submission status are excluded. The project server does not handle these transfers. The system clipboard and chosen sharing destination handle copies under their own settings. Removing a local record cannot recall a sent copy.
 
 ## 不收集的数据与第三方元数据 / Data not collected and third-party metadata
 

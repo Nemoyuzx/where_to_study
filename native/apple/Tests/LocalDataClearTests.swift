@@ -213,6 +213,45 @@ final class LocalDataClearTests: XCTestCase {
         XCTAssertFalse(model.qmplus.isSyncing)
     }
 
+    @MainActor
+    func testAccountChangeClearsPersonalCalendarButRetainsIndependentFriendScheduleUntilLocalClear() throws {
+        let suite = "IndependentFriendSchedules.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let credentials = InMemoryCredentialStore(credentials: .init(account: "fixture-old", password: "synthetic"))
+        var personal = Self.schedule
+        personal.accountKey = CourseDeletionLogic.accountKey("fixture-old")
+        defaults.set(false, forKey: "automaticTermDetectionEnabled")
+        defaults.set(personal.termID, forKey: "termID")
+        defaults.set(personal.termStartDate, forKey: "termStartDate")
+        let model = AppModel(credentialStore: credentials,
+            scheduleStore: InMemoryScheduleStore(schedule: personal), scheduleClient: RecordingScheduleClient(snapshot: personal),
+            classroomStore: InMemoryClassroomStore(cache: nil),
+            holidayStore: InMemoryHolidayStore(snapshot: Self.holidays(year: Calendar.shanghai.component(.year, from: .now))),
+            dailyCourseNotificationScheduler: NoopNotificationScheduler(), now: { Self.scheduleNow }, defaults: defaults)
+        XCTAssertEqual(model.schedule, personal)
+        let friend = SharedSchedulePayload(v: 1, start: "2026-09-07", courses: [
+            .init(n: "Synthetic friend", t: "", r: "", d: 1, s: 0, e: 1, w: [1])
+        ])
+        try model.addReceivedSchedule(friend, name: "Independent fixture")
+        let id = try XCTUnwrap(model.receivedSchedules.first?.id)
+        try model.setReceivedScheduleOverlay(id, enabled: true)
+        let date = try XCTUnwrap(StrictContractDateParser.date(from: friend.start))
+        XCTAssertEqual(model.receivedScheduleCourses(on: date).count, 1)
+        let revision = model.calendarDataOwnerRevision
+        model.account = "fixture-new"
+        model.password = "synthetic-new"
+        XCTAssertTrue(model.saveSettings())
+        XCTAssertNil(model.schedule)
+        XCTAssertTrue(model.personalBusySlots(on: date).isEmpty)
+        XCTAssertGreaterThan(model.calendarDataOwnerRevision, revision)
+        XCTAssertEqual(model.receivedScheduleCourses(on: date).count, 1)
+        XCTAssertEqual(model.receivedSchedules.first?.id, id)
+        model.clearLocalData()
+        XCTAssertTrue(model.receivedSchedules.isEmpty)
+        XCTAssertTrue(model.receivedScheduleCourses(on: date).isEmpty)
+    }
+
     func testLegacyCredentialsDecodeAndCloudPasswordEditsAreAccountIsolated() throws {
         let legacy = try JSONDecoder().decode(Credentials.self, from: Data("{\"account\":\"a\",\"password\":\"academic\"}".utf8))
         XCTAssertNil(legacy.teachingCloudPassword)

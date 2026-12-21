@@ -132,6 +132,7 @@
 "其他学期" = "Semester lain";
 "其它日期空教室" = "Bilik kosong pada tarikh lain";
 "内置示例模式已开启，不会连接教务服务或读写真实用户数据。" = "Mod demo terbina dalam aktif. Mod ini tidak menyambung ke perkhidmatan akademik atau mengakses data pengguna sebenar.";
+"分享所选" = "Kongsi pilihan";
 "分类" = "Kategori";
 "分钟" = "Minit";
 "分钟前" = "minit lebih awal";
@@ -152,8 +153,10 @@
 "占用" = "Digunakan";
 "历史预测，非实时数据。" = "Ramalan berdasarkan rekod lalu, bukan data masa nyata.";
 "参考日期" = "Tarikh rujukan";
+"友" = "R";
 "反馈时请说明应用版本、系统版本、操作步骤和错误提示。请勿发送密码、令牌或包含个人信息的课表截图。" = "Semasa memberi maklum balas, nyatakan versi aplikasi dan sistem, langkah mengulang masalah serta mesej ralat. Jangan hantar kata laluan, token atau tangkapan skrin jadual yang mengandungi maklumat peribadi.";
 "取消" = "Batal";
+"取消多选" = "Batal pilihan";
 "取消收藏" = "Buang daripada kegemaran";
 "另有 %d 门课程" = "%d kursus lagi";
 "只在已确认的微软官方登录页填写并提交一次账号和密码。MFA、验证码、账号选择、保持登录与风险确认仍须本人操作。未识别页面不会自动填写。" = "Akaun dan kata laluan hanya diisi serta dihantar sekali pada laman log masuk rasmi Microsoft yang dikenali. MFA, CAPTCHA, pemilihan akaun, pilihan kekal log masuk dan pengesahan risiko tetap perlu anda lakukan sendiri. Laman yang tidak dikenali tidak diisi secara automatik.";
@@ -196,8 +199,12 @@
 "夏令营" = "Program musim panas";
 "夏令营 DDL" = "Tarikh akhir program musim panas";
 "夏令营/预推免 DDL" = "Tarikh akhir program musim panas / prakemasukan";
+"多选课程" = "Pilih kelas";
 "大号" = "Besar";
 "天气、黄历和 DDL 来自第三方公开服务；校内竞赛通知由脚本从学校内部网站公开通知页提取整理，各卡片底部会标明具体来源。" = "Cuaca, almanak dan tarikh akhir berasal daripada perkhidmatan awam pihak ketiga. Notis pertandingan kampus dihimpunkan oleh skrip daripada halaman notis awam di laman dalaman universiti; sumber khusus dipaparkan di bawah setiap kad.";
+"好友" = "Rakan";
+"好友课程 {count} 门" = "Kelas rakan: {count}";
+"好友课表" = "Jadual waktu rakan";
 "如何清除本地数据？" = "Bagaimanakah cara mengosongkan data setempat?";
 "如未配置邮件应用，可复制以上地址到你使用的邮箱。" = "Jika aplikasi e-mel belum disediakan, salin alamat di atas ke perkhidmatan e-mel yang anda gunakan.";
 "学分" = "Kredit";
@@ -243,6 +250,7 @@
 "已安全保存，留空保持不变" = "Telah disimpan dengan selamat; biarkan kosong untuk mengekalkannya";
 "已安排 %d 条课前提醒，重新打开应用时自动补充" = "%d peringatan sebelum kelas telah dijadualkan; peringatan akan datang ditambah apabila aplikasi dibuka semula";
 "已安排未来 %d 个有课日的课程摘要" = "Ringkasan kelas telah dijadualkan untuk %d hari berkursus akan datang";
+"已导入的好友课表也会删除。" = "Jadual waktu rakan yang diimport juga akan dipadamkan.";
 "已展开" = "Dikembangkan";
 "已开启" = "Dibenarkan";
 "已批改" = "Telah dinilai";
@@ -256,6 +264,9 @@
 "已结束" = "Tamat";
 "已设置独立的教学云平台密码" = "Kata laluan Teaching Cloud yang berasingan telah ditetapkan";
 "已过时段" = "Tempoh yang telah berlalu";
+"已选 {count} 项" = "{count} dipilih";
+"已选择" = "Dipilih";
+"已选日程" = "Acara dipilih";
 "已驳回" = "Dipulangkan";
 "帮助与支持" = "Bantuan dan sokongan";
 "常见问题" = "Soalan lazim";
@@ -399,6 +410,7 @@
 "显示数据仅供参考，请以实际情况为准。\nDisplayed data is for reference only; please rely on the actual official information." = "Data yang dipaparkan hanya untuk rujukan; ikuti maklumat rasmi yang sebenar.\nDisplayed data is for reference only; please rely on the actual official information.";
 "显示课程地点" = "Paparkan lokasi kelas";
 "晚餐" = "Makan malam";
+"暂无个人课程" = "Tiada kelas sendiri";
 "暂无匹配地点" = "Tiada tempat sepadan";
 "暂无匹配空教室" = "Tiada bilik kosong sepadan";
 "暂无已收藏日程可导入" = "Belum ada acara kegemaran yang boleh diimport";
@@ -658,6 +670,7 @@
 "自定义日程查询范围不正确或超过 370 天。" = "Julat carian jadual tersuai tidak sah atau melebihi 370 hari.";
 "自定义日程源" = "Sumber jadual tersuai";
 "自定义日程源校验成功：%@，%lld 项" = "Sumber jadual tersuai berjaya disahkan: %@, %lld item";
+"自定义日程设置、收藏与已导入的好友课表也会删除。" = "Tetapan kalendar tersuai, kegemaran dan jadual waktu rakan yang diimport juga akan dipadamkan.";
 "自定义日程设置已保存" = "Tetapan jadual tersuai disimpan";
 "自定义日程返回 HTTP %d。" = "Sumber jadual tersuai memulangkan HTTP %d.";
 "自定义日程顶层必须是对象。" = "Akar JSON jadual tersuai mestilah objek.";
@@ -717,6 +730,7 @@
 "课程详情" = "Butiran kursus";
 "课程进行中" = "Kelas sedang berlangsung";
 "课表中没有可导入的课程日期" = "Tiada tarikh kelas dalam jadual yang boleh diimport";
+"课表分享" = "Kongsi jadual waktu";
 "课表操作" = "Tindakan jadual kuliah";
 "调休工作日" = "Hari bekerja ganti cuti";
 "账号已更改，获取课表后将重新安排摘要" = "Akaun telah berubah; ringkasan akan dijadualkan semula selepas jadual diambil";
@@ -751,6 +765,7 @@
 "重要事件" = "Acara penting";
 "重要事件暂不可用" = "Acara penting tidak tersedia";
 "重试" = "Cuba lagi";
+"长按课程可多选分享" = "Tekan lama pada kelas untuk memilih dan berkongsi beberapa kelas";
 "降水 %@%%" = "Kerpasan %@%%";
 "隐私说明" = "Dasar Privasi";
 "非教学周" = "Di luar minggu pengajaran";

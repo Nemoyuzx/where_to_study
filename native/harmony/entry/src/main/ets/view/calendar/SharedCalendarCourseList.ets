@@ -1,17 +1,18 @@
 import { AppTheme } from '../../common/AppTheme';
+import { AppLanguage } from '../../common/AppLocalization';
 import { CalendarTypography } from '../../common/CalendarTypography';
 import { DeviceState } from '../../common/DeviceState';
 import { SharedCalendarCourse, SharedCalendarProjection } from './SharedCalendarProjection';
 
 @ComponentV2
 export struct SharedCalendarMarker {
-  @Param english: boolean = false;
+  @Param language: AppLanguage = AppLanguage.simplifiedChinese;
   @Param compact: boolean = true;
   @Param tint: ResourceColor = AppTheme.secondaryText();
   private readonly isPc: boolean = DeviceState.isPc2in1();
 
   build() {
-    Text(SharedCalendarProjection.shortLabel(this.english))
+    Text(SharedCalendarProjection.shortLabel(this.language))
       .fontSize(CalendarTypography.fontSize(this.compact ? 8 : 10, this.isPc))
       .fontWeight(FontWeight.Bold)
       .fontColor(this.tint)
@@ -22,13 +23,13 @@ export struct SharedCalendarMarker {
 @ComponentV2
 export struct SharedCalendarCourseList {
   @Param entries: SharedCalendarCourse[] = [];
-  @Param english: boolean = false;
+  @Param language: AppLanguage = AppLanguage.simplifiedChinese;
   @Param showHeading: boolean = true;
 
   build() {
     Column({ space: 10 }) {
       if (this.showHeading) {
-        Text(SharedCalendarProjection.title(this.english))
+        Text(SharedCalendarProjection.title(this.language))
           .fontSize(14)
           .fontWeight(FontWeight.Bold)
           .fontColor(AppTheme.text())

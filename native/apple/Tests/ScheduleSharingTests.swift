@@ -427,12 +427,22 @@ final class ScheduleSharingTests: XCTestCase {
         XCTAssertEqual(model.courses(on: day), [own], "The planner, widget, export, and notifications use the private schedule")
         XCTAssertEqual(model.personalBusySlots(on: day), [4, 5])
         XCTAssertEqual(try ScheduleSharingCodec.decode(ScheduleSharingCodec.export(schedule: model.schedule)).courses.map(\.n), ["Private class"])
+        let personalSchedule = try XCTUnwrap(model.schedule)
+        let reminders = DailyCourseNotificationPlanner.requests(for: personalSchedule, after: day, language: .english)
+            + PreClassNotificationPlanner.requests(for: personalSchedule, after: day, language: .english)
+        XCTAssertFalse(reminders.isEmpty)
+        XCTAssertTrue(reminders.allSatisfy { $0.body.contains(own.name) && !$0.body.contains(payload.courses[0].n) })
         XCTAssertFalse(model.deleteCourse(overlay, on: day, scope: .course))
-        let month = try await MobileMonthProjectionWorker().build(input: .init(days: [day], schedule: nil, holidays: [],
+        let projection = MobileMonthProjectionInput(days: [day], schedule: nil, holidays: [],
             favorites: [], publicByDate: [:], customByDate: [:], assignmentsByDate: [:], visibility: .init(competitionEnabled: false,
                 schoolNoticeEnabled: false, conferenceEnabled: false, summerCampEnabled: false, hackathonEnabled: false,
-                customEnabled: false), language: .english, today: day, receivedSchedules: model.visibleReceivedScheduleOverlays))
+                customEnabled: false), language: .english, today: day, receivedSchedules: model.visibleReceivedScheduleOverlays)
+        let month = try await MobileMonthProjectionWorker().build(input: projection)
         XCTAssertEqual(month.first?.courses.first?.sharedScheduleName, "Friend A")
+        let year = try await MobileYearProjectionWorker().build(input: projection)
+        let yearDay = try XCTUnwrap(year.first?.days.first)
+        XCTAssertEqual(yearDay.courseCount, 1)
+        XCTAssertTrue(yearDay.accessibilityLabel.contains("Friend · \(payload.courses[0].n)"))
 
         let reopened = fixture.makeModel()
         XCTAssertEqual(reopened.receivedSchedules, model.receivedSchedules)
@@ -444,7 +454,169 @@ final class ScheduleSharingTests: XCTestCase {
         XCTAssertTrue(fixture.makeModel().receivedSchedules.isEmpty)
     }
 
+    @MainActor
+    func testReceivedScheduleDuplicateComparisonPreservesMultiplicityAndExactText() throws {
+        let fixture = try SharingModelFixture()
+        defer { fixture.cleanup() }
+        let model = fixture.makeModel()
+        func row(_ name: String) -> SharedScheduleCourse {
+            .init(n: name, t: "Synthetic", r: "Room", d: 1, s: 0, e: 1, w: [1])
+        }
+        func payload(_ rows: [SharedScheduleCourse]) -> SharedSchedulePayload {
+            .init(v: 1, start: "2026-09-07", courses: rows)
+        }
+        let composed = row("é"), decomposed = row("e\u{0301}")
+        XCTAssertNoThrow(try model.addReceivedSchedule(payload([composed]), name: "One row"))
+        XCTAssertNoThrow(try model.addReceivedSchedule(payload([composed, composed]), name: "Repeated row"))
+        XCTAssertNoThrow(try model.addReceivedSchedule(payload([decomposed]), name: "Different UTF-8"))
+        XCTAssertNoThrow(try model.addReceivedSchedule(payload([composed, decomposed]), name: "Both rows"))
+        XCTAssertThrowsError(try model.addReceivedSchedule(payload([decomposed, composed]), name: "Reordered rows")) {
+            XCTAssertEqual($0 as? ScheduleSharingError, .duplicate)
+        }
+        XCTAssertEqual(model.receivedSchedules.count, 4)
+        let reopened = fixture.makeModel()
+        XCTAssertEqual(reopened.receivedSchedules.map { $0.payload.courses.count }, [1, 2, 1, 2])
+        XCTAssertEqual(reopened.receivedSchedules.flatMap { $0.payload.courses.map { Data($0.n.utf8) } },
+                       [composed, composed, composed, decomposed, composed, decomposed].map { Data($0.n.utf8) })
+    }
+
+    func testCalendarCourseSummarySeparatesFriendCountAndKeepsManualEnglishAndLocalizedCopy() {
+        let personal = makeCourse(id: "own", name: "Personal", weeks: [1])
+        let friend = makeCourse(id: "friend", name: "Friend", weeks: [1], kind: "shared-course")
+        XCTAssertEqual(ScheduleSharingCopy.courseSummary([friend], language: .english, emptyKey: "无课", compact: false),
+                       "No personal classes · Friend classes: 1")
+        XCTAssertEqual(ScheduleSharingCopy.courseSummary([personal, friend], language: .english, emptyKey: "无课", compact: true),
+                       "1 course · F1")
+        XCTAssertEqual(ScheduleSharingCopy.courseSummary([personal, friend], language: .simplifiedChinese, emptyKey: "无课", compact: true),
+                       "1 门课 · 友1")
+        XCTAssertEqual(ScheduleSharingCopy.courseSummary([personal], language: .simplifiedChinese, emptyKey: "无课", compact: true),
+                       "1 门课")
+        XCTAssertEqual(ScheduleSharingCopy.text(.english, "好友", "Friend"), "Friend")
+        XCTAssertEqual(ScheduleSharingCopy.text(.spanish, "课表分享", "Schedule sharing"), AppLocalization.string("课表分享", language: .spanish))
+        XCTAssertEqual(ScheduleSharingCopy.sourceLabel("Example", language: .english), "Shared schedule: Example")
+    }
+
+    @MainActor
+    func testCalendarSelectionSharesExactOccurrencesAndRedactsMixedEventList() throws {
+        let fixture = try SharingModelFixture()
+        defer { fixture.cleanup() }
+        let model = fixture.makeModel()
+        let personal = makeCourse(id: "private-course-id", name: "Personal fixture", weeks: [1, 2])
+        let other = makeCourse(id: "other", name: "Other fixture", weeks: [1, 2])
+        let exam = ExamArrangement(id: "private-exam-id", name: "Synthetic exam", date: "2026-09-14",
+                                   startTime: "16:00", endTime: "17:00", room: "Exam room", seat: "PRIVATE-SEAT", timeText: "2026-09-14 16:00-17:00")
+        model.schedule = .init(termID: "fixture", termStartDate: "2026-09-07", fetchedAt: "synthetic", courses: [personal, other],
+            examSchedule: .init(termID: "fixture", accountKey: "private-account", fetchedAt: "synthetic", status: "fresh", message: "", items: [exam]))
+        let first = try XCTUnwrap(StrictContractDateParser.date(from: "2026-09-07"))
+        let second = try XCTUnwrap(StrictContractDateParser.date(from: "2026-09-14"))
+        let outside = try XCTUnwrap(StrictContractDateParser.date(from: "2026-09-21"))
+        XCTAssertFalse(model.beginCalendarShareSelection(personal, on: outside))
+        let occurrence = try XCTUnwrap(model.calendarShareOccurrence(personal, on: first))
+        model.beginCalendarShareSelectionFromLongPress(occurrence)
+        XCTAssertTrue(model.toggleCalendarShareOccurrence(personal, on: first), "The accompanying Button tap must be consumed")
+        XCTAssertEqual(model.calendarShareSelection.occurrences.count, 1)
+        XCTAssertTrue(model.toggleCalendarShareOccurrence(personal, on: first), "The next intentional tap deselects")
+        XCTAssertTrue(model.calendarShareSelection.occurrences.isEmpty)
+        model.cancelCalendarShareSelection()
+        XCTAssertTrue(model.beginCalendarShareSelection(personal, on: first))
+        XCTAssertTrue(model.beginCalendarShareSelection(personal, on: first))
+        XCTAssertEqual(model.calendarShareSelection.occurrences.count, 1)
+        XCTAssertTrue(model.toggleCalendarShareOccurrence(personal, on: second))
+        let pure = try ScheduleSharingCodec.decode(model.calendarShareText())
+        XCTAssertEqual(pure.courses.map(\.n), [personal.name, personal.name])
+        XCTAssertEqual(pure.courses.map(\.w), [[1], [2]])
+        let friend = makeCourse(id: "friend", name: "Friend fixture", weeks: [1], kind: "shared-course")
+        XCTAssertFalse(model.beginCalendarShareSelection(friend, on: first))
+        let examCourse = try XCTUnwrap(model.courses(on: second).first(where: \.isExam))
+        XCTAssertTrue(model.toggleCalendarShareOccurrence(examCourse, on: second))
+        let assignment = AssignmentDeadlineItem(id: "private-task-id", title: "Synthetic task https://example.invalid/private",
+            courseName: "Course", deadline: "2026-09-14T18:00:00+08:00", status: "PRIVATE-SUBMISSION-STATUS", courseID: "private-course-id")
+        XCTAssertTrue(model.toggleCalendarShareOccurrence(try XCTUnwrap(model.calendarShareOccurrence(assignment))))
+        let custom = PublicDeadlineItem(id: "private-event-id", name: "Synthetic reminder", kind: .custom, source: .custom,
+            deadline: "2026-09-14T19:00:00+08:00", organizer: nil, officialURL: URL(string: "https://example.invalid/private"))
+        XCTAssertTrue(model.toggleCalendarShareOccurrence(try XCTUnwrap(model.calendarShareOccurrence(custom))))
+        let laterCustom = PublicDeadlineItem(id: custom.id, name: "Synthetic later tel:123456", kind: .custom, source: .custom,
+            deadline: "2026-09-14T20:00:00+08:00", organizer: nil, officialURL: nil)
+        XCTAssertTrue(model.toggleCalendarShareOccurrence(try XCTUnwrap(model.calendarShareOccurrence(laterCustom))))
+        XCTAssertEqual(model.calendarShareSelection.occurrences.filter { $0.id.kind == .custom }.count, 2)
+        let mixed = try model.calendarShareText()
+        XCTAssertFalse(mixed.hasPrefix("WTS"))
+        for expected in ["2026-09-07", "2026-09-14", "Personal fixture", "Synthetic exam", "16:00–17:00", "Synthetic task", "Synthetic reminder", "19:00", "20:00", "Synthetic later"] {
+            XCTAssertTrue(mixed.contains(expected), mixed)
+        }
+        for privateValue in ["PRIVATE-", "private-", "https://", "tel:", "123456", "Other fixture", "Friend fixture", "Exam room", "Teacher", "Room"] {
+            XCTAssertFalse(mixed.contains(privateValue), mixed)
+        }
+        model.schedule = nil
+        XCTAssertFalse(model.calendarShareSelection.isActive)
+        XCTAssertThrowsError(try model.calendarShareText())
+    }
+
+    @MainActor
+    func testCalendarMixedSelectionOrdersPreviewAndTextChronologicallyWithStableTies() throws {
+        let fixture = try SharingModelFixture()
+        defer { fixture.cleanup() }
+        let model = fixture.makeModel()
+        let course = makeCourse(id: "synthetic-course", name: "Synthetic course", weeks: [1, 2])
+        model.schedule = .init(termID: "synthetic", termStartDate: "2026-09-07", fetchedAt: "synthetic", courses: [course])
+        let first = try XCTUnwrap(StrictContractDateParser.date(from: "2026-09-07"))
+        let second = try XCTUnwrap(StrictContractDateParser.date(from: "2026-09-14"))
+        XCTAssertTrue(model.beginCalendarShareSelection(course, on: second))
+        XCTAssertTrue(model.toggleCalendarShareOccurrence(course, on: first))
+        XCTAssertEqual(try ScheduleSharingCodec.decode(model.calendarShareText()).courses.map(\.w), [[2], [1]])
+
+        func add(_ id: String, _ name: String, _ deadline: String) throws {
+            let item = PublicDeadlineItem(id: id, name: name, kind: .custom, source: .custom, deadline: deadline,
+                                          organizer: nil, officialURL: nil)
+            XCTAssertTrue(model.toggleCalendarShareOccurrence(try XCTUnwrap(model.calendarShareOccurrence(item))))
+        }
+        try add("tie-1", "First tie", "2026-09-14T20:00:00+08:00")
+        try add("undated", "No time", "2026-09-07")
+        try add("tie-2", "Second tie", "2026-09-14T20:00:00+08:00")
+        try add("early", "Early event", "2026-09-07T08:00:00+08:00")
+        let ordered = model.calendarShareSelection.orderedForSharing
+        XCTAssertEqual(ordered.map { "\($0.id.date) \($0.title)" }, [
+            "2026-09-07 No time", "2026-09-07 Early event", "2026-09-07 Synthetic course",
+            "2026-09-14 Synthetic course", "2026-09-14 First tie", "2026-09-14 Second tie"
+        ])
+        XCTAssertEqual(try model.calendarShareText(), ordered.map { $0.textLine(language: model.appLanguage) }.joined(separator: "\n"))
+    }
+
     #if os(macOS)
+    @MainActor
+    func testNativeSelectedOccurrencePreviewSeparatesCourseQRFromMixedText() async throws {
+        let fixture = try SharingModelFixture()
+        defer { fixture.cleanup() }
+        let model = fixture.makeModel()
+        let personal = makeCourse(id: "private-fixture", name: "Personal fixture", weeks: [1, 2])
+        model.schedule = .init(termID: "synthetic", termStartDate: "2026-09-07", fetchedAt: "synthetic", courses: [personal])
+        let day = try XCTUnwrap(StrictContractDateParser.date(from: "2026-09-07"))
+        XCTAssertTrue(model.beginCalendarShareSelection(personal, on: day))
+        let host = NSHostingView(rootView: ScheduleSharingView(sharesSelectedOccurrences: true)
+            .environmentObject(model).environment(\.locale, AppLanguage.english.locale))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 560, height: 680),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        window.orderFront(nil)
+        let pure = try await capturedText(in: host, name: "apple-selected-course-preview")
+        for label in ["Selected events", "1 selected", "Create QR", "Personal fixture", "2026-09-07"] {
+            XCTAssertTrue(pure.localizedCaseInsensitiveContains(label), pure)
+        }
+        XCTAssertFalse(pure.contains("Entire term"), pure)
+
+        let assignment = AssignmentDeadlineItem(id: "private-task", title: "Synthetic task", courseName: nil,
+            deadline: "2026-09-07T20:00:00+08:00", status: "private-status")
+        XCTAssertTrue(model.toggleCalendarShareOccurrence(try XCTUnwrap(model.calendarShareOccurrence(assignment))))
+        let mixed = try await capturedText(in: host, name: "apple-selected-mixed-preview")
+        for label in ["2 selected", "Share text", "Copy text", "Synthetic task", "20:00"] {
+            XCTAssertTrue(mixed.localizedCaseInsensitiveContains(label), mixed)
+        }
+        XCTAssertFalse(mixed.contains("Create QR"), mixed)
+        XCTAssertFalse(mixed.contains("private-status"), mixed)
+    }
+
     @MainActor
     func testNativeSharingSheetDisplaysScopeAndAnIndependentlySavedSchedule() async throws {
         let fixture = try SharingModelFixture()

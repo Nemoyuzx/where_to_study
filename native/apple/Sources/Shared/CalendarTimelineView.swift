@@ -331,6 +331,7 @@ enum CalendarTimelineLogic {
 
 struct CalendarTimelineView: View {
     @Environment(\.appTheme) private var theme
+    @Environment(\.openURL) private var openURL
     @EnvironmentObject private var model: AppModel
     @StateObject private var dateFormatterCache = CalendarDateFormatterCache()
     let days: [CalendarTimelineDay]
@@ -757,7 +758,17 @@ struct CalendarTimelineView: View {
 
     @ViewBuilder
     private func allDayHeaderEvent(_ event: CalendarAllDayEvent, on date: Date) -> some View {
-        if event.kind != .assignment,
+        let occurrence = model.calendarShareOccurrence(event, on: date)
+        if let occurrence {
+            Button {
+                if model.toggleCalendarShareOccurrence(occurrence) { return }
+                if event.kind != .assignment, let destination = event.destinationURL ?? event.deadlineItem?.officialURL { openURL(destination) }
+                else { onSelectAllDayEvent?(date, event) }
+            } label: { allDayHeaderEventLabel(event) }
+            .buttonStyle(.plain)
+            .modifier(CalendarShareItemModifier(occurrence: occurrence))
+            .accessibilityIdentifier("calendar.timeline.all-day.\(StrictContractDateParser.string(from: date)).\(event.id)")
+        } else if event.kind != .assignment,
            let destination = event.destinationURL ?? event.deadlineItem?.officialURL {
             Link(destination: destination) {
                 allDayHeaderEventLabel(event)
@@ -768,7 +779,7 @@ struct CalendarTimelineView: View {
             )
         } else {
             Button {
-                onSelectAllDayEvent?(date, event)
+                if !model.toggleCalendarShareEvent(event, on: date) { onSelectAllDayEvent?(date, event) }
             } label: {
                 allDayHeaderEventLabel(event)
             }
@@ -810,10 +821,11 @@ struct CalendarTimelineView: View {
                     anchorY: yPosition(minute: moment.minute), badgeY: positions[moment.minute] ?? yPosition(minute: moment.minute),
                     anchorYs: moment.anchorMinutes.map { yPosition(minute: $0) },
                     pendingStatusLabel: model.localized("未提交"),
+                    shareOccurrence: moment.events.count == 1 ? moment.events.first.flatMap { model.calendarShareOccurrence($0, on: day.date) } : nil,
                     onSelect: {
                         if moment.events.count > 1, let onSelectDeadlineOverflow { onSelectDeadlineOverflow(day.date, moment.events) }
                         else if let event = moment.events.first {
-                            (onSelectDeadline ?? onSelectAllDayEvent)?(day.date, event)
+                            if !model.toggleCalendarShareEvent(event, on: day.date) { (onSelectDeadline ?? onSelectAllDayEvent)?(day.date, event) }
                         }
                     })
                     .offset(x: left + 4)
@@ -896,12 +908,12 @@ struct CalendarTimelineView: View {
         .frame(width: blockWidth, height: blockHeight, alignment: .topLeading)
         .background(background)
         .clipShape(RoundedRectangle(cornerRadius: 5))
+        .modifier(CourseManagementModifier(course: placement.course, date: date, allowsShareSelection: true, showsSelectionCheckmark: blockWidth >= 90))
         .position(x: x + blockWidth / 2, y: (top + bottom) / 2)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
             "\(placement.course.timeRange)，\(placement.course.name)，\(metadata)"
         )
-        .modifier(CourseManagementModifier(course: placement.course, date: date))
     }
 
     @ViewBuilder
@@ -957,8 +969,7 @@ struct CalendarTimelineView: View {
     }
 
     private func headerDetail(for day: CalendarTimelineDay) -> String {
-        guard !day.courses.isEmpty else { return model.localized("无课") }
-        return AppLocalization.format("%d 门课", language: model.appLanguage, englishFallback: "%d courses", arguments: [day.courses.count])
+        ScheduleSharingCopy.courseSummary(day.courses, language: model.appLanguage, emptyKey: "无课", compact: days.count > 1)
     }
 
     private func headerDetailColor(for day: CalendarTimelineDay) -> Color {

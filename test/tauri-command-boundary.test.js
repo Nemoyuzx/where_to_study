@@ -2,18 +2,37 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {readFileSync} from 'node:fs'
 const read=path=>readFileSync(new URL(`../${path}`,import.meta.url),'utf8')
+function registeredCommands(source) {
+  const handler = source.match(/\.invoke_handler\s*\(\s*tauri::generate_handler!\s*\[([\s\S]*?)\]\s*\)/)
+  assert.ok(handler, 'missing desktop handler list')
+  return handler[1].replace(/\/\/[^\n]*/g, '').split(',').map(part => part.trim()).filter(Boolean).map(path => {
+    assert.match(path, /^(?:\w+::)*\w+$/)
+    return path.split('::').at(-1)
+  })
+}
+
+test('the last command is checked even without a trailing comma', () => {
+  assert.deepEqual(registeredCommands('.invoke_handler(tauri::generate_handler![module::one,\n two \n])'), ['one','two'])
+})
+
+test('course edits and calendar imports do not wait for a data lock on the UI thread', () => {
+  const source=read('src-tauri/src/lib.rs')
+  for (const name of ['load_course_deletions','delete_schedule_course','restore_schedule_course',
+      'import_schedule_to_calendar','import_favorite_deadlines_to_calendar']) {
+    assert.match(source,new RegExp(`#\\[tauri::command\\(async\\)\\]\\s*fn ${name}\\(`))
+  }
+})
+
 test('every registered desktop command has a generated permission and an explicit local or remote consumer',()=>{
-  const lib=read('src-tauri/src/lib.rs')
-  const handler=lib.slice(lib.indexOf('.invoke_handler(tauri::generate_handler!['))
-    .split('])')[0]
-  const registered=[...handler.matchAll(/^\s*(?:\w+::)?(\w+),\s*$/gm)].map(m=>m[1])
+  const registered=registeredCommands(read('src-tauri/src/lib.rs'))
+  assert.ok(registered.includes('set_interface_language'))
   const declared=[...read('src-tauri/build.rs').matchAll(/"([a-z_]+)"/g)].map(m=>m[1])
   assert.ok(registered.length>30)
   for(const command of registered)assert.ok(declared.includes(command),`Missing permission declaration: ${command}`)
   const main=JSON.parse(read('src-tauri/capabilities/default.json')).permissions
   const remote=JSON.parse(read('src-tauri/capabilities/qmplus.json')).permissions
   for(const command of registered)assert.ok([...main,...remote].includes(`allow-${command.replaceAll('_','-')}`),`Unassigned permission: ${command}`)
-  for(const name of ['save_qmplus_login','load_qmplus_login','set_qmplus_autofill','clear_qmplus_login','set_qmplus_enabled']){
+  for(const name of ['set_interface_language','save_qmplus_login','load_qmplus_login','set_qmplus_autofill','clear_qmplus_login','set_qmplus_enabled']){
     assert.ok(main.includes(`allow-${name.replaceAll('_','-')}`))
     assert.ok(!remote.includes(`allow-${name.replaceAll('_','-')}`))
   }

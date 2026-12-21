@@ -98,7 +98,6 @@ class MainActivity : Activity() {
         SharedTimetableUi(this, activitySession.sharedTimetables) { scheduleRepository.schedule }
     }
     private val sharedTimetableUi by sharedTimetableUiDelegate
-    private var pendingIncomingTimetable: String? = null
     private val weatherRepository get() = activitySession.weather
     private val shuttleBusRepository get() = activitySession.shuttles
     private val academicGradesRepository get() = activitySession.grades
@@ -1005,20 +1004,27 @@ class MainActivity : Activity() {
             val trimmed = text.trim()
             if (trimmed.startsWith(SharedTimetableCodec.prefix) || trimmed.startsWith(SharedTimetableCodec.compressedPrefix) ||
                 trimmed.startsWith(SharedTimetableCodec.compactPrefix)) {
-                pendingIncomingTimetable = text.toString()
+                activitySession.pendingIncomingTimetable = text.toString()
             }
         }
     }
 
     private fun showIncomingTimetableIfReady() {
         if (!applicationContentStarted || !privacyConsentStore.hasAcceptedCurrentPolicy) return
-        val payload = pendingIncomingTimetable ?: return
-        pendingIncomingTimetable = null
+        val payload = activitySession.pendingIncomingTimetable ?: return
         selectedDestination.takeUnless { it == Destination.CALENDAR }?.let { navigate(Destination.CALENDAR) }
-        adaptiveRoot.post { if (isCurrentUiOwner()) sharedTimetableUi.previewText(payload) }
+        adaptiveRoot.post {
+            if (isCurrentUiOwner() && activitySession.pendingIncomingTimetable == payload) {
+                activitySession.pendingIncomingTimetable = null
+                sharedTimetableUi.previewText(payload)
+            }
+        }
     }
 
     internal fun showSharedTimetableMenu() = sharedTimetableUi.showMenu()
+    internal fun calendarShareCredentialScope(): String? = credentialStore.cachedScope()
+    internal fun previewSelectedTimetable(timetable: SharedTimetable) = sharedTimetableUi.previewSelectedTimetable(timetable)
+    internal fun previewSelectedEvents(text: String) = sharedTimetableUi.previewSelectedEvents(text)
 
     internal fun sharedTimetableDidChange() {
         if (selectedDestination == Destination.CALENDAR) refreshCurrentPage()
@@ -1169,6 +1175,11 @@ class MainActivity : Activity() {
 
     private fun handleAppBack(): Boolean {
         if(languageTransition.phase != "idle"){languageTransition.finishImmediately();return true}
+        if (selectedDestination == Destination.CALENDAR && teachingCalendarSessionState.shareSelection.active) {
+            teachingCalendarSessionState.shareSelection.cancel()
+            refreshCurrentPage()
+            return true
+        }
         if (selectedDestination != Destination.SETTINGS ||
             settingsRoute != SettingsRoute.FAVORITES
         ) return false
@@ -1656,8 +1667,10 @@ class MainActivity : Activity() {
             TodayCourseWidgetProvider.refresh(this)
         }
         activitySession.settings = null
+        if (sharedTimetableUiDelegate.isInitialized()) sharedTimetableUi.dismiss()
         activitySession.pendingSharedQrText = null
-        pendingIncomingTimetable = null
+        activitySession.pendingIncomingTimetable = null
+        activitySession.calendar?.shareSelection?.cancel()
         activitySession.customValidationToken++
         activitySession.customValidationPending = false
         activitySession.scrollAnchors.clear()

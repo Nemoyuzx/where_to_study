@@ -22,6 +22,68 @@ struct SharedScheduleCourse: Codable, Hashable, Sendable {
     var period: String { "\(SlotMetadata.defaults[s].start)–\(SlotMetadata.defaults[e].end)" }
 }
 
+struct CalendarShareOccurrence: Identifiable, Equatable, Sendable {
+    enum Kind: String, Hashable, Sendable {
+        case course, exam, assignment, custom
+
+        var labelKey: String {
+            switch self {
+            case .course: "课程"
+            case .exam: "考试"
+            case .assignment: "课程作业 DDL"
+            case .custom: "自定义日程"
+            }
+        }
+    }
+
+    struct ID: Hashable, Sendable {
+        let kind: Kind
+        let sourceID: String
+        let date: String
+    }
+
+    let id: ID
+    let ownerRevision: Int
+    let title: String
+    let time: String
+    let course: SharedScheduleCourse?
+
+    func textLine(language: AppLanguage) -> String {
+        let category = AppLocalization.string(id.kind.labelKey, language: language)
+        return [id.date, time.isEmpty ? AppLocalization.string("无时间", language: language) : time,
+                category, Self.readableText(title)]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private static func readableText(_ value: String) -> String {
+        value.replacingOccurrences(of: #"(?i)(?:[a-z][a-z0-9+.-]*://|www\.|mailto:|tel:)[^\s]+"#, with: "", options: .regularExpression)
+            .components(separatedBy: .controlCharacters.union(.newlines))
+            .joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+struct CalendarShareSelection: Equatable, Sendable {
+    var isActive = false
+    var occurrences: [CalendarShareOccurrence] = []
+
+    var isCourseOnly: Bool { !occurrences.isEmpty && occurrences.allSatisfy { $0.course != nil } }
+
+    var orderedForSharing: [CalendarShareOccurrence] {
+        if isCourseOnly { return occurrences }
+        return occurrences.enumerated().sorted { lhs, rhs in
+            if lhs.element.id.date != rhs.element.id.date { return lhs.element.id.date < rhs.element.id.date }
+            let first = AcademicTime.minute(String(lhs.element.time.prefix(5))) ?? Int.min
+            let second = AcademicTime.minute(String(rhs.element.time.prefix(5))) ?? Int.min
+            if first != second { return first < second }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+    }
+
+    func contains(_ id: CalendarShareOccurrence.ID) -> Bool {
+        occurrences.contains { $0.id == id }
+    }
+}
+
 struct ReceivedSchedule: Codable, Equatable, Identifiable, Sendable {
     let id: UUID
     let name: String
@@ -66,7 +128,34 @@ enum ScheduleSharingError: Error, Equatable {
 
 enum ScheduleSharingCopy {
     static func text(_ language: AppLanguage, _ chinese: String, _ english: String) -> String {
+        if language.resolvedResourceName == "en" { return english }
+        return AppLocalization.translation(chinese, language: language) ?? dynamicText(language, chinese, english)
+    }
+
+    static func dynamicText(_ language: AppLanguage, _ chinese: String, _ english: String) -> String {
         language.usesChineseDateFormatting ? chinese : english
+    }
+
+    static func sourceLabel(_ source: String, language: AppLanguage) -> String {
+        text(language, "好友课表", "Shared schedule") + (language.usesChineseDateFormatting ? "：" : ": ") + source
+    }
+
+    static func courseSummary(_ courses: [Course], language: AppLanguage, emptyKey: String, compact: Bool) -> String {
+        let shared = courses.filter(\.isSharedSchedule).count
+        let personal = courses.count - shared
+        let personalLabel: String
+        if personal > 0 || (shared > 0 && compact) {
+            personalLabel = AppLocalization.format("%d 门课", language: language,
+                                                   englishFallback: personal == 1 ? "%d course" : "%d courses", arguments: [personal])
+        } else if shared > 0 {
+            personalLabel = text(language, "暂无个人课程", "No personal classes")
+        } else {
+            personalLabel = AppLocalization.string(emptyKey, language: language)
+        }
+        guard shared > 0 else { return personalLabel }
+        let sharedLabel = compact ? text(language, "友", "F") + String(shared)
+            : text(language, "好友课程 {count} 门", "Friend classes: {count}").replacingOccurrences(of: "{count}", with: String(shared))
+        return personalLabel + " · " + sharedLabel
     }
 }
 

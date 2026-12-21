@@ -95,6 +95,7 @@ internal class TeachingCalendarSessionState(
         private set
     var dayWeekAgendaExpanded: Boolean = initialDayWeekAgendaExpanded
     var preferredDayOfMonth: Int = selectedDate.get(Calendar.DAY_OF_MONTH)
+    val shareSelection = CalendarEventSelection()
 
     fun savedMonthDetailsScrollY(dateKey: String): Int {
         if (monthDetailsDateKey != dateKey) resetMonthDetailsScroll(dateKey)
@@ -135,6 +136,7 @@ private data class CalendarSupplementaryItem(
     val subtitle: String?,
     val deadlineItem: PublicDeadlineItem? = null,
     val courseDetailKey: String? = null,
+    val selectionItem: CalendarShareItem? = null,
 )
 
 private enum class MonthCalendarEntryKind {
@@ -173,6 +175,7 @@ private data class CenteredAgendaRow(
     val accent: Int,
     val deadlineItem: PublicDeadlineItem? = null,
     val courseDetailKey: String? = null,
+    val selectionItem: CalendarShareItem? = null,
 )
 
 private class MonthExpansionIndicatorView(context: Context) : View(context) {
@@ -1041,6 +1044,187 @@ internal class TeachingCalendarPage(
     private var activePopupDetailsHost: LinearLayout? = null
     private var activePopupDateMillis: Long? = null
     private var activeYearCalendar: YearCalendarView? = null
+    private var activeSelectionDialog: Dialog? = null
+    private var activeSelectionDialogHost: View? = null
+    private val shareSelection get() = sessionState.shareSelection
+
+    private data class ShareSelectionRow(val item: CalendarShareItem, val originalBackground: Drawable?, val originalDescription: CharSequence?)
+    private data class ShareSelectionBar(val count: TextView, val share: View)
+
+    private fun synchronizeShareSelection(): Boolean {
+        val qmplus = activity.qmplusState()
+        val changed = shareSelection.synchronize(scheduleRepository.schedule, activity.calendarShareCredentialScope(),
+            LocalDataCoordinator.snapshot(), qmplus.generation, qmplus.isFeatureEnabled)
+        if (!shareSelection.active) return changed
+        shareSelection.revalidate { item ->
+            when (item.key.kind) {
+                CalendarShareKind.COURSE, CalendarShareKind.EXAM -> item
+                else -> resolveExternalShareItem(item, keepUnavailable = true)
+            }
+        }
+        return changed
+    }
+
+    private fun resolveExternalShareItem(item: CalendarShareItem, keepUnavailable: Boolean): CalendarShareItem? {
+        val date = item.key.date
+        return when (item.key.kind) {
+            CalendarShareKind.ASSIGNMENT -> {
+                val projected = timelineDeadlines().asSequence().filter { it.date == date }.map(shareSelection::assignment)
+                val cloud = dailyInfoRepository.assignments(date).orEmpty().asSequence().mapNotNull(shareSelection::assignment)
+                (projected + cloud).firstOrNull { it.key == item.key } ?: item.takeIf {
+                    keepUnavailable && if (it.key.identity.first().startsWith("qmplus:")) activity.qmplusState().snapshot == null
+                    else dailyInfoRepository.allAssignments() == null && dailyInfoRepository.assignments(date) == null
+                }
+            }
+            CalendarShareKind.CUSTOM -> {
+                val snapshot = dailyInfoRepository.deadlines(date)
+                snapshot?.items?.asSequence()?.filter(::deadlineIsEnabled)?.mapNotNull(shareSelection::custom)
+                    ?.firstOrNull { it.key == item.key } ?: item.takeIf { keepUnavailable && snapshot == null }
+            }
+            else -> null
+        }
+    }
+
+    private fun cancelShareSelection() {
+        shareSelection.cancel()
+        updateShareSelectionViews()
+    }
+
+    private fun shareSelectedEvents() {
+        synchronizeShareSelection()
+        shareSelection.revalidate { item ->
+            if (item.key.kind == CalendarShareKind.COURSE || item.key.kind == CalendarShareKind.EXAM) item
+            else resolveExternalShareItem(item, keepUnavailable = false)
+        }
+        if (shareSelection.count == 0) {
+            updateShareSelectionViews()
+            return
+        }
+        dismissYearPopover()
+        activeSelectionDialog?.dismiss()
+        val timetable = shareSelection.courseTimetable()
+        if (timetable != null) activity.previewSelectedTimetable(timetable)
+        else activity.previewSelectedEvents(shareSelection.text(activity::uiText))
+    }
+
+    private fun shareSelectionBar(): LinearLayout = LinearLayout(activity).apply {
+        id = R.id.calendar_share_selection_bar
+        gravity = Gravity.CENTER_VERTICAL
+        orientation = LinearLayout.HORIZONTAL
+        background = themedRoundedBackground(activity, { Palette.surfaceVariant }, radius = 8)
+        setPadding(activity.dp(10), activity.dp(3), activity.dp(3), activity.dp(3))
+        val count = TextView(activity).apply {
+            textSize = 12f
+            setThemeTextColor { Palette.text }
+            setTypeface(typeface, Typeface.BOLD)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        addView(count, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(fixedTab(activity, activity.uiText("取消多选"), ::cancelShareSelection).apply {
+            minimumHeight = activity.dp(40)
+            textSize = 13f
+            setPadding(activity.dp(8), 0, activity.dp(8), 0)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, activity.dp(40)))
+        val share = fixedTab(activity, activity.uiText("分享所选"), ::shareSelectedEvents).apply {
+            minimumHeight = activity.dp(40)
+            textSize = 13f
+            setPadding(activity.dp(8), 0, activity.dp(8), 0)
+            setSelectedStyle(activity, true)
+        }
+        addView(share, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, activity.dp(40)).apply { marginStart = activity.dp(4) })
+        tag = ShareSelectionBar(count, share)
+        applyShareSelectionBar(this, tag as ShareSelectionBar)
+    }
+
+    private fun applyShareSelectionBar(view: View, binding: ShareSelectionBar) {
+        view.visibility = if (shareSelection.active) View.VISIBLE else View.GONE
+        binding.count.text = activity.getString(R.string.calendar_share_selected_count).replace("{count}", shareSelection.count.toString())
+        binding.share.isEnabled = shareSelection.count > 0
+        binding.share.alpha = if (binding.share.isEnabled) 1f else 0.5f
+    }
+
+    private fun applyShareSelectionRow(view: View, binding: ShareSelectionRow) {
+        val selected = shareSelection.contains(binding.item)
+        view.isSelected = selected
+        view.background = if (selected) themedRoundedBackground(activity, { Palette.selectionSurface }, { Palette.primary },
+            radius = 6, borderWidthDp = 1.5f) else binding.originalBackground
+        view.contentDescription = if (shareSelection.active || binding.originalDescription.isNullOrBlank()) {
+            listOfNotNull(binding.item.title, binding.item.key.date, binding.item.time).joinToString("，")
+        } else binding.originalDescription
+        ViewCompat.setStateDescription(view, if (shareSelection.active) activity.uiText(if (selected) "已选择" else "未选择") else null)
+    }
+
+    private fun updateShareSelectionViews() {
+        listOfNotNull(calendarHostRoot, activePopupDetailsHost, activeSelectionDialogHost).forEach { root ->
+            uiDescendants(root).forEach { view ->
+                when (val binding = view.tag) {
+                    is ShareSelectionBar -> applyShareSelectionBar(view, binding)
+                    is ShareSelectionRow -> applyShareSelectionRow(view, binding)
+                }
+                if (view is CalendarTimelineView) view.refreshShareSelection()
+            }
+        }
+    }
+
+    private fun toggleShareItem(item: CalendarShareItem): Boolean {
+        val activeBeforeSync = shareSelection.active
+        if (synchronizeShareSelection() && activeBeforeSync) {
+            updateShareSelectionViews()
+            return false
+        }
+        val current = if (item.course != null || item.key.kind == CalendarShareKind.EXAM) {
+            val date = CampusPublicDay.calendar(item.key.date) ?: return false
+            ScheduleLogic.courses(scheduleRepository.schedule, date).asSequence().mapNotNull { shareSelection.course(date, it) }
+                .firstOrNull { it.key == item.key }
+        } else resolveExternalShareItem(item, keepUnavailable = false)
+        if (current == null) return false
+        shareSelection.toggle(current)
+        performCalendarHaptic()
+        updateShareSelectionViews()
+        return true
+    }
+
+    private fun bindShareSelection(view: View, item: CalendarShareItem?, normalClick: (() -> Unit)? = null) {
+        if (item == null) {
+            normalClick?.let { click -> view.setOnClickListener { click() } }
+            return
+        }
+        view.isClickable = true
+        view.isFocusable = true
+        val binding = ShareSelectionRow(item, view.background, view.contentDescription)
+        view.tag = binding
+        applyShareSelectionRow(view, binding)
+        view.setOnClickListener {
+            if (shareSelection.active) toggleShareItem(item) else normalClick?.invoke()
+        }
+        view.setOnLongClickListener { toggleShareItem(item) }
+    }
+
+    private fun activateTimelineCourse(day: Calendar, course: Course) {
+        val item = shareSelection.course(day, course)
+        if (shareSelection.active && item != null) toggleShareItem(item) else showCourseDetails(day, course)
+    }
+
+    private fun holdTimelineCourse(day: Calendar, course: Course): Boolean =
+        shareSelection.course(day, course)?.let(::toggleShareItem) ?: false
+
+    private fun isTimelineCourseSelected(day: Calendar, course: Course): Boolean = shareSelection.contains(shareSelection.course(day, course))
+
+    private fun activateTimelineDeadlines(day: Calendar, items: List<TimelineDeadline>) {
+        val single = items.singleOrNull()
+        if (shareSelection.active && single != null) toggleShareItem(shareSelection.assignment(single))
+        else showTimelineDeadlineDetails(day, items)
+    }
+
+    private fun holdTimelineDeadlines(day: Calendar, items: List<TimelineDeadline>): Boolean {
+        val single = items.singleOrNull()
+        if (single != null) return toggleShareItem(shareSelection.assignment(single))
+        synchronizeShareSelection()
+        shareSelection.start()
+        updateShareSelectionViews()
+        showTimelineDeadlineDetails(day, items)
+        return true
+    }
 
     /**
      * Starts data work from calendar state changes and lifecycle events, never
@@ -1146,6 +1330,8 @@ internal class TeachingCalendarPage(
     }
 
     private fun handleDailyInfoChanged(dateKey: String) {
+        synchronizeShareSelection()
+        updateShareSelectionViews()
         refreshSelectedMonthDetailsInPlace(dateKey)
         refreshMonthCellsInPlace(dateKey)
         refreshDayWeekAgendaInPlace(if (dateKey == ASSIGNMENTS_CHANGE_KEY || dateKey == COURSES_CHANGE_KEY)
@@ -1245,6 +1431,7 @@ internal class TeachingCalendarPage(
         val day = Calendar.getInstance(shanghai).apply { timeInMillis = dateMillis }
         if (contractDate().format(day.time) != expectedDateKey || !host.isAttachedToWindow) return
         host.removeAllViews()
+        host.addView(shareSelectionBar())
         host.addView(selectedDayDetails(day, includeSupplementary = true))
         UiText.localizeTree(host)
     }
@@ -1306,6 +1493,7 @@ internal class TeachingCalendarPage(
 
         fun render() {
             cancelMonthExpansion()
+            synchronizeShareSelection()
             calendarRenderAction = ::render
             dismissYearPopover()
             tabs.forEach { (mode, view) -> view.setSelectedStyle(activity, mode == selectedMode) }
@@ -1353,6 +1541,7 @@ internal class TeachingCalendarPage(
             animateExpandedPageIn(content)
             animatePendingMonthDaySelection(calendarView)
             UiText.localizeTree(content)
+            updateShareSelectionViews()
         }
 
         scrollView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -1364,6 +1553,8 @@ internal class TeachingCalendarPage(
                 dailyInfoRepository.addObserver(scrollView, ::handleDailyInfoChanged)
                 activity.qmplusState().addObserver(scrollView) {
                     if (activity.isCurrentUiOwner() && calendarHostRoot === scrollView && scrollView.isAttachedToWindow) {
+                        synchronizeShareSelection()
+                        updateShareSelectionViews()
                         refreshDayWeekAgendaInPlace(contractDate().format(selectedDate.time))
                     }
                 }
@@ -1423,6 +1614,7 @@ internal class TeachingCalendarPage(
             }
         })
         root.addView(spacer(activity, 14))
+        root.addView(shareSelectionBar())
         root.addView(content)
         render()
         return scrollView
@@ -1483,6 +1675,7 @@ internal class TeachingCalendarPage(
 
         fun render() {
             cancelMonthExpansion()
+            synchronizeShareSelection()
             calendarRenderAction = ::render
             dismissYearPopover()
             pageSurface.swipeEnabled = true
@@ -1575,6 +1768,7 @@ internal class TeachingCalendarPage(
             )
             animatePendingMonthDaySelection(pageView)
             UiText.localizeTree(root)
+            updateShareSelectionViews()
         }
 
         pageSurface.onPageSwipe = { direction ->
@@ -1657,6 +1851,13 @@ internal class TeachingCalendarPage(
             marginEnd = activity.dp(12)
             topMargin = activity.dp(4)
         })
+        root.addView(shareSelectionBar(), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply {
+            marginStart = activity.dp(12)
+            marginEnd = activity.dp(12)
+            topMargin = activity.dp(4)
+        })
         root.addView(content, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             0,
@@ -1671,6 +1872,8 @@ internal class TeachingCalendarPage(
                 dailyInfoRepository.addObserver(root, ::handleDailyInfoChanged)
                 activity.qmplusState().addObserver(root) {
                     if (activity.isCurrentUiOwner() && calendarHostRoot === root && root.isAttachedToWindow) {
+                        synchronizeShareSelection()
+                        updateShareSelectionViews()
                         refreshDayWeekAgendaInPlace(contractDate().format(selectedDate.time))
                     }
                 }
@@ -2036,7 +2239,7 @@ internal class TeachingCalendarPage(
                     if (course.eventKind == "exam") activity.uiText("考试") else "",
                     activity.uiText(course.timeRange),
                     course.room,
-                    course.teacher.takeIf(String::isNotEmpty)?.let { "教师：$it" }.orEmpty(),
+                    course.teacher.takeIf(String::isNotEmpty)?.let { activity.uiText("教师：") + it }.orEmpty(),
                 ).filter(String::isNotEmpty).joinToString(" · ")
                 textSize = 10f
                 setThemeTextColor { Palette.muted }
@@ -2045,7 +2248,7 @@ internal class TeachingCalendarPage(
                 includeFontPadding = false
                 setPadding(0, activity.dp(1), 0, 0)
             })
-            setOnClickListener { showCourseDetails(day, course) }
+            bindShareSelection(this, shareSelection.course(day, course)) { showCourseDetails(day, course) }
         }
 
     private fun calendarImportButton(compact: Boolean = false): TextView = TextView(activity).apply {
@@ -2150,11 +2353,18 @@ internal class TeachingCalendarPage(
                                 activity.showSharedTimetableMenu()
                                 true
                             }
+                            R.id.calendar_share_select_menu_item -> {
+                                synchronizeShareSelection()
+                                shareSelection.start()
+                                updateShareSelectionViews()
+                                true
+                            }
                             else -> false
                         }
                     }
                     menu.add(0, R.id.calendar_exam_menu_item, 2, activity.uiText("考试安排"))
                     menu.add(0, R.id.calendar_shared_timetable_menu_item, 3, activity.timetableShareTitle())
+                    menu.add(0, R.id.calendar_share_select_menu_item, 4, activity.uiText("多选课程"))
                 }.show()
             } else {
                 confirmImport()
@@ -2383,8 +2593,12 @@ internal class TeachingCalendarPage(
                 days = days,
                 selectedDate = selectedDate,
                 onDaySelected = onDaySelected,
-                onCourseSelected = ::showCourseDetails,
-                onDeadlinesSelected = ::showTimelineDeadlineDetails,
+                onCourseSelected = ::activateTimelineCourse,
+                onDeadlinesSelected = ::activateTimelineDeadlines,
+                onCourseLongPressed = ::holdTimelineCourse,
+                onDeadlinesLongPressed = ::holdTimelineDeadlines,
+                isCourseShareSelected = ::isTimelineCourseSelected,
+                isDeadlineShareSelected = { shareSelection.contains(shareSelection.assignment(it)) },
                 compact = true,
                 showDayHeader = false,
             ),
@@ -2492,8 +2706,12 @@ internal class TeachingCalendarPage(
             activity,
             days,
             selectedDate,
-            onCourseSelected = ::showCourseDetails,
-            onDeadlinesSelected = ::showTimelineDeadlineDetails,
+            onCourseSelected = ::activateTimelineCourse,
+            onDeadlinesSelected = ::activateTimelineDeadlines,
+            onCourseLongPressed = ::holdTimelineCourse,
+            onDeadlinesLongPressed = ::holdTimelineDeadlines,
+            isCourseShareSelected = ::isTimelineCourseSelected,
+            isDeadlineShareSelected = { shareSelection.contains(shareSelection.assignment(it)) },
         )
         addView(timeline, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -2520,8 +2738,12 @@ internal class TeachingCalendarPage(
                 days = timelineDays,
                 selectedDate = selectedDate,
                 onDaySelected = selectDay,
-                onCourseSelected = ::showCourseDetails,
-                onDeadlinesSelected = ::showTimelineDeadlineDetails,
+                onCourseSelected = ::activateTimelineCourse,
+                onDeadlinesSelected = ::activateTimelineDeadlines,
+                onCourseLongPressed = ::holdTimelineCourse,
+                onDeadlinesLongPressed = ::holdTimelineDeadlines,
+                isCourseShareSelected = ::isTimelineCourseSelected,
+                isDeadlineShareSelected = { shareSelection.contains(shareSelection.assignment(it)) },
             ),
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -3368,12 +3590,11 @@ internal class TeachingCalendarPage(
         isClickable = true
         isFocusable = true
         contentDescription = listOfNotNull(displayMonthDay(day), activity.uiText("全天"), item.title, item.subtitle).joinToString("，")
-        setOnClickListener {
+        bindShareSelection(this, item.selectionItem) {
             val courseKey = item.courseDetailKey
-            if (item.kind == CalendarSupplementaryKind.ASSIGNMENT && courseKey != null && activity.showCachedCourseDetails(courseKey)) {
-                return@setOnClickListener
+            if (item.kind != CalendarSupplementaryKind.ASSIGNMENT || courseKey == null || !activity.showCachedCourseDetails(courseKey)) {
+                showDayWeekAllDayDialog(day, items)
             }
-            showDayWeekAllDayDialog(day, items)
         }
     }
 
@@ -3411,6 +3632,7 @@ internal class TeachingCalendarPage(
                     accent = supplementaryAccent(item.kind),
                     deadlineItem = item.deadlineItem,
                     courseDetailKey = item.courseDetailKey.takeIf { item.kind == CalendarSupplementaryKind.ASSIGNMENT },
+                    selectionItem = item.selectionItem,
                 )
             },
             contentDescription = activity.uiText(
@@ -3443,6 +3665,7 @@ internal class TeachingCalendarPage(
                 includeFontPadding = false
                 setPadding(0, 0, 0, activity.dp(12))
             })
+            addView(shareSelectionBar())
             addView(ScrollView(activity).apply {
                 isVerticalScrollBarEnabled = false
                 overScrollMode = View.OVER_SCROLL_NEVER
@@ -3455,15 +3678,11 @@ internal class TeachingCalendarPage(
                             subtitle = row.subtitle.orEmpty(),
                             accent = row.accent,
                             deadlineItem = row.deadlineItem,
-                        ).apply {
-                            row.courseDetailKey?.let { key ->
-                                isClickable = true
-                                isFocusable = true
-                                setOnClickListener {
-                                    if (activity.showCachedCourseDetails(key)) dialog.dismiss()
-                                }
-                            }
-                        })
+                            selectionItem = row.selectionItem,
+                            normalAction = row.courseDetailKey?.let { key ->
+                                { if (activity.showCachedCourseDetails(key)) dialog.dismiss() }
+                            },
+                        ))
                     }
                 })
             }, LinearLayout.LayoutParams(
@@ -3489,6 +3708,14 @@ internal class TeachingCalendarPage(
         }
         dialog.setContentView(panel)
         dialog.setCanceledOnTouchOutside(true)
+        activeSelectionDialog = dialog
+        activeSelectionDialogHost = panel
+        dialog.setOnDismissListener {
+            if (activeSelectionDialog === dialog) {
+                activeSelectionDialog = null
+                activeSelectionDialogHost = null
+            }
+        }
         dialog.show()
         UiText.localizeDialog(dialog)
         dialog.window?.apply {
@@ -3547,6 +3774,7 @@ internal class TeachingCalendarPage(
                 orientation = LinearLayout.VERTICAL
                 addView(LinearLayout(activity).apply {
                     orientation = LinearLayout.VERTICAL
+                    addView(shareSelectionBar())
                     addView(selectedDayDetails(day, includeSupplementary = true))
                     activePopupDetailsHost = this
                     activePopupDateMillis = day.timeInMillis
@@ -3681,6 +3909,7 @@ internal class TeachingCalendarPage(
                             setThemeTextColor { Palette.primaryText }
                             setTypeface(typeface, Typeface.BOLD)
                         })
+                        bindShareSelection(this, shareSelection.assignment(item))
                     })
                 }
                 dailyInfoRepository.isLoadingAssignments(date) ->
@@ -3878,12 +4107,12 @@ internal class TeachingCalendarPage(
                     setThemeTextColor { Palette.muted }
                     setPadding(activity.dp(8), 0, 0, 0)
                 })
-                item.officialURL?.let { url ->
+                item.officialURL?.let {
                     isClickable = true
                     isFocusable = true
                     contentDescription = "${item.name}，${activity.uiText("打开原文")}"
-                    setOnClickListener { openExternalURL(url) }
                 }
+                bindShareSelection(this, shareSelection.custom(item), item.officialURL?.let { url -> { openExternalURL(url) } })
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(favoriteDeadlineButton(item), LinearLayout.LayoutParams(
                 activity.dp(38),
@@ -4041,6 +4270,7 @@ internal class TeachingCalendarPage(
                         assignment.status,
                     ).joinToString(" · "),
                     accent = Palette.assignment,
+                    selectionItem = shareSelection.assignment(assignment),
                 ))
             }
             schoolNoticesOn(day).forEach { notice ->
@@ -4061,6 +4291,7 @@ internal class TeachingCalendarPage(
                         .joinToString(" · "),
                     accent = DeadlineVisualLogic.color(deadline),
                     deadlineItem = deadline,
+                    selectionItem = shareSelection.custom(deadline),
                 ))
             }
             val dateKey = contractDate().format(day.time)
@@ -4095,6 +4326,8 @@ internal class TeachingCalendarPage(
         subtitle: String,
         accent: Int,
         deadlineItem: PublicDeadlineItem? = null,
+        selectionItem: CalendarShareItem? = null,
+        normalAction: (() -> Unit)? = null,
     ): LinearLayout = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.TOP
@@ -4127,12 +4360,12 @@ internal class TeachingCalendarPage(
                 setThemeTextColor { Palette.muted }
                 setPadding(0, activity.dp(2), 0, 0)
             })
-            deadlineItem?.officialURL?.let { url ->
+            deadlineItem?.officialURL?.let {
                 isClickable = true
                 isFocusable = true
                 contentDescription = "$title，${activity.uiText("打开原文")}"
-                setOnClickListener { openExternalURL(url) }
             }
+            bindShareSelection(this, selectionItem, normalAction ?: deadlineItem?.officialURL?.let { url -> { openExternalURL(url) } })
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         deadlineItem?.let { item ->
             addView(favoriteDeadlineButton(item), LinearLayout.LayoutParams(
@@ -4178,7 +4411,7 @@ internal class TeachingCalendarPage(
                         if (course.eventKind == "exam") activity.uiText("考试") else "",
                         activity.uiText(course.timeRange),
                         course.room,
-                        course.teacher.takeIf(String::isNotEmpty)?.let { "教师：$it" }.orEmpty(),
+                        course.teacher.takeIf(String::isNotEmpty)?.let { activity.uiText("教师：") + it }.orEmpty(),
                     ).filter(String::isNotEmpty).joinToString(" · ")
                     textSize = 11f
                     setThemeTextColor { Palette.muted }
@@ -4188,7 +4421,7 @@ internal class TeachingCalendarPage(
                     setPadding(0, activity.dp(2), 0, 0)
                 })
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            setOnClickListener { showCourseDetails(day, course) }
+            bindShareSelection(this, shareSelection.course(day, course)) { showCourseDetails(day, course) }
         }
 
     private fun showCourseDetails(day: Calendar, course: Course) {
@@ -4269,6 +4502,13 @@ internal class TeachingCalendarPage(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply {
                 if (index > 0) topMargin = activity.dp(10)
+            })
+        }
+        shareSelection.course(day, course)?.let { item ->
+            card.addView(fixedTab(activity, activity.uiText("多选课程")) {
+                if (toggleShareItem(item)) dialog.dismiss()
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.dp(44)).apply {
+                topMargin = activity.dp(12)
             })
         }
         (if (course.eventKind == "exam" || course.eventKind == sharedTimetableCourseKind) emptyList() else listOf(
@@ -4433,7 +4673,7 @@ internal class TeachingCalendarPage(
 
     private fun yearCalendarDay(day: Calendar): YearCalendarDay = YearCalendarDay(
         date = day.clone() as Calendar,
-        courseCount = coursesOn(day).size,
+        courseCount = ScheduleLogic.courses(scheduleRepository.schedule, day).size + sharedCourses.courseCountOn(day),
         holidays = holidaysOn(day),
         supplementaryKinds = YearCalendarLogic.supplementaryKinds(
             assignmentCount = assignmentsOn(day).size,
@@ -4539,7 +4779,8 @@ internal class TeachingCalendarPage(
             items.map { item -> CenteredAgendaRow(item.title,
                 listOfNotNull(item.courseName, "%02d:%02d".format(Locale.ROOT, item.minute / 60, item.minute % 60),
                     activity.uiText("未提交").takeIf { item.clearlyPending }).joinToString(" · "),
-                Palette.primaryText, courseDetailKey = item.courseDetailKey) }, activity.uiText("作业 DDL"))
+                Palette.primaryText, courseDetailKey = item.courseDetailKey,
+                selectionItem = shareSelection.assignment(item)) }, activity.uiText("作业 DDL"))
     }
 
     private fun visibleYears(): Set<Int> = when (selectedMode) {
@@ -4595,6 +4836,7 @@ internal class TeachingCalendarPage(
                     assignment.deadline.substringAfter(' ').take(5),
                 ).joinToString(" · ").takeIf(String::isNotEmpty),
                 courseDetailKey = matches.singleOrNull()?.let { "teaching-cloud.course.${it.id}" },
+                selectionItem = shareSelection.assignment(assignment),
             ))
         }
         activity.qmplusState().takeIf { it.isFeatureEnabled }?.snapshot?.let(QmplusSnapshotCodec::assessmentCourses)?.let { snapshot ->
@@ -4604,10 +4846,15 @@ internal class TeachingCalendarPage(
                 val deadline = if (item.kind == "quiz") item.closesAt else item.dueAt
                 val dueDate = deadline?.let(QmplusSnapshotCodec::parseUTCDate)
                 if (dueDate != null && contractDate().format(dueDate) == contractDate().format(date.time)) {
+                    val selected = deadline?.let(CalendarCourseworkProjection::timestamp)?.let { stamp ->
+                        shareSelection.assignment(TimelineDeadline("qmplus:${item.courseID}:${item.kind}:${item.id}", item.title,
+                            snapshot.courses.firstOrNull { it.id == item.courseID }?.name, stamp.first, stamp.second,
+                            "qmplus.course.${item.courseID}"))
+                    }
                     add(CalendarSupplementaryItem(CalendarSupplementaryKind.ASSIGNMENT,
                         activity.uiText(if (item.kind == "quiz") "测验" else "作业 DDL") + " · " + item.title,
                         java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("Asia/Shanghai") }
-                            .format(dueDate), courseDetailKey = "qmplus.course.${item.courseID}"))
+                            .format(dueDate), courseDetailKey = "qmplus.course.${item.courseID}", selectionItem = selected))
                 }
             }
         }
@@ -4631,6 +4878,7 @@ internal class TeachingCalendarPage(
                     deadline.organizer,
                 ).joinToString(" · ").takeIf(String::isNotEmpty),
                 deadlineItem = deadline,
+                selectionItem = shareSelection.custom(deadline),
             ))
         }
     }

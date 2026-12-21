@@ -9,6 +9,12 @@ import UIKit
 #endif
 
 struct ScheduleSharingView: View {
+    let sharesSelectedOccurrences: Bool
+
+    init(sharesSelectedOccurrences: Bool = false) {
+        self.sharesSelectedOccurrences = sharesSelectedOccurrences
+    }
+
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appTheme) private var theme
@@ -42,13 +48,18 @@ struct ScheduleSharingView: View {
         ScheduleSharingCopy.text(model.appLanguage, chinese, english)
     }
 
+    private func dynamicText(_ chinese: String, _ english: String) -> String {
+        ScheduleSharingCopy.dynamicText(model.appLanguage, chinese, english)
+    }
+
     private var ownCourses: [Course] {
         (model.schedule?.courses ?? []).filter { !$0.isExam && !$0.isSharedSchedule }
     }
 
     private var exportResult: Result<String, Error> {
         Result {
-            try ScheduleSharingCodec.export(schedule: model.schedule, selectedIDs: includesEntireTerm ? nil : selectedIDs)
+            if sharesSelectedOccurrences { return try model.calendarShareText() }
+            return try ScheduleSharingCodec.export(schedule: model.schedule, selectedIDs: includesEntireTerm ? nil : selectedIDs)
         }
     }
 
@@ -97,6 +108,9 @@ struct ScheduleSharingView: View {
         .onChange(of: model.schedule) { schedule in
             selectedIDs.formIntersection((schedule?.courses ?? []).map(\.id))
             invalidateExportPreview()
+        }
+        .onChange(of: model.calendarShareSelection) { _ in
+            if sharesSelectedOccurrences { invalidateExportPreview() }
         }
         .fileImporter(isPresented: $showingFilePicker, allowedContentTypes: [.plainText]) { outcome in
             importFile(outcome)
@@ -222,6 +236,48 @@ struct ScheduleSharingView: View {
 
     @ViewBuilder
     private var shareContent: some View {
+        if sharesSelectedOccurrences { selectedOccurrenceContent }
+        else { standardShareContent }
+    }
+
+    @ViewBuilder
+    private var selectedOccurrenceContent: some View {
+        let selection = model.calendarShareSelection
+        let result = exportResult
+        panel {
+            HStack {
+                Text(text("已选日程", "Selected events")).font(.headline)
+                Spacer(minLength: 0)
+                Text(text("已选 {count} 项", "{count} selected").replacingOccurrences(of: "{count}", with: String(selection.occurrences.count)))
+                    .font(.caption.monospacedDigit()).foregroundStyle(theme.secondaryText)
+                    .accessibilityIdentifier("schedule-sharing.selection-count")
+            }
+            if selection.isCourseOnly, let start = model.schedule?.termStartDate { startDate(start) }
+            switch result {
+            case .success(let code): exportActions(code, allowsQR: selection.isCourseOnly)
+            case .failure(let failure):
+                status((failure as? ScheduleSharingError ?? .invalidFormat).title(model.appLanguage), icon: "exclamationmark.circle", tint: AppTheme.danger)
+            }
+        }
+        if !selection.occurrences.isEmpty {
+            panel {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    ForEach(selection.orderedForSharing) { occurrence in
+                        if let row = occurrence.course, selection.isCourseOnly {
+                            courseSummary(row.n, details: [occurrence.id.date, row.period, row.t, row.r].filter { !$0.isEmpty }.joined(separator: " · "))
+                        } else {
+                            Text(occurrence.textLine(language: model.appLanguage))
+                                .font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            }
+        }
+        if case .success(let code) = result { shareTextPreview(code) }
+    }
+
+    @ViewBuilder
+    private var standardShareContent: some View {
         let courses = ownCourses
         if courses.isEmpty {
             panel {
@@ -234,7 +290,7 @@ struct ScheduleSharingView: View {
                 HStack(spacing: 8) {
                     Text(text("分享范围", "Share scope")).font(.headline)
                     Spacer(minLength: 0)
-                    Text(includesEntireTerm ? courseCount(count) : text("已选 \(count) / \(courses.count)", "\(count) of \(courses.count) selected"))
+                    Text(includesEntireTerm ? courseCount(count) : dynamicText("已选 \(count) / \(courses.count)", "\(count) of \(courses.count) selected"))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(theme.secondaryText)
                         .multilineTextAlignment(.trailing)
@@ -247,6 +303,8 @@ struct ScheduleSharingView: View {
                         .accessibilityIdentifier("schedule-sharing.scope.select-courses")
                 }
                 .accessibilityIdentifier("schedule-sharing.scope")
+                Text(text("长按课程可多选分享", "Press and hold a course to select multiple events"))
+                    .font(.caption).foregroundStyle(theme.secondaryText)
                 if let start = model.schedule?.termStartDate { startDate(start) }
                 if let shareCode {
                     switch shareCode {
@@ -352,7 +410,7 @@ struct ScheduleSharingView: View {
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 
-    private func exportActions(_ code: String) -> some View {
+    private func exportActions(_ code: String, allowsQR: Bool = true) -> some View {
         VStack(spacing: 0) {
             ShareLink(item: code) {
                 SharingActionLabel(text("分享文本", "Share text"), icon: "square.and.arrow.up")
@@ -361,10 +419,10 @@ struct ScheduleSharingView: View {
             .accessibilityIdentifier("schedule-sharing.send-text")
 
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { exportSecondaryActions(code) }
-                VStack(spacing: 0) { exportSecondaryActions(code) }
+                HStack(spacing: 8) { exportSecondaryActions(code, allowsQR: allowsQR) }
+                VStack(spacing: 0) { exportSecondaryActions(code, allowsQR: allowsQR) }
             }
-            if let qrPreview, qrPreview.code == code, let qrImage = qrImage(from: qrPreview.data) {
+            if allowsQR, let qrPreview, qrPreview.code == code, let qrImage = qrImage(from: qrPreview.data) {
                 qrImage.resizable().interpolation(.none).scaledToFit()
                     .frame(maxWidth: 360)
                     .padding(.vertical, 8)
@@ -399,7 +457,7 @@ struct ScheduleSharingView: View {
     }
 
     @ViewBuilder
-    private func exportSecondaryActions(_ code: String) -> some View {
+    private func exportSecondaryActions(_ code: String, allowsQR: Bool) -> some View {
         Button {
             #if os(macOS)
             NSPasteboard.general.clearContents()
@@ -414,14 +472,16 @@ struct ScheduleSharingView: View {
         }
         .buttonStyle(secondaryAction)
         .accessibilityIdentifier("schedule-sharing.copy-text")
-        Button {
-            Task { await generateQRCode(code) }
-        } label: {
-            SharingActionLabel(text("生成二维码", "Create QR"), icon: "qrcode")
+        if allowsQR {
+            Button {
+                Task { await generateQRCode(code) }
+            } label: {
+                SharingActionLabel(text("生成二维码", "Create QR"), icon: "qrcode")
+            }
+            .buttonStyle(secondaryAction)
+            .accessibilityLabel(text("生成二维码", "Create QR code"))
+            .accessibilityIdentifier("schedule-sharing.generate-qr")
         }
-        .buttonStyle(secondaryAction)
-        .accessibilityLabel(text("生成二维码", "Create QR code"))
-        .accessibilityIdentifier("schedule-sharing.generate-qr")
     }
 
     private var importForm: some View {
@@ -647,7 +707,7 @@ struct ScheduleSharingView: View {
     }
 
     private func courseCount(_ count: Int) -> String {
-        text("\(count) 门课程", count == 1 ? "1 course" : "\(count) courses")
+        dynamicText("\(count) 门课程", count == 1 ? "1 course" : "\(count) courses")
     }
 
     private func receivedCourseList(_ courses: [SharedScheduleCourse]) -> some View {

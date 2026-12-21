@@ -205,8 +205,8 @@ final class MobileYearNativeMonthGridTests: XCTestCase {
         XCTAssertFalse(removedLast.accessibilityActivate())
         XCTAssertEqual(view.weekdayLabels, ["一", "二", "三", "四", "五", "六", "日"])
         view.update(configuration(month: projection(), language: .english))
-        // Preserve the existing localization key, which is shared with day mode.
-        XCTAssertEqual(view.weekdayLabels, ["M", "T", "W", "T", "F", "S", "Day"])
+        // The final column is the Sunday weekday abbreviation, not the day-view title.
+        XCTAssertEqual(view.weekdayLabels, ["M", "T", "W", "T", "F", "S", "S"])
     }
 
     func testInvalidBoundsExposeNoDateGeometryAndRecoverWithoutReplacingElements() {
@@ -317,7 +317,9 @@ final class MobileYearNativeMonthGridTests: XCTestCase {
 
     private func draw(_ view: MobileYearMonthGridUIView, size: CGSize) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 4
+        // Inspect the retained backing at the same pixel scale used on screen.
+        // Upsampling an SE's 2x backing to 4x interpolates the border colors.
+        format.scale = max(view.layer.contentsScale, 1)
         format.opaque = false
         return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
             view.layer.render(in: renderer.cgContext)

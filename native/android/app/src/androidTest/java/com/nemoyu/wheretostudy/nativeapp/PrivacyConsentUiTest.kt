@@ -123,6 +123,11 @@ class PrivacyConsentUiTest {
                             if (view is ViewGroup) (0 until view.childCount).flatMap { fields(view.getChildAt(it)) } else emptyList()
                         account = fields(settings).first { it.hint.toString() == activity.uiText("教务账号") }
                         account.setText("synthetic-private-dialog-draft")
+                        val page = MainActivity::class.java.getDeclaredField("settingsPage").apply { isAccessible = true }.get(activity)
+                        val policy = page.javaClass.getDeclaredMethod("privacySections").apply { isAccessible = true }.invoke(page) as List<*>
+                        val sharing = policy.filterIsInstance<Pair<String, String>>().single { it.first.contains("Schedule sharing") }.second
+                        assertTrue(sharing.contains("仅发送日期、时间、类型和标题"))
+                        assertTrue(sharing.contains("only as text with dates, times, types and titles"))
                     }
                     repeat(2) {
                         scenario.onActivity { activity ->

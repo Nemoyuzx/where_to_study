@@ -118,18 +118,20 @@ enum AppLocalization {
         return language
     }
 
-    static func string(_ key: String, language: AppLanguage, englishFallback: String? = nil) -> String {
-        if language.resolvedResourceName == "en", let englishFallback { return englishFallback }
+    static func translation(_ key: String, language: AppLanguage) -> String? {
         let marker = "__wts_missing_localization__"
         if let bundle = localizedBundles[language.resolvedResourceName] {
             let value = bundle.localizedString(forKey: key, value: marker, table: nil)
             if value != marker { return value }
         }
+        return nil
+    }
+
+    static func string(_ key: String, language: AppLanguage, englishFallback: String? = nil) -> String {
+        if language.resolvedResourceName == "en", let englishFallback { return englishFallback }
+        if let value = translation(key, language: language) { return value }
         if language.resolvedResourceName == "zh-Hans" { return key }
-        if let bundle = localizedBundles["en"] {
-            let value = bundle.localizedString(forKey: key, value: marker, table: nil)
-            if value != marker { return value }
-        }
+        if let value = translation(key, language: .english) { return value }
         return englishFallback ?? key
     }
 

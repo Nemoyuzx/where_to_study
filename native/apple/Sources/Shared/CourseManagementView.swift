@@ -55,24 +55,39 @@ struct CourseManagementModifier: ViewModifier {
     @EnvironmentObject private var model: AppModel
     let course: Course
     let date: Date
+    var allowsShareSelection = false
+    var showsSelectionCheckmark = true
     @State private var showingDetail = false
 
     func body(content: Content) -> some View {
-        content
-            .contentShape(Rectangle())
-            .onTapGesture { showingDetail = true }
+        Group {
+            if allowsShareSelection {
+                Button {
+                    if model.toggleCalendarShareOccurrence(course, on: date) { return }
+                    showingDetail = true
+                } label: { content.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .modifier(CalendarShareItemModifier(occurrence: model.calendarShareOccurrence(course, on: date),
+                                                    showsCheckmark: showsSelectionCheckmark))
+            } else {
+                content.contentShape(Rectangle()).onTapGesture { showingDetail = true }
+            }
+        }
             .sheet(isPresented: $showingDetail) {
                 VStack(alignment: .leading, spacing: 14) {
                     if course.isExam { Text(model.localized("考试")).font(.caption.bold()) }
                     Text(course.name).font(.title2.weight(.semibold))
                     if let source = course.sharedScheduleName {
                         Label(source, systemImage: "person.crop.circle")
-                            .accessibilityLabel(ScheduleSharingCopy.text(model.appLanguage, "好友课表：\(source)", "Shared schedule: \(source)"))
+                            .accessibilityLabel(ScheduleSharingCopy.sourceLabel(source, language: model.appLanguage))
                     }
                     Text(StrictContractDateParser.string(from: date))
                     Text(course.isExam && course.minuteInterval == nil ? model.localized("无时间") : course.timeRange)
                     Text(course.room)
                     Text(course.teacher)
+                    if allowsShareSelection {
+                        CalendarShareDetailButton(occurrence: model.calendarShareOccurrence(course, on: date)) { showingDetail = false }
+                    }
                     CourseDeletionControl(course: course, date: date) { showingDetail = false }
                     HStack {
                         Spacer()

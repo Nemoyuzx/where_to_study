@@ -72,6 +72,8 @@ internal class SharedTimetableUi(
         Toast.makeText(activity, words(chinese, english), Toast.LENGTH_LONG).show()
 
     fun showMenu() = openSheet().selectTab(Tab.SHARE)
+    fun previewSelectedTimetable(timetable: SharedTimetable) = openSheet().showSelectedTimetable(timetable)
+    fun previewSelectedEvents(text: String) = openSheet().showSelectedEvents(text)
 
     fun dismiss() {
         sheet?.dismiss()
@@ -215,16 +217,39 @@ internal class SharedTimetableUi(
                 message("课表为空、格式不正确或超出分享上限。", "The timetable is empty, invalid, or exceeds the sharing limit.")
                 return
             }
+            showSharePreview(timetable, payload, back)
+        }
+
+        fun showSelectedTimetable(timetable: SharedTimetable) {
+            val payload = runCatching { SharedTimetableCodec.encode(timetable) }.getOrElse {
+                message("课表为空、格式不正确或超出分享上限。", "The timetable is empty, invalid, or exceeds the sharing limit.")
+                clearSheet()
+                return
+            }
+            showSharePreview(SharedTimetableCodec.decode(payload), payload, ::dismiss, showDates = true)
+        }
+
+        fun showSelectedEvents(text: String) {
+            render(::dismiss, pair(
+                action(activity.uiText("分享所选"), ActionStyle.PRIMARY) { shareText(text) },
+                action(words("复制文本", "Copy text")) { copyText(text) },
+            )) {
+                add(heading(words("核对分享内容", "Review what you’re sharing")))
+                add(label(text, 14f, { Palette.text }, rawText = true), 10)
+            }
+        }
+
+        private fun showSharePreview(timetable: SharedTimetable, payload: String, back: () -> Unit, showDates: Boolean = false) {
             render(back, column().apply {
                 add(action(words("发送课表", "Send timetable"), ActionStyle.PRIMARY) { shareText(payload) })
                 add(pair(
                     action(words("复制文本", "Copy text")) { copyText(payload) },
-                    action(words("显示二维码", "Show QR code")) { showQR(payload) { showSharePreview(schedule, selected, back) } },
+                    action(words("显示二维码", "Show QR code")) { showQR(payload) { showSharePreview(timetable, payload, back, showDates) } },
                 ), 8)
             }) {
                 add(heading(words("核对分享内容", "Review what you’re sharing")))
                 add(note(words("下方是将要发送的内容。文本和二维码均为明文。", "Anyone with the text or QR code can read the details below.")), 6)
-                add(timetableDetails(timetable), 10)
+                add(timetableDetails(timetable, showDates), 10)
             }
         }
 
@@ -471,7 +496,7 @@ internal class SharedTimetableUi(
     private fun termStart(timetable: SharedTimetable) =
         words("学期开始 ${timetable.start}", "Term starts ${timetable.start}")
 
-    private fun timetableDetails(timetable: SharedTimetable): View = card {
+    private fun timetableDetails(timetable: SharedTimetable, showDates: Boolean = false): View = card {
         add(note(termStart(timetable)))
         val detail = SpannableStringBuilder()
         timetable.courses.forEachIndexed { index, course ->
@@ -484,7 +509,10 @@ internal class SharedTimetableUi(
             detail.append(listOf(activity.uiText(weekdayLabels[course.weekday - 1]), slot, course.room, course.teacher)
                 .filter(String::isNotEmpty).joinToString(" · "))
             val weeks = course.weeks.joinToString(", ")
-            detail.append("\n").append(words("第 $weeks 周", "Weeks $weeks"))
+            val date = if (showDates && course.weeks.size == 1) CampusPublicDay.calendar(timetable.start)?.apply {
+                add(java.util.Calendar.DATE, (course.weeks.single() - 1) * 7 + course.weekday - 1)
+            }?.let { CampusPublicDay.date(it.timeInMillis) } else null
+            detail.append("\n").append(date ?: words("第 $weeks 周", "Weeks $weeks"))
         }
         add(label(detail, 14f, { Palette.text }, rawText = true), 10)
     }

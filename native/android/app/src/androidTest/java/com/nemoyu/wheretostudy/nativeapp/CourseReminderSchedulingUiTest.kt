@@ -234,6 +234,31 @@ class CourseReminderSchedulingUiTest {
         assertEquals(firstAt + 5 * 60_000, state.scheduledAt)
         assertTrue(state.delivered.isEmpty())
         assertFalse(CourseReminderScheduler.deliver(context, originalToken, firstAt, firstAt + 60_000))
+        val futureToken = state.token
+        val futureAt = state.scheduledAt
+        val posted = mutableListOf<CourseReminderDraft>()
+        assertTrue(CourseReminderScheduler.deliver(context, futureToken, futureAt, futureAt, post = { posted += it }))
+        assertEquals(listOf(5), posted.map(CourseReminderDraft::leadMinutes))
+        assertEquals(setOf(posted.single().key), state.delivered)
+        assertFalse(CourseReminderScheduler.deliver(context, futureToken, futureAt, futureAt, post = { posted += it }))
+        assertEquals(1, posted.size)
+    }
+
+    @Test fun recoveryAfterTheLastReminderWindowExpiresSchedulesOnlyTheNextFutureOccurrence() {
+        assertTrue(CourseReminderScheduler.updateOffsets(context, listOf(10, 5)))
+        assertTrue(CourseReminderScheduler.authorize(context))
+        val state = CourseReminderStateStore(context)
+        val firstAt = state.scheduledAt
+        val originalToken = state.token
+        val broken = object : CourseReminderPlatform() {
+            override fun drafts(context: Context): List<CourseReminderDraft> = error("Synthetic delivery cache failure")
+        }
+        assertTrue(CourseReminderScheduler.deliver(context, originalToken, firstAt, firstAt, platform = broken))
+        val startsAt = firstAt + 10 * 60_000
+        assertTrue(CourseReminderScheduler.recover(context, state.recoveryToken, state.recoveryAttempt, startsAt))
+        assertTrue(state.scheduledAt > startsAt)
+        assertTrue(state.delivered.isEmpty())
+        assertFalse(CourseReminderScheduler.deliver(context, originalToken, firstAt, startsAt))
     }
 
     @Test fun disabledOrChangedPreferencesAndAccountsInvalidateRecoveryTokens() {

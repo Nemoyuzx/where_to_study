@@ -5,9 +5,9 @@ use std::io::{self, IsTerminal, Read};
 use std::path::PathBuf;
 use where_to_study_lib::error::{ServiceError, ServiceResult};
 use where_to_study_lib::models::ScheduleResponse;
-use where_to_study_lib::schedule_share::{read_text, SharedTimetable};
+use where_to_study_lib::schedule_share::{read_text, CourseOccurrence, SharedTimetable};
 use where_to_study_lib::shared_timetables::{
-    courses_on, normalize_name, SharedOccurrence, SharedTimetableStore,
+    courses_on, normalize_name, ConfirmedDeletion, SharedOccurrence, SharedTimetableStore,
 };
 
 #[derive(Subcommand)]
@@ -17,9 +17,12 @@ pub enum ShareCommands {
         /// 本人的 `courses --json` 快照路径，- 表示 stdin
         #[arg(long)]
         from: PathBuf,
-        /// 精确课程名，可重复。保留所选课程的每段排课；省略则导出整学期
+        /// 精确课程名，可重复。保留所选课程的每段排课
         #[arg(long)]
         course: Vec<String>,
+        /// 单次课程，例如 2026-09-07:课程ID，可重复。课程 ID 见 courses --json
+        #[arg(long, value_name = "DATE:COURSE_ID", conflicts_with = "course", value_parser = parse_occurrence)]
+        occurrence: Vec<CourseOccurrence>,
     },
     /// 从 stdin 读取 WTS1、WTSZ1 或 WTSZ2 文本，预览后在终端确认，默认隐藏
     Import {
@@ -49,7 +52,11 @@ pub enum ShareCommands {
 
 pub fn run(command: ShareCommands) -> ServiceResult<()> {
     match command {
-        ShareCommands::Export { from, course } => {
+        ShareCommands::Export {
+            from,
+            course,
+            occurrence,
+        } => {
             let source: Box<dyn Read> =
                 if from.as_os_str() == "-" {
                     Box::new(io::stdin().lock())
@@ -61,10 +68,12 @@ pub fn run(command: ShareCommands) -> ServiceResult<()> {
             let text = read_text(source, 4 * 1024 * 1024)?;
             let snapshot: ScheduleResponse = serde_json::from_str(&text)
                 .map_err(|_| ServiceError::new("请使用本人的 courses --json 课表快照。"))?;
-            println!(
-                "{}",
-                SharedTimetable::from_schedule(&snapshot, &course)?.encode()?
-            );
+            let timetable = if occurrence.is_empty() {
+                SharedTimetable::from_schedule(&snapshot, &course)?
+            } else {
+                SharedTimetable::from_occurrences(&snapshot, &occurrence)?
+            };
+            println!("{}", timetable.encode()?);
         }
         ShareCommands::Import { name } => {
             let name = normalize_name(&name)?;
@@ -133,13 +142,61 @@ pub fn run(command: ShareCommands) -> ServiceResult<()> {
             println!("已删除好友课表：{name}");
         }
         ShareCommands::Clear => {
-            if confirmed("删除全部本地好友课表？")? {
-                SharedTimetableStore::open()?.clear()?;
-                println!("已清除全部本地好友课表。");
+            let store = SharedTimetableStore::open()?;
+            match store.load() {
+                Ok(entries) if entries.is_empty() => println!("尚未导入好友课表。"),
+                Ok(entries) => {
+                    eprintln!("待清除 {} 份好友课表：", entries.len());
+                    for entry in &entries {
+                        eprintln!(
+                            "  {} · {} 条排课",
+                            entry.name,
+                            entry.timetable.courses().len()
+                        );
+                    }
+                    if confirmed("删除上述全部本地好友课表？")? {
+                        match store.clear_confirmed(&entries)? {
+                            ConfirmedDeletion::Applied(_) => println!("已清除全部本地好友课表。"),
+                            ConfirmedDeletion::Changed(_) => {
+                                return Err(ServiceError::new(
+                                    "好友课表已在其他终端变更，请再次查看并确认。",
+                                ))
+                            }
+                        }
+                    }
+                }
+                Err(error) => {
+                    eprintln!("本地好友课表无法读取：{}", error.message);
+                    if confirmed("清除无法读取的本地好友课表文件？")? {
+                        if !store.clear_unreadable_confirmed()? {
+                            return Err(ServiceError::new(
+                                "好友课表已在其他终端变更，请再次查看并确认。",
+                            ));
+                        }
+                        println!("已清除无法读取的本地好友课表文件。");
+                    }
+                }
             }
         }
     }
     Ok(())
+}
+
+fn parse_occurrence(value: &str) -> Result<CourseOccurrence, String> {
+    let (date, course_id) = value
+        .split_once(':')
+        .ok_or("请使用 YYYY-MM-DD:COURSE_ID。")?;
+    let parsed = NaiveDate::parse_from_str(date, "%Y-%m-%d")
+        .ok()
+        .filter(|parsed| parsed.to_string() == date && date.len() == 10)
+        .ok_or("请使用 YYYY-MM-DD 格式的日期。")?;
+    if course_id.trim().is_empty() {
+        return Err("课程 ID 不能为空。".into());
+    }
+    Ok(CourseOccurrence {
+        date: parsed,
+        course_id: course_id.to_owned(),
+    })
 }
 
 pub(crate) fn print_day(date: NaiveDate, rows: &[SharedOccurrence<'_>]) {

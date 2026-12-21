@@ -101,6 +101,18 @@ internal class SharedTimetableProjection(records: List<StoredSharedTimetable>) {
     }
     private val byDate = linkedMapOf<String, List<Course>>()
 
+    fun courseCountOn(day: Calendar): Int {
+        if (schedules.isEmpty()) return 0
+        val date = CampusPublicDay.date(day.timeInMillis)
+        byDate[date]?.let { return it.size }
+        val target = requireNotNull(CampusPublicDay.calendar(date))
+        val weekday = (target.get(Calendar.DAY_OF_WEEK) + 5) % 7 + 1
+        return schedules.sumOf { schedule ->
+            val week = ScheduleLogic.weekNumber(schedule.start, target)
+            schedule.courses[weekday].orEmpty().count { (_, value) -> week in value.weeks }
+        }
+    }
+
     fun coursesOn(day: Calendar): List<Course> {
         if (schedules.isEmpty()) return emptyList()
         val date = CampusPublicDay.date(day.timeInMillis)

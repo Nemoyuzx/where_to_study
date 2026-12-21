@@ -8,6 +8,7 @@ import { AppTheme } from '../../common/AppTheme';
 import { CalendarTypography } from '../../common/CalendarTypography';
 import { AppLanguage } from '../../common/AppLocalization';
 import { AppModel } from '../../model/AppModel';
+import { CalendarCourseSelection, CalendarSelectionEntry, CalendarSelectionKind } from '../../common/CalendarCourseSelection';
 import { DeviceState } from '../../common/DeviceState';
 import { CalendarFormatters, CalendarTimelineDay, CalendarTimelineLogic, CalendarTimelineSharedPlacement } from './CalendarLogic';
 import { CalendarCourseworkItem, CalendarDeadlineMoment, CalendarDeadlineBadge, CalendarDeadlineMoments } from './CalendarCourseworkProjection';
@@ -170,7 +171,7 @@ export struct ExpandedCalendarTimelineDayHeaderView {
             .fontColor(day.date.equals(this.selectedDate) ? AppTheme.onPrimary() : AppTheme.text())
             .maxLines(1)
           Text(day.courses.length === 0 && this.sharedCountOn(day.date) > 0 ?
-            SharedCalendarProjection.noPersonalClasses(this.model.resolvedLanguage() === AppLanguage.english) :
+            SharedCalendarProjection.noPersonalClasses(this.model.resolvedLanguage()) :
             this.model.text(day.courses.length === 0 ? '无课' : day.courses.length.toString() + ' 门课'))
             .fontSize(10)
             .fontColor(day.date.equals(this.selectedDate) ? AppTheme.onPrimary() :
@@ -178,7 +179,7 @@ export struct ExpandedCalendarTimelineDayHeaderView {
             .maxLines(1)
           if (this.sharedCountOn(day.date) > 0) {
             Text(SharedCalendarProjection.countLabel(this.sharedCountOn(day.date),
-              this.model.resolvedLanguage() === AppLanguage.english))
+              this.model.resolvedLanguage()))
               .fontSize(10)
               .fontColor(day.date.equals(this.selectedDate) ? AppTheme.onPrimary() : AppTheme.secondaryText())
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -234,6 +235,7 @@ export struct MobileCalendarTimelineView {
   @Param placements: Map<string, CoursePlacement[]> = new Map<string, CoursePlacement[]>();
   @Param coursework: Map<string, CalendarCourseworkItem[]> = new Map<string, CalendarCourseworkItem[]>();
   @Param sharedInteractionEnabled: boolean = true;
+  @Param courseSelection: CalendarCourseSelection = new CalendarCourseSelection();
   @Event onOpenCoursework: (item: CalendarCourseworkItem, day: DateParts) => void = () => {};
   @Event onMoreCoursework: (items: CalendarCourseworkItem[], day: DateParts) => void = () => {};
   @Event onSelectDay: (day: DateParts) => void = () => {
@@ -452,7 +454,7 @@ export struct MobileCalendarTimelineView {
   build() {
     Column() {
       if (this.showSelectedSharedAction()) {
-        Button(SharedCalendarProjection.countLabel(this.selectedSharedCourses().length, this.isEnglish()))
+        Button(SharedCalendarProjection.countLabel(this.selectedSharedCourses().length, this.model.resolvedLanguage()))
           .type(ButtonType.Normal)
           .fontSize(12)
           .fontColor(AppTheme.text())
@@ -642,10 +644,14 @@ export struct MobileCalendarTimelineView {
             ForEach(this.badges(day), (moment: CalendarDeadlineBadge) => {
               Row({ space: 3 }) {
                 Circle().width(4).height(4).fill(AppTheme.onPrimary())
-                Text(moment.clock() + ' · ' + moment.items[0].title)
+                Text((this.courseSelection.contains(this.courseworkEntry(moment.items[0], day.date).key) ? '✓ ' : '') +
+                  moment.clock() + ' · ' + moment.items[0].title)
                   .fontSize(CalendarTypography.fontSize(9, this.isPc)).fontColor(AppTheme.onPrimary())
                   .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-                  .onClick(() => this.onOpenCoursework(moment.items[0], day.date))
+                  .accessibilitySelected(this.courseSelection.contains(this.courseworkEntry(moment.items[0], day.date).key))
+                  .gesture(GestureGroup(GestureMode.Exclusive,
+                    LongPressGesture({ repeat: false }).onAction(() => this.toggleCoursework(moment.items[0], day.date, true)),
+                    TapGesture().onAction(() => this.toggleCoursework(moment.items[0], day.date, false))))
                 if (moment.items.length > 1) {
                   Text('+')
                     .fontSize(CalendarTypography.fontSize(9, this.isPc)).fontColor(AppTheme.onPrimary())
@@ -684,7 +690,7 @@ export struct MobileCalendarTimelineView {
     .bindSheet(this.sharedDetailsVisible, this.sharedDetailsSheet(), {
       height: SheetSize.MEDIUM,
       detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: { title: SharedCalendarProjection.title(this.isEnglish()),
+      title: { title: SharedCalendarProjection.title(this.model.resolvedLanguage()),
         subtitle: CalendarFormatters.fullDate(this.sharedDetailsDate, this.model.resolvedLanguage()) },
       backgroundColor: AppTheme.background(),
       onDisappear: (): void => { this.sharedDetailsVisible = false; this.sharedDetailsEntries = []; }
@@ -748,6 +754,34 @@ export struct MobileCalendarTimelineView {
     return (this.yPos(startMinute) + this.yPos(endMinute)) / 2 - 9;
   }
 
+  private occurrenceSelected(dayIndex: number, course: Course): boolean {
+    return this.courseSelection.isSelected(course, this.days[dayIndex].date);
+  }
+
+  private toggleOccurrence(dayIndex: number, course: Course, longPress: boolean): void {
+    if (this.sharedInteractionEnabled && (longPress || this.courseSelection.active)) {
+      this.courseSelection.toggle(this.model.schedule, course, this.days[dayIndex].date);
+    }
+  }
+
+  private occurrenceLabel(dayIndex: number, course: Course): string {
+    const selected: boolean = this.occurrenceSelected(dayIndex, course);
+    return course.name + ' · ' + this.dayKey(this.days[dayIndex]) + ' · ' + course.timeRange +
+      (this.courseSelection.active ? ' · ' + this.model.text(selected ? '已选择' : '未选择') : '');
+  }
+
+  private courseworkEntry(item: CalendarCourseworkItem, date: DateParts): CalendarSelectionEntry {
+    return CalendarCourseSelection.fromDeadline(item.kind === 'quiz' ? CalendarSelectionKind.quiz :
+      CalendarSelectionKind.assignment, item.key, item.title, item.deadline, date);
+  }
+
+  private toggleCoursework(item: CalendarCourseworkItem, date: DateParts, longPress: boolean): void {
+    if (!this.sharedInteractionEnabled) { return; }
+    if (longPress || this.courseSelection.active) {
+      this.courseSelection.toggleEntry(this.model.schedule, this.courseworkEntry(item, date));
+    } else { this.onOpenCoursework(item, date); }
+  }
+
   @Builder
   courseBlock(dayIndex: number, placement: CoursePlacement) {
     if (this.expanded) {
@@ -784,7 +818,10 @@ export struct MobileCalendarTimelineView {
     .focusable(this.sharedInteractionEnabled)
     .position({ x: (dayIndex + 1) * this.dayWidthValue() - this.sharedBlockAreaWidth(dayIndex, block) +
       this.sharedBlockInset(dayIndex, block), y: this.yPos(block.startMinute) + 2 })
-    .accessibilityText(SharedCalendarProjection.title(this.isEnglish()) + ' · ' +
+    .accessibilityGroup(true)
+    .accessibilityText(SharedCalendarProjection.title(this.model.resolvedLanguage()) + ' · ' +
+      (block.entries.length === 1 ? SharedCalendarProjection.calendarLabel(block.entries[0]) : block.entries.length.toString()))
+    .accessibilityDescription(SharedCalendarProjection.title(this.model.resolvedLanguage()) + ' · ' +
       (block.entries.length === 1 ? SharedCalendarProjection.calendarLabel(block.entries[0]) : block.entries.length.toString()))
     .id('calendar.shared.block.' + block.entries[0].id)
     .onClick(() => this.openSharedDetails(date, block.entries))
@@ -793,7 +830,7 @@ export struct MobileCalendarTimelineView {
   @Builder
   sharedDetailsSheet() {
     Scroll() {
-      SharedCalendarCourseList({ entries: this.sharedDetailsEntries, english: this.isEnglish(), showHeading: false })
+      SharedCalendarCourseList({ entries: this.sharedDetailsEntries, language: this.model.resolvedLanguage(), showHeading: false })
         .padding({ left: 16, right: 16, top: 8, bottom: 16 })
     }
     .width('100%')
@@ -804,16 +841,12 @@ export struct MobileCalendarTimelineView {
     .id('calendar.shared.details-scroll')
   }
 
-  private isEnglish(): boolean {
-    return this.model.resolvedLanguage() === AppLanguage.english;
-  }
-
   private sharedBlockLabel(dayIndex: number, block: SharedCalendarBlock): string {
     const width: number = this.sharedBlockAreaWidth(dayIndex, block);
-    if (width < 22) { return SharedCalendarProjection.shortLabel(this.isEnglish()); }
-    if (width < 40) { return this.isEnglish() ? 'Friend' : '好友'; }
+    if (width < 22) { return SharedCalendarProjection.shortLabel(this.model.resolvedLanguage()); }
+    if (width < 40) { return SharedCalendarProjection.friendLabel(this.model.resolvedLanguage()); }
     return block.entries.length === 1 ? block.entries[0].owner :
-      SharedCalendarProjection.title(this.isEnglish()) + ' · ' + block.entries.length.toString();
+      SharedCalendarProjection.title(this.model.resolvedLanguage()) + ' · ' + block.entries.length.toString();
   }
 
   private sharedBlockInset(dayIndex: number, block: SharedCalendarBlock): number {
@@ -837,7 +870,7 @@ export struct MobileCalendarTimelineView {
       if (placement.course.eventKind === 'exam') {
         Text(this.model.text('考试')).fontSize(CalendarTypography.fontSize(9, this.isPc)).fontWeight(FontWeight.Bold).fontColor(AppTheme.onPrimary())
       }
-      Text(placement.course.name)
+      Text((this.occurrenceSelected(dayIndex, placement.course) ? '✓ ' : '') + placement.course.name)
         .fontSize(CalendarTypography.fontSize(this.showsWeekColumns ? 9 : 11, this.isPc))
         .fontWeight(FontWeight.Medium)
         .fontColor(AppTheme.onPrimary())
@@ -861,10 +894,19 @@ export struct MobileCalendarTimelineView {
     .width(this.blockExpandedWidth(dayIndex))
     .height(this.blockHeight(placement.course))
     .borderRadius(5)
-    .backgroundColor(AppTheme.primaryFill())
+    .border({ radius: 5, width: this.occurrenceSelected(dayIndex, placement.course) ? 2 : 0, color: AppTheme.onPrimary() })
+    .backgroundColor(this.occurrenceSelected(dayIndex, placement.course) ? AppTheme.selectedDateStrong() : AppTheme.primaryFill())
     .zIndex(MobileCalendarTimelineLayout.courseBlockLayerZ)
     .hitTestBehavior(HitTestMode.Block)
     .position({ x: this.blockExpandedX(dayIndex, placement), y: this.blockTop(placement.course) })
+    .accessibilityGroup(true)
+    .accessibilitySelected(this.occurrenceSelected(dayIndex, placement.course))
+    .accessibilityText(this.occurrenceLabel(dayIndex, placement.course))
+    .accessibilityDescription(this.occurrenceLabel(dayIndex, placement.course))
+    .id('calendar.selection.timeline.' + this.dayKey(this.days[dayIndex]) + '.' + placement.course.id)
+    .gesture(GestureGroup(GestureMode.Exclusive,
+      LongPressGesture({ repeat: false }).onAction(() => this.toggleOccurrence(dayIndex, placement.course, true)),
+      TapGesture().onAction(() => this.toggleOccurrence(dayIndex, placement.course, false))))
   }
 
   @Builder
@@ -873,7 +915,7 @@ export struct MobileCalendarTimelineView {
       if (placement.course.eventKind === 'exam') {
         Text(this.model.text('考试')).fontSize(10).fontWeight(FontWeight.Bold).fontColor(AppTheme.onPrimary())
       }
-      Text(placement.course.name)
+      Text((this.occurrenceSelected(dayIndex, placement.course) ? '✓ ' : '') + placement.course.name)
         .fontSize(12)
         .fontWeight(FontWeight.Medium)
         .fontColor(AppTheme.onPrimary())
@@ -902,11 +944,20 @@ export struct MobileCalendarTimelineView {
     .width(this.blockDayWidth(dayIndex, placement))
     .height(this.blockHeight(placement.course))
     .borderRadius(6)
-    .border({ radius: 6, width: { left: 3 }, color: AppTheme.accent() })
-    .backgroundColor(AppTheme.primaryFill())
+    .border({ radius: 6, width: this.occurrenceSelected(dayIndex, placement.course) ? 2 : { left: 3 },
+      color: this.occurrenceSelected(dayIndex, placement.course) ? AppTheme.onPrimary() : AppTheme.accent() })
+    .backgroundColor(this.occurrenceSelected(dayIndex, placement.course) ? AppTheme.selectedDateStrong() : AppTheme.primaryFill())
     .zIndex(MobileCalendarTimelineLayout.courseBlockLayerZ)
     .hitTestBehavior(HitTestMode.Block)
     .position({ x: this.blockDayX(dayIndex, placement), y: this.blockTop(placement.course) })
+    .accessibilityGroup(true)
+    .accessibilitySelected(this.occurrenceSelected(dayIndex, placement.course))
+    .accessibilityText(this.occurrenceLabel(dayIndex, placement.course))
+    .accessibilityDescription(this.occurrenceLabel(dayIndex, placement.course))
+    .id('calendar.selection.timeline.' + this.dayKey(this.days[dayIndex]) + '.' + placement.course.id)
+    .gesture(GestureGroup(GestureMode.Exclusive,
+      LongPressGesture({ repeat: false }).onAction(() => this.toggleOccurrence(dayIndex, placement.course, true)),
+      TapGesture().onAction(() => this.toggleOccurrence(dayIndex, placement.course, false))))
   }
 
   @Builder
@@ -915,7 +966,7 @@ export struct MobileCalendarTimelineView {
       if (placement.course.eventKind === 'exam') {
         Text(this.model.text('考试')).fontSize(CalendarTypography.fontSize(9, this.isPc)).fontWeight(FontWeight.Bold).fontColor(AppTheme.onPrimary())
       }
-      Text(placement.course.name)
+      Text((this.occurrenceSelected(dayIndex, placement.course) ? '✓ ' : '') + placement.course.name)
         .fontSize(10)
         .fontWeight(FontWeight.Medium)
         .fontColor(AppTheme.onPrimary())
@@ -950,14 +1001,23 @@ export struct MobileCalendarTimelineView {
     .width(this.blockWeekWidth(dayIndex, placement))
     .height(this.blockHeight(placement.course))
     .borderRadius(6)
-    .border({ radius: 6, width: { left: 3 }, color: AppTheme.accent() })
-    .backgroundColor(AppTheme.primaryFill())
+    .border({ radius: 6, width: this.occurrenceSelected(dayIndex, placement.course) ? 2 : { left: 3 },
+      color: this.occurrenceSelected(dayIndex, placement.course) ? AppTheme.onPrimary() : AppTheme.accent() })
+    .backgroundColor(this.occurrenceSelected(dayIndex, placement.course) ? AppTheme.selectedDateStrong() : AppTheme.primaryFill())
     .zIndex(MobileCalendarTimelineLayout.courseBlockLayerZ)
     .hitTestBehavior(HitTestMode.Block)
     .position({
       x: this.blockWeekX(dayIndex, placement),
       y: this.blockTop(placement.course)
     })
+    .accessibilityGroup(true)
+    .accessibilitySelected(this.occurrenceSelected(dayIndex, placement.course))
+    .accessibilityText(this.occurrenceLabel(dayIndex, placement.course))
+    .accessibilityDescription(this.occurrenceLabel(dayIndex, placement.course))
+    .id('calendar.selection.timeline.' + this.dayKey(this.days[dayIndex]) + '.' + placement.course.id)
+    .gesture(GestureGroup(GestureMode.Exclusive,
+      LongPressGesture({ repeat: false }).onAction(() => this.toggleOccurrence(dayIndex, placement.course, true)),
+      TapGesture().onAction(() => this.toggleOccurrence(dayIndex, placement.course, false))))
   }
 
   private blockStartMinute(course: Course): number {
