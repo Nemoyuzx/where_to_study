@@ -34,18 +34,12 @@ final class NativePhoneLayoutUITests: XCTestCase {
         let strip = app.descendants(matching: .any)["planner.query-date"].firstMatch
         XCTAssertTrue(strip.waitForExistence(timeout: 7))
         let labels = ["今天", "周二", "周三", "周四", "周五", "周六", "周日", "周一"]
-        for label in labels { XCTAssertTrue(strip.buttons[label].exists, label) }
+        assertWeekdaysFit(labels, in: strip, app: app, singleRow: true)
+        attach(app, "weekday-strip-initial-zh")
         let monday = strip.buttons["周一"]
-        if !monday.isHittable {
-            let viewport = app.scrollViews["planner.query-days-scroll"]
-            XCTAssertTrue(viewport.exists)
-            let start = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.5))
-            let end = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
-            start.press(forDuration: 0.02, thenDragTo: end)
-        }
-        XCTAssertTrue(monday.isHittable)
         monday.tap()
         XCTAssertTrue(monday.isSelected)
+        assertWeekdaysFit(labels, in: strip, app: app, singleRow: true)
         attach(app, "portrait-forecast-weekdays-zh")
 
         let building = app.buttons["教1"].firstMatch
@@ -58,6 +52,44 @@ final class NativePhoneLayoutUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["推测"].exists)
         XCTAssertFalse(app.buttons["planner.skip-past-periods"].exists)
         attach(app, "portrait-forecast-result-zh")
+    }
+
+    func testWeekdayStripWrapsLongLabelsWithoutHorizontalScrolling() throws {
+        try requirePhone()
+        let app = start(language: "en", orientation: .portrait, textSize: "UICTContentSizeCategoryXXXL")
+        defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
+        let strip = app.descendants(matching: .any)["planner.query-date"].firstMatch
+        XCTAssertTrue(strip.waitForExistence(timeout: 7))
+        let labels = ["Today", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Mon"]
+        assertWeekdaysFit(labels, in: strip, app: app, singleRow: false)
+        strip.buttons["Mon"].tap()
+        XCTAssertTrue(strip.buttons["Mon"].isSelected)
+        attach(app, "weekday-strip-en-large")
+    }
+
+    private func assertWeekdaysFit(_ labels: [String], in strip: XCUIElement, app: XCUIApplication,
+                                   singleRow: Bool, file: StaticString = #filePath, line: UInt = #line) {
+        let bounds = strip.frame
+        XCTAssertFalse(app.scrollViews["planner.query-days-scroll"].exists, file: file, line: line)
+        XCTAssertEqual(bounds.midX, app.frame.midX, accuracy: 1, file: file, line: line)
+        guard let firstLabel = labels.first, let lastLabel = labels.last else {
+            return XCTFail("Missing date options", file: file, line: line)
+        }
+        let first = strip.buttons[firstLabel].frame
+        let last = strip.buttons[lastLabel].frame
+        for label in labels {
+            let button = strip.buttons[label]
+            XCTAssertTrue(button.isHittable, label, file: file, line: line)
+            XCTAssertTrue(bounds.insetBy(dx: -0.5, dy: -0.5).contains(button.frame), label, file: file, line: line)
+            if singleRow {
+                XCTAssertEqual(button.frame.midY, first.midY, accuracy: 1, file: file, line: line)
+            }
+        }
+        if singleRow {
+            XCTAssertEqual(first.minX - bounds.minX, bounds.maxX - last.maxX, accuracy: 1, file: file, line: line)
+        } else {
+            XCTAssertGreaterThan(last.minY, first.minY, file: file, line: line)
+        }
     }
 
     func testLandscapeServiceSearchKeepsFiltersAndTabNavigationReachable() throws {

@@ -471,20 +471,31 @@ struct PlannerView: View {
         let options = dateOptions
         if options.count > 1 {
             #if os(iOS)
-            ViewThatFits(in: .horizontal) {
-                nativeWeekdayPicker(options)
-                ScrollViewReader { scroll in
-                    ScrollView(.horizontal, showsIndicators: true) {
-                        ScrollableQuerySegments(selection: weekdaySelection,
-                            options: options.map { ($0.id, weekdayLabel($0)) },
-                            label: model.localized("查询日期"), identifier: "planner.query-date")
-                            .padding(.trailing, 8)
+            let currentDate = queryDateKey
+            WeekdayStripLayout {
+                ForEach(options) { option in
+                    let selected = option.id == currentDate
+                    Button {
+                        dateSelection.date = option.id
+                    } label: {
+                        Text(weekdayLabel(option))
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(selected ? theme.primary : theme.text)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 2)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(selected ? theme.primary.opacity(0.12) : .clear, in: Capsule())
+                            .contentShape(Rectangle())
                     }
-                    .accessibilityIdentifier("planner.query-days-scroll")
-                    .onAppear { scroll.scrollTo(queryDateKey, anchor: .center) }
-                    .onChange(of: queryDateKey) { scroll.scrollTo($0, anchor: .center) }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
+            .padding(2)
+            .background(theme.surfaceVariant, in: RoundedRectangle(cornerRadius: 24))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(model.localized("查询日期"))
+            .accessibilityIdentifier("planner.query-date")
             #else
             ScrollView(.horizontal, showsIndicators: true) {
                 nativeWeekdayPicker(options).padding(.trailing, 8)
@@ -947,6 +958,48 @@ struct PlannerView: View {
     }
 
 }
+
+#if os(iOS)
+/// Share the actual card width. Long translations and Dynamic Type can use
+/// extra rows without pushing the last weekday out of the visible area.
+private struct WeekdayStripLayout: Layout {
+    private let gap: CGFloat = 2
+
+    private func metrics(_ proposal: ProposedViewSize, _ subviews: Subviews)
+        -> (size: CGSize, columns: Int, cell: CGSize) {
+        let count = max(1, subviews.count)
+        let ideal = subviews.reduce(CGFloat.zero) { max($0, $1.sizeThatFits(.unspecified).width) }
+        let natural = (ideal + gap) * CGFloat(count) - gap
+        let proposedWidth = proposal.width ?? natural
+        let width = proposedWidth.isFinite ? max(0, proposedWidth) : natural
+        let capacity = max(1, Int(min(CGFloat(count), (width + gap) / (ideal + gap))))
+        let rows = (count + capacity - 1) / capacity
+        let columns = (count + rows - 1) / rows
+        let cellWidth = (width + gap) / CGFloat(columns) - gap
+        let cellHeight = subviews.reduce(CGFloat.zero) {
+            max($0, $1.sizeThatFits(.init(width: cellWidth, height: nil)).height)
+        }
+        return (CGSize(width: width, height: (cellHeight + gap) * CGFloat(rows) - gap),
+                columns, CGSize(width: cellWidth, height: cellHeight))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        metrics(proposal, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (_, columns, cell) = metrics(.init(bounds.size), subviews)
+        for (index, view) in subviews.enumerated() {
+            let row = index / columns
+            let rowCount = min(columns, subviews.count - row * columns)
+            let inset = CGFloat(columns - rowCount) * (cell.width + gap) / 2
+            view.place(at: CGPoint(x: bounds.minX + inset + CGFloat(index % columns) * (cell.width + gap),
+                                   y: bounds.minY + CGFloat(row) * (cell.height + gap)),
+                       anchor: .topLeading, proposal: ProposedViewSize(cell))
+        }
+    }
+}
+#endif
 
 enum PlannerPastPeriods {
     static func elapsed(in slots: [SlotMetadata], at date: Date) -> Set<Int> {
