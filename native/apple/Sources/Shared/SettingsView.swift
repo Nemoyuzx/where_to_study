@@ -262,17 +262,21 @@ struct SettingsView: View {
                     referenceNotice
                     if columnCount == 2 {
                         HStack(alignment: .top, spacing: 16) {
-                            LazyVStack(spacing: 16) {
+                            // These fixed settings sections contain focusable
+                            // editors and presentation hosts. Eager placement
+                            // avoids a SwiftUI lazy-layout update loop when
+                            // the keyboard or rotation changes the viewport.
+                            VStack(spacing: 16) {
                                 settingsSurfaces(SettingsLayoutPolicy.leadingColumn)
                             }
                             .frame(maxWidth: .infinity, alignment: .top)
-                            LazyVStack(spacing: 16) {
+                            VStack(spacing: 16) {
                                 settingsSurfaces(SettingsLayoutPolicy.trailingColumn)
                             }
                             .frame(maxWidth: .infinity, alignment: .top)
                         }
                     } else {
-                        LazyVStack(spacing: 16) {
+                        VStack(spacing: 16) {
                             settingsSurfaces(SettingsLayoutPolicy.singleColumn)
                         }
                     }

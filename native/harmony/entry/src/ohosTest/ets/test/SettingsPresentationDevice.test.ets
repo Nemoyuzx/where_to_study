@@ -239,7 +239,7 @@ async function observeLanguageAnchorUntilStable(driver: Driver, id: string,
     ' maximumDelta=' + maximumDelta.toString());
 }
 
-async function safeSwipeStartFraction(driver: Driver, bounds: Rect, x: number): Promise<number> {
+async function safeSwipeStartFraction(driver: Driver, bounds: Rect, x: number, downward: boolean): Promise<number> {
   // Swipe 的首触点会让 TextInput 获得焦点；即使只想滚动也可能弹出第三方 IME。
   // 依据真实控件边界选择卡片文字/间隙，避免所有当前可见的设置输入框。
   const inputIDs: string[] = [
@@ -253,7 +253,9 @@ async function safeSwipeStartFraction(driver: Driver, bounds: Rect, x: number): 
       if (input !== null) { inputBounds.push(await input.getBounds()); }
     } catch (e) {}
   }
-  for (const fraction of [0.78, 0.72, 0.66, 0.60, 0.54, 0.48]) {
+  const candidates: number[] = downward ? [0.78, 0.72, 0.66, 0.60, 0.54, 0.48] :
+    [0.22, 0.28, 0.34, 0.40, 0.46, 0.52];
+  for (const fraction of candidates) {
     const y: number = Math.round(bounds.top + (bounds.bottom - bounds.top) * fraction);
     if (!inputBounds.some((input: Rect): boolean =>
       x >= input.left - 6 && x <= input.right + 6 &&
@@ -264,36 +266,53 @@ async function safeSwipeStartFraction(driver: Driver, bounds: Rect, x: number): 
   throw new Error('设置页当前视口没有可安全开始滚动的非输入框位置');
 }
 
+async function settingsTargetDirection(driver: Driver, id: string): Promise<boolean> {
+  const anchors: string[] = ['settings.qmplus.details-toggle', 'settings_pre_class_notification_edit',
+    'settings_pre_class_minutes_0', 'settings_custom_deadline_url', 'settings.language.open', 'settings_privacy_policy'];
+  const targetIndex: number = anchors.indexOf(id);
+  if (targetIndex < 0) { return true; }
+  for (let index: number = 0; index < anchors.length; index++) {
+    if (index !== targetIndex && await visibleSetting(driver, anchors[index]) !== null) {
+      return targetIndex > index;
+    }
+  }
+  return true;
+}
+
 async function scrollToSetting(driver: Driver, id: string, maximumCenterFraction: number = 1): Promise<Component> {
   const scroll: Component = await driver.findComponent(ON.id('settings_scroll'));
-  await scroll.scrollToTop();
-  for (let attempt: number = 0; attempt < 18; attempt++) {
-    const target: Component | null = await visibleSetting(driver, id);
-    const bounds = await scroll.getBounds();
-    if (target !== null) {
-      const targetBounds: Rect = await target.getBounds();
-      const center: number = (targetBounds.top + targetBounds.bottom) / 2;
-      if (center <= bounds.top + (bounds.bottom - bounds.top) * maximumCenterFraction) { return target; }
+  let downward: boolean = await visibleSetting(driver, id) !== null || await settingsTargetDirection(driver, id);
+  // First look from the current viewport. Only reset the entire settings list
+  // if the bounded directional search cannot find the requested anchor.
+  for (let pass: number = 0; pass < 2; pass++) {
+    if (pass > 0) { await scroll.scrollToTop(); downward = true; }
+    for (let attempt: number = 0; attempt < 18; attempt++) {
+      const target: Component | null = await visibleSetting(driver, id);
+      const bounds = await scroll.getBounds();
+      if (target !== null) {
+        const targetBounds: Rect = await target.getBounds();
+        const center: number = (targetBounds.top + targetBounds.bottom) / 2;
+        if (center <= bounds.top + (bounds.bottom - bounds.top) * maximumCenterFraction) { return target; }
+        downward = true;
+      }
+      // UiTest.getDisplayDensity returns physical x/y DPI, not the vp scale.
+      const pixelsPerVp: number = display.getDefaultDisplaySync().densityPixels;
+      if (!Number.isFinite(pixelsPerVp) || pixelsPerVp <= 0) {
+        throw new Error('UiTest 未返回有效显示密度，不能猜测 20vp 内边距的触摸位置');
+      }
+      // settingsContent 的左右内边距为20vp。18vp 是 Scroll 内、卡片外的纵向拖动通道。
+      const x: number = Math.round(bounds.left + pixelsPerVp * 18);
+      if (x <= bounds.left + 6 || x >= bounds.right - 6 || x >= bounds.left + pixelsPerVp * 20) {
+        throw new Error('设置页 Scroll 过窄，18vp 拖动通道不在有效内边距中');
+      }
+      const startFraction: number = await safeSwipeStartFraction(driver, bounds, x, downward);
+      const endFraction: number = downward ? Math.max(0.12, startFraction - 0.38) : Math.min(0.88, startFraction + 0.38);
+      const yStart: number = Math.round(bounds.top + (bounds.bottom - bounds.top) * startFraction);
+      const yEnd: number = Math.round(bounds.top + (bounds.bottom - bounds.top) * endFraction);
+      await driver.swipe(x, yStart, x, yEnd, 700);
     }
-    // UiTest.getDisplayDensity returns physical x/y DPI, not the vp scale.
-    // Reuse the SDK's logical pixel ratio from PrimaryNavigationSmoke.
-    const pixelsPerVp: number = display.getDefaultDisplaySync().densityPixels;
-    if (!Number.isFinite(pixelsPerVp) || pixelsPerVp <= 0) {
-      throw new Error('UiTest 未返回有效显示密度，不能猜测 20vp 内边距的触摸位置');
-    }
-    // settingsContent 的左右内边距为20vp。18vp 是 Scroll 内、卡片外的纵向拖动通道；
-    // 不从屏幕最外侧像素启动，也不会按 TextInput 的全宽中线触发输入法。
-    const x: number = Math.round(bounds.left + pixelsPerVp * 18);
-    if (x <= bounds.left + 6 || x >= bounds.right - 6 || x >= bounds.left + pixelsPerVp * 20) {
-      throw new Error('设置页 Scroll 过窄，18vp 拖动通道不在有效内边距中');
-    }
-    const startFraction: number = await safeSwipeStartFraction(driver, bounds, x);
-    const yStart: number = Math.round(bounds.top + (bounds.bottom - bounds.top) * startFraction);
-    const yEnd: number = Math.round(bounds.top + (bounds.bottom - bounds.top) *
-      Math.max(0.12, startFraction - 0.38));
-    await driver.swipe(x, yStart, x, yEnd, 700);
   }
-  throw new Error('连续 18 次在 settings_scroll 内向下滑动仍未显示 ' + id);
+  throw new Error('从当前视口定位及回顶后重新搜索仍未显示 ' + id);
 }
 
 async function waitForLanguageOverlayToFinish(): Promise<void> {
@@ -306,20 +325,20 @@ async function waitForLanguageOverlayToFinish(): Promise<void> {
   throw new Error('语言目标布局稳定后遮罩未在截止时间内退场');
 }
 
-async function visibleLanguageChoiceAfterRecovery(driver: Driver): Promise<Component> {
-  let choice: Component | null = await visibleSetting(driver, 'settings.language.current');
-  if (choice !== null) { return choice; }
-  // A mounted frame can be clipped by the Scroll viewport after Home resumes
-  // the window. Reveal the same choice before asserting its accessibility text.
-  const scroll: Component = await driver.findComponent(ON.id('settings_scroll'));
-  const viewport: Rect = await scroll.getBounds();
-  const x: number = Math.round(viewport.left + display.getDefaultDisplaySync().densityPixels * 18);
-  const start: number = await safeSwipeStartFraction(driver, viewport, x);
-  await driver.swipe(x, Math.round(viewport.top + (viewport.bottom - viewport.top) * start),
-    x, Math.round(viewport.top + (viewport.bottom - viewport.top) * Math.max(0.12, start - 0.38)), 700);
-  choice = await visibleSetting(driver, 'settings.language.current');
-  if (choice === null) { throw new Error('返回前台后无法滚出已挂载的语言选项'); }
-  return choice;
+function recoveredLanguageChoiceText(ui: UIContext): string {
+  // The real Text FrameNode remains attached when clipped by its Scroll viewport.
+  // Inspect its exact content instead of sending a swipe that may activate the language picker.
+  const choice: FrameNode | null = ui.getAttachedFrameNodeById('settings.language.current');
+  if (choice === null || !choice.isAttached() || choice.getMeasuredSize().width <= 0) {
+    throw new Error('返回前台后真实语言选项 Text 节点未挂载或未测量');
+  }
+  const info: Record<string, Object> = choice.getInspectorInfo() as Record<string, Object>;
+  const attributes: Record<string, Object> = info['$attrs'] as Record<string, Object>;
+  const content: Object = attributes['content'];
+  if (info['$type'] !== 'Text' || typeof content !== 'string') {
+    throw new Error('真实语言 Text 节点未提供 content 属性');
+  }
+  return content;
 }
 
 async function withFailureEvidence(driver: Driver, label: string, cause: Object): Promise<Error> {
@@ -663,7 +682,10 @@ export default function settingsPresentationDeviceTest() {
           // FrameNode 读取，不能将API异常伪装成 overlay=null。
           if (resumedUI.getAttachedFrameNodeById('language_transition_overlay') === null &&
             resumedUI.getAttachedFrameNodeById('settings.language.current.target.en') !== null) {
-            expect(await (await visibleLanguageChoiceAfterRecovery(driver)).getText()).assertEqual('English');
+            expect(resumedUI.getAttachedFrameNodeById('settings.language.picker')).assertNull();
+            const content: string = recoveredLanguageChoiceText(resumedUI);
+            console.info('SettingsLanguageResume content=' + content + ' overlay=absent picker=absent');
+            expect(content).assertEqual('English');
             return;
           }
           await nextRenderSample();

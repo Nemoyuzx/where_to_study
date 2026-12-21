@@ -309,6 +309,7 @@ test('Harmony cancellation preserves the last accepted choice and retires frame,
   assert.match(windowOwner, /\.off\('windowEvent', this\.qmWindowListener\)/)
   assert.match(navigation, /section !== AppSection\.settings && this\.languageTransitionTarget !== null[\s\S]*?this\.cancelLanguageTransition\(true\)/)
   const fixture = transitionFixture()
+  fixture.owner.settingsSession.showingLanguagePicker = true
   fixture.owner.beginLanguageTransition('en')
   fixture.owner.beginLanguageTransition('ar')
   fixture.owner.cancelLanguageTransition(true)
@@ -316,7 +317,12 @@ test('Harmony cancellation preserves the last accepted choice and retires frame,
   assert.equal(fixture.language, 'ar')
   assert.deepEqual(fixture.writes, ['ar'])
   assert.equal(fixture.owner.languageOverlayVisible, false)
+  assert.equal(fixture.owner.settingsSession.showingLanguagePicker, false)
   assert.equal(fixture.timers.size, 0)
+  fixture.owner.settingsSession.showingLanguagePicker = true
+  fixture.owner.cancelLanguageTransition(true)
+  assert.equal(fixture.owner.settingsSession.showingLanguagePicker, true,
+    'backgrounding before accepting a language does not discard the ordinary picker')
 })
 
 test('Harmony reduced motion retains acknowledgements and completion while every animation has zero duration', () => {

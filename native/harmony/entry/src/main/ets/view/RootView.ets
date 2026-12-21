@@ -421,11 +421,15 @@ export struct RootView {
     this.languageCheckProgress = 0;
     this.languageOverlayFading = false;
     this.languageStableFrames = 0;
-    if (commitIntent && target !== null &&
-      (this.model.languageSetting() !== target ||
-        AppLanguageInfo.systemLanguage() !== this.model.systemLanguageID)) {
-      // 离页/后台不能吞掉已接受的最终选择；不启动动画或重新持有 SettingsView。
-      void this.model.setLanguageSetting(target);
+    if (commitIntent && target !== null) {
+      // The accepted choice can be interrupted before SettingsView receives
+      // its request. Dismiss that picker as well as the transition cover.
+      this.settingsSession.showingLanguagePicker = false;
+      if (this.model.languageSetting() !== target ||
+        AppLanguageInfo.systemLanguage() !== this.model.systemLanguageID) {
+        // 离页/后台不能吞掉已接受的最终选择；不启动动画或重新持有 SettingsView。
+        void this.model.setLanguageSetting(target);
+      }
     }
   }
 
