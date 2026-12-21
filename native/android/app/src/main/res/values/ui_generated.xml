@@ -901,6 +901,7 @@
     <string name="ui_generated_64709c55d5099d">"暂无匹配地点"</string>
     <string name="ui_generated_375e8447a7c541">"服务时间暂不可用"</string>
     <string name="ui_generated_180c7b13bd972c">"食堂"</string>
+    <string name="ui_generated_266e6cb77079f0">"图书馆"</string>
     <string name="ui_generated_c1334d17f73b79">"商铺"</string>
     <string name="ui_generated_ba32a4c54d2084">"浴室"</string>
     <string name="ui_generated_e00b99270be723">"体育场馆"</string>
@@ -926,6 +927,8 @@
     <string name="ui_generated_a0c89758c238e6">"可能空闲"</string>
     <string name="ui_generated_ac7699aa3a0c83">"部分作业未能刷新，已保留可用结果。"</string>
     <string name="ui_generated_c0b30da89873de">"未刷新的教学班"</string>
+    <string name="ui_generated_830258da5e6c35">"分餐供应"</string>
+    <string name="ui_generated_402a9ba7c5f666">"连续开放"</string>
     <string name="ui_generated_2d9c10eac91571">"自助售卖"</string>
     <string name="ui_generated_11561209a5053e">"常规营业"</string>
     <string name="ui_generated_c7057d4cf8165e">"转自助"</string>

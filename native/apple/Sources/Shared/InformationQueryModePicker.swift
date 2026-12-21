@@ -13,15 +13,16 @@ protocol QueryDestinationMode: CaseIterable, Identifiable, Hashable {
 #if os(iOS)
 // UIKit's segmented control consumes a horizontal drag inside a scroll view.
 // Buttons let the scroll view pan when the full set of labels does not fit.
-struct ScrollableQuerySegments<Value: Hashable>: View {
+struct QueryFilterSegments<Value: Hashable>: View {
     @Environment(\.appTheme) private var theme
     @Binding var selection: Value
     let options: [(value: Value, title: String)]
     let label: String
     let identifier: String
+    var layout = AnyLayout(HStackLayout(spacing: 2))
 
     var body: some View {
-        HStack(spacing: 2) {
+        layout {
             ForEach(options, id: \.value) { option in
                 let selected = option.value == selection
                 Button {
@@ -29,8 +30,7 @@ struct ScrollableQuerySegments<Value: Hashable>: View {
                 } label: {
                     Text(option.title)
                         .font(.subheadline.weight(selected ? .semibold : .regular))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 11)
                         .frame(minHeight: 44)
                         .foregroundStyle(selected ? theme.primary : theme.text)

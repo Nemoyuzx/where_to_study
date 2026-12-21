@@ -136,6 +136,7 @@
 "分类" = "Kategori";
 "分钟" = "Dakika";
 "分钟前" = "dakika önce";
+"分餐供应" = "Öğün saatleri";
 "切换此节次" = "Bu ders saatini değiştir";
 "删除已保存的 QMplus 登录资料" = "Kayıtlı QMplus girişini sil";
 "删除本学期整门课程" = "Dersi bu dönem için sil";
@@ -184,6 +185,7 @@
 "周视图全天日程" = "Haftanın tüm gün etkinlikleri";
 "商铺" = "Mağazalar";
 "四" = "Pe";
+"图书馆" = "Kütüphane";
 "在 GitHub 反馈问题" = "GitHub'da sorun bildir";
 "在“设置 → 本地数据”点击“清除本地数据”并确认，会删除本机保存的凭据、课表、缓存与收藏，并恢复本地设置。此操作无法撤销，也不会删除学校或其他服务持有的数据。" = "Ayarlar → Yerel Veriler bölümünde Yerel Verileri Temizle seçeneğini onaylayarak bu cihazdaki giriş bilgilerini, programları, önbellekleri ve favorileri kaldırıp yerel ayarları sıfırlayabilirsiniz. İşlem geri alınamaz; üniversitenin veya diğer hizmetlerin verilerini silmez.";
 "在官方网页登录后同步本学期课程、Assignment 与 Quiz。" = "Geçerli dersleri, ödevleri ve quizleri eşitlemek için resmi web sayfasında giriş yapın.";
@@ -746,6 +748,7 @@
 "进行中" = "Şimdi";
 "进行中 · %@ 下课" = "Şimdi · Bitiş %@";
 "连接 QMplus" = "QMplus'a bağlan";
+"连续开放" = "Kesintisiz hizmet";
 "退出 Where To Study" = "Where To Study'den çık";
 "选中日期" = "Seçilen tarih";
 "选中空闲" = "Boş saatleri seç";

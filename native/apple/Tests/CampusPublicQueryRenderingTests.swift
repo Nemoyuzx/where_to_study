@@ -180,11 +180,12 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
 
         let live = try await renderedText(host, waitsFor: "Arbor Hall", attachment: "apple-service-hours-narrow-live")
         for expected in ["Service Hours", "Arbor Hall", "Closes", "09:00", "Breakfast", "Lunch", "07:00", "11:30",
-                         "Cypress Coffee", "Mon", "Beijing time", "Query date", "Search places", "Open only"] {
+                         "Cypress Coffee", "Mon", "Beijing time", "Query date", "Search places", "Open only",
+                         "Query time", "07:30", "06:00", "24:00", "Visit website"] {
             XCTAssertTrue(live.localizedCaseInsensitiveContains(expected), "Missing \(expected): \(live)")
         }
         XCTAssertFalse(live.contains("周一至周五"))
-        for removed in ["Query time", "Current time", "Location"] {
+        for removed in ["Current time", "Location", "15:00"] {
             XCTAssertFalse(live.localizedCaseInsensitiveContains(removed), "Unexpected \(removed): \(live)")
         }
         XCTAssertNil(find(NSDatePicker.self, in: host))
@@ -200,7 +201,7 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         let wide = try await renderedText(host, waitsFor: "Arbor Hall", attachment: "apple-service-hours-wide-segments")
         XCTAssertTrue(wide.contains("Service Hours"), wide)
         XCTAssertTrue(wide.contains("Lunch"), wide)
-        XCTAssertFalse(wide.localizedCaseInsensitiveContains("Query time"), wide)
+        XCTAssertTrue(wide.localizedCaseInsensitiveContains("Query time"), wide)
         XCTAssertFalse(wide.localizedCaseInsensitiveContains("Current time"), wide)
         let campuses = try XCTUnwrap(find(NSSegmentedControl.self, in: host, matching: { $0.segmentCount == 2 }))
         let categories = try XCTUnwrap(find(NSSegmentedControl.self, in: host, matching: { $0.segmentCount == 3 }))
@@ -210,6 +211,78 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         XCTAssertEqual(categoryFrame.midY, campusFrame.midY, accuracy: 3)
         XCTAssertEqual(campuses.label(forSegment: 0), "Xitucheng")
         XCTAssertEqual(categories.label(forSegment: 0), "All")
+    }
+
+    func testServiceHoursTimelineShowsSelfServiceAndUnconfirmedPeriodsInChinese() async throws {
+        let fixture = try RenderingModel()
+        defer { fixture.cleanUp() }
+        fixture.model.setAppLanguage(.simplifiedChinese)
+        let data = Data(#"""
+        {"checkedAt":"2026-12-13T22:55:00Z","serverTime":"2026-12-13T23:30:00Z","status":"healthy",
+         "published":"2026-08-19","source":"https://hq.bupt.edu.cn/info/1006/1096.htm","notices":"https://hq.bupt.edu.cn/tzgg.htm",
+         "noticeReview":{"candidates":[{"title":"Adjustments","url":"https://hq.bupt.edu.cn/info/1234/5678.htm",
+            "published":"2026-12-14","start":"2026-12-14","end":"2026-12-14","campus":"西土城"}]},
+         "campuses":[{"campus":"西土城","rows":[
+           {"hall":"Canteen","room":"Arbor Hall","weekdaysOnly":true,"periods":[
+             {"meal":"早餐","start":"07:00","end":"09:00"},{"meal":"午餐","start":"11:30","end":"13:00"},{"meal":"晚餐","start":"16:30","end":"19:00"}]}],
+          "services":[{"category":"商铺","place":"Orchard Store","aliases":"Store","location":"North Walk","selfService":true,
+            "hours":[{"start":"08:00","end":"23:30"}],"source":{"label":"Logistics","url":null}},
+            {"category":"体育场馆","place":"Pending Studio","aliases":"Studio","location":"North Walk",
+            "hours":[],"source":{"label":"Logistics","url":null}}]},
+          {"campus":"沙河","rows":[],"services":[]}]}
+        """#.utf8)
+        let selection = CampusQueryDateSelection()
+        let now = fixture.now
+        let host = NSHostingView(rootView: ScrollView {
+            CampusServiceHoursView(client: .init(load: { _ in data }), dateSelection: selection, clock: { now })
+                .padding(12)
+        }
+            .environmentObject(fixture.model)
+            .environment(\.locale, AppLanguage.simplifiedChinese.locale)
+            .environment(\.colorScheme, .light)
+            .background(AppTheme.background))
+        let window = mount(host, width: 320, height: 980)
+        window.appearance = NSAppearance(named: .aqua)
+        defer { window.close() }
+        let live = try await renderedText(host, waitsFor: "Pending Studio", attachment: "apple-service-hours-narrow-chinese-light",
+                                          recognitionLanguages: ["zh-Hans", "en-US"])
+        for expected in ["Arbor Hall", "Orchard Store", "00:00", "24:00", "07:30", "23:30", "Pending Studio"] {
+            XCTAssertTrue(live.contains(expected), "Missing \(expected): \(live)")
+        }
+        selection.date = "2026-12-19"
+        let weekend = try await renderedText(host, waitsFor: "2026-12-19", attachment: "apple-service-hours-weekend-chinese-light",
+                                             recognitionLanguages: ["zh-Hans", "en-US"])
+        XCTAssertTrue(weekend.contains("Orchard Store"), weekend)
+    }
+
+    func testServiceHoursRefreshAtServerMinuteWithoutUserInteractionOrAnotherRequest() async throws {
+        let fixture = try RenderingModel()
+        defer { fixture.cleanUp() }
+        let requested = expectation(description: "Initial service-hours request")
+        requested.assertForOverFulfill = true
+        let data = Data(#"""
+        {"checkedAt":"2026-12-13T23:55:00Z","serverTime":"2026-12-13T23:59:58.000Z","status":"healthy",
+         "published":"2026-08-19","source":"https://hq.bupt.edu.cn/info/1006/1096.htm","notices":"https://hq.bupt.edu.cn/tzgg.htm",
+         "noticeReview":{"candidates":[]},"campuses":[{"campus":"西土城","rows":[
+           {"hall":"Canteen","room":"Arbor Hall","weekdaysOnly":false,"periods":[
+             {"meal":"早餐","start":"08:00","end":"09:00"}]}],"services":[]},
+          {"campus":"沙河","rows":[],"services":[]}]}
+        """#.utf8)
+        let host = NSHostingView(rootView: ScrollView {
+            CampusServiceHoursView(client: .init(load: { _ in requested.fulfill(); return data }))
+                .padding(12)
+        }
+            .environmentObject(fixture.model)
+            .environment(\.locale, AppLanguage.english.locale)
+            .background(AppTheme.background))
+        let window = mount(host, width: 600, height: 650)
+        defer { window.close() }
+        let before = try await renderedText(host, waitsFor: "Opens", attachment: nil)
+        XCTAssertTrue(before.contains("07:59"), before)
+        try await Task.sleep(for: .seconds(2.1))
+        let after = try await renderedText(host, waitsFor: "Closes", attachment: "apple-service-hours-server-minute-refresh")
+        XCTAssertTrue(after.contains("08:00"), after)
+        await fulfillment(of: [requested], timeout: 1)
     }
 
     func testPlannerRendersForecastLoadingEmptyErrorAndRejectsAnOlderDateResponse() async throws {

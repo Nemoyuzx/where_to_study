@@ -901,6 +901,7 @@
     <string name="ui_generated_64709c55d5099d">"Подходящих мест нет"</string>
     <string name="ui_generated_375e8447a7c541">"Часы работы недоступны"</string>
     <string name="ui_generated_180c7b13bd972c">"Столовые"</string>
+    <string name="ui_generated_266e6cb77079f0">"Библиотека"</string>
     <string name="ui_generated_c1334d17f73b79">"Магазины"</string>
     <string name="ui_generated_ba32a4c54d2084">"Душевые"</string>
     <string name="ui_generated_e00b99270be723">"Спортивные объекты"</string>
@@ -926,6 +927,8 @@
     <string name="ui_generated_a0c89758c238e6">"Вероятно свободна"</string>
     <string name="ui_generated_ac7699aa3a0c83">"Часть заданий не обновилась. Доступные результаты сохранены."</string>
     <string name="ui_generated_c0b30da89873de">"Необновлённые группы"</string>
+    <string name="ui_generated_830258da5e6c35">"Время приёма пищи"</string>
+    <string name="ui_generated_402a9ba7c5f666">"Без перерыва"</string>
     <string name="ui_generated_2d9c10eac91571">"Самообслуживание"</string>
     <string name="ui_generated_11561209a5053e">"Обычное обслуживание"</string>
     <string name="ui_generated_c7057d4cf8165e">"Переход на самообслуживание"</string>

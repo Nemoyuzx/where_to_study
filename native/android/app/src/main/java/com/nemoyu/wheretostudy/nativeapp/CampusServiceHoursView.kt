@@ -2,8 +2,10 @@ package com.nemoyu.wheretostudy.nativeapp
 
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.text.Editable
 import android.text.TextWatcher
@@ -11,10 +13,10 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 
 internal class CampusServiceQueryState {
     var campus: String? = null
@@ -22,6 +24,11 @@ internal class CampusServiceQueryState {
     var search = ""
     var chosenDate: String? = null
     var onlyOpen = false
+
+    fun dates(now: Long): List<String> {
+        val today = CampusPublicDay.date(now)
+        return listOf(today) + CampusPublicDay.nextDays(today, 6)
+    }
 
     fun date(dates: List<String>): String {
         val selected = chosenDate
@@ -44,11 +51,12 @@ internal class CampusServiceHoursView(
     private val defaultCampus: String,
     private val compact: Boolean,
 ) {
-    private data class ServiceCard(val estimate: ServiceEstimate, val stateLabel: String)
+    private data class ServiceCard(val estimate: ServiceEstimate, val stateLabel: String, val timeline: ServiceTimelineRow)
     private data class Results(
         val date: String,
         val category: String,
         val cards: List<ServiceCard>,
+        val scale: ServiceTimelineScale,
         val notices: List<ServiceNotice>,
         val source: String?,
         val noticesUrl: String?,
@@ -57,14 +65,17 @@ internal class CampusServiceHoursView(
     private lateinit var content: LinearLayout
     private lateinit var requestStatus: LinearLayout
     private lateinit var results: LinearLayout
-    private lateinit var campusTabs: LinearLayout
-    private lateinit var categoryTabs: LinearLayout
+    private lateinit var campusTabs: ViewGroup
+    private lateinit var categoryTabs: ViewGroup
     private lateinit var dateButton: TextView
     private lateinit var refreshButton: TextView
+    private lateinit var onlyOpenSwitch: Switch
     private var lastRequestElapsed: Long? = null
     private var picker: AlertDialog? = null
     private var renderedStatus: String? = null
     private var renderedResults: Results? = null
+    private val timelines = mutableListOf<CampusServiceTimelineView>()
+    private var momentLabel: TextView? = null
 
     private val tick = object : Runnable {
         override fun run() {
@@ -96,7 +107,7 @@ internal class CampusServiceHoursView(
         content.addView(surface(activity, showsBorder = false, compact = compact).apply {
             setPadding(activity.dp(8), activity.dp(4), activity.dp(8), activity.dp(4))
             dateButton = action("") {
-                val dates = dates(repository.serviceTime())
+                val dates = state.dates(repository.serviceTime())
                 choose("查询日期", dates, state.date(dates), { dateLabel(it, dates) }) {
                     state.chosenDate = it
                     render()
@@ -141,22 +152,24 @@ internal class CampusServiceHoursView(
 
     private fun header(): LinearLayout {
         val title = sectionTitle(activity, "服务时间", R.drawable.ic_section_clock)
-        campusTabs = segmentGroup()
-        categoryTabs = segmentGroup()
-        val filters = scrollRow(LinearLayout(activity).apply {
-            gravity = if (compact) Gravity.START else Gravity.END
-            setPaddingRelative(0, 0, activity.dp(4), 0)
-            addView(campusTabs)
-            addView(categoryTabs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = activity.dp(6) })
-        }, fill = !compact)
+        campusTabs = segmentGroup(wrap = false)
+        categoryTabs = segmentGroup(wrap = true)
         return LinearLayout(activity).apply {
-            orientation = if (compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            val width = if (compact) ViewGroup.LayoutParams.MATCH_PARENT else 0
-            addView(filters, LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT, if (compact) 0f else 1f)
-                .apply { if (compact) topMargin = activity.dp(2) else marginStart = activity.dp(8) })
+            if (compact) {
+                orientation = LinearLayout.VERTICAL
+                addView(ChipFlowLayout(activity, gapDp = 6).apply {
+                    addView(title)
+                    addView(campusTabs)
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(categoryTabs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { topMargin = activity.dp(4); bottomMargin = activity.dp(4) })
+            } else {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(campusTabs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { marginStart = activity.dp(8); marginEnd = activity.dp(6) })
+                addView(categoryTabs, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
         }
     }
 
@@ -182,31 +195,38 @@ internal class CampusServiceHoursView(
                 }
             })
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = activity.dp(8) })
-        addView(Switch(activity).apply {
+        onlyOpenSwitch = Switch(activity).apply {
             text = activity.uiText("仅看开放")
             textSize = 13f
             minHeight = activity.dp(40)
             maxWidth = activity.dp(160)
             switchPadding = activity.dp(6)
             setThemeTextColor { Palette.text }
-            isChecked = state.onlyOpen
-            setOnCheckedChangeListener { _, checked -> state.onlyOpen = checked; render() }
-        })
+            isEnabled = false
+        }
+        addView(onlyOpenSwitch)
     }
 
-    private fun scrollRow(row: LinearLayout, fill: Boolean = false): HorizontalScrollView = HorizontalScrollView(activity).apply {
-        isFillViewport = fill
-        isHorizontalScrollBarEnabled = false
-        addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    private fun updateOpenFilter(enabled: Boolean) {
+        onlyOpenSwitch.setOnCheckedChangeListener(null)
+        onlyOpenSwitch.isEnabled = enabled
+        onlyOpenSwitch.isChecked = enabled && state.onlyOpen
+        onlyOpenSwitch.setOnCheckedChangeListener { _, checked ->
+            state.onlyOpen = checked
+            render()
+        }
     }
 
-    private fun segmentGroup(): LinearLayout = LinearLayout(activity).apply {
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(activity.dp(2), activity.dp(1), activity.dp(2), activity.dp(1))
-        background = themedRoundedBackground(activity, { Palette.surfaceVariant }, radius = UiMetrics.controlRadiusDp)
+    private fun segmentGroup(wrap: Boolean): ViewGroup {
+        val group = if (wrap) ChipFlowLayout(activity, gapDp = 2) else LinearLayout(activity).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(activity.dp(2), activity.dp(1), activity.dp(2), activity.dp(1))
+        }
+        group.background = themedRoundedBackground(activity, { Palette.surfaceVariant }, radius = UiMetrics.controlRadiusDp)
+        return group
     }
 
-    private fun updateSegments(group: LinearLayout, options: List<String>, selected: String,
+    private fun updateSegments(group: ViewGroup, options: List<String>, selected: String,
         description: String, display: (String) -> String, onSelected: (String) -> Unit) {
         if ((0 until group.childCount).map { group.getChildAt(it).tag } != options) {
             group.removeAllViews()
@@ -215,7 +235,7 @@ internal class CampusServiceHoursView(
                     tag = option
                     textSize = 13f
                     minHeight = activity.dp(40)
-                    isSingleLine = true
+                    isSingleLine = false
                     setPadding(activity.dp(8), 0, activity.dp(8), 0)
                     UiText.preserveRawText(this)
                     contentDescription = listOf(activity.uiText(description), text).joinToString(" · ")
@@ -226,6 +246,7 @@ internal class CampusServiceHoursView(
             val tab = group.getChildAt(index) as TextView
             val isSelected = tab.tag == selected
             tab.isSelected = isSelected
+            tab.typeface = Typeface.DEFAULT
             tab.setCompactSelectedStyle(activity, isSelected)
         }
     }
@@ -239,11 +260,6 @@ internal class CampusServiceHoursView(
     private fun scheduleNextMinute() {
         content.removeCallbacks(tick)
         content.postDelayed(tick, 60_000 - repository.serviceTime() % 60_000 + 20)
-    }
-
-    private fun dates(now: Long): List<String> {
-        val today = CampusPublicDay.date(now)
-        return listOf(today) + CampusPublicDay.nextDays(today, 7)
     }
 
     private fun dateLabel(day: String, dates: List<String>): String = when (dates.indexOf(day)) {
@@ -260,7 +276,7 @@ internal class CampusServiceHoursView(
     private fun render() {
         val current = repository.services
         val now = repository.serviceTime()
-        val dates = dates(now)
+        val dates = state.dates(now)
         val date = state.date(dates)
         val minute = CampusPublicDay.clockMinutes(now)
         val categories = categories()
@@ -291,43 +307,81 @@ internal class CampusServiceHoursView(
             requestStatus.removeAllViews()
             message?.let { requestStatus.addView(status(activity.uiText(it))) }
         }
-        val data = current.data ?: return
+        val data = repository.serviceSnapshotForEstimation() ?: return
         val year = date.take(4).toInt()
         if (content.isAttachedToWindow && activity.allowsAutomaticPageLoads()) holidayRepository?.ensureAuthoritative(year)
         val holidays = holidayRepository?.authoritativeSnapshot(year)
-        val estimates = CampusServiceHours.select(data, campus, activeCategory, state.search, state.onlyOpen,
+        val matches = CampusServiceHours.select(data, campus, activeCategory, state.search, onlyOpen = false,
             date, minute, now) { day -> ShuttleBusLogic.isPublicHoliday(holidays, day) }
+        val scale = ServiceTimelineScale.forMatches(data.campuses[campus].orEmpty(), matches)
+        updateOpenFilter(CampusServiceHours.canFilterOpen(matches))
+        val estimates = CampusServiceHours.filterOpen(matches, state.onlyOpen)
         val cards = estimates.map { estimate ->
             val stateLabel = if (estimate.service.selfService && estimate.state == ServiceState.OPEN) {
                 if (estimate.periods.any { minute in it.start until it.end }) "常规营业" else "自助售卖"
             } else estimate.state.label
-            ServiceCard(estimate, stateLabel)
+            ServiceCard(estimate, stateLabel, ServiceTimelineRow.from(estimate, date, minute))
         }
-        val nextResults = Results(date, activeCategory, cards, data.notices.orEmpty().filter { it.applies(date, campus) },
+        val nextResults = Results(date, activeCategory, cards, scale, data.notices.orEmpty().filter { it.applies(date, campus) },
             data.source, data.noticesUrl)
-        if (renderedResults == nextResults) return
+        if (renderedResults == nextResults) {
+            timelines.forEach { it.minute = minute }
+            momentLabel?.text = momentText(minute)
+            return
+        }
         renderedResults = nextResults
         results.removeAllViews()
+        timelines.clear()
+        momentLabel = null
         nextResults.notices.forEach { notice ->
             results.addView(link(notice.title, notice.url))
         }
         if (cards.isEmpty()) results.addView(status(activity.uiText("暂无匹配地点")))
+        if (cards.any { it.timeline.periods.isNotEmpty() }) results.addView(timelineLegend(cards, minute))
         cards.groupBy { it.estimate.service.category }.forEach { (name, services) ->
             if (activeCategory == "全部") {
                 results.addView(label(categoryLabel(name), bold = true).apply { setPadding(0, activity.dp(4), 0, activity.dp(2)) })
             }
-            services.forEach { results.addView(serviceCard(it, date)) }
+            services.forEach { results.addView(serviceCard(it, date, scale, minute)) }
         }
         results.addView(status(activity.uiText("按常规时段估算，以现场和学校通知为准。")))
         results.addView(surface(activity, showsBorder = false, compact = compact).apply {
             addView(label(activity.uiText("数据来源"), bold = true))
             data.source?.let { addView(link(activity.uiText("食堂"), it)) }
             data.noticesUrl?.let { addView(link(activity.uiText("后勤公告"), it)) }
-            addView(link(activity.uiText("查看官网"), CampusPublicQueries.SERVICES_PAGE))
+            addView(websiteAction(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { gravity = Gravity.START; topMargin = activity.dp(4) })
         })
     }
 
-    private fun serviceCard(card: ServiceCard, date: String): LinearLayout =
+    private fun momentText(minute: Int) = activity.uiText("查询时间") + " " + CampusPublicDay.clock(minute) +
+        " · " + activity.uiText("北京时间")
+
+    private fun timelineLegend(cards: List<ServiceCard>, minute: Int): LinearLayout = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(activity.dp(6), activity.dp(8), activity.dp(6), activity.dp(6))
+        val rows = cards.map(ServiceCard::timeline).filter { it.periods.isNotEmpty() }
+        addView(ChipFlowLayout(activity, gapDp = 12).apply {
+            val kinds = buildList {
+                if (rows.any { row -> row.periods.any(row::isMeal) }) add(ServiceTimelineLegendKind.MEAL)
+                if (rows.any { row -> row.periods.any { !row.isMeal(it) } }) add(ServiceTimelineLegendKind.CONTINUOUS)
+                if (rows.any { it.service.selfService }) add(ServiceTimelineLegendKind.SELF)
+            }
+            kinds.forEach { addView(legendItem(it, activity.uiText(it.label))) }
+            addView(legendItem(ServiceTimelineLegendKind.MOMENT, momentText(minute)))
+        })
+    }
+
+    private fun legendItem(kind: ServiceTimelineLegendKind, text: String): LinearLayout = LinearLayout(activity).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        addView(ServiceTimelineLegendMark(activity, kind), LinearLayout.LayoutParams(activity.dp(14), activity.dp(14))
+            .apply { marginEnd = activity.dp(5) })
+        val title = label(text).apply { textSize = 12f; setPadding(0, 0, 0, 0) }
+        addView(title)
+        if (kind == ServiceTimelineLegendKind.MOMENT) momentLabel = title
+    }
+
+    private fun serviceCard(card: ServiceCard, date: String, scale: ServiceTimelineScale, minute: Int): LinearLayout =
         surface(activity, showsBorder = false, compact = compact).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { bottomMargin = activity.dp(4) }
@@ -341,15 +395,30 @@ internal class CampusServiceHoursView(
                 setThemeTextColor { if (estimate.state == ServiceState.OPEN) Palette.primaryText else Palette.muted }
             })
             if (estimate.periods.isNotEmpty()) {
-                val periods = estimate.periods.joinToString(" · ") { period ->
-                    val times = CampusPublicDay.clock(period.start) + "–" + CampusPublicDay.clock(period.end)
-                    val meal = period.label?.let { activity.uiText(it) + " " }.orEmpty()
-                    meal + times
-                }
-                addView(label(periods).apply {
-                    textSize = 15f
-                    setThemeTextColor { Palette.text }
-                    contentDescription = listOf(activity.uiText("常规时段"), periods).joinToString(" · ")
+                val timeline = CampusServiceTimelineView(activity, scale, card.timeline, minute)
+                timelines += timeline
+                addView(timeline, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { topMargin = activity.dp(4) })
+                addView(ChipFlowLayout(activity, gapDp = 10).apply {
+                    estimate.periods.forEach { period ->
+                        val time = CampusPublicDay.clock(period.start) + "–" + CampusPublicDay.clock(period.end)
+                        val periodLabel = period.label?.let(activity::uiText) ?:
+                            if (service.selfService) activity.uiText("常规营业") else ""
+                        val value = listOf(periodLabel, time).filter(String::isNotEmpty).joinToString(" ")
+                        val active = period in card.timeline.active
+                        addView(label(value, bold = active).apply {
+                            textSize = 14f
+                            setPadding(0, 0, 0, 0)
+                            setThemeTextColor {
+                                if (active) ColorThemeLogic.readableText(
+                                    if (card.timeline.isMeal(period)) ServiceTimelineColors.meal(activity)
+                                    else ServiceTimelineColors.continuous(activity), themeSurfaceColor())
+                                else Palette.text
+                            }
+                            contentDescription = listOfNotNull(activity.uiText("常规时段"), value,
+                                activity.uiText("开放中").takeIf { active }).joinToString(" · ")
+                        })
+                    }
                 })
             }
             estimate.next?.let { next ->
@@ -401,6 +470,26 @@ internal class CampusServiceHoursView(
             setThemeTextColor { Palette.primaryText }
             setOnClickListener { runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, uri)) } }
         }
+    }
+
+    private fun websiteAction(): TextView = link(activity.uiText("查看官网"), CampusPublicQueries.SERVICES_PAGE).apply {
+        textSize = 14f
+        typeface = if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 600, false)
+            else Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        minHeight = activity.dp(44)
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        setPaddingRelative(activity.dp(14), 0, activity.dp(14), 0)
+        background = themedRoundedBackground(activity, {
+            ColorUtils.blendARGB(Palette.surface, Palette.primaryFill, .10f)
+        }, radius = 12)
+        val icon = activity.getDrawable(R.drawable.ic_shuttle_external)?.mutate()?.apply {
+            val size = activity.dp(16)
+            setBounds(0, 0, size, size)
+        }
+        setCompoundDrawablesRelative(icon, null, null, null)
+        compoundDrawablePadding = activity.dp(6)
+        bindTheme("websiteIcon") { compoundDrawableTintList = ColorStateList.valueOf(Palette.primaryText) }
+        contentDescription = text
     }
 
     private fun status(message: String): TextView = label(message).apply { setPadding(0, activity.dp(4), 0, activity.dp(4)) }

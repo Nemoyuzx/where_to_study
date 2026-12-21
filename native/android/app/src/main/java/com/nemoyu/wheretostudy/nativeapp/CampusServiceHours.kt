@@ -109,7 +109,7 @@ internal object CampusServiceHours {
     fun select(snapshot: CampusServiceSnapshot, campus: String, category: String, search: String, onlyOpen: Boolean,
         date: String, minute: Int, now: Long, isHoliday: (String) -> Boolean = { false }): List<ServiceEstimate> {
         val words = searchKey(search).split(Regex("\\s+")).filter(String::isNotBlank)
-        return snapshot.campuses[campus].orEmpty().asSequence()
+        val matches = snapshot.campuses[campus].orEmpty().asSequence()
             .filter { category == "全部" || it.category == category }
             .filter { row ->
                 val campusWords = if (campus == "西土城") "西土城 海淀 本部" else campus
@@ -118,9 +118,14 @@ internal object CampusServiceHours {
                 words.all(text::contains)
             }
             .map { estimate(snapshot, campus, it, date, minute, now, isHoliday) }
-            .filter { !onlyOpen || it.state == ServiceState.OPEN }
             .toList()
+        return filterOpen(matches, onlyOpen)
     }
+
+    fun canFilterOpen(matches: List<ServiceEstimate>): Boolean = matches.any { it.state != ServiceState.UNKNOWN }
+
+    fun filterOpen(matches: List<ServiceEstimate>, onlyOpen: Boolean): List<ServiceEstimate> =
+        if (onlyOpen && canFilterOpen(matches)) matches.filter { it.state == ServiceState.OPEN } else matches
 
     fun estimate(snapshot: CampusServiceSnapshot, campus: String, service: CampusService, date: String,
         minute: Int, now: Long, isHoliday: (String) -> Boolean): ServiceEstimate {

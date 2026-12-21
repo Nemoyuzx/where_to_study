@@ -71,6 +71,69 @@ class CampusPublicQueriesTest {
         assertEquals(ServiceState.UNKNOWN, forecast(CampusServiceSnapshot.parse(dining()), date = "2026-10-01").state)
     }
 
+    @Test fun onlyOpenTemporarilyRetainsUnknownMatchesWhenNoStateCanBeDetermined() {
+        val root = dining()
+        root.getJSONObject("noticeReview").getJSONArray("candidates").put(JSONObject()
+            .put("title", "Fixture notice").put("published", today).put("campus", "西土城").put("end", today))
+        val snapshot = CampusServiceSnapshot.parse(root)
+        fun select(category: String, onlyOpen: Boolean) = CampusServiceHours.select(snapshot, "西土城", category,
+            "", onlyOpen, today, 7 * 60, now)
+        val unknown = select("食堂", false)
+        assertFalse(CampusServiceHours.canFilterOpen(unknown))
+        assertEquals(unknown, select("食堂", true))
+        assertEquals(2, select("食堂", true).single().periods.size)
+        assertTrue(CampusServiceHours.canFilterOpen(select("全部", false)))
+        assertTrue(select("全部", true).isNotEmpty())
+        assertTrue(select("全部", true).all { it.state == ServiceState.OPEN })
+        assertFalse(CampusServiceHours.canFilterOpen(emptyList()))
+    }
+
+    @Test fun serviceDateWindowIncludesTodayAndSixFutureDays() {
+        val state = CampusServiceQueryState().apply { chosenDate = "2026-12-21" }
+        val dates = state.dates(now)
+        assertEquals(7, dates.size)
+        assertEquals(today, dates.first())
+        assertEquals("2026-12-20", dates.last())
+        assertEquals(today, state.date(dates))
+        assertNull(state.chosenDate)
+    }
+
+    @Test fun failedServiceRefreshMakesCachedDiningUnconfirmedUntilSuccessfulRetry() {
+        val serviceWork = TestExecutor()
+        var offline = false
+        val repo = CampusPublicQueryRepository(
+            client = CampusPublicQueries { if (offline) throw IOException("Fixture offline") else dining() },
+            elapsedRealtime = { 1_000L },
+            date = { today },
+            dispatch = { it() },
+            serviceWorker = serviceWork,
+            forecastWorker = TestExecutor(),
+        )
+        fun select(category: String) = CampusServiceHours.select(requireNotNull(repo.serviceSnapshotForEstimation()),
+            "西土城", category, "", true, today, 7 * 60, repo.serviceTime())
+        try {
+            repo.loadServices()
+            serviceWork.runPending()
+            assertEquals(ServiceState.OPEN, select("食堂").single().state)
+            offline = true
+            repo.loadServices(force = true)
+            serviceWork.runPending()
+            assertTrue(repo.services.failed)
+            assertTrue(requireNotNull(repo.services.data).healthy)
+            assertFalse(requireNotNull(repo.serviceSnapshotForEstimation()).healthy)
+            assertEquals(ServiceState.UNKNOWN, select("食堂").single().state)
+            assertTrue(select("商铺").all { it.state == ServiceState.OPEN })
+            offline = false
+            repo.loadServices(force = true)
+            assertTrue(repo.services.loading)
+            assertTrue(repo.services.failed)
+            assertEquals(ServiceState.UNKNOWN, select("食堂").single().state)
+            serviceWork.runPending()
+            assertFalse(repo.services.failed)
+            assertEquals(ServiceState.OPEN, select("食堂").single().state)
+        } finally { repo.close() }
+    }
+
     @Test fun serviceCampusChangesRetainSearchAndDateAndResetUnavailableCategory() {
         val state = CampusServiceQueryState().apply {
             campus = "西土城"

@@ -51,8 +51,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 0.4.2
-        CFBundleVersion: "55"
+        CFBundleShortVersionString: 0.4.3
+        CFBundleVersion: "56"
     entitlements:
       path: where_to_study_iOS/where_to_study_iOS.entitlements
     scheme:

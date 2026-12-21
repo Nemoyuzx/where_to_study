@@ -85,7 +85,7 @@ export class CampusServicesSnapshot {
 }
 
 export class CampusServiceHours {
-  static readonly categories: string[] = ['全部', '食堂', '商铺', '体育场馆', '生活场馆'];
+  static readonly categories: string[] = ['全部', '食堂', '商铺', '体育场馆', '生活场馆', '图书馆'];
 
   static minutes(time: string): number {
     return Number(time.substring(0, 2)) * 60 + Number(time.substring(3, 5));

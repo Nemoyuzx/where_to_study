@@ -8,6 +8,7 @@ import { AppModel } from '../main/ets/model/AppModel';
 import { RecordingFavoritePreferences, testModel } from './FavoriteDeadlineLimit.test';
 import { classroomsText } from './fixtures/classrooms';
 import { CampusServicesSession } from '../main/ets/view/CampusServicesSession';
+import { CampusServiceTimeline } from '../main/ets/view/CampusServiceTimeline';
 import { CampusWeather, CampusWeatherDay, WeatherFetching } from '../main/ets/net/DailyInfoClient';
 
 const baseServiceTime: string = '2026-12-14T15:59:30.250Z';
@@ -87,6 +88,76 @@ class ServiceResponse {
 
 export default function campusPublicClientTest() {
   describe('CampusPublicClientTest', () => {
+    it('timeline_uses_a_common_scale_with_midnight_extension_and_adaptive_ticks', 0, () => {
+      const snapshot: CampusServicesSnapshot = CampusPublicClient.parseServices(serviceFixture);
+      const dining: CampusService = snapshot.entries[0];
+      const earlier: CampusServicesSnapshot = CampusPublicClient.parseServices(serviceFixture.replace('07:00', '05:30'));
+      expect(CampusServiceTimeline.start(snapshot.entries, [dining])).assertEqual(360);
+      expect(CampusServiceTimeline.start(earlier.entries, [earlier.entries[1]])).assertEqual(300);
+      expect(CampusServiceTimeline.start(snapshot.entries, snapshot.entries)).assertEqual(0);
+      expect(CampusServiceTimeline.position(360, 360, 216)).assertEqual(0);
+      expect(CampusServiceTimeline.position(900, 360, 216)).assertEqual(108);
+      expect(CampusServiceTimeline.position(1440, 360, 216)).assertEqual(216);
+      expect(CampusServiceTimeline.position(720, 0, 800)).assertEqual(400);
+      expect(CampusServiceTimeline.position(0, 360, 216)).assertEqual(0);
+      expect(CampusServiceTimeline.ticks(300, 320).join(',')).assertEqual('300,600,840,1080,1440');
+      expect(CampusServiceTimeline.ticks(0, 160).join(',')).assertEqual('0,720,1440');
+      expect(CampusServiceTimeline.ticks(360, 120).join(',')).assertEqual('360,1440');
+      expect(CampusServiceTimeline.clock(0)).assertEqual('00:00');
+      expect(CampusServiceTimeline.clock(1440)).assertEqual('24:00');
+    });
+    it('timeline_highlights_start_inclusively_end_exclusively_and_mutes_reference_hours', 0, () => {
+      const snapshot: CampusServicesSnapshot = CampusPublicClient.parseServices(serviceFixture);
+      const dining: CampusService = snapshot.entries[0];
+      const shower: CampusService = snapshot.entries[1];
+      expect(CampusServiceTimeline.meal(dining, dining.periods[0])).assertTrue();
+      expect(CampusServiceTimeline.meal(shower, shower.periods[0])).assertFalse();
+      expect(CampusServiceTimeline.active(dining.periods[0], 419, '开放中', false)).assertFalse();
+      expect(CampusServiceTimeline.active(dining.periods[0], 420, '开放中', false)).assertTrue();
+      expect(CampusServiceTimeline.active(dining.periods[0], 539, '开放中', false)).assertTrue();
+      expect(CampusServiceTimeline.active(dining.periods[0], 540, '开放中', false)).assertFalse();
+      expect(CampusServiceTimeline.active(dining.periods[0], 480, '待确认', true)).assertFalse();
+      expect(CampusServiceTimeline.muted(dining, '2026-12-19', '未开放')).assertTrue();
+      expect(CampusServiceTimeline.muted(dining, '2026-12-17', '待确认')).assertTrue();
+      expect(CampusServiceTimeline.muted(dining, '2026-12-14', '未开放')).assertFalse();
+      expect(CampusServiceTimeline.displayPeriods(dining, '2026-12-19').length).assertEqual(1);
+      expect(CampusServiceTimeline.displayPeriods(shower, '2026-12-19')[0].start).assertEqual('10:00');
+      const weekdayFacility: CampusService = new CampusService('西土城', '生活场馆', '设施', '场馆', '',
+        [shower.periods[0]], false, false, false, '', '');
+      expect(CampusServiceTimeline.displayPeriods(weekdayFacility, '2026-12-19').length).assertEqual(0);
+      const locationOnly: CampusService = new CampusService('西土城', '商铺', '位置待确认', '商店', '',
+        [], false, false, true, '', '');
+      expect(CampusServiceTimeline.hasPeriods([locationOnly], '2026-12-14')).assertFalse();
+      expect(CampusServiceTimeline.hasPeriods([locationOnly, dining], '2026-12-14')).assertTrue();
+      expect(CampusServiceTimeline.hasPeriods([dining], '2026-12-19')).assertTrue();
+      expect(CampusServiceTimeline.hasPeriods([weekdayFacility], '2026-12-19')).assertFalse();
+      expect(CampusServiceTimeline.mealColor(false)).assertEqual('#228568');
+      expect(CampusServiceTimeline.continuousColor(true)).assertEqual('#82B1EC');
+      expect(CampusServiceTimeline.momentColor(true)).assertEqual('#FFB46D');
+    });
+    it('service_clock_ticks_align_with_the_next_server_minute', 0, () => {
+      expect(CampusServicesSession.millisUntilNextMinute(Date.parse('2026-12-14T15:59:30.250Z')))
+        .assertEqual(29750);
+      expect(CampusServicesSession.millisUntilNextMinute(Date.parse('2026-12-14T16:00:00Z')))
+        .assertEqual(60000);
+      expect(CampusServicesSession.millisUntilNextMinute(Date.parse('2026-12-14T15:59:59.999Z')))
+        .assertEqual(1);
+    });
+    it('library_service_rows_keep_their_continuous_hours_and_category', 0, () => {
+      const fixture: string = serviceFixture.replace('"selfService":true}',
+        '"selfService":true},{"category":"图书馆","place":"图书馆","name":"自习室",' +
+        '"location":"图书馆二层","hours":[{"start":"07:00","end":"23:00"}]}');
+      const snapshot: CampusServicesSnapshot = CampusPublicClient.parseServices(fixture);
+      const library: CampusService = snapshot.entries[3];
+      expect(CampusServiceHours.categories.includes('图书馆')).assertTrue();
+      expect(library.category).assertEqual('图书馆');
+      expect(library.name).assertEqual('自习室');
+      expect(library.periods[0].start).assertEqual('07:00');
+      expect(CampusServiceTimeline.meal(library, library.periods[0])).assertFalse();
+      const now: number = Date.parse('2026-12-14T01:10:00Z');
+      expect(CampusServiceHours.state(snapshot, library, '2026-12-14', 420, now)).assertEqual('开放中');
+      expect(CampusServiceHours.state(snapshot, library, '2026-12-14', 1380, now)).assertEqual('未开放');
+    });
     it('service_schedule_uses_shanghai_dates_split_hours_and_notice_uncertainty', 0, () => {
       const snapshot: CampusServicesSnapshot = CampusPublicClient.parseServices(serviceFixture);
       expect(snapshot.entries.length).assertEqual(3);

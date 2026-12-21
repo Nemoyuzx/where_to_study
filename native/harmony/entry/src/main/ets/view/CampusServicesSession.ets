@@ -18,6 +18,9 @@ class ServiceClock {
 @ObservedV2
 export class CampusServicesSession {
   static readonly pollIntervalMillis: number = 5 * 60 * 1000;
+  static millisUntilNextMinute(epoch: number): number {
+    return 60_000 - ((epoch % 60_000 + 60_000) % 60_000);
+  }
   @Trace now: number = Date.now();
   @Trace snapshot: CampusServicesSnapshot | null = null;
   @Trace snapshotRevision: number = 0;
@@ -83,20 +86,29 @@ export class CampusServicesSession {
 
   private updateTimer(): void {
     if (!this.canPoll()) {
-      if (this.timer >= 0) { clearInterval(this.timer); }
+      if (this.timer >= 0) { clearTimeout(this.timer); }
       this.timer = -1;
       return;
     }
-    if (this.timer < 0) {
-      this.timer = setInterval((): void => { void this.refresh(); }, 30000);
-    }
     void this.refresh();
+  }
+
+  private scheduleMinuteTick(): void {
+    if (this.timer >= 0) { clearTimeout(this.timer); }
+    this.timer = -1;
+    if (this.canPoll()) {
+      this.timer = setTimeout((): void => {
+        this.timer = -1;
+        void this.refresh();
+      }, CampusServicesSession.millisUntilNextMinute(this.now));
+    }
   }
 
   refresh(forced: boolean = false): Promise<void> {
     if (!this.canPoll()) { return Promise.resolve(); }
     const uptime: number = this.monotonicTime();
     this.now = this.clock?.now(uptime) ?? this.wallTime();
+    this.scheduleMinuteTick();
     if (this.pending !== null) { return this.pending; }
     if (!forced && this.lastAttempt !== null &&
       uptime - this.lastAttempt < CampusServicesSession.pollIntervalMillis) {
@@ -113,6 +125,7 @@ export class CampusServicesSession {
         this.clock = new ServiceClock(Math.max(snapshot.serverTime, this.clock?.now(received) ?? snapshot.serverTime),
           received);
         this.now = this.clock.now(received);
+        this.scheduleMinuteTick();
         this.snapshot = snapshot;
         this.snapshotRevision++;
         this.failed = false;

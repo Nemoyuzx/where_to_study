@@ -217,6 +217,46 @@ final class CampusPublicDataTests: XCTestCase {
             date: now, minute: 23 * 60, now: now)
         XCTAssertEqual(overnight.state, .open)
         XCTAssertTrue(overnight.selfService)
+        XCTAssertEqual(overnight.next, .init(date: "2026-12-15", time: "07:00", opens: true))
+        let midnight = CampusServiceHours.estimate(selfServiceShop, campus: campus.campus, snapshot: snapshot,
+            date: now, minute: 0, now: now)
+        XCTAssertEqual(midnight.state, .open)
+        XCTAssertTrue(midnight.selfService)
+        XCTAssertEqual(midnight.next, .init(date: "2026-12-14", time: "07:00", opens: true))
+        let businessHours = CampusServiceHours.estimate(selfServiceShop, campus: campus.campus, snapshot: snapshot,
+            date: now, minute: 7 * 60, now: now)
+        XCTAssertEqual(businessHours, .init(state: .open, next: .init(date: "2026-12-14", time: "20:00", opens: false)))
+
+        let scale = CampusServiceHours.TimelineScale(campus: campus, matches: [dining, shop])
+        XCTAssertEqual(scale.start, 360)
+        XCTAssertEqual(scale.ticks, [360, 600, 840, 1080, 1440])
+        XCTAssertEqual(scale.position(360), 0)
+        XCTAssertEqual(scale.position(900), 0.5)
+        XCTAssertEqual(scale.position(1440), 1)
+        XCTAssertFalse(scale.contains(359))
+        let earlyPeriod = CampusServiceSnapshot.Period(start: "05:30", end: "24:00", meal: nil, label: nil, days: nil)
+        let earlyRow = CampusServiceSnapshot.DiningRoom(hall: "Early hall", room: "Room", weekdaysOnly: false, periods: [earlyPeriod])
+        let earlyCampus = CampusServiceSnapshot.Campus(campus: campus.campus, rows: campus.rows + [earlyRow], services: campus.services)
+        let earlyScale = CampusServiceHours.TimelineScale(campus: earlyCampus, matches: [shop])
+        XCTAssertEqual(earlyScale.start, 300)
+        XCTAssertEqual(earlyScale.position(300), 0)
+        XCTAssertEqual(earlyScale.position(1440), 1)
+        XCTAssertTrue(CampusServiceHours.isActive(earlyPeriod, minute: 1439))
+        XCTAssertFalse(CampusServiceHours.isActive(earlyPeriod, minute: 1440))
+        let fullDayScale = CampusServiceHours.TimelineScale(campus: campus, matches: [selfServiceShop])
+        XCTAssertEqual(fullDayScale.start, 0)
+        XCTAssertEqual(fullDayScale.ticks, [0, 360, 720, 1080, 1440])
+        XCTAssertEqual(fullDayScale.position(720), 0.5)
+        XCTAssertEqual(fullDayScale.tickLabelIndices(trackWidth: 320, labelWidths: Array(repeating: 30, count: 5)), [0, 1, 2, 3, 4])
+        // The first and last labels are aligned to their edges, so a center-to-center test would miss these collisions.
+        XCTAssertEqual(fullDayScale.tickLabelIndices(trackWidth: 320, labelWidths: Array(repeating: 60, count: 5)), [0, 2, 4])
+        XCTAssertEqual(fullDayScale.tickLabelIndices(trackWidth: 130, labelWidths: Array(repeating: 60, count: 5)), [0, 4])
+        XCTAssertEqual(fullDayScale.tickLabelIndices(trackWidth: 100, labelWidths: Array(repeating: 60, count: 5)), [4])
+        XCTAssertEqual(CampusServiceHours.clockText(1440), "24:00")
+        XCTAssertTrue(CampusServiceHours.isActive(dining.periods[0], minute: 420))
+        XCTAssertFalse(CampusServiceHours.isActive(dining.periods[0], minute: 540))
+        XCTAssertEqual(shop.periods(on: saturday).map(\.start), ["08:00"])
+        XCTAssertFalse(dining.serves(on: saturday))
         XCTAssertTrue(CampusServiceHours.matches(dining, campus: campus.campus, category: "食堂", query: "海淀 1F"))
         XCTAssertTrue(CampusServiceHours.matches(shop, campus: campus.campus, category: "商铺", query: "LUCKIN"))
         XCTAssertFalse(CampusServiceHours.matches(shop, campus: campus.campus, category: "食堂", query: "coffee"))
@@ -234,6 +274,13 @@ final class CampusPublicDataTests: XCTestCase {
         XCTAssertEqual(estimate(holiday, 8 * 60, serverNow: now).state, .pending)
         XCTAssertEqual(CampusServiceHours.minute("24:00"), 1440)
         XCTAssertNil(CampusServiceHours.minute("24:01"))
+    }
+
+    func testServiceHoursClockRefreshesAfterTheServerMinuteBoundary() {
+        let date = Date(timeIntervalSince1970: 120.0)
+        XCTAssertEqual(CampusServiceHours.nextMinuteDelay(from: date), 60.08, accuracy: 0.001)
+        XCTAssertEqual(CampusServiceHours.nextMinuteDelay(from: date.addingTimeInterval(-0.25)), 0.33, accuracy: 0.001)
+        XCTAssertEqual(CampusServiceHours.nextMinuteDelay(from: date.addingTimeInterval(0.25)), 59.83, accuracy: 0.001)
     }
 
     func testForecastUsesOnlyMatchingFutureCampusDateAndDistinguishesTiesAndMissingEvidence() async throws {

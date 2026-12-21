@@ -259,13 +259,17 @@ internal class CampusPublicQueryRepository(
 
     fun serviceTime(): Long = serviceClock?.time(elapsedRealtime()) ?: System.currentTimeMillis()
 
+    fun serviceSnapshotForEstimation(): CampusServiceSnapshot? = services.data?.let {
+        if (services.failed && it.healthy) it.copy(healthy = false) else it
+    }
+
     fun addObserver(owner: Any, observer: () -> Unit) { observers[owner] = observer }
     fun removeObserver(owner: Any) { observers.remove(owner) }
 
     fun loadServices(force: Boolean = false) {
         val previous = services
         if (closed || !previous.canLoad(force, elapsedRealtime())) return
-        services = previous.copy(loading = true, failed = false)
+        services = previous.copy(loading = true)
         serviceWorker.execute {
             val result = runCatching(client::services)
             dispatch {

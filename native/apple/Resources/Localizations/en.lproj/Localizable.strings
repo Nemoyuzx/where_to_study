@@ -136,6 +136,7 @@
 "分类" = "Category";
 "分钟" = "Minutes";
 "分钟前" = "min before";
+"分餐供应" = "Meal periods";
 "切换此节次" = "Toggle this period";
 "删除已保存的 QMplus 登录资料" = "Delete Saved QMplus Login";
 "删除本学期整门课程" = "Delete this course for the semester";
@@ -184,6 +185,7 @@
 "周视图全天日程" = "Week All-day Events";
 "商铺" = "Shops";
 "四" = "T";
+"图书馆" = "Library";
 "在 GitHub 反馈问题" = "Report an Issue on GitHub";
 "在“设置 → 本地数据”点击“清除本地数据”并确认，会删除本机保存的凭据、课表、缓存与收藏，并恢复本地设置。此操作无法撤销，也不会删除学校或其他服务持有的数据。" = "In Settings → Local Data, select Clear Local Data and confirm to remove credentials, schedules, caches, and favorites from this device and restore local settings. This cannot be undone and does not delete data held by the university or other services.";
 "在官方网页登录后同步本学期课程、Assignment 与 Quiz。" = "Sign in on the official webpage to sync current courses, assignments and quizzes.";
@@ -746,6 +748,7 @@
 "进行中" = "Now";
 "进行中 · %@ 下课" = "Now · ends %@";
 "连接 QMplus" = "Connect QMplus";
+"连续开放" = "Continuous service";
 "退出 Where To Study" = "Quit Where To Study";
 "选中日期" = "Selected Date";
 "选中空闲" = "Select free periods";

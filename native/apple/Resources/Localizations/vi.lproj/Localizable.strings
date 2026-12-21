@@ -136,6 +136,7 @@
 "分类" = "Danh mục";
 "分钟" = "Phút";
 "分钟前" = "phút trước";
+"分餐供应" = "Khung giờ ăn";
 "切换此节次" = "Bật/tắt tiết học này";
 "删除已保存的 QMplus 登录资料" = "Xóa thông tin đăng nhập QMplus đã lưu";
 "删除本学期整门课程" = "Xóa toàn bộ môn học trong học kỳ này";
@@ -184,6 +185,7 @@
 "周视图全天日程" = "Sự kiện cả ngày trong tuần";
 "商铺" = "Cửa hàng";
 "四" = "T5";
+"图书馆" = "Thư viện";
 "在 GitHub 反馈问题" = "Báo lỗi trên GitHub";
 "在“设置 → 本地数据”点击“清除本地数据”并确认，会删除本机保存的凭据、课表、缓存与收藏，并恢复本地设置。此操作无法撤销，也不会删除学校或其他服务持有的数据。" = "Trong Cài đặt → Dữ liệu cục bộ, chọn Xóa dữ liệu cục bộ và xác nhận để xóa thông tin đăng nhập, thời khóa biểu, bộ nhớ đệm và mục yêu thích trên thiết bị, đồng thời khôi phục cài đặt cục bộ. Không thể hoàn tác và dữ liệu do trường hoặc dịch vụ khác lưu giữ sẽ không bị xóa.";
 "在官方网页登录后同步本学期课程、Assignment 与 Quiz。" = "Đăng nhập trên trang chính thức để đồng bộ môn học học kỳ này, bài tập và bài kiểm tra.";
@@ -746,6 +748,7 @@
 "进行中" = "Đang diễn ra";
 "进行中 · %@ 下课" = "Đang học · Kết thúc %@";
 "连接 QMplus" = "Kết nối QMplus";
+"连续开放" = "Mở liên tục";
 "退出 Where To Study" = "Thoát Where To Study";
 "选中日期" = "Ngày đã chọn";
 "选中空闲" = "Chọn tiết trống";

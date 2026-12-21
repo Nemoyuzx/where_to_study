@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 @MainActor
 final class AcademicQueryUITests: XCTestCase {
@@ -24,6 +25,60 @@ final class AcademicQueryUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(action.frame.minX, app.frame.minX)
             XCTAssertLessThanOrEqual(action.frame.maxX, app.frame.maxX)
             capture("teaching-cloud-platform-action-\(language)")
+            app.terminate()
+        }
+    }
+
+    func testServiceHoursTimelineAndReadableTimes() {
+        continueAfterFailure = false
+        let originalAppearance = XCUIDevice.shared.appearance
+        let originalOrientation = XCUIDevice.shared.orientation
+        defer {
+            XCUIDevice.shared.appearance = originalAppearance
+            XCUIDevice.shared.orientation = originalOrientation
+        }
+        for language in ["en", "zh-Hans"] {
+            XCUIDevice.shared.appearance = language == "en" ? .dark : .light
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-testing", "--ui-test-campus-queries"]
+            app.launchEnvironment["WHERE_TO_STUDY_UI_LANGUAGE"] = language
+            app.launch()
+            XCUIDevice.shared.orientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft : .portrait
+            navigate("queries", title: language == "en" ? "Search" : "查询", in: app)
+            let serviceHours = app.segmentedControls["queries.mode"].buttons[language == "en" ? "Service Hours" : "服务时间"]
+            XCTAssertTrue(serviceHours.waitForExistence(timeout: 10))
+            serviceHours.tap()
+            let breakfast = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "07:00–09:00")).firstMatch
+            XCTAssertTrue(breakfast.waitForExistence(timeout: 10))
+            let queryTime = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "07:30")).firstMatch
+            XCTAssertTrue(queryTime.exists)
+            let mealLegend = app.staticTexts[language == "en" ? "Meal periods" : "分餐供应"]
+            let continuousLegend = app.staticTexts[language == "en" ? "Continuous service" : "连续开放"]
+            XCTAssertTrue(mealLegend.exists)
+            XCTAssertTrue(continuousLegend.exists)
+            let filterTitles = language == "en" ? ["Xitucheng", "Shahe", "All", "Sports facilities", "Shops", "Campus facilities", "Dining halls"]
+                : ["西土城", "沙河", "全部", "体育场馆", "商铺", "生活场馆", "食堂"]
+            for title in filterTitles {
+                let filter = app.buttons[title].firstMatch
+                XCTAssertTrue(filter.exists, title)
+                XCTAssertTrue(filter.isHittable, title)
+                XCTAssertGreaterThanOrEqual(filter.frame.minX, app.frame.minX, title)
+                XCTAssertLessThanOrEqual(filter.frame.maxX, app.frame.maxX, title)
+            }
+            for element in [breakfast, queryTime] {
+                XCTAssertGreaterThanOrEqual(element.frame.minX, app.frame.minX)
+                XCTAssertLessThanOrEqual(element.frame.maxX, app.frame.maxX)
+            }
+            XCUIDevice.shared.appearance = language == "en" ? .dark : .light
+            RunLoop.current.run(until: Date().addingTimeInterval(1.4))
+            capture("service-hours-timeline-\(language)-\(language == "en" ? "dark" : "light")")
+            let website = app.descendants(matching: .any)["services.website"].firstMatch
+            let results = app.scrollViews["screen.information-queries"]
+            for _ in 0..<6 where !website.isHittable { results.swipeUp() }
+            XCTAssertTrue(website.isHittable)
+            XCTAssertGreaterThanOrEqual(website.frame.height, 44)
+            XCTAssertEqual(website.label, language == "en" ? "Visit website" : "查看官网")
+            capture("service-hours-website-\(language)")
             app.terminate()
         }
     }

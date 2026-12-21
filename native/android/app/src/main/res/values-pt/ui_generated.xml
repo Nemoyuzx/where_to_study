@@ -901,6 +901,7 @@
     <string name="ui_generated_64709c55d5099d">"Nenhum local encontrado"</string>
     <string name="ui_generated_375e8447a7c541">"Horários indisponíveis"</string>
     <string name="ui_generated_180c7b13bd972c">"Refeitórios"</string>
+    <string name="ui_generated_266e6cb77079f0">"Biblioteca"</string>
     <string name="ui_generated_c1334d17f73b79">"Lojas"</string>
     <string name="ui_generated_ba32a4c54d2084">"Chuveiros"</string>
     <string name="ui_generated_e00b99270be723">"Instalações esportivas"</string>
@@ -926,6 +927,8 @@
     <string name="ui_generated_a0c89758c238e6">"Provavelmente livre"</string>
     <string name="ui_generated_ac7699aa3a0c83">"Algumas tarefas não foram atualizadas. Os resultados disponíveis foram mantidos."</string>
     <string name="ui_generated_c0b30da89873de">"Turmas não atualizadas"</string>
+    <string name="ui_generated_830258da5e6c35">"Horários das refeições"</string>
+    <string name="ui_generated_402a9ba7c5f666">"Horário contínuo"</string>
     <string name="ui_generated_2d9c10eac91571">"Autoatendimento"</string>
     <string name="ui_generated_11561209a5053e">"Atendimento normal"</string>
     <string name="ui_generated_c7057d4cf8165e">"Início do autoatendimento"</string>

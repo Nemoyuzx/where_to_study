@@ -901,6 +901,7 @@
     <string name="ui_generated_64709c55d5099d">"No hay lugares coincidentes"</string>
     <string name="ui_generated_375e8447a7c541">"Horarios no disponibles"</string>
     <string name="ui_generated_180c7b13bd972c">"Comedores"</string>
+    <string name="ui_generated_266e6cb77079f0">"Biblioteca"</string>
     <string name="ui_generated_c1334d17f73b79">"Tiendas"</string>
     <string name="ui_generated_ba32a4c54d2084">"Duchas"</string>
     <string name="ui_generated_e00b99270be723">"Instalaciones deportivas"</string>
@@ -926,6 +927,8 @@
     <string name="ui_generated_a0c89758c238e6">"Probablemente libre"</string>
     <string name="ui_generated_ac7699aa3a0c83">"No se han actualizado algunas tareas. Se mantienen los resultados disponibles."</string>
     <string name="ui_generated_c0b30da89873de">"Clases sin actualizar"</string>
+    <string name="ui_generated_830258da5e6c35">"Turnos de comida"</string>
+    <string name="ui_generated_402a9ba7c5f666">"Horario continuo"</string>
     <string name="ui_generated_2d9c10eac91571">"Autoservicio"</string>
     <string name="ui_generated_11561209a5053e">"Atención habitual"</string>
     <string name="ui_generated_c7057d4cf8165e">"Inicio del autoservicio"</string>

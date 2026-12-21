@@ -901,6 +901,7 @@
     <string name="ui_generated_64709c55d5099d">"該当する場所はありません"</string>
     <string name="ui_generated_375e8447a7c541">"営業時間を取得できません"</string>
     <string name="ui_generated_180c7b13bd972c">"食堂"</string>
+    <string name="ui_generated_266e6cb77079f0">"図書館"</string>
     <string name="ui_generated_c1334d17f73b79">"店舗"</string>
     <string name="ui_generated_ba32a4c54d2084">"浴室"</string>
     <string name="ui_generated_e00b99270be723">"スポーツ施設"</string>
@@ -926,6 +927,8 @@
     <string name="ui_generated_a0c89758c238e6">"空きの可能性"</string>
     <string name="ui_generated_ac7699aa3a0c83">"一部の課題を更新できませんでした。取得済みの結果を保持しています。"</string>
     <string name="ui_generated_c0b30da89873de">"未更新のクラス"</string>
+    <string name="ui_generated_830258da5e6c35">"食事時間帯"</string>
+    <string name="ui_generated_402a9ba7c5f666">"通し営業"</string>
     <string name="ui_generated_2d9c10eac91571">"セルフ販売"</string>
     <string name="ui_generated_11561209a5053e">"通常営業"</string>
     <string name="ui_generated_c7057d4cf8165e">"セルフ販売開始"</string>

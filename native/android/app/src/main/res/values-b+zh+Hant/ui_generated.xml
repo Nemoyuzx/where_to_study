@@ -901,6 +901,7 @@
     <string name="ui_generated_64709c55d5099d">"沒有符合條件的地點"</string>
     <string name="ui_generated_375e8447a7c541">"暫時無法取得服務時間"</string>
     <string name="ui_generated_180c7b13bd972c">"食堂"</string>
+    <string name="ui_generated_266e6cb77079f0">"圖書館"</string>
     <string name="ui_generated_c1334d17f73b79">"商店"</string>
     <string name="ui_generated_ba32a4c54d2084">"浴室"</string>
     <string name="ui_generated_e00b99270be723">"體育場館"</string>
@@ -926,6 +927,8 @@
     <string name="ui_generated_a0c89758c238e6">"可能空閒"</string>
     <string name="ui_generated_ac7699aa3a0c83">"部分作業無法更新，已保留可用結果。"</string>
     <string name="ui_generated_c0b30da89873de">"未更新的教學班"</string>
+    <string name="ui_generated_830258da5e6c35">"分餐供應"</string>
+    <string name="ui_generated_402a9ba7c5f666">"連續開放"</string>
     <string name="ui_generated_2d9c10eac91571">"自助販售"</string>
     <string name="ui_generated_11561209a5053e">"一般營業"</string>
     <string name="ui_generated_c7057d4cf8165e">"轉為自助"</string>

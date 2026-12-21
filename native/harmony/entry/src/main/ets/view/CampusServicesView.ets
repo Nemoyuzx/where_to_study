@@ -1,3 +1,4 @@
+import { LengthMetrics } from '@kit.ArkUI';
 import { AppLanguage } from '../common/AppLocalization';
 import { AppModel } from '../model/AppModel';
 import { AppTheme } from '../common/AppTheme';
@@ -9,6 +10,7 @@ import {
 } from '../net/CampusPublicClient';
 import { CampusServicesSession } from './CampusServicesSession';
 import { CampusServiceFilters } from './QuerySession';
+import { CampusServiceTimeline } from './CampusServiceTimeline';
 
 @ComponentV2
 export struct CampusServicesView {
@@ -73,8 +75,67 @@ export struct CampusServicesView {
   }
 
   private displayPeriods(entry: CampusService): ServicePeriod[] {
-    const periods: ServicePeriod[] = entry.periodsOn(this.serviceDate);
-    return periods.length > 0 ? periods : entry.periods;
+    return CampusServiceTimeline.displayPeriods(entry, this.serviceDate);
+  }
+
+  @Computed
+  get timelineStart(): number {
+    const campusEntries: CampusService[] = (this.session.snapshot?.entries ?? []).filter(
+      (entry: CampusService): boolean => entry.campus === this.campus());
+    return CampusServiceTimeline.start(campusEntries, this.scopedEntries);
+  }
+
+  @Computed
+  get timelineWidth(): number {
+    return Math.max(1, this.panelWidth - 20);
+  }
+
+  @Computed
+  get queryMinute(): number {
+    return CampusServiceHours.currentMinute(this.session.now);
+  }
+
+  private timelineX(minute: number): number {
+    return CampusServiceTimeline.position(minute, this.timelineStart, this.timelineWidth);
+  }
+
+  private markerX(): number {
+    return Math.max(3, Math.min(this.timelineWidth - 3, this.timelineX(this.queryMinute)));
+  }
+
+  private periodActive(entry: CampusService, period: ServicePeriod): boolean {
+    const status: string = this.state(entry);
+    return CampusServiceTimeline.active(period, this.queryMinute, status,
+      CampusServiceTimeline.muted(entry, this.serviceDate, status));
+  }
+
+  private periodColor(entry: CampusService, period: ServicePeriod): ResourceColor {
+    if (CampusServiceTimeline.muted(entry, this.serviceDate, this.state(entry))) {
+      return AppTheme.secondaryText();
+    }
+    return CampusServiceTimeline.meal(entry, period) ? CampusServiceTimeline.mealColor(AppTheme.state.dark) :
+      CampusServiceTimeline.continuousColor(AppTheme.state.dark);
+  }
+
+  private periodText(entry: CampusService, period: ServicePeriod): string {
+    const label: string = entry.selfService && period.label.length === 0 ? '常规时段' : period.label;
+    return (label.length > 0 ? this.model.text(label) + '  ' : '') + period.start + '–' + period.end;
+  }
+
+  private hatchGradient(width: number): LinearGradientOptions {
+    const period: number = Math.min(1, 7 / Math.max(1, width));
+    const base: ResourceColor = AppTheme.surfaceVariant();
+    const stripe: ResourceColor = AppTheme.state.dark ? '#55565D' : '#B8BDC3';
+    return {
+      angle: 120,
+      colors: [[base, 0], [base, period * 0.6], [stripe, period * 0.6], [stripe, period]],
+      repeating: true
+    };
+  }
+
+  private hasMealPeriods(meal: boolean): boolean {
+    return this.results.some((entry: CampusService): boolean => this.displayPeriods(entry).some(
+      (period: ServicePeriod): boolean => CampusServiceTimeline.meal(entry, period) === meal));
   }
 
   @Computed
@@ -109,21 +170,25 @@ export struct CampusServicesView {
     return this.model.text(label);
   }
 
+  private matchesFilter(label: string, campusFilter: boolean): boolean {
+    return campusFilter ? this.campus() === label : this.filters.category === label;
+  }
+
   @Builder
-  serviceFilter(label: string, selected: boolean, onPick: () => void) {
+  serviceFilter(label: string, campusFilter: boolean, onPick: () => void) {
     Button() {
       Text(this.compactLabel(label))
         .fontSize(this.panelWidth < 306 ? 11 : 12)
-        .fontWeight(selected ? FontWeight.Medium : FontWeight.Regular)
-        .fontColor(selected ? AppTheme.primary() : AppTheme.text())
+        .fontWeight(this.matchesFilter(label, campusFilter) ? FontWeight.Medium : FontWeight.Regular)
+        .fontColor(this.matchesFilter(label, campusFilter) ? AppTheme.primary() : AppTheme.text())
     }
       .type(ButtonType.Normal)
       .constraintSize({ minHeight: ControlMetrics.height, maxWidth: Math.max(110, this.panelWidth - 4) })
       .padding({ left: this.panelWidth < 360 ? 3 : 8, right: this.panelWidth < 360 ? 3 : 8, top: 4, bottom: 4 })
       .borderRadius(6)
-      .backgroundColor(selected ? AppTheme.segmentedSelection() : Color.Transparent)
+      .backgroundColor(this.matchesFilter(label, campusFilter) ? AppTheme.segmentedSelection() : Color.Transparent)
       .accessibilityText(this.model.text(label))
-      .accessibilitySelected(selected)
+      .accessibilitySelected(this.matchesFilter(label, campusFilter))
       .onClick(onPick)
   }
 
@@ -132,14 +197,14 @@ export struct CampusServicesView {
     Scroll() {
       Row({ space: this.panelWidth < 306 ? 4 : 6 }) {
         Row() {
-          this.serviceFilter('西土城', this.campus() === '西土城', () => { this.filters.campus = '西土城'; })
-          this.serviceFilter('沙河', this.campus() === '沙河', () => { this.filters.campus = '沙河'; })
+          this.serviceFilter('西土城', true, () => { this.filters.campus = '西土城'; })
+          this.serviceFilter('沙河', true, () => { this.filters.campus = '沙河'; })
         }
         .padding(2).borderRadius(8).backgroundColor(AppTheme.surfaceVariant())
         .id('services.campus-filter')
         Row() {
           ForEach(CampusServiceHours.categories, (category: string) => {
-            this.serviceFilter(category, this.filters.category === category, () => { this.filters.category = category; })
+            this.serviceFilter(category, false, () => { this.filters.category = category; })
           }, (category: string) => category)
         }
         .padding(2).borderRadius(8).backgroundColor(AppTheme.surfaceVariant())
@@ -190,6 +255,142 @@ export struct CampusServicesView {
   }
 
   @Builder
+  selfServiceTrack(width: number, height: number) {
+    Column()
+    .width(width).height(height)
+    .linearGradient(this.hatchGradient(width))
+    .borderRadius(4)
+    .clip(true)
+    .accessibilityLevel('no-hide-descendants')
+  }
+
+  @Builder
+  legendItem(label: string, meal: boolean) {
+    Row({ space: 4 }) {
+      Rect().width(14).height(7)
+        .fill(meal ? CampusServiceTimeline.mealColor(AppTheme.state.dark) :
+          CampusServiceTimeline.continuousColor(AppTheme.state.dark))
+        .radius(3).accessibilityLevel('no')
+      Text(this.model.text(label)).fontSize(12).fontColor(AppTheme.secondaryText())
+    }
+  }
+
+  @Builder
+  timelineLegend() {
+    Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center,
+      space: { main: LengthMetrics.vp(12), cross: LengthMetrics.vp(3) } }) {
+      if (this.hasMealPeriods(true)) {
+        this.legendItem('分餐供应', true)
+      }
+      if (this.hasMealPeriods(false)) {
+        this.legendItem('连续开放', false)
+      }
+      if (this.scopedEntries.some((entry: CampusService): boolean => entry.selfService)) {
+        Row({ space: 4 }) {
+          this.selfServiceTrack(14, 7)
+          Text(this.model.text('自助售卖')).fontSize(12).fontColor(AppTheme.secondaryText())
+        }
+      }
+      Row({ space: 4 }) {
+        Stack({ alignContent: Alignment.Top }) {
+          Rect().width(2).height(12).fill(CampusServiceTimeline.momentColor(AppTheme.state.dark))
+          Circle().width(5).height(5).fill(CampusServiceTimeline.momentColor(AppTheme.state.dark))
+        }
+        .width(8).height(12)
+        .accessibilityLevel('no-hide-descendants')
+        Text(this.model.text('查询时间') + ' ' + CampusServiceTimeline.clock(this.queryMinute) +
+          this.model.text('（北京时间）'))
+          .fontSize(12).fontColor(AppTheme.secondaryText())
+      }
+    }
+    .width('100%')
+    .padding({ left: 10, right: 10, top: 4 })
+    .id('services.timeline-legend')
+  }
+
+  @Builder
+  timelineAxis() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      ForEach(CampusServiceTimeline.ticks(this.timelineStart, this.timelineWidth), (tick: number) => {
+        Text(CampusServiceTimeline.clock(tick))
+          .fontSize(11)
+          .maxFontScale(1.2)
+          .fontColor(AppTheme.secondaryText())
+          .textAlign(tick === this.timelineStart ? TextAlign.Start :
+            tick === CampusServiceTimeline.end ? TextAlign.End : TextAlign.Center)
+          .width(40)
+          .position({ x: Math.max(0, Math.min(this.timelineWidth - 40, this.timelineX(tick) - 20)), y: 0 })
+      }, (tick: number) => tick.toString())
+    }
+    .width(this.timelineWidth)
+    .height(20)
+    .margin({ left: 10, right: 10 })
+    .direction(Direction.Ltr)
+    .accessibilityLevel('no-hide-descendants')
+    .id('services.timeline-axis')
+  }
+
+  @Builder
+  serviceTimeline(entry: CampusService) {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Rect().width(this.timelineWidth).height(14).radius(4)
+        .fill(AppTheme.surfaceVariant())
+        .position({ x: 0, y: 6 })
+      if (entry.selfService) {
+        Column()
+        .width(this.timelineWidth).height(14)
+        .linearGradient(this.hatchGradient(this.timelineWidth))
+        .borderRadius(4)
+        .clip(true)
+        .opacity(CampusServiceTimeline.muted(entry, this.serviceDate, this.state(entry)) ? 0.5 : 1)
+        .position({ x: 0, y: 6 })
+      }
+      ForEach(CampusServiceTimeline.ticks(this.timelineStart, this.timelineWidth).slice(1, -1), (tick: number) => {
+        Rect().width(1).height(14).fill(AppTheme.border())
+          .position({ x: this.timelineX(tick) - 0.5, y: 6 })
+      }, (tick: number) => tick.toString())
+      ForEach(this.displayPeriods(entry), (period: ServicePeriod) => {
+        Rect()
+          .width(this.timelineX(CampusServiceHours.minutes(period.end)) -
+            this.timelineX(CampusServiceHours.minutes(period.start)))
+          .height(14).radius(4)
+          .fill(this.periodColor(entry, period))
+          .opacity(CampusServiceTimeline.muted(entry, this.serviceDate, this.state(entry)) ? 0.45 :
+            this.periodActive(entry, period) ? 1 : 0.72)
+          .position({ x: this.timelineX(CampusServiceHours.minutes(period.start)), y: 6 })
+      }, (period: ServicePeriod) => period.label + period.start + period.end)
+      if (this.queryMinute >= this.timelineStart && this.queryMinute < CampusServiceTimeline.end) {
+        Rect().width(2).height(22)
+          .fill(CampusServiceTimeline.momentColor(AppTheme.state.dark))
+          .position({ x: this.markerX() - 1, y: 1 })
+        Circle().width(6).height(6)
+          .fill(CampusServiceTimeline.momentColor(AppTheme.state.dark))
+          .position({ x: this.markerX() - 3, y: 0 })
+      }
+    }
+    .width(this.timelineWidth)
+    .height(24)
+    .direction(Direction.Ltr)
+    .accessibilityLevel('no-hide-descendants')
+    .id('services.timeline-track.' + entry.name)
+    Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center,
+      space: { main: LengthMetrics.vp(12), cross: LengthMetrics.vp(3) } }) {
+      if (entry.selfService) {
+        Text(this.model.text('自助售卖'))
+          .fontSize(13).fontColor(AppTheme.secondaryText())
+      }
+      ForEach(this.displayPeriods(entry), (period: ServicePeriod) => {
+        Text(this.periodText(entry, period)).fontSize(14)
+          .fontColor(this.periodActive(entry, period) ? this.periodColor(entry, period) : AppTheme.text())
+          .fontWeight(this.periodActive(entry, period) ? FontWeight.Bold : FontWeight.Regular)
+          .constraintSize({ maxWidth: '100%' })
+      }, (period: ServicePeriod) => period.label + period.start + period.end)
+    }
+    .width('100%')
+    .id('services.timeline-periods.' + entry.name)
+  }
+
+  @Builder
   serviceCard(entry: CampusService) {
     Column({ space: 4 }) {
       Row({ space: 8 }) {
@@ -201,15 +402,12 @@ export struct CampusServicesView {
         }
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
-        if (this.panelWidth >= 360) { this.serviceStatus(this.state(entry)) }
+        if (this.panelWidth >= 360) { this.serviceStatus(entry) }
       }
       .width('100%')
-      if (this.panelWidth < 360) { this.serviceStatus(this.state(entry)) }
+      if (this.panelWidth < 360) { this.serviceStatus(entry) }
       if (this.displayPeriods(entry).length > 0) {
-        ForEach(this.displayPeriods(entry), (period: ServicePeriod) => {
-          Text((period.label.length > 0 ? this.model.text(period.label) + '  ' : '') +
-            period.start + '–' + period.end).fontSize(14).fontColor(AppTheme.text())
-        }, (period: ServicePeriod) => period.label + period.start + period.end)
+        this.serviceTimeline(entry)
       }
       if (entry.weekdaysOnly) {
         Text(this.model.text('仅工作日')).fontSize(13).fontColor(AppTheme.secondaryText())
@@ -228,10 +426,11 @@ export struct CampusServicesView {
   }
 
   @Builder
-  serviceStatus(status: string) {
-    Text(this.model.text(status))
+  serviceStatus(entry: CampusService) {
+    Text(this.model.text(this.state(entry)))
       .fontSize(13).fontWeight(FontWeight.Bold)
-      .fontColor(status === '开放中' ? AppTheme.primary() : AppTheme.secondaryText())
+      .fontColor(this.state(entry) === '开放中' ? CampusServiceTimeline.mealColor(AppTheme.state.dark) :
+        this.state(entry) === '待确认' ? CampusServiceTimeline.momentColor(AppTheme.state.dark) : AppTheme.secondaryText())
   }
 
   @Builder
@@ -277,13 +476,34 @@ export struct CampusServicesView {
       if (this.session.snapshot !== null) {
         if (this.results.length === 0) {
           Text(this.model.text('暂无匹配地点')).fontSize(14).fontColor(AppTheme.secondaryText())
+        } else if (CampusServiceTimeline.hasPeriods(this.results, this.serviceDate)) {
+          this.timelineLegend()
+          this.timelineAxis()
         }
         ForEach(this.results, (entry: CampusService) => {
           this.serviceCard(entry)
         }, (entry: CampusService) => [this.session.snapshotRevision.toString(), entry.campus,
           entry.category, entry.place, entry.name].join('/'))
       }
-      Button(this.model.text('查看官网')).type(ButtonType.Normal).height(ControlMetrics.height)
+      Button() {
+        Row({ space: 6 }) {
+          SymbolGlyph($r('sys.symbol.arrow_up_right'))
+            .fontSize(16)
+            .fontColor([AppTheme.primary()])
+            .accessibilityLevel('no')
+          Text(this.model.text('查看官网'))
+            .fontSize(14)
+            .fontWeight(600)
+            .fontColor(AppTheme.primary())
+        }
+      }
+        .type(ButtonType.Normal)
+        .constraintSize({ minHeight: 44, maxWidth: '100%' })
+        .padding({ left: 14, right: 14, top: 6, bottom: 6 })
+        .borderRadius(12)
+        .backgroundColor(AppTheme.selectionSurface())
+        .accessibilityText(this.model.text('查看官网'))
+        .id('services.open-official')
         .onClick(() => this.openOfficialPage())
     }
     .width('100%')

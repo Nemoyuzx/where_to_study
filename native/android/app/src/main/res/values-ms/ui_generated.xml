@@ -901,6 +901,7 @@
     <string name="ui_generated_64709c55d5099d">"Tiada tempat sepadan"</string>
     <string name="ui_generated_375e8447a7c541">"Waktu perkhidmatan tidak tersedia"</string>
     <string name="ui_generated_180c7b13bd972c">"Dewan makan"</string>
+    <string name="ui_generated_266e6cb77079f0">"Perpustakaan"</string>
     <string name="ui_generated_c1334d17f73b79">"Kedai"</string>
     <string name="ui_generated_ba32a4c54d2084">"Bilik mandi"</string>
     <string name="ui_generated_e00b99270be723">"Kemudahan sukan"</string>
@@ -926,6 +927,8 @@
     <string name="ui_generated_a0c89758c238e6">"Mungkin kosong"</string>
     <string name="ui_generated_ac7699aa3a0c83">"Sesetengah tugasan gagal dikemas kini. Hasil yang ada dikekalkan."</string>
     <string name="ui_generated_c0b30da89873de">"Kelas yang belum dikemas kini"</string>
+    <string name="ui_generated_830258da5e6c35">"Waktu makan"</string>
+    <string name="ui_generated_402a9ba7c5f666">"Dibuka berterusan"</string>
     <string name="ui_generated_2d9c10eac91571">"Layan diri"</string>
     <string name="ui_generated_11561209a5053e">"Perkhidmatan biasa"</string>
     <string name="ui_generated_c7057d4cf8165e">"Mula layan diri"</string>

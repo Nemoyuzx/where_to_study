@@ -901,6 +901,7 @@
     <string name="ui_generated_64709c55d5099d">"Không tìm thấy địa điểm phù hợp"</string>
     <string name="ui_generated_375e8447a7c541">"Chưa có giờ phục vụ"</string>
     <string name="ui_generated_180c7b13bd972c">"Nhà ăn"</string>
+    <string name="ui_generated_266e6cb77079f0">"Thư viện"</string>
     <string name="ui_generated_c1334d17f73b79">"Cửa hàng"</string>
     <string name="ui_generated_ba32a4c54d2084">"Phòng tắm"</string>
     <string name="ui_generated_e00b99270be723">"Khu thể thao"</string>
@@ -926,6 +927,8 @@
     <string name="ui_generated_a0c89758c238e6">"Có thể trống"</string>
     <string name="ui_generated_ac7699aa3a0c83">"Một số bài tập chưa được cập nhật. Đã giữ lại kết quả hiện có."</string>
     <string name="ui_generated_c0b30da89873de">"Lớp chưa cập nhật"</string>
+    <string name="ui_generated_830258da5e6c35">"Khung giờ ăn"</string>
+    <string name="ui_generated_402a9ba7c5f666">"Mở liên tục"</string>
     <string name="ui_generated_2d9c10eac91571">"Tự phục vụ"</string>
     <string name="ui_generated_11561209a5053e">"Phục vụ bình thường"</string>
     <string name="ui_generated_c7057d4cf8165e">"Chuyển sang tự phục vụ"</string>
