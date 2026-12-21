@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {readFileSync} from 'node:fs'
 import jsQR from 'jsqr'
-import {deflateSync, inflateSync} from 'node:zlib'
+import {deflateSync} from 'node:zlib'
 import {randomBytes} from 'node:crypto'
 import {appendShared, courseLaneStyles, decodeShare, encodeShare, exportGroups, MAX_SHARE_BYTES, overlayLookup, readShared, sharedCourses, writeShared} from '../src/schedule-share.js'
 import {createScheduleLookup, FALLBACK_SLOTS} from '../src/planner-domain.js'
@@ -113,9 +113,10 @@ test('an entire semester of 55 appointments fits in a single lossless offline QR
   const message = 'WTS1:'+JSON.stringify(shared)
   assert.ok(Buffer.byteLength(message)>2950)
   const result = await scan(message)
-  assert.match(result,/^WTSZ1:[A-Za-z0-9_-]+$/)
+  assert.match(result,/^WTSZ2:[A-Za-z0-9_-]+$/)
   assert.ok(result.length<1500)
-  assert.equal(inflateSync(Buffer.from(result.slice(6),'base64url')).toString(),message)
+  assert.ok(result.length < compress(message).length)
+  assert.deepEqual(await decodeShareInput(compress(message)), shared)
   assert.deepEqual(await decodeShareInput(result),shared)
 })
 
@@ -154,7 +155,7 @@ test('preview width fits the available space and aligns every module to the pixe
 test('QR selection respects the 512 UTF-8 byte boundary and full-size expansion limit',async()=>{
   const inner = size => text.slice(0,-1)+' '.repeat(size - Buffer.byteLength(text))+'}'
   assert.equal(await qrPayload(inner(512)), inner(512))
-  assert.match(await qrPayload(inner(513)), /^WTSZ1:/)
+  assert.match(await qrPayload(inner(513)), /^WTSZ2:/)
   assert.deepEqual(await decodeShareInput(compress(inner(MAX_SHARE_BYTES))), doc)
   await assert.rejects(decodeShareInput(compress(inner(MAX_SHARE_BYTES+1))),/size/)
   await assert.rejects(decodeShareInput(compress('\uFEFF'+text)))

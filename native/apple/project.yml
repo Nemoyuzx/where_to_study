@@ -220,6 +220,12 @@ targets:
         buildPhase: resources
       - path: ../../contracts/v1/fixtures/schedule-share-z1.txt
         buildPhase: resources
+      - path: ../../contracts/v1/fixtures/schedule-share-z2.txt
+        buildPhase: resources
+      - path: ../../contracts/v1/fixtures/schedule-share-v1-multi.txt
+        buildPhase: resources
+      - path: ../../contracts/v1/fixtures/schedule-share-z2-multi.txt
+        buildPhase: resources
     dependencies:
       - target: WhereToStudyMac
     settings:
@@ -248,6 +254,12 @@ targets:
       - path: ../../contracts/v1/fixtures/schedule-share-v1.txt
         buildPhase: resources
       - path: ../../contracts/v1/fixtures/schedule-share-z1.txt
+        buildPhase: resources
+      - path: ../../contracts/v1/fixtures/schedule-share-z2.txt
+        buildPhase: resources
+      - path: ../../contracts/v1/fixtures/schedule-share-v1-multi.txt
+        buildPhase: resources
+      - path: ../../contracts/v1/fixtures/schedule-share-z2-multi.txt
         buildPhase: resources
     dependencies:
       - target: WhereToStudyiOS

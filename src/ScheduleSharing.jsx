@@ -632,7 +632,7 @@ export default function ScheduleSharing({ schedule, library, onSave, onClose, la
                 </label>
               </div>
               {reading ? <p className="wts-share-note" role="status">{labels.fileLoading}</p> : null}
-              <textarea className="wts-share-text" ref={textarea} aria-label={labels.input} placeholder="WTS1:… / WTSZ1:…"
+              <textarea className="wts-share-text" ref={textarea} aria-label={labels.input} placeholder="WTS1:… / WTSZ1:… / WTSZ2:…"
                 maxLength={MAX_SHARE_BYTES + 1} value={input} onChange={(event) => {
                   readVersion.current++
                   setReading(false)

@@ -9,12 +9,15 @@ use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::path::Path;
 
+mod compact;
+
 pub const MAX_SHARE_BYTES: usize = 128 * 1024;
 const MAX_COMPRESSED_SHARE_BYTES: usize = 2950;
 const MAX_COURSES: usize = 512;
 const MAX_WEEKS: usize = 53;
 const PREFIX: &str = "WTS1:";
 const COMPRESSED_PREFIX: &str = "WTSZ1:";
+const COMPACT_PREFIX: &str = "WTSZ2:";
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -94,11 +97,15 @@ impl SharedTimetable {
         }
         let text = text.trim();
         if let Some(encoded) = text.strip_prefix(COMPRESSED_PREFIX) {
-            return Self::decode_plain(&decompress_share(encoded)?);
+            let bytes = decompress_share(encoded, COMPRESSED_PREFIX)?;
+            return Self::decode_plain(&decode_compressed_text(bytes)?);
+        }
+        if let Some(encoded) = text.strip_prefix(COMPACT_PREFIX) {
+            return compact::decode(&decompress_share(encoded, COMPACT_PREFIX)?);
         }
         if !text.starts_with(PREFIX) {
             return Err(ServiceError::new(
-                "请输入一行以 WTS1: 或 WTSZ1: 开头的课表。",
+                "请输入一行以 WTS1:、WTSZ1: 或 WTSZ2: 开头的课表。",
             ));
         }
         Self::decode_plain(text)
@@ -124,7 +131,9 @@ impl SharedTimetable {
     pub fn read(reader: impl Read) -> ServiceResult<Self> {
         // WTS1 allows a transport LF/CRLF beyond its wire size limit.
         let text = read_text(reader, MAX_SHARE_BYTES + 2)?;
-        if text.trim_start().starts_with(COMPRESSED_PREFIX) {
+        if text.trim_start().starts_with(COMPRESSED_PREFIX)
+            || text.trim_start().starts_with(COMPACT_PREFIX)
+        {
             return Self::decode(&text);
         }
         Self::decode(
@@ -259,22 +268,29 @@ impl SharedTimetable {
     }
 }
 
-fn decompress_share(encoded: &str) -> ServiceResult<String> {
-    if COMPRESSED_PREFIX.len() + encoded.len() > MAX_COMPRESSED_SHARE_BYTES {
-        return Err(ServiceError::new("WTSZ1 二维码文本超过 2950 字节。"));
+fn decompress_share(encoded: &str, prefix: &str) -> ServiceResult<Vec<u8>> {
+    let format = prefix.trim_end_matches(':');
+    if prefix.len() + encoded.len() > MAX_COMPRESSED_SHARE_BYTES {
+        return Err(ServiceError::new(format!(
+            "{format} 二维码文本超过 2950 字节。"
+        )));
     }
     if encoded.is_empty()
         || !encoded
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
     {
-        return Err(ServiceError::new("WTSZ1 二维码文本编码不正确。"));
+        return Err(ServiceError::new(format!(
+            "{format} 二维码文本编码不正确。"
+        )));
     }
     let compressed = URL_SAFE_NO_PAD
         .decode(encoded)
-        .map_err(|_| ServiceError::new("WTSZ1 二维码文本编码不正确。"))?;
+        .map_err(|_| ServiceError::new(format!("{format} 二维码文本编码不正确。")))?;
     if URL_SAFE_NO_PAD.encode(&compressed) != encoded {
-        return Err(ServiceError::new("WTSZ1 二维码文本编码不正确。"));
+        return Err(ServiceError::new(format!(
+            "{format} 二维码文本编码不正确。"
+        )));
     }
 
     // One extra output byte distinguishes an oversized stream at the limit.
@@ -282,14 +298,20 @@ fn decompress_share(encoded: &str) -> ServiceResult<String> {
     let mut decoder = Decompress::new(true);
     let status = decoder.decompress(&compressed, &mut output, FlushDecompress::Finish);
     if decoder.total_out() > MAX_SHARE_BYTES as u64 {
-        return Err(ServiceError::new("WTSZ1 解压后的共享文本超过 128 KiB。"));
+        return Err(ServiceError::new(format!(
+            "{format} 解压后的共享文本超过 128 KiB。"
+        )));
     }
     if !matches!(status, Ok(Status::StreamEnd)) || decoder.total_in() != compressed.len() as u64 {
-        return Err(ServiceError::new(
-            "WTSZ1 压缩数据损坏、不完整或包含多余数据。",
-        ));
+        return Err(ServiceError::new(format!(
+            "{format} 压缩数据损坏、不完整或包含多余数据。"
+        )));
     }
     output.truncate(decoder.total_out() as usize);
+    Ok(output)
+}
+
+fn decode_compressed_text(output: Vec<u8>) -> ServiceResult<String> {
     let text = String::from_utf8(output)
         .map_err(|_| ServiceError::new("WTSZ1 解压后的课表文本必须使用 UTF-8。"))?;
     if !text.starts_with(PREFIX)
@@ -370,6 +392,69 @@ mod tests {
         let padded = format!(" \t{}\r\n", COMPRESSED_FIXTURE.trim());
         assert_eq!(SharedTimetable::read(padded.as_bytes()).unwrap(), plain);
         assert!(SharedTimetable::decode_plain(COMPRESSED_FIXTURE).is_err());
+    }
+
+    #[test]
+    fn compact_shared_fixtures_import_as_the_same_plain_timetables() {
+        for (plain, compact) in [
+            (
+                FIXTURE,
+                include_str!("../../contracts/v1/fixtures/schedule-share-z2.txt"),
+            ),
+            (
+                include_str!("../../contracts/v1/fixtures/schedule-share-v1-multi.txt"),
+                include_str!("../../contracts/v1/fixtures/schedule-share-z2-multi.txt"),
+            ),
+        ] {
+            let expected = SharedTimetable::decode(plain).unwrap();
+            let actual = SharedTimetable::decode(compact).unwrap();
+            assert_eq!(actual, expected);
+            assert_eq!(actual.encode().unwrap(), expected.encode().unwrap());
+            let padded = format!(" \t{}\r\n", compact.trim());
+            assert_eq!(SharedTimetable::read(padded.as_bytes()).unwrap(), expected);
+            assert!(SharedTimetable::decode_plain(compact).is_err());
+        }
+    }
+
+    #[test]
+    fn compact_envelope_rejects_noncanonical_incomplete_or_extra_data_and_limits() {
+        let compact = include_str!("../../contracts/v1/fixtures/schedule-share-z2.txt").trim();
+        let encoded = compact.strip_prefix(COMPACT_PREFIX).unwrap();
+        let stream = URL_SAFE_NO_PAD.decode(encoded).unwrap();
+        let code = |bytes: &[u8]| format!("{COMPACT_PREFIX}{}", URL_SAFE_NO_PAD.encode(bytes));
+        let mut invalid_checksum = stream.clone();
+        *invalid_checksum.last_mut().unwrap() ^= 1;
+        let mut extra = stream.clone();
+        extra.push(0);
+        let mut concatenated = stream.clone();
+        concatenated.extend_from_slice(&stream);
+        for malformed in [
+            format!("{compact}="),
+            format!("{compact}+"),
+            format!("{compact}/"),
+            format!("WTSZ2: {encoded}"),
+            code(&stream[..stream.len() - 1]),
+            code(&invalid_checksum),
+            code(&extra),
+            code(&concatenated),
+            code(&zlib(FIXTURE.trim().as_bytes())),
+        ] {
+            assert!(SharedTimetable::decode(&malformed).is_err(), "{malformed}");
+        }
+        let raw_over_limit = code(&zlib(&vec![0; MAX_SHARE_BYTES + 1]));
+        assert!(raw_over_limit.len() <= MAX_COMPRESSED_SHARE_BYTES);
+        assert!(SharedTimetable::decode(&raw_over_limit)
+            .unwrap_err()
+            .message
+            .contains("128 KiB"));
+        let outer_over_limit =
+            format!("{COMPACT_PREFIX}{}", "A".repeat(MAX_COMPRESSED_SHARE_BYTES));
+        assert!(SharedTimetable::decode(&outer_over_limit)
+            .unwrap_err()
+            .message
+            .contains("2950"));
+        let transport = format!("{}{compact}\n", " ".repeat(MAX_SHARE_BYTES - compact.len()));
+        assert!(SharedTimetable::read(transport.as_bytes()).is_err());
     }
 
     #[test]

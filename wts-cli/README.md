@@ -199,7 +199,7 @@ WTS_QMPLUS_SNAPSHOT="$HOME/.config/where-to-study/qmplus.json" \
 
 ### WTS1 离线课表分享
 
-如收到扫码工具读出的 `WTSZ1:` 压缩文本，可按下方相同方式交给 `share import`。导出仍使用 `WTS1:`，兼容旧版。
+如收到扫码工具读出的 `WTSZ1:` 或 `WTSZ2:` 压缩文本，可按下方相同方式交给 `share import`。导出仍使用 `WTS1:`，兼容旧版。
 
 先获取一份自己的可见课程快照，之后可离线生成 WTS1 文本。下面把文件写入新建的私有目录。选择部分课程前，将例子中的课程名换成 `courses` 输出里的精确名称。
 

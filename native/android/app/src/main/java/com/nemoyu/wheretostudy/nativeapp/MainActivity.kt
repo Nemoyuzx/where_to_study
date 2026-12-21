@@ -1003,7 +1003,8 @@ class MainActivity : Activity() {
         intent.removeExtra(Intent.EXTRA_TEXT)
         if (text != null && text.length <= SharedTimetableCodec.maximumBytes) {
             val trimmed = text.trim()
-            if (trimmed.startsWith(SharedTimetableCodec.prefix) || trimmed.startsWith(SharedTimetableCodec.compressedPrefix)) {
+            if (trimmed.startsWith(SharedTimetableCodec.prefix) || trimmed.startsWith(SharedTimetableCodec.compressedPrefix) ||
+                trimmed.startsWith(SharedTimetableCodec.compactPrefix)) {
                 pendingIncomingTimetable = text.toString()
             }
         }

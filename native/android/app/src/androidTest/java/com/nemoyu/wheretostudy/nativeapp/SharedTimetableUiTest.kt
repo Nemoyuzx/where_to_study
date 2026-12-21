@@ -153,27 +153,31 @@ class SharedTimetableUiTest {
         ensurePrivacyConsentForUiTest()
         val packet = fullSemester("2026-09-07")
         val payload = SharedTimetableCodec.qrPayload(SharedTimetableCodec.encode(packet))
-        assertTrue(payload.startsWith("WTSZ1:"))
+        assertTrue(payload.startsWith("WTSZ2:"))
+        val legacy = "WTSZ1:eNoLDwk2tKpWKlOyMtRRKi5JLCpRslIyMjAy0zWw1DUwV9JRSs4vLSpOLVayiq5WygNKPpu64enaZUAJkMqnexa8aGh8uqMDyC8CS840BDJTIMYpWRnoKKWC2eVA_YY6xrG1sbUAW3glEw"
         try {
-            val launch = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_TEXT, " \n$payload\n ")
-                .putExtra(DailyCourseNotificationRuntimeMode.UI_TEST_INTENT_EXTRA, true)
-            ActivityScenario.launch<MainActivity>(launch).use { scenario ->
-                visible("Preview shared timetable")
-                assertTrue(device.wait(Until.hasObject(By.textContains("Synthetic seminar")), 5_000))
-                screenshot("compressed-android-share")
-                device.pressBack()
-                visible("Paste from clipboard")
-                scenario.onActivity { activity ->
-                    activity.getSystemService(ClipboardManager::class.java)
-                        .setPrimaryClip(ClipData.newPlainText("Synthetic compressed timetable", payload))
+            listOf("compact" to payload, "legacy-z1" to legacy).forEach { (format, code) ->
+                val name = SharedTimetableCodec.decode(code).courses.first().name
+                val launch = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, " \n$code\n ")
+                    .putExtra(DailyCourseNotificationRuntimeMode.UI_TEST_INTENT_EXTRA, true)
+                ActivityScenario.launch<MainActivity>(launch).use { scenario ->
+                    visible("Preview shared timetable")
+                    assertTrue(device.wait(Until.hasObject(By.textContains(name)), 5_000))
+                    screenshot("$format-android-share")
+                    device.pressBack()
+                    visible("Paste from clipboard")
+                    scenario.onActivity { activity ->
+                        activity.getSystemService(ClipboardManager::class.java)
+                            .setPrimaryClip(ClipData.newPlainText("Synthetic compressed timetable", code))
+                    }
+                    click("Paste from clipboard")
+                    click("Preview")
+                    visible("Preview shared timetable")
+                    assertTrue(device.wait(Until.hasObject(By.textContains(name)), 5_000))
+                    screenshot("$format-manual-import")
+                    scenario.onActivity { it.getSystemService(ClipboardManager::class.java).clearPrimaryClip() }
                 }
-                click("Paste from clipboard")
-                click("Preview")
-                visible("Preview shared timetable")
-                assertTrue(device.wait(Until.hasObject(By.textContains("Synthetic seminar")), 5_000))
-                screenshot("compressed-manual-import")
-                scenario.onActivity { it.getSystemService(ClipboardManager::class.java).clearPrimaryClip() }
             }
         } finally {
             prefs.languageCode = language
@@ -195,7 +199,7 @@ class SharedTimetableUiTest {
         val store = ScheduleStore(context)
         val library = SharedTimetableLibrary(context)
         val importedName = "Synthetic QR fixture ${UUID.randomUUID().toString().take(8)}"
-        val fileName = "wts-compressed-fixture-${UUID.randomUUID()}.png"
+        val fileName = "wts-compact-fixture-${UUID.randomUUID()}.png"
         val personal = packet.courses.mapIndexed { index, course ->
             Course("private-synthetic-$index", course.name, course.teacher, course.room,
                 course.weeks.joinToString(","), course.weeks, emptyList(), course.weekday,
@@ -217,14 +221,14 @@ class SharedTimetableUiTest {
                 }
                 assertTrue(ready)
                 openCalendarSharing(scenario)
-                visible("32 of 32 selected")
+                visible("4 of 4 selected")
                 click("Preview share")
                 click("Copy text")
                 val plain = awaitClipboard(scenario)
                 assertTrue(plain.startsWith("WTS1:"))
                 assertTrue(plain.toByteArray(Charsets.UTF_8).size > 2_950)
                 val canonical = SharedTimetableCodec.decode(plain)
-                assertEquals(32, canonical.courses.size)
+                assertEquals(55, canonical.courses.size)
                 click("Show QR code")
                 visible("Timetable QR code")
                 screenshot("full-semester-qr")
@@ -235,12 +239,12 @@ class SharedTimetableUiTest {
                 try {
                     bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
                     val packed = SharedTimetableQr.decodePixels(bitmap.width, bitmap.height, pixels)
-                    assertTrue(packed.startsWith("WTSZ1:"))
+                    assertTrue(packed.startsWith("WTSZ2:") && packed.length <= 512)
                     assertEquals(canonical, SharedTimetableCodec.decode(packed))
-                    File(output, "full-semester-compressed-qr.png").outputStream().use {
+                    File(output, "full-semester-compact-qr.png").outputStream().use {
                         assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
                     }
-                    File(output, "full-semester-compressed.txt").writeText(packed)
+                    File(output, "full-semester-compact.txt").writeText(packed)
                     File(output, "full-semester-plain.txt").writeText(plain)
                 } finally {
                     bitmap.recycle()
@@ -263,7 +267,7 @@ class SharedTimetableUiTest {
                 assertNotNull("Saved QR image should be discoverable in the document picker", saved)
                 saved.click()
                 visible("Preview shared timetable")
-                assertTrue(device.wait(Until.hasObject(By.textContains("Synthetic seminar")), 5_000))
+                assertTrue(device.wait(Until.hasObject(By.textContains(canonical.courses.first().name)), 5_000))
                 screenshot("compressed-saved-image-import")
                 val name = requireNotNull(device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5_000))
                 name.text = importedName
@@ -282,11 +286,20 @@ class SharedTimetableUiTest {
         }
     }
 
-    private fun fullSemester(start: String) = SharedTimetable(start, (0 until 32).map { index ->
-        SharedTimetableCourse("Synthetic seminar ${index + 1}", "Fixture teacher ${index % 9}",
-            "Building ${index % 7} room ${200 + index}", index % 7 + 1, index % 12,
-            index % 12, (1..16).toList())
-    })
+    private fun fullSemester(start: String): SharedTimetable {
+        val names = listOf("数学分析", "数据结构", "计算机网络", "学术英语")
+        val teachers = listOf("教师甲", "教师乙", "教师丙", "教师丁", "Teacher E", "教师己")
+        val pairs = listOf(0 to 0, 0 to 1, 0 to 2, 1 to 2, 1 to 3, 1 to 4, 2 to 0, 2 to 4, 2 to 5, 3 to 1, 3 to 5)
+        val rooms = listOf("教一101", "教二302", "实验楼 A", "Room 4", "", "主楼201")
+        val weeks = listOf(listOf(1), listOf(4), (1..16).toList(), (1..4).toList(), (5..10).toList(),
+            listOf(2, 3), listOf(1, 3, 5), listOf(2, 4, 6), listOf(1, 5, 9, 13),
+            listOf(3, 8, 12, 16), listOf(1, 2, 3, 5))
+        return SharedTimetable(start, (0 until 55).map { index ->
+            val (name, teacher) = pairs[index * 7 % pairs.size]
+            SharedTimetableCourse(names[name], teachers[teacher], rooms[(index * 3 + index / 4) % rooms.size],
+                index % 7 + 1, index % 13, index % 13 + 1, weeks[(index + index / 11) % weeks.size])
+        })
+    }
 
     @Test fun selectedCourseCopiesCanonicalTextAndProducesAQRCode() {
         val prefs = AppPreferences(context)

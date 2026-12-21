@@ -73,6 +73,7 @@ enum ScheduleSharingCopy {
 enum ScheduleSharingCodec {
     static let prefix = "WTS1:"
     static let compressedPrefix = "WTSZ1:"
+    static let compactPrefix = "WTSZ2:"
     static let maximumBytes = 128 * 1024
     static let maximumQRBytes = 2950
     static let maximumCourses = 512
@@ -105,15 +106,31 @@ enum ScheduleSharingCodec {
         if trimmed.hasPrefix(compressedPrefix) {
             return try decodePlain(decompressQRText(trimmed))
         }
+        if trimmed.hasPrefix(compactPrefix) {
+            return try ScheduleSharingCompact.decode(decompressQR(trimmed, prefix: compactPrefix))
+        }
         return try decodePlain(trimmed)
     }
 
     static func qrText(for text: String) throws -> String {
         let bytes = Data(text.utf8)
         guard bytes.count <= maximumBytes else { throw ScheduleSharingError.tooLarge }
-        _ = try decodePlain(text)
+        let payload = try decodePlain(text)
         guard bytes.count > 512 else { return text }
 
+        var choice = text
+        if let compressed = try? compressQR(bytes, prefix: compressedPrefix), compressed.utf8.count < choice.utf8.count {
+            choice = compressed
+        }
+        if let binary = try? ScheduleSharingCompact.encode(payload),
+           let compact = try? compressQR(binary, prefix: compactPrefix), compact.utf8.count < choice.utf8.count {
+            choice = compact
+        }
+        guard choice.utf8.count <= maximumQRBytes else { throw ScheduleSharingError.qrTooLarge }
+        return choice
+    }
+
+    private static func compressQR(_ bytes: Data, prefix: String) throws -> String {
         var compressed = Data(count: Int(compressBound(uLong(bytes.count))))
         var compressedSize = uLongf(compressed.count)
         let result = compressed.withUnsafeMutableBytes { output in
@@ -124,10 +141,7 @@ enum ScheduleSharingCodec {
         }
         guard result == Z_OK else { throw ScheduleSharingError.qrTooLarge }
         compressed.count = Int(compressedSize)
-        let compact = compressedPrefix + base64URL(compressed)
-        let choice = compact.utf8.count < bytes.count ? compact : text
-        guard choice.utf8.count <= maximumQRBytes else { throw ScheduleSharingError.qrTooLarge }
-        return choice
+        return prefix + base64URL(compressed)
     }
 
     private static func base64URL(_ data: Data) -> String {
@@ -136,8 +150,17 @@ enum ScheduleSharingCodec {
     }
 
     private static func decompressQRText(_ text: String) throws -> String {
+        let expanded = try decompressQR(text, prefix: compressedPrefix)
+        guard expanded.starts(with: prefix.utf8), let plain = String(data: expanded, encoding: .utf8),
+              plain == plain.trimmingCharacters(in: .whitespacesAndNewlines) else {
+            throw ScheduleSharingError.invalidFormat
+        }
+        return plain
+    }
+
+    private static func decompressQR(_ text: String, prefix: String) throws -> Data {
         guard text.utf8.count <= maximumQRBytes else { throw ScheduleSharingError.tooLarge }
-        let encoded = String(text.dropFirst(compressedPrefix.count))
+        let encoded = String(text.dropFirst(prefix.count))
         let count = encoded.utf8.count
         guard count > 0, count % 4 != 1, encoded.utf8.allSatisfy({
             (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95
@@ -162,11 +185,7 @@ enum ScheduleSharingCodec {
         guard expandedSize <= maximumBytes else { throw ScheduleSharingError.tooLarge }
         guard result == Z_OK, consumedSize == compressed.count else { throw ScheduleSharingError.invalidFormat }
         expanded.count = Int(expandedSize)
-        guard expanded.starts(with: prefix.utf8), let plain = String(data: expanded, encoding: .utf8),
-              plain == plain.trimmingCharacters(in: .whitespacesAndNewlines) else {
-            throw ScheduleSharingError.invalidFormat
-        }
-        return plain
+        return expanded
     }
 
     private static func decodePlain(_ trimmed: String) throws -> SharedSchedulePayload {

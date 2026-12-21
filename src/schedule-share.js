@@ -14,7 +14,7 @@ function integer(value,min,max) { return Number.isInteger(value) && value>=min &
 function field(value,required=false) {
   check(typeof value==='string' && value.length<=128 && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff]/u.test(value))
   check(!required || value.trim().length>0)
-  return value.trim()
+  return value
 }
 function normalize(doc) {
   check(exactKeys(doc,['v','start','courses']) && doc.v===1 && typeof doc.start==='string' &&
@@ -79,7 +79,7 @@ export function appendShared(records,document,title,id) {
   const key=signature(doc)
   check(records.length<MAX_RECORDS,'limit')
   check(!records.some(r=>signature(r.document)===key),'duplicate')
-  return [...records,{id,title:field(title,true),enabled:false,document:doc}]
+  return [...records,{id,title:field(title,true).trim(),enabled:false,document:doc}]
 }
 export function readShared() {
   try {
@@ -92,7 +92,7 @@ export function readShared() {
     const records=saved.map(({id,title,enabled,document})=>{
       check(typeof id==='string' && /^[a-z0-9-]{1,64}$/i.test(id) && !ids.has(id) && typeof enabled==='boolean')
       ids.add(id)
-      return {id,title:field(title,true),enabled,document:decodeShare(SHARE_PREFIX+JSON.stringify(document))}
+      return {id,title:field(title,true).trim(),enabled,document:decodeShare(SHARE_PREFIX+JSON.stringify(document))}
     })
     return {records}
   } catch {return {records:[],error:true}}

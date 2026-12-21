@@ -73,12 +73,18 @@ final class ScheduleSharingTests: XCTestCase {
         XCTAssertEqual(small.utf8.count, 512)
         XCTAssertEqual(larger.utf8.count, 513)
         XCTAssertEqual(try ScheduleSharingCodec.qrText(for: small), small)
-        XCTAssertEqual(try ScheduleSharingCodec.qrText(for: larger), try compressedWire(Data(larger.utf8)))
+        let payload = try ScheduleSharingCodec.decode(larger)
+        let oldCompression = try compressedWire(Data(larger.utf8))
+        let newCompression = try compressedWire(ScheduleSharingCompact.encode(payload), prefix: "WTSZ2:")
+        XCTAssertLessThan(newCompression.utf8.count, oldCompression.utf8.count)
+        XCTAssertEqual(try ScheduleSharingCodec.qrText(for: larger), newCompression)
 
         let noisy = try ScheduleSharingCodec.encode(noisyPayload(1, longFields: true))
         XCTAssertGreaterThan(noisy.utf8.count, 512)
         XCTAssertGreaterThan(try compressedWire(Data(noisy.utf8)).utf8.count, noisy.utf8.count)
-        XCTAssertEqual(try ScheduleSharingCodec.qrText(for: noisy), noisy)
+        let compactNoise = try compressedWire(ScheduleSharingCompact.encode(ScheduleSharingCodec.decode(noisy)), prefix: "WTSZ2:")
+        XCTAssertLessThan(compactNoise.utf8.count, noisy.utf8.count)
+        XCTAssertEqual(try ScheduleSharingCodec.qrText(for: noisy), compactNoise)
     }
 
     func testCompressedQRRoundTripForEntireTerm() throws {
@@ -93,8 +99,9 @@ final class ScheduleSharingTests: XCTestCase {
         let compact = try ScheduleSharingCodec.qrText(for: text)
         XCTAssertTrue(text.hasPrefix(ScheduleSharingCodec.prefix))
         XCTAssertGreaterThan(text.utf8.count, 2331)
-        XCTAssertTrue(compact.hasPrefix(ScheduleSharingCodec.compressedPrefix))
+        XCTAssertTrue(compact.hasPrefix(ScheduleSharingCodec.compactPrefix))
         XCTAssertLessThan(compact.utf8.count, 2331)
+        XCTAssertLessThan(compact.utf8.count, try compressedWire(Data(text.utf8)).utf8.count)
         XCTAssertEqual(try ScheduleSharingCodec.decode(compact), original)
         XCTAssertEqual(try ScheduleSharingCodec.decode(text), original)
         let png = try ScheduleSharingQR.generatePNG(for: text)
@@ -105,10 +112,50 @@ final class ScheduleSharingTests: XCTestCase {
         add(attachment)
     }
 
+    func testCompactRepeatedCourseTermFitsIn512Bytes() throws {
+        let subjects = ["高等数学", "大学物理", "线性代数", "数据结构", "数字电路", "信号与系统", "计算机网络", "概率统计", "大学英语", "实验课程", "工程实践"]
+        let rows = (0..<55).map { index in
+            let subject = index % subjects.count
+            return SharedScheduleCourse(n: "合成\(subjects[subject])", t: "示例教师\(subject + 1)",
+                r: "示例教\(subject % 5 + 1)-\(201 + subject)", d: index % 7 + 1,
+                s: index % 12, e: index % 12 + 1, w: (1...16).filter { index % 3 == 0 || ($0 + index) % 2 == 0 })
+        }
+        let original = SharedSchedulePayload(v: 1, start: "2026-09-07", courses: rows)
+        let text = try ScheduleSharingCodec.encode(original)
+        let compact = try ScheduleSharingCodec.qrText(for: text)
+        XCTAssertGreaterThan(try compressedWire(Data(text.utf8)).utf8.count, 512)
+        XCTAssertTrue(compact.hasPrefix(ScheduleSharingCodec.compactPrefix))
+        XCTAssertLessThanOrEqual(compact.utf8.count, 512)
+        let png = try ScheduleSharingQR.generatePNG(for: text)
+        XCTAssertEqual(try ScheduleSharingQR.readPayload(from: png), original)
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = "apple-compact-55-recurring-courses"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testQRRetainsZ1WhenRepeatedRowsCompressMoreEfficiently() throws {
+        var state: UInt32 = 2
+        let rows = (0..<512).map { _ in
+            state = state &* 1_664_525 &+ 1_013_904_223
+            let id = Int(state >> 16) % 7
+            return SharedScheduleCourse(n: "C\(id)", t: "T\(id % 3)", r: "R\(id % 5)", d: id % 7 + 1,
+                                        s: id % 14, e: id % 14, w: [id % 53 + 1])
+        }
+        let payload = SharedSchedulePayload(v: 1, start: "2026-09-07", courses: rows)
+        let plain = try ScheduleSharingCodec.encode(payload)
+        let z1 = try compressedWire(Data(plain.utf8))
+        let z2 = try compressedWire(ScheduleSharingCompact.encode(payload), prefix: "WTSZ2:")
+        XCTAssertLessThan(z1.utf8.count, z2.utf8.count)
+        XCTAssertEqual(try ScheduleSharingCodec.qrText(for: plain), z1)
+        XCTAssertEqual(try ScheduleSharingQR.readPayload(from: ScheduleSharingQR.generatePNG(for: plain)), payload)
+    }
+
     func testQRCodeFallsBackToLowCorrectionForLargerValidTransfer() throws {
-        let payload = noisyPayload(12)
+        let payload = noisyPayload(15)
         let text = try ScheduleSharingCodec.encode(payload)
         let compact = try ScheduleSharingCodec.qrText(for: text)
+        XCTAssertGreaterThan(try compressedWire(Data(text.utf8)).utf8.count, ScheduleSharingCodec.maximumQRBytes)
         XCTAssertGreaterThan(compact.utf8.count, 2331)
         XCTAssertLessThanOrEqual(compact.utf8.count, ScheduleSharingCodec.maximumQRBytes)
         XCTAssertEqual(try ScheduleSharingQR.readPayload(from: ScheduleSharingQR.generatePNG(for: text)), payload)
@@ -157,6 +204,147 @@ final class ScheduleSharingTests: XCTestCase {
         }
     }
 
+    func testCompactCommonVectorsHaveExactCanonicalBinary() throws {
+        for suffix in ["", "-multi"] {
+            let plain = try shareFixture("schedule-share-v1" + suffix)
+            let compact = try shareFixture("schedule-share-z2" + suffix)
+            let payload = try ScheduleSharingCodec.decode(plain)
+            let raw = try compactFixtureBytes(compact)
+            XCTAssertEqual(try ScheduleSharingCompact.encode(payload), raw)
+            XCTAssertEqual(try ScheduleSharingCompact.decode(raw), payload)
+            XCTAssertEqual(try ScheduleSharingCodec.decode(" \n" + compact + "\n "), payload)
+            if suffix == "-multi" {
+                XCTAssertEqual(payload.courses.count, 14)
+                XCTAssertEqual(payload.courses.first, payload.courses.last)
+                XCTAssertEqual(try ScheduleSharingCodec.qrText(for: plain), try compressedWire(raw, prefix: "WTSZ2:"))
+            } else {
+                XCTAssertEqual(try ScheduleSharingCodec.qrText(for: plain), plain)
+            }
+        }
+    }
+
+    func testCompactNineBitTablesKeepExactStringIdentityAndEveryRow() throws {
+        let rows = (0..<300).map { i in
+            SharedScheduleCourse(n: "合成\(i) 📚", t: "Teacher \(i)", r: "Room \(i)", d: i % 7 + 1,
+                                 s: i % 14, e: i % 14, w: (1...9).filter { (i + 1) & (1 << ($0 - 1)) != 0 })
+        }
+        let wide = SharedSchedulePayload(v: 1, start: "2024-02-26", courses: rows + [rows[0]])
+        XCTAssertEqual(try ScheduleSharingCompact.decode(ScheduleSharingCompact.encode(wide)), wide)
+
+        let composed = "é", decomposed = "e\u{0301}"
+        XCTAssertEqual(composed, decomposed)
+        XCTAssertNotEqual(Data(composed.utf8), Data(decomposed.utf8))
+        let exactRows = [
+            SharedScheduleCourse(n: composed, t: decomposed, r: composed, d: 1, s: 0, e: 1, w: [1]),
+            SharedScheduleCourse(n: decomposed, t: decomposed, r: decomposed, d: 1, s: 0, e: 1, w: [1]),
+            SharedScheduleCourse(n: composed, t: composed, r: decomposed, d: 1, s: 0, e: 1, w: [1]),
+        ]
+        let exact = SharedSchedulePayload(v: 1, start: "2026-09-07", courses: exactRows + [exactRows[0]])
+        let text = try ScheduleSharingCodec.encode(exact)
+        let validated = try ScheduleSharingCodec.decode(text)
+        let decoded = try ScheduleSharingCodec.decode(compressedWire(ScheduleSharingCompact.encode(validated), prefix: "WTSZ2:"))
+        XCTAssertEqual(decoded.courses.count, exact.courses.count)
+        for (received, original) in zip(decoded.courses, exact.courses) {
+            XCTAssertEqual(Data(received.n.utf8), Data(original.n.utf8))
+            XCTAssertEqual(Data(received.t.utf8), Data(original.t.utf8))
+            XCTAssertEqual(Data(received.r.utf8), Data(original.r.utf8))
+        }
+    }
+
+    func testCompactRejectsNoncanonicalBinaryAndMalformedEnvelope() throws {
+        let fixture = try shareFixture("schedule-share-z2")
+        let single = try compactFixtureBytes(fixture)
+        let multi = try compactFixtureBytes(shareFixture("schedule-share-z2-multi"))
+        var malformed = [Data(), Data(single.dropLast()), single + Data([0])]
+        // The single-row vector has 1-byte counts and a 4-byte UTF-16LE name.
+        for (offset, value) in [(0, 100), (1, 13), (2, 8), (3, 0), (4, 2), (5, 7), (24, 0), (26, 1), (26, 2), (27, 0x80), (28, 0xEE), (28, 0x10)] {
+            var invalid = single
+            invalid[offset] = UInt8(value)
+            malformed.append(invalid)
+        }
+        for count in [[0x81, 0], [0x81, 0x80, 1], [0x81, 4]] as [[UInt8]] {
+            var invalid = single
+            invalid.replaceSubrange(3...3, with: count)
+            malformed.append(invalid)
+        }
+        // Invalid UTF-8, unpaired surrogate, and a longer UTF-8 encoding of 数学.
+        for name in [Data([2, 0xFF]), Data([5, 0, 0xD8]), Data([12]) + Data("数学".utf8)] {
+            var invalid = single
+            invalid.replaceSubrange(5..<10, with: name)
+            malformed.append(invalid)
+        }
+        var invalidID = multi
+        invalidID[121] = (invalidID[121] & 0xF8) | 7
+        malformed.append(invalidID)
+        // Two pair entries, with all other tables of size one. Reject duplicate
+        // pairs, unreferenced pairs, and first-occurrence order reversal.
+        let duplicate = Data([26, 9, 7, 2, 2, 2, 65, 0, 2, 65, 0, 1, 0, 1, 1, 2, 0, 1, 1])
+        malformed.append(duplicate)
+        var unreferenced = duplicate
+        unreferenced[9] = 66
+        unreferenced[15] = 0
+        malformed.append(unreferenced)
+        var outOfOrder = unreferenced
+        outOfOrder[15] = 1
+        malformed.append(outOfOrder)
+        for raw in malformed {
+            XCTAssertThrowsError(try ScheduleSharingCodec.decode(compressedWire(raw, prefix: "WTSZ2:")))
+        }
+        let stream = try zlibData(single)
+        var checksum = stream
+        checksum[checksum.count - 1] ^= 1
+        for invalid in [Data(stream.dropLast()), checksum, stream + Data([0]), stream + stream] {
+            XCTAssertThrowsError(try ScheduleSharingCodec.decode(compressedWire(fromStream: invalid, prefix: "WTSZ2:")))
+        }
+        for invalid in ["WTSZ2:", "WTSZ2:A", "WTSZ2:_+", fixture + "=", fixture + " A", String(fixture.dropLast()) + "R"] {
+            XCTAssertThrowsError(try ScheduleSharingCodec.decode(invalid))
+        }
+        XCTAssertThrowsError(try ScheduleSharingCodec.decode("WTSZ2:" + String(repeating: "A", count: 2945)))
+        XCTAssertThrowsError(try ScheduleSharingCodec.decode(fixture + String(repeating: " ", count: ScheduleSharingCodec.maximumBytes)))
+        XCTAssertThrowsError(try ScheduleSharingCodec.decode(compressedWire(Data(repeating: 0, count: ScheduleSharingCodec.maximumBytes + 1), prefix: "WTSZ2:")))
+    }
+
+    func testCompactRejectsPayloadTooLargeForNormalizedText() throws {
+        // 512 rows of one name/teacher pair, one room and one week list.
+        // Each table string contains 128 ASCII units. The binary is compact,
+        // but the normalized WTS1 record exceeds 128 KiB.
+        var raw = Data([26, 9, 7, 0x80, 4, 1])
+        let field = Data([0x80, 2]) + Data(repeating: 65, count: 128)
+        raw.append(field)
+        raw.append(field)
+        raw.append(1)
+        raw.append(field)
+        raw.append(contentsOf: [1, 1])
+        raw.append(Data(repeating: 0, count: 512 * 3 / 8 + 512))
+        let compact = try compressedWire(raw, prefix: "WTSZ2:")
+        XCTAssertLessThan(compact.utf8.count, 2950)
+        XCTAssertThrowsError(try ScheduleSharingCodec.decode(compact)) {
+            XCTAssertEqual($0 as? ScheduleSharingError, .tooLarge)
+        }
+    }
+
+    private func shareFixture(_ name: String) throws -> String {
+        let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: name, withExtension: "txt"))
+        return try String(contentsOf: url, encoding: .utf8).trimmingCharacters(in: .newlines)
+    }
+
+    private func compactFixtureBytes(_ text: String) throws -> Data {
+        let encoded = String(text.dropFirst(6)).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        let input = try XCTUnwrap(Data(base64Encoded: encoded + String(repeating: "=", count: (4 - encoded.utf8.count % 4) % 4)))
+        var raw = Data(count: ScheduleSharingCodec.maximumBytes)
+        var size = uLongf(raw.count)
+        var consumed = uLong(input.count)
+        let result = raw.withUnsafeMutableBytes { output in
+            input.withUnsafeBytes { input in
+                uncompress2(output.bindMemory(to: Bytef.self).baseAddress, &size, input.bindMemory(to: Bytef.self).baseAddress, &consumed)
+            }
+        }
+        XCTAssertEqual(result, Z_OK)
+        XCTAssertEqual(Int(consumed), input.count)
+        raw.count = Int(size)
+        return raw
+    }
+
     private func paddedExample(bytes: Int) -> String {
         example.replacingOccurrences(of: "WTS1:{", with: "WTS1:{" + String(repeating: " ", count: bytes - example.utf8.count))
     }
@@ -193,12 +381,12 @@ final class ScheduleSharingTests: XCTestCase {
         return data
     }
 
-    private func compressedWire(_ raw: Data) throws -> String {
-        compressedWire(fromStream: try zlibData(raw))
+    private func compressedWire(_ raw: Data, prefix: String = "WTSZ1:") throws -> String {
+        compressedWire(fromStream: try zlibData(raw), prefix: prefix)
     }
 
-    private func compressedWire(fromStream stream: Data) -> String {
-        "WTSZ1:" + stream.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+    private func compressedWire(fromStream stream: Data, prefix: String = "WTSZ1:") -> String {
+        prefix + stream.base64EncodedString().replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
 
@@ -312,6 +500,17 @@ final class ScheduleSharingTests: XCTestCase {
         XCTAssertTrue(preview.localizedCaseInsensitiveContains("Import preview"), preview)
         XCTAssertTrue(preview.localizedCaseInsensitiveContains("Save shared schedule"), preview)
         XCTAssertEqual(model.receivedSchedules.map(\.name), ["Forest timetable"], "Preview must not save anything")
+
+        try HostedMacInteraction.clickLabel("Cancel", in: host, window: window)
+        _ = try await capturedText(in: host, name: "apple-compact-import-form")
+        let compactEditor = try XCTUnwrap(control(NSTextView.self, in: host) { $0.isEditable })
+        compactEditor.insertText(try shareFixture("schedule-share-z2-multi"), replacementRange: NSRange(location: 0, length: compactEditor.string.utf16.count))
+        _ = try await capturedText(in: host, name: "apple-compact-import-entry")
+        try HostedMacInteraction.clickLabel("Preview text", in: host, window: window)
+        let compactPreview = try await capturedText(in: host, name: "apple-compact-import-preview")
+        XCTAssertTrue(compactPreview.localizedCaseInsensitiveContains("Import preview"), compactPreview)
+        XCTAssertTrue(compactPreview.localizedCaseInsensitiveContains("14 courses"), compactPreview)
+        XCTAssertEqual(model.receivedSchedules.map(\.name), ["Forest timetable"])
     }
 
     @MainActor

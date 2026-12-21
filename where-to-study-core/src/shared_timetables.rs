@@ -339,6 +339,17 @@ mod tests {
         assert!(store
             .add("原始文本导入", SharedTimetable::decode(FIXTURE).unwrap())
             .is_err());
+        let compact = include_str!("../../contracts/v1/fixtures/schedule-share-z2.txt");
+        assert!(store
+            .add("紧凑码导入", SharedTimetable::decode(compact).unwrap())
+            .is_err());
+        store.clear().unwrap();
+        store
+            .add("紧凑码导入", SharedTimetable::decode(compact).unwrap())
+            .unwrap();
+        let stored: LibraryFile = serde_json::from_slice(&fs::read(&store.path).unwrap()).unwrap();
+        assert_eq!(stored.entries[0].text, FIXTURE.trim());
+        assert_eq!(store.load().unwrap()[0].timetable, timetable);
     }
 
     #[test]

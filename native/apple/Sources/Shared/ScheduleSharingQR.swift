@@ -52,6 +52,7 @@ enum ScheduleSharingQR {
         let codes = Set(messages.filter { value in
             let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
             return text.hasPrefix(ScheduleSharingCodec.prefix) || text.hasPrefix(ScheduleSharingCodec.compressedPrefix)
+                || text.hasPrefix(ScheduleSharingCodec.compactPrefix)
         })
         guard codes.count == 1, let code = codes.first else { throw ScheduleSharingError.qrNotFound }
         return try ScheduleSharingCodec.decode(code)

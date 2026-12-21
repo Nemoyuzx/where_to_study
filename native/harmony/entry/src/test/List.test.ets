@@ -42,6 +42,7 @@ import authenticatedSessionTest from './AuthenticatedSession.test';
 import launchHydrationTest from './LaunchHydration.test';
 import campusPublicClientTest from './CampusPublicClient.test';
 import scheduleShareTest from './ScheduleShare.test';
+import scheduleShareCompactTest from './ScheduleShareCompact.test';
 import todayClassroomClientTest from './TodayClassroomClient.test';
 
 export default function testsuite() {
@@ -88,5 +89,6 @@ export default function testsuite() {
   assignmentPublicationTest();
   campusPublicClientTest();
   scheduleShareTest();
+  scheduleShareCompactTest();
   todayClassroomClientTest();
 }

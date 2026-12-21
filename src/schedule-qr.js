@@ -1,6 +1,7 @@
 import {decodeShare, MAX_SHARE_BYTES, SHARE_PREFIX} from './schedule-share.js'
 
 const COMPRESSED_PREFIX = 'WTSZ1:'
+const COMPACT_PREFIX = 'WTSZ2:'
 const MAX_QR_BYTES = 2950
 const SMALL_SHARE_BYTES = 512
 const encoder = new TextEncoder()
@@ -43,15 +44,20 @@ export async function decodeShareInput(value) {
     throw new Error('size')
   }
   const input = value.trim()
-  if (!input.startsWith(COMPRESSED_PREFIX)) return decodeShare(value)
+  const compact = input.startsWith(COMPACT_PREFIX)
+  if (!compact && !input.startsWith(COMPRESSED_PREFIX)) return decodeShare(value)
   if (input.length > MAX_QR_BYTES) throw new Error('size')
-  const body = input.slice(COMPRESSED_PREFIX.length)
+  const body = input.slice(compact ? COMPACT_PREFIX.length : COMPRESSED_PREFIX.length)
   if (!/^[A-Za-z0-9_-]+$/.test(body)) throw new Error('invalid')
   let text
   try {
     const data = Uint8Array.from(atob(body.replaceAll('-','+').replaceAll('_','/')), c => c.charCodeAt(0))
     if (base64url(data) !== body) throw new Error('invalid')
     const expanded = await transform(data, new DecompressionStream('deflate'), MAX_SHARE_BYTES)
+    if (compact) {
+      const {unpackSchedule} = await import('./schedule-compact.js')
+      return unpackSchedule(expanded)
+    }
     text = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(expanded)
   } catch (error) {
     throw new Error(error?.message === 'size' ? 'size' : 'invalid')
@@ -61,21 +67,30 @@ export async function decodeShareInput(value) {
 }
 
 export async function qrPayload(text) {
-  decodeShare(text)
-  const original = encoder.encode(text.trim())
-  if (original.length > SMALL_SHARE_BYTES && typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined') {
-    try {
-      const limit = Math.floor((MAX_QR_BYTES - COMPRESSED_PREFIX.length) * 3 / 4)
-      const compressed = await transform(original, new CompressionStream('deflate'), limit)
-      const result = COMPRESSED_PREFIX + base64url(compressed)
-      if (result.length < original.length) return result
-    } catch (error) {
-      // A plain QR may still fit if the host lacks a working compression stream.
-      if (original.length > MAX_QR_BYTES) throw new Error('size')
+  const document = decodeShare(text)
+  let best = text.trim()
+  const original = encoder.encode(best)
+  let length = original.length
+  if (length > SMALL_SHARE_BYTES && typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined') {
+    for (const prefix of [COMPRESSED_PREFIX, COMPACT_PREFIX]) {
+      try {
+        const bytes = prefix === COMPRESSED_PREFIX ? original
+          : (await import('./schedule-compact.js')).packSchedule(document)
+        // Only materialize a candidate if it could fit and beat the current one.
+        const limit = Math.floor((Math.min(MAX_QR_BYTES, length - 1) - prefix.length) * 3 / 4)
+        const compressed = await transform(bytes, new CompressionStream('deflate'), limit)
+        const candidate = prefix + base64url(compressed)
+        if (candidate.length < length) {
+          best = candidate
+          length = candidate.length
+        }
+      } catch {
+        // A failed encoder or oversized candidate must not discard a working format.
+      }
     }
   }
-  if (original.length > MAX_QR_BYTES) throw new Error('size')
-  return text.trim()
+  if (length > MAX_QR_BYTES) throw new Error('size')
+  return best
 }
 
 // Align modules with device pixels. Fractional scaling of a dense code can

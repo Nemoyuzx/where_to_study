@@ -33,7 +33,8 @@ class SharedTimetableCompressionTest {
         assertEquals(short, readQr(short).text)
         assertEquals("M", readQr(short).resultMetadata[ResultMetadataType.ERROR_CORRECTION_LEVEL])
         val packed = readQr(long).text
-        assertTrue(packed.startsWith("WTSZ1:") && packed.length < 513)
+        assertEquals(shortest(long), packed)
+        assertTrue(packed.length < 513)
         assertEquals(SharedTimetableCodec.decode(long), SharedTimetableCodec.decode(packed))
     }
 
@@ -46,7 +47,8 @@ class SharedTimetableCompressionTest {
         val text = SharedTimetableCodec.encode(full)
         assertTrue(text.toByteArray(Charsets.UTF_8).size > 2_950)
         val qr = readQr(text)
-        assertTrue(qr.text.startsWith("WTSZ1:") && qr.text.length <= 2_950)
+        assertEquals(shortest(text), qr.text)
+        assertTrue(qr.text.length <= 2_950)
         assertEquals("M", qr.resultMetadata[ResultMetadataType.ERROR_CORRECTION_LEVEL])
         assertEquals(SharedTimetableCodec.decode(text), SharedTimetableCodec.decode(qr.text))
     }
@@ -58,24 +60,27 @@ class SharedTimetableCompressionTest {
             SharedTimetableCourse(randomField(), randomField(), randomField(), index % 7 + 1, 0, 0, listOf(1))
         }
         fun text(count: Int) = SharedTimetableCodec.encode(SharedTimetable("2026-09-07", courses.take(count)))
-        val candidate = (1..courses.size).map(::text).first { wrapped(it).length in 2_350..2_950 }
+        val candidate = (1..courses.size).map(::text).first { shortest(it).toByteArray(Charsets.UTF_8).size in 2_350..2_950 }
         val qr = readQr(candidate)
         assertEquals("L", qr.resultMetadata[ResultMetadataType.ERROR_CORRECTION_LEVEL])
-        assertTrue(qr.text.startsWith("WTSZ1:"))
+        assertEquals(shortest(candidate), qr.text)
         assertEquals(SharedTimetableCodec.decode(candidate), SharedTimetableCodec.decode(qr.text))
         val tooLarge = text(courses.size)
-        assertTrue(wrapped(tooLarge).length > 2_950)
+        assertTrue(shortest(tooLarge).toByteArray(Charsets.UTF_8).size > 2_950)
         assertTrue(runCatching { SharedTimetableQr.pixels(tooLarge) }.isFailure)
         assertEquals(courses.size, SharedTimetableCodec.decode(tooLarge).courses.size)
     }
 
     @Test fun doesNotCompressWhenTheEncodedEnvelopeIsLonger() {
         val random = Random(97)
-        fun randomField() = (1..128).map { random.nextInt(0x0100, 0x07ff).toChar() }.joinToString("")
-        val text = SharedTimetableCodec.encode(SharedTimetable("2026-09-07",
-            listOf(SharedTimetableCourse(randomField(), randomField(), randomField(), 1, 0, 1, listOf(1)))))
+        val alphabet = (33..126).map(Int::toChar).filter { it !in listOf('"', '\\', '/') }
+        fun randomField() = (1..128).map { alphabet[random.nextInt(alphabet.size)] }.joinToString("")
+        val text = SharedTimetableCodec.encode(SharedTimetable("2026-09-07", (1..2).map { day ->
+            SharedTimetableCourse(randomField(), randomField(), randomField(), day, 0, 1, listOf(1))
+        }))
         assertTrue(text.toByteArray(Charsets.UTF_8).size > 512)
         assertTrue(wrapped(text).length >= text.toByteArray(Charsets.UTF_8).size)
+        assertTrue(wrappedCompact(text).length >= text.toByteArray(Charsets.UTF_8).size)
         assertEquals(text, readQr(text).text)
     }
 
@@ -125,6 +130,10 @@ class SharedTimetableCompressionTest {
 
     private fun wrapped(value: String): String = envelop(zlib(value.toByteArray(Charsets.UTF_8)))
     private fun envelop(bytes: ByteArray): String = "WTSZ1:" + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    private fun wrappedCompact(value: String): String = "WTSZ2:" + Base64.getUrlEncoder().withoutPadding()
+        .encodeToString(zlib(SharedTimetableCompact.encode(SharedTimetableCodec.decode(value))))
+    private fun shortest(value: String): String =
+        listOf(value, wrapped(value), wrappedCompact(value)).minBy { it.toByteArray(Charsets.UTF_8).size }
 
     private fun zlib(value: ByteArray, raw: Boolean = false): ByteArray {
         val output = ByteArrayOutputStream()

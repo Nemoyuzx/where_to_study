@@ -31,39 +31,67 @@ internal fun Course.isShareableTimetableCourse(): Boolean =
 internal object SharedTimetableCodec {
     const val prefix = "WTS1:"
     const val compressedPrefix = "WTSZ1:"
+    const val compactPrefix = "WTSZ2:"
     const val maximumBytes = 128 * 1024
     private const val maximumQrBytes = 2_950
     private const val plainQrThreshold = 512
-    private const val maximumCourses = 512
+    const val maximumCourses = 512
 
     fun decode(value: String): SharedTimetable {
         require(value.length <= maximumBytes && value.toByteArray(Charsets.UTF_8).size <= maximumBytes)
         val trimmed = value.trim()
-        return decodePlain(if (trimmed.startsWith(compressedPrefix)) decompress(trimmed) else trimmed)
+        return when {
+            trimmed.startsWith(compactPrefix) -> {
+                val timetable = SharedTimetableCompact.decode(decompress(trimmed, compactPrefix))
+                encodePlainRows(timetable) // Bound the complete WTS1 document before removing duplicate rows.
+                normalize(timetable)
+            }
+            trimmed.startsWith(compressedPrefix) -> {
+                val plain = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(decompress(trimmed, compressedPrefix))).toString()
+                require(plain.startsWith(prefix) && plain == plain.trim())
+                normalize(parsePlain(plain))
+            }
+            else -> normalize(parsePlain(trimmed))
+        }
     }
 
     fun qrPayload(value: String): String {
         require(value == value.trim())
-        decodePlain(value)
+        val timetable = parsePlain(value)
+        normalize(timetable)
         val bytes = value.toByteArray(Charsets.UTF_8)
-        val payload = if (bytes.size <= plainQrThreshold) value else {
-            val deflater = Deflater(Deflater.BEST_COMPRESSION)
-            val compressed = ByteArrayOutputStream()
-            try {
-                DeflaterOutputStream(compressed, deflater).use { it.write(bytes) }
-            } finally {
-                deflater.end()
+        var payload = value
+        if (bytes.size > plainQrThreshold) {
+            val compressed = compress(bytes, compressedPrefix)
+            if (compressed.length < bytes.size) payload = compressed
+            val compact = try {
+                encodePlainRows(timetable)
+                compress(SharedTimetableCompact.encode(timetable), compactPrefix)
+            } catch (_: IllegalArgumentException) {
+                null
             }
-            val encoded = compressedPrefix + base64Url(compressed.toByteArray())
-            if (encoded.length < bytes.size) encoded else value
+            if (compact != null && compact.length < payload.toByteArray(Charsets.UTF_8).size) payload = compact
         }
         require(payload.toByteArray(Charsets.UTF_8).size <= maximumQrBytes)
         return payload
     }
 
-    private fun decompress(value: String): String {
+    private fun compress(value: ByteArray, prefix: String): String {
+        val deflater = Deflater(Deflater.BEST_COMPRESSION)
+        val compressed = ByteArrayOutputStream()
+        try {
+            DeflaterOutputStream(compressed, deflater).use { it.write(value) }
+        } finally {
+            deflater.end()
+        }
+        return prefix + base64Url(compressed.toByteArray())
+    }
+
+    private fun decompress(value: String, prefix: String): ByteArray {
         require(value.length <= maximumQrBytes)
-        val encoded = value.removePrefix(compressedPrefix)
+        val encoded = value.removePrefix(prefix)
         require(encoded.isNotEmpty() && encoded.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' })
         require(encoded.length % 4 != 1)
         val compressed = Base64.UrlSafe.decode(encoded.padEnd((encoded.length + 3) / 4 * 4, '='))
@@ -83,17 +111,12 @@ internal object SharedTimetableCodec {
         } finally {
             inflater.end()
         }
-        val plain = Charsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(inflated.toByteArray())).toString()
-        require(plain.startsWith(prefix) && plain == plain.trim())
-        return plain
+        return inflated.toByteArray()
     }
 
     private fun base64Url(value: ByteArray): String = Base64.UrlSafe.encode(value).trimEnd('=')
 
-    private fun decodePlain(value: String): SharedTimetable {
+    private fun parsePlain(value: String): SharedTimetable {
         require(value.startsWith(prefix) && value.length <= maximumBytes &&
             '\n' !in value && '\r' !in value && value.toByteArray(Charsets.UTF_8).size <= maximumBytes)
         val reader = SharedTimetableJson(value, prefix.length)
@@ -110,17 +133,18 @@ internal object SharedTimetableCodec {
         }
         reader.requireEnd()
         require(version == 1)
-        return normalize(SharedTimetable(requireNotNull(start), requireNotNull(courses)))
+        return SharedTimetable(requireNotNull(start), requireNotNull(courses))
     }
 
-    fun encode(timetable: SharedTimetable): String {
-        val canonical = normalize(timetable)
-        val courses = JSONArray(canonical.courses.map { course ->
+    fun encode(timetable: SharedTimetable): String = encodePlainRows(normalize(timetable))
+
+    private fun encodePlainRows(timetable: SharedTimetable): String {
+        val courses = JSONArray(timetable.courses.map { course ->
             JSONObject().put("n", course.name).put("t", course.teacher).put("r", course.room)
                 .put("d", course.weekday).put("s", course.firstSlot).put("e", course.lastSlot)
                 .put("w", JSONArray(course.weeks))
         })
-        val value = prefix + JSONObject().put("v", 1).put("start", canonical.start).put("courses", courses).toString()
+        val value = prefix + JSONObject().put("v", 1).put("start", timetable.start).put("courses", courses).toString()
         require(value.toByteArray(Charsets.UTF_8).size <= maximumBytes)
         return value
     }
