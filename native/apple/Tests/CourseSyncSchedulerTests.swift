@@ -198,34 +198,60 @@ final class CourseSyncSchedulerTests: XCTestCase {
         XCTAssertTrue(CourseSyncPolicy.hasUpcomingDeadlineWithin24Hours([now.addingTimeInterval(24 * 3600)], now: now))
     }
 
-    func testSingleFlightPreventsConcurrentDuplicateSyncs() async {
-        let defaults = makeIsolatedDefaults()
-        let scheduler = CourseSyncScheduler(defaults: defaults)
-        var cloudCalls = 0
-        var qmplusCalls = 0
+    func testSingleFlightPreventsConcurrentDuplicateSyncs() async throws {
+        try await checkOverlappingSyncs(first: .manual, joining: .backgroundTimer,
+                                        expectedCloud: [.manual], expectedQMplus: [.manual])
+    }
 
+    func testManualSyncDuringBackgroundFlightRunsOneForegroundFollowUp() async throws {
+        #if os(iOS)
+        let qmplus: [CourseSyncTrigger] = [.manual]
+        #else
+        let qmplus: [CourseSyncTrigger] = [.backgroundTimer, .manual]
+        #endif
+        try await checkOverlappingSyncs(first: .backgroundTimer, joining: .manual,
+                                        expectedCloud: [.backgroundTimer, .manual], expectedQMplus: qmplus)
+    }
+
+    private func checkOverlappingSyncs(first: CourseSyncTrigger, joining: CourseSyncTrigger,
+                                       expectedCloud: [CourseSyncTrigger], expectedQMplus: [CourseSyncTrigger]) async throws {
+        let scheduler = CourseSyncScheduler(defaults: makeIsolatedDefaults())
+        var cloudCalls: [CourseSyncTrigger] = []
+        var qmplusCalls: [CourseSyncTrigger] = []
+        var resumeCloud: CheckedContinuation<Void, Never>?
         scheduler.configureHandlers(
-            syncTeachingCloud: { _ in
-                cloudCalls += 1
-                try? await Task.sleep(for: .milliseconds(80))
+            syncTeachingCloud: { trigger in
+                cloudCalls.append(trigger)
+                if cloudCalls.count == 1 {
+                    await withCheckedContinuation { resumeCloud = $0 }
+                }
                 return .synced(fetchedAt: .now)
             },
-            syncQMplus: { _ in
-                qmplusCalls += 1
+            syncQMplus: { trigger in
+                qmplusCalls.append(trigger)
                 return .synced(fetchedAt: .now)
             },
             collectDeadlines: { [] },
             onMFARequired: { _, _ in }
         )
 
-        async let first = scheduler.triggerSync(.manual)
-        async let second = scheduler.triggerSync(.backgroundTimer)
-        let (r1, r2) = await (first, second)
-
-        XCTAssertTrue(r1)
-        XCTAssertTrue(r2)
-        XCTAssertEqual(cloudCalls, 1)
-        XCTAssertEqual(qmplusCalls, 1)
+        // The order matters: a manual request joining background work asks
+        // for a foreground pass. Hold the first call until the second joins.
+        let initial = Task { @MainActor in await scheduler.triggerSync(first) }
+        for _ in 0..<100 where resumeCloud == nil { await Task.yield() }
+        let release = try XCTUnwrap(resumeCloud)
+        // Both calls run on the main actor. The queued release cannot run
+        // until triggerSync has registered its waiter and suspended.
+        Task { @MainActor in release.resume() }
+        let joined = await scheduler.triggerSync(joining)
+        let started = await initial.value
+        for _ in 0..<100 where qmplusCalls.count < expectedQMplus.count || scheduler.isSyncing {
+            await Task.yield()
+        }
+        XCTAssertTrue(started)
+        XCTAssertTrue(joined)
+        XCTAssertEqual(cloudCalls, expectedCloud)
+        XCTAssertEqual(qmplusCalls, expectedQMplus)
         XCTAssertNotNil(scheduler.lastSuccessfulSyncAt)
     }
 
