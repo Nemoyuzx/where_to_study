@@ -4,13 +4,13 @@
 
 ## 安装
 
-**已发布版**　从 [GitHub Release v0.4.0](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.0) 下载 Linux 压缩包。以下以 x86_64 为例，ARM64 请将 `x86_64` 改为 `aarch64`。
+**已发布版**　从 [GitHub Release v0.4.2](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.2) 下载 Linux 压缩包。以下以 x86_64 为例，ARM64 请将 `x86_64` 改为 `aarch64`。
 
 ```bash
 (
   download_dir="$(mktemp -d)" || exit
   cd "$download_dir" || exit
-  curl -fLO https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/where-to-study-tui-linux-x86_64.tar.gz &&
+  curl -fLO https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.2/where-to-study-tui-linux-x86_64.tar.gz &&
     tar -xzf where-to-study-tui-linux-x86_64.tar.gz &&
     mkdir -p ~/.local/bin &&
     test ! -e ~/.local/bin/where-to-study-tui &&
@@ -19,7 +19,7 @@
 )
 ```
 
-安装命令遇到同名文件会停止，避免覆盖已有版本。将 `~/.local/bin` 加入 `PATH`。已发布的 v0.4.0 查询当天空教室需要登录。下文的免登录空教室、服务时间、指定日期空教室、教学云同步、天气黄历、自定义日程和 WTS1 课表分享对应当前 0.4.2 开发分支源码。
+安装命令遇到同名文件会停止，避免覆盖已有版本。将 `~/.local/bin` 加入 `PATH`。下文的免登录空教室、服务时间、指定日期空教室、教学云同步、天气黄历、自定义日程和 WTS1 课表分享均适用于 0.4.2。
 
 **源码版**　安装 Rust 1.89+ 及系统 C 构建工具，在仓库根目录执行 `cargo install --path wts-tui --locked`。默认安装到 `~/.cargo/bin`。如已装过预编译包，用 `command -v where-to-study-tui` 确认当前执行的是哪一份。
 

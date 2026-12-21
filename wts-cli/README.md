@@ -2,7 +2,7 @@
 
 纯命令行版的北邮课表、成绩、考试、作业、空教室与校园信息查询工具，支持在 macOS 和 Linux 终端运行，与桌面版共享 Rust 核心逻辑。
 
-本文介绍 **0.4.2 开发分支** 的 CLI。已发布的 v0.4.0 查询当天空教室需要登录。本文中的免登录空教室、校园服务时间、指定日期空教室、`cloud-catalogue`、`qmplus`、`custom-calendar` 和 WTS1 课表分享需从对应分支源码构建。
+本文介绍 **0.4.2** 的 CLI，包含免登录空教室、校园服务时间、指定日期空教室、`cloud-catalogue`、`qmplus`、`custom-calendar` 和 WTS1 课表分享。
 
 ## 功能
 
@@ -32,13 +32,13 @@
 
 ### Linux 预编译包
 
-从 [GitHub Release v0.4.0](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.0) 下载。下面以 x86_64 为例，ARM64 Linux 将文件名里的 `x86_64` 改为 `aarch64`。命令在新的临时目录解包，最后一步把可执行文件安装到 `~/.local/bin`。如果已有同名二进制或符号链接，下面的安装步骤会停在覆盖之前。
+从 [GitHub Release v0.4.2](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.2) 下载。下面以 x86_64 为例，ARM64 Linux 将文件名里的 `x86_64` 改为 `aarch64`。命令在新的临时目录解包，最后一步把可执行文件安装到 `~/.local/bin`。如果已有同名二进制或符号链接，下面的安装步骤会停在覆盖之前。
 
 ```bash
 (
   download_dir="$(mktemp -d)" || exit
   cd "$download_dir" || exit
-  curl -fLO https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/where-to-study-cli-linux-x86_64.tar.gz &&
+  curl -fLO https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.2/where-to-study-cli-linux-x86_64.tar.gz &&
     tar -xzf where-to-study-cli-linux-x86_64.tar.gz &&
     mkdir -p ~/.local/bin &&
     test ! -e ~/.local/bin/where-to-study-cli &&
@@ -58,18 +58,19 @@ cargo build --manifest-path wts-cli/Cargo.toml --release --locked
 ./wts-cli/target/release/where-to-study-cli --version
 ```
 
-初次从源码安装时，取用本文对应的分支。
+初次从源码安装时，取用本文对应的正式版本标签。
 
 ```bash
-git clone --branch codex/v0.4.2 https://github.com/Nemoyuzx/where_to_study.git &&
+git clone --branch v0.4.2 https://github.com/Nemoyuzx/where_to_study.git &&
   cd where_to_study &&
   cargo install --path wts-cli --locked
 ```
 
-源码版默认装到 `~/.cargo/bin`。更新已经安装的源码版时，在你原先的同一份仓库中确认分支后运行以下命令。`--force` 会替换 Cargo 安装目录中的旧二进制。
+源码版默认装到 `~/.cargo/bin`。更新已经安装的源码版时，在原先的仓库中获取并切换到目标版本标签。下例使用 `v0.4.2`，安装其它版本时请替换为相应标签。`--force` 会替换 Cargo 安装目录中的旧二进制。
 
 ```bash
-git pull --ff-only &&
+git fetch --tags &&
+  git switch --detach v0.4.2 &&
   cargo install --path wts-cli --locked --force
 ```
 

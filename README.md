@@ -4,28 +4,28 @@
 
 [在线使用](https://where-to-study.cn/) · [下载正式版](https://github.com/Nemoyuzx/where_to_study/releases/latest) · [使用帮助](./SUPPORT.md) · [反馈问题](https://github.com/Nemoyuzx/where_to_study/issues) · [隐私说明](./PRIVACY.md)
 
-**当前开发版本为 0.4.2。** 本分支合并了 0.4.1 的免登录空教室、教学日推测和服务时间，以及 0.4.1.1 Beta 的[课表分享](#课表分享)与日程多选。下方下载链接仍指向已发布的 v0.4.0。
+**0.4.2** 新增免登录空教室、教学日推测和服务时间，以及[课表分享](#课表分享)与日程多选。[查看更新说明](./docs/release-v0.4.2.md)。
 
 [首次使用](#第一次使用) · [主要功能](#主要功能) · [课表分享](#课表分享) · [课程提醒](#课程提醒与桌面小组件) · [数据安全](#数据来源与数据安全) · [终端与 MCP](#终端与-mcp) · [交流群](#反馈与交流群) · [开发与运行](#开发与运行)
 
 ## 下载与安装
 
-以下为 [v0.4.0 正式版](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.0) 的安装入口。
+以下为 [v0.4.2 正式版](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.2) 的安装入口。
 
 | 设备 | 下载或测试渠道 | 安装方式 |
 | --- | --- | --- |
-| Windows x64 | [安装程序](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-windows-x64-setup.exe) | 适用于 Intel 和 AMD 64 位电脑。双击运行安装程序。 |
-| macOS 13+ | [Universal DMG](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-native-macos-universal.dmg) | 打开 DMG，将应用拖入「应用程序」。兼容 Apple 芯片与 Intel。 |
-| Android | [Universal APK](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-native-android-universal.apk) | 在设备上打开 APK，按系统提示安装。也可在 vivo 或华为应用商店搜索应用名。 |
-| Ubuntu/Debian Linux | [x86_64 DEB](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-linux-x86_64.deb) · [aarch64 DEB](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-linux-aarch64.deb) | 按处理器架构选择，用系统软件安装器打开。 |
-| 其他 Linux | [x86_64 AppImage](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-linux-x86_64.AppImage) · [aarch64 AppImage](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/Where-To-Study-v0.4.0-linux-aarch64.AppImage) | 允许文件「作为程序执行」后打开。 |
+| Windows x64 | [安装程序](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.2/Where-To-Study-v0.4.2-windows-x64-setup.exe) | 适用于 Intel 和 AMD 64 位电脑。双击运行安装程序。 |
+| macOS 13+ | [Universal DMG](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.2/Where-To-Study-v0.4.2-native-macos-universal.dmg) | 打开 DMG，将应用拖入「应用程序」。兼容 Apple 芯片与 Intel。 |
+| Android | [Universal APK](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.2/Where-To-Study-v0.4.2-native-android-universal.apk) | 在设备上打开 APK，按系统提示安装。也可在 vivo 或华为应用商店搜索应用名。 |
+| Ubuntu/Debian Linux | [x86_64 DEB](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.2/Where-To-Study-v0.4.2-linux-x86_64.deb) · [aarch64 DEB](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.2/Where-To-Study-v0.4.2-linux-aarch64.deb) | 按处理器架构选择，用系统软件安装器打开。 |
+| 其他 Linux | [x86_64 AppImage](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.2/Where-To-Study-v0.4.2-linux-x86_64.AppImage) · [aarch64 AppImage](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.2/Where-To-Study-v0.4.2-linux-aarch64.AppImage) | 允许文件「作为程序执行」后打开。 |
 | iPhone/iPad（iOS/iPadOS 16+） | [TestFlight 公测邀请](https://testflight.apple.com/join/yuzpAtDJ) | 先安装 TestFlight。可安装版本以 Apple 页面为准。 |
 | HarmonyOS NEXT | 华为应用市场 | 搜索 Where To Study，安装适用于鸿蒙的版本。 |
 | Linux 终端 | [CLI 命令行](./wts-cli/README.md) · [TUI 交互界面](./wts-tui/README.md) | 下载对应架构的压缩包，解压后在终端使用。 |
 
 - **选择架构**　普通 Intel 或 AMD 64 位电脑选 `x86_64`，ARM 64 位设备选 `aarch64`。Linux 可用 `uname -m` 查看。Release 里的 `Source code` 是源码，安装应用请选上表中的文件。
 - **安装提示**　GitHub 的 Windows 安装包没有 Authenticode 签名，macOS DMG 未经 Apple 公证。遇到系统安全提示，请先核对下载来源并阅读[下载文件验证说明](./docs/code-signing.md)。
-- **版本和渠道**　商店、TestFlight 和 GitHub 各自更新。GitHub 不提供 iOS 或鸿蒙安装包，商店可安装版本以对应页面为准。如果 TestFlight 邀请无法使用，可通过[开发者邮箱](mailto:2099905168@qq.com)咨询内测名额。历史版本见 [v0.3.2](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.3.2)、[v0.3.1](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.3.1) 和[全部发布记录](https://github.com/Nemoyuzx/where_to_study/releases)。
+- **版本和渠道**　商店、TestFlight 和 GitHub 各自更新。GitHub 不提供 iOS 或鸿蒙安装包，商店可安装版本以对应页面为准。如果 TestFlight 邀请无法使用，可通过[开发者邮箱](mailto:2099905168@qq.com)咨询内测名额。历史版本见 [v0.4.0](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.0)、[v0.3.2](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.3.2)、[v0.3.1](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.3.1) 和[全部发布记录](https://github.com/Nemoyuzx/where_to_study/releases)。
 
 ## 第一次使用
 
@@ -80,7 +80,7 @@ Android、Apple、鸿蒙、Tauri 和 TUI 在前台只向移动教务查询选中
 在「教学日历」打开「课表分享」。Android 的入口在右上角更多菜单中。
 
 1. **选课。** 可以分享整学期的普通课程，也可以只勾选几门课。分享前先核对预览。
-2. **发送。** 用系统分享面板选择接收设备或应用，也可以复制以 `WTS1:` 开头的整段文本。分享整学期时，应用会在本机压缩重复的课程名、教师、地点和周次信息，自动选择较短的二维码格式，保留每次排课及周次。接收方使用旧版、设备不支持大码或压缩后仍放不下时，请改用完整分享文本。附近设备的可用性由系统决定。
+2. **发送。** 复制以 `WTS1:` 开头的整段文本，或在支持系统分享的设备上使用分享面板选择接收设备或应用。分享整学期时，应用会在本机压缩重复的课程名、教师、地点和周次信息，自动选择较短的二维码格式，保留每次排课及周次。接收方使用旧版、设备不支持大码或压缩后仍放不下时，请改用完整分享文本。附近设备的可用性由系统决定。
 3. **接收。** 主动粘贴文本或导入二维码，预览后给好友课表起一个名字。鸿蒙可调用系统扫码，Apple、Android 和桌面端可选取二维码图片。应用启动时不会自动读取剪贴板。
 4. **叠加显示。** 在「好友」中可单独查看。打开显示开关后，好友课程按实际日期叠加到教学日历里。隐藏或删除好友课表不会改变自己的排课、空闲节次和提醒。
 
@@ -176,19 +176,19 @@ Android 已获日历访问权限时，也可以从设备的「中国（大陆）
 | [TUI](./wts-tui/README.md) | 在交互界面切换课表、月历和查询页，按键筛选教室、管理课程或收藏活动。 | `where-to-study-tui`，按 `Tab` 切页，`q` 退出 |
 | [MCP](https://github.com/Nemoyuzx/WTS-bupt-unOfficial-mcp) | 让支持 MCP 的客户端按自然语言只读查询校园信息、教务数据或比较课表。 | 在独立项目按说明配置。可以先用 `get_campuses` 测试连接。 |
 
-开发版 CLI 与 TUI 均支持服务时间、未来教学日空教室推测和自定义日程。TUI 在「查询 → 作业」首次按 `r` 后启动本次会话的定时同步，按 `a` 可关闭。凭据变更后需重新主动查询。在课表或月历按 `s` 可打开分享面板，CLI 与 TUI 共用本机的好友课表。
+CLI 与 TUI 均支持服务时间、未来教学日空教室推测和自定义日程。TUI 在「查询 → 作业」首次按 `r` 后启动本次会话的定时同步，按 `a` 可关闭。凭据变更后需重新主动查询。在课表或月历按 `s` 可打开分享面板，在概览、课表或月历按 `x` 可多选日程。CLI 与 TUI 共用本机的好友课表。
 
 **用 CLI 读取 QMplus** 时，在 Tauri 客户端「课程」页选择「导出 QMplus 快照」。将导出的 JSON 存在个人目录，按 [CLI 说明](./wts-cli/README.md#qmplus-离线快照)设置 `WTS_QMPLUS_SNAPSHOT`。快照含课程和作业明文，更新内容需要重新导出。MCP 也可以通过显式配置的 CLI 读取该文件。
 
 <details>
-<summary>下载 Linux 终端工具，或从当前分支构建</summary>
+<summary>下载 Linux 终端工具，或从源码构建</summary>
 
 按 `uname -m` 的结果下载对应文件。图形版与终端版可以单独使用。
 
 | 架构 | 命令行 CLI | 交互界面 TUI |
 | --- | --- | --- |
-| x86_64 | [CLI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/where-to-study-cli-linux-x86_64.tar.gz) | [TUI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/where-to-study-tui-linux-x86_64.tar.gz) |
-| aarch64 | [CLI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/where-to-study-cli-linux-aarch64.tar.gz) | [TUI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.0/where-to-study-tui-linux-aarch64.tar.gz) |
+| x86_64 | [CLI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.2/where-to-study-cli-linux-x86_64.tar.gz) | [TUI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.2/where-to-study-tui-linux-x86_64.tar.gz) |
+| aarch64 | [CLI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.2/where-to-study-cli-linux-aarch64.tar.gz) | [TUI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.2/where-to-study-tui-linux-aarch64.tar.gz) |
 
 解压后将对应的可执行文件放到 `~/.local/bin`，并确认该目录已加入 `PATH`。如需从当前源码运行，在仓库根目录执行
 
@@ -271,13 +271,13 @@ Android 主界面使用 `native/android` 下的原生工程，QMplus 官方登�
 <details>
 <summary>本地打包、签名和持续集成</summary>
 
-先核对项目版本和签名配置。下列脚本的版本参数用来命名和核对产物。示例使用 `v0.4.0`，构建其他版本时请替换为对应标签。
+先核对项目版本和签名配置。下列脚本的版本参数用来命名和核对产物。示例使用 `v0.4.2`，构建其他版本时请替换为对应标签。
 
 | 目标 | 在相应环境执行 | 产物 |
 | --- | --- | --- |
-| Android | `./scripts/native-android-package.sh v0.4.0` | 签名 APK 与 AAB，包含 Release 单测及 Lint |
-| macOS | `./scripts/native-macos-package.sh v0.4.0` | Universal ZIP 与经过校验的 DMG |
-| iOS | `./scripts/native-ios-package.sh v0.4.0` | 未签名的 arm64 真机归档，不能直接安装到手机 |
+| Android | `./scripts/native-android-package.sh v0.4.2` | 签名 APK 与 AAB，包含 Release 单测及 Lint |
+| macOS | `./scripts/native-macos-package.sh v0.4.2` | Universal ZIP 与经过校验的 DMG |
+| iOS | `./scripts/native-ios-package.sh v0.4.2` | 未签名的 arm64 真机归档，不能直接安装到手机 |
 
 Android 需要本地签名密钥。首次配置新项目可参考[初始化脚本](./scripts/native-android-signing-init.sh)，更新已有应用时要沿用对应的签名配置。Apple 商店签名可先运行 `./scripts/native-apple-app-store.sh preflight all`。正式归档、导出和上传各自独立，证书与描述文件要求见 [Apple 签名与提交清单](./native/apple/AppStore/submission-checklist.md)。不要提交密钥、密码或私有签名文件。
 
