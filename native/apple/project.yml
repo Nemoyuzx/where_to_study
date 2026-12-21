@@ -8,8 +8,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.4.0"
-    CURRENT_PROJECT_VERSION: "124"
+    MARKETING_VERSION: "0.4.2"
+    CURRENT_PROJECT_VERSION: "125"
     CODE_SIGN_STYLE: Automatic
 targets:
   WhereToStudyMac:

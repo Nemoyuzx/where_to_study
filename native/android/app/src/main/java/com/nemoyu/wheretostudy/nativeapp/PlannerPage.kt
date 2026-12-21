@@ -6,7 +6,6 @@ import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextPaint
-import android.text.TextUtils
 import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
@@ -176,8 +175,11 @@ internal class PlannerPage(
             showsToday,
             pastPeriods(),
         )
-        if (preferences.weatherEnabled && activity.allowsAutomaticPageLoads()) {
-            weatherRepository.load(queryState.campusID, onComplete = activity.weatherCompletionCallback())
+        val campusID = queryState.campusID
+        if (preferences.weatherEnabled && (activity.allowsAutomaticPageLoads() ||
+                (weatherRepository.weather(campusID) == null && weatherRepository.error(campusID) == null))) {
+            // A retained session restored on a new day has no current weather yet.
+            weatherRepository.load(campusID, onComplete = activity.weatherCompletionCallback())
         }
         return ScrollView(activity).apply {
             isFillViewport = true
@@ -437,8 +439,6 @@ internal class PlannerPage(
                     text = weatherHeadline(weather)
                     textSize = 12f
                     setThemeTextColor { Palette.muted }
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
                     includeFontPadding = false
                     setPadding(0, activity.dp(3), 0, 0)
                 })

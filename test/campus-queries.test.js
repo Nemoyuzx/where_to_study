@@ -5,7 +5,7 @@ import {createRequire} from 'node:module'
 import {buildSync} from 'esbuild'
 import {createElement} from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {campusDates,classroomDays,pastClassroomSlots,forecastMatch,forecastRooms,forecastSlot,loadTodayClassrooms,safeCampusLink,selectServices} from '../src/campus-domain.js'
+import {campusDates,matchesCampusWeather,classroomDays,pastClassroomSlots,forecastMatch,forecastRooms,forecastSlot,loadTodayClassrooms,safeCampusLink,selectServices} from '../src/campus-domain.js'
 
 const today = '2026-12-14', date = '2026-12-21', campus = '沙河'
 const selection = {today, date, campus}
@@ -15,6 +15,16 @@ const report = {
     available_slots:[0],unavailable_slots:[1],
     sample_count_by_slot:[2,2,2,0], free_count_by_slot:[2,0,1,0]}],
 }
+
+test('weather is tied to the current campus and both Beijing dates across midnight', () => {
+  const weather = {campus_id:'01', days:[{date:'2026-12-31'}, {date:'2027-01-01'}]}
+  assert.equal(matchesCampusWeather(weather, '01', '2026-12-31'), true)
+  assert.equal(matchesCampusWeather(weather, '04', '2026-12-31'), false)
+  assert.equal(matchesCampusWeather(weather, '01', '2027-01-01'), false)
+  assert.equal(matchesCampusWeather({...weather, days:[weather.days[0]]}, '01', '2026-12-31'), false)
+  assert.equal(matchesCampusWeather({...weather, days:[...weather.days].reverse()}, '01', '2026-12-31'), false)
+  assert.equal(matchesCampusWeather(null, '01', '2026-12-31'), false)
+})
 
 test('future queries exclude today, late responses, holidays and mixed live data across a year boundary',()=>{
   assert.equal(campusDates(today,7).at(-1),date)

@@ -43,6 +43,15 @@ struct PlannerView: View {
     private var isForecast: Bool { queryDay.offset > 0 }
     private var queryDate: Date { queryDay.date }
     private var queryDateKey: String { queryDay.id }
+
+    private var weatherQuery: CampusWeatherQuery {
+        CampusWeatherQuery(campusID: model.queryCampusID, now: referenceDate, sampleMode: model.isSampleMode)
+    }
+
+    private var weatherLoadQuery: CampusWeatherQuery? {
+        model.weatherEnabled ? weatherQuery : nil
+    }
+
     private struct TodayRefreshKey: Equatable {
         let date: String
         let campusID: String
@@ -264,12 +273,9 @@ struct PlannerView: View {
         .task(id: forecastHolidayYears) {
             for year in forecastHolidayYears { model.ensureHolidays(for: year) }
         }
-        .task(id: "\(model.queryCampusID)-\(model.weatherEnabled)") {
-            guard model.weatherEnabled else { return }
-            await dailyInfo.loadWeather(
-                campusID: model.queryCampusID,
-                sampleMode: model.isSampleMode
-            )
+        .task(id: weatherLoadQuery) { [query = weatherLoadQuery] in
+            guard let query, !Task.isCancelled, query == weatherLoadQuery else { return }
+            await dailyInfo.loadWeather(query)
         }
     }
 
@@ -285,10 +291,10 @@ struct PlannerView: View {
     }
 
     private var weatherSurface: some View {
-        let campusID = model.queryCampusID
-        let weather = dailyInfo.weatherByCampus[campusID]
-        let error = dailyInfo.weatherErrors[campusID]
-        let isLoading = dailyInfo.loadingWeatherCampuses.contains(campusID)
+        let query = weatherQuery
+        let weather = dailyInfo.weather(for: query)
+        let error = dailyInfo.weatherError(for: query)
+        let isLoading = dailyInfo.isWeatherLoading(query)
         return Surface {
             VStack(alignment: .leading, spacing: 12) {
                 Button {
@@ -322,11 +328,8 @@ struct PlannerView: View {
                         } else if let error, weather == nil {
                             Button {
                                 Task {
-                                    await dailyInfo.loadWeather(
-                                        campusID: campusID,
-                                        sampleMode: model.isSampleMode,
-                                        force: true
-                                    )
+                                    guard query == weatherLoadQuery else { return }
+                                    await dailyInfo.loadWeather(query, force: true)
                                 }
                             } label: {
                                 Label("\(error)，点击重试", systemImage: "exclamationmark.triangle")

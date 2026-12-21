@@ -47,6 +47,35 @@ export default function classroomDateStripDeviceTest() {
       expect(await driver.waitForComponent(ON.id(lastID).selected(true), 6000) !== null).assertTrue();
       expect(await (await dateTarget(driver, 'planner.date.' + expected[0])).isSelected()).assertFalse();
     });
+    it('weather_chevron_is_centered_and_the_whole_header_toggles_without_shifting', 0, async () => {
+      await AbilityDelegatorRegistry.getAbilityDelegator().startAbility({ bundleName: 'com.nemoyu.wheretostudy',
+        abilityName: 'EntryAbility', parameters: { 'uiTestingLive': true, 'privacyConsentAcceptedForTesting': true } });
+      const driver: Driver = Driver.create();
+      const headerID: string = 'planner.weather.toggle';
+      const iconID: string = 'planner.weather.chevron';
+      const header: Component = await dateTarget(driver, headerID);
+      if (await header.isSelected()) { await header.click(); }
+      const frame: Rect = await (await dateTarget(driver, headerID)).getBounds();
+      const icon: Rect = await (await dateTarget(driver, iconID)).getBounds();
+      const y: number = Math.round((frame.top + frame.bottom) / 2);
+      expect(icon.left > (frame.left + frame.right) / 2 && icon.right < frame.right).assertTrue();
+      expect(icon.bottom > icon.top && icon.right > icon.left).assertTrue();
+      expect(Math.abs(icon.top + icon.bottom - frame.top - frame.bottom) <= 2).assertTrue();
+      for (const x of [Math.round((icon.left + icon.right) / 2), frame.left + 5, frame.right - 5,
+        Math.round((frame.left + frame.right) / 2)]) {
+        const before: boolean = await (await dateTarget(driver, headerID)).isSelected();
+        await driver.click(x, y);
+        const changed: Component = await driver.waitForComponent(ON.id(headerID).selected(!before), 3000);
+        expect(changed !== null).assertTrue();
+        await driver.delayMs(250);
+        const after: Rect = await (await dateTarget(driver, iconID)).getBounds();
+        expect(Math.abs(icon.left - after.left) <= 1 && Math.abs(icon.right - after.right) <= 1 &&
+          Math.abs(icon.top - after.top) <= 1 && Math.abs(icon.bottom - after.bottom) <= 1).assertTrue();
+        const details: Component = await driver.findComponent(ON.id('planner.weather.details'));
+        expect(details !== null).assertEqual(!before);
+      }
+    });
+
     it('retains_expanded_weather_and_scroll_offset_during_weekday_revisits', 0, async () => {
       await AbilityDelegatorRegistry.getAbilityDelegator().startAbility({ bundleName: 'com.nemoyu.wheretostudy',
         abilityName: 'EntryAbility', parameters: { 'uiTestingLive': true, 'privacyConsentAcceptedForTesting': true } });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from '@ohos/hypium';
-import { CampusWeather, WeatherSourceParser } from '../main/ets/net/DailyInfoClient';
+import { CampusWeather, CampusWeatherDay, WeatherSourceParser } from '../main/ets/net/DailyInfoClient';
 import { WeatherCardPolicy } from '../main/ets/common/WeatherCardPolicy';
 
 export default function dailyInfoClientTest() {
@@ -53,6 +53,15 @@ export default function dailyInfoClientTest() {
         threw = true;
       }
       expect(threw).assertTrue();
+    });
+
+    it('weather_day_identity_tracks_both_campus_and_updated_details', 0, () => {
+      const a: CampusWeatherDay = new CampusWeatherDay('2026-12-21', '', '晴', '阴', 7, 3, 20);
+      const b: CampusWeatherDay = new CampusWeatherDay(a.date, '', '晴', '阴', 7, 3, 80);
+      const key: string = WeatherCardPolicy.dayKey('01', a);
+      expect(key !== WeatherCardPolicy.dayKey('04', a)).assertTrue();
+      expect(key !== WeatherCardPolicy.dayKey('01', b)).assertTrue();
+      expect(key).assertEqual(WeatherCardPolicy.dayKey('01', a));
     });
 
     it('weather_card_starts_collapsed', 0, () => {

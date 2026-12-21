@@ -34,6 +34,10 @@ export struct PlannerView {
     return this.model.matchingRooms();
   }
   @Computed
+  get campusWeather(): CampusWeather | undefined {
+    return this.model.weatherByCampus.get(this.model.queryCampusID);
+  }
+  @Computed
   get selectedPeriodText(): string {
     return this.model.text(this.selectedRanges());
   }
@@ -102,6 +106,7 @@ export struct PlannerView {
     const today: string = StrictDates.formatDateParts(StrictDates.todayParts());
     if (today !== this.todayText) {
       this.updateForecastDate();
+      if (this.model.weatherEnabled) { this.model.loadWeather(this.model.queryCampusID); }
       this.refreshDerivedState();
     }
     this.model.synchronizePastClassroomSlots();
@@ -339,11 +344,10 @@ export struct PlannerView {
   weatherSurface() {
     Column() {
       Row({ space: 10 }) {
-        Text('☁')
-          .fontSize(20)
-          .fontColor(AppTheme.primary())
-          .width(24)
-          .textAlign(TextAlign.Center)
+        SymbolGlyph($r('sys.symbol.cloud'))
+          .fontSize('20vp')
+          .fontColor([AppTheme.primary()])
+          .accessibilityLevel('no')
         Column({ space: 2 }) {
           Text(this.model.text('校区天气'))
             .fontSize(this.sectionTitleSize())
@@ -352,38 +356,38 @@ export struct PlannerView {
           Text(this.weatherSummary())
             .fontSize(12)
             .fontColor(AppTheme.secondaryText())
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .id('planner.weather.summary')
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
-        Text('⌄')
-          .fontSize(18)
-          .fontColor(AppTheme.secondaryText())
-          .width(24)
-          .textAlign(TextAlign.Center)
-          .rotate({ angle: this.weatherExpanded ? 180 : 0 })
+        SymbolGlyph($r('sys.symbol.chevron_down'))
+          .fontSize('18vp')
+          .fontWeight(FontWeight.Medium)
+          .fontColor([AppTheme.secondaryText()])
+          .rotate({ angle: this.weatherExpanded ? 180 : 0, centerX: '50%', centerY: '50%' })
+          .accessibilityLevel('no')
+          .id('planner.weather.chevron')
       }
       .width('100%')
-      .height(38)
+      .constraintSize({ minHeight: this.isCompact() ? 58 : 62 })
+      .padding({ left: this.surfacePadding(), right: this.surfacePadding(), top: 8, bottom: 8 })
       .alignItems(VerticalAlign.Center)
       .id('planner.weather.toggle')
+      .accessibilityGroup(true)
+      .accessibilityRole(AccessibilityRoleType.BUTTON)
+      .accessibilityText(this.model.text(this.weatherExpanded ? '校区天气，已展开，点击折叠' : '校区天气，已折叠，点击展开'))
+      .accessibilityDescription(this.weatherSummary())
       .accessibilitySelected(this.weatherExpanded)
-      .onClick(() => {
-        this.toggleWeather();
-      })
+      .onClick(() => this.toggleWeather())
       Column() {
         this.weatherDetailsBody()
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
+      .padding({ left: this.surfacePadding(), right: this.surfacePadding(), bottom: this.isCompact() ? 10 : 12 })
       .id('planner.weather.details')
       .visibility(this.weatherExpanded ? Visibility.Visible : Visibility.None)
     }
-    .padding({
-      left: this.surfacePadding(), right: this.surfacePadding(),
-      top: this.isCompact() ? 10 : 12, bottom: this.isCompact() ? 10 : 12
-    })
     .width('100%')
     .borderRadius(8)
     .border({ radius: 8, width: 1, color: AppTheme.border() })
@@ -396,17 +400,17 @@ export struct PlannerView {
   weatherDetailsBody() {
     Divider()
       .color(AppTheme.border())
-      .margin({ top: 10, bottom: 10 })
+      .margin({ bottom: 10 })
     if (this.model.loadingWeatherCampuses.has(this.model.queryCampusID) &&
-      !this.model.weatherByCampus.has(this.model.queryCampusID)) {
+      this.campusWeather === undefined) {
       this.emptyMessage('正在更新今日与明日天气…')
     } else if (this.model.weatherErrors.has(this.model.queryCampusID) &&
-      !this.model.weatherByCampus.has(this.model.queryCampusID)) {
+      this.campusWeather === undefined) {
       Button(this.model.text(this.model.weatherErrors.get(this.model.queryCampusID) ??
         '天气获取失败') + '，' + this.model.text('点击重试'))
         .fontSize(this.isCompact() ? 12.5 : 14)
         .fontColor(AppTheme.danger())
-        .height(this.isCompact() ? 48 : 56)
+        .constraintSize({ minHeight: this.isCompact() ? 48 : 56 })
         .width('100%')
         .borderRadius(7)
         .border({ radius: 7, width: 1, color: AppTheme.border() })
@@ -414,36 +418,37 @@ export struct PlannerView {
         .onClick(() => {
           this.model.loadWeather(this.model.queryCampusID, true);
         })
-    } else if (this.model.weatherByCampus.has(this.model.queryCampusID)) {
-      this.weatherContent(this.model.weatherByCampus.get(this.model.queryCampusID) as CampusWeather)
+    } else if (this.campusWeather !== undefined) {
+      this.weatherContent()
     } else {
       this.emptyMessage('暂无天气数据')
     }
   }
 
   @Builder
-  weatherContent(weather: CampusWeather) {
+  weatherContent() {
     Column({ space: 8 }) {
       if (this.contentWidth >= 600) {
         Row({ space: 8 }) {
-          ForEach(weather.days, (day: CampusWeatherDay, index: number) => {
+          ForEach(this.campusWeather?.days ?? [], (day: CampusWeatherDay, index: number) => {
             Column() {
               this.weatherDayCard(day, index === 0 ? '今日' : '明日')
             }
             .layoutWeight(1)
-          }, (day: CampusWeatherDay) => 'weather.' + day.date)
+          }, (day: CampusWeatherDay) => WeatherCardPolicy.dayKey(this.model.queryCampusID, day))
         }
         .width('100%')
       } else {
         Column({ space: 8 }) {
-          ForEach(weather.days, (day: CampusWeatherDay, index: number) => {
+          ForEach(this.campusWeather?.days ?? [], (day: CampusWeatherDay, index: number) => {
             this.weatherDayCard(day, index === 0 ? '今日' : '明日')
-          }, (day: CampusWeatherDay) => 'weather.' + day.date)
+          }, (day: CampusWeatherDay) => WeatherCardPolicy.dayKey(this.model.queryCampusID, day))
         }
         .width('100%')
       }
       Row() {
-        Text(weather.reportTime)
+        Text(this.campusWeather?.reportTime ?? '')
+          .id('planner.weather.report')
           .fontSize(11)
           .fontColor(AppTheme.secondaryText())
           .layoutWeight(1)
@@ -471,7 +476,7 @@ export struct PlannerView {
           .fontWeight(FontWeight.Bold)
           .fontColor(AppTheme.text())
         Text(day.weatherDay === day.weatherNight ? day.weatherDay :
-          day.weatherDay + '转' + day.weatherNight)
+          day.weatherDay + this.model.text('转') + day.weatherNight)
           .fontSize(12)
           .fontColor(AppTheme.secondaryText())
       }
@@ -482,6 +487,7 @@ export struct PlannerView {
           .fontSize(13)
           .fontWeight(FontWeight.Bold)
           .fontColor(AppTheme.text())
+          .id('planner.weather.range.' + day.date)
         if (day.precipitationProbability !== null) {
           Text(this.model.text('降水') + ' ' +
             (day.precipitationProbability as number).toString() + '%')
@@ -500,11 +506,15 @@ export struct PlannerView {
   }
 
   @Builder
-  sectionHeader(icon: Resource, title: string) {
+  sectionHeader(icon: Resource, title: string, useImage: boolean = false) {
     Row({ space: 6 }) {
-      SymbolGlyph(icon)
-        .fontSize(18)
-        .fontColor([AppTheme.text()])
+      if (useImage) {
+        Image(icon).width(18).height(18).fillColor(AppTheme.text()).accessibilityLevel('no')
+      } else {
+        SymbolGlyph(icon)
+          .fontSize(18)
+          .fontColor([AppTheme.text()])
+      }
       Text(this.model.text(title))
         .fontSize(this.sectionTitleSize())
         .fontWeight(FontWeight.Bold)
@@ -827,7 +837,7 @@ export struct PlannerView {
   @Builder
   buildingsSurface() {
     Column() {
-      this.sectionHeader($r('sys.symbol.building'), '教学楼')
+      this.sectionHeader($r('app.media.ic_academic_building'), '教学楼', true)
       Blank().height(this.isCompact() ? 8 : 12)
       if (this.model.campusBuildings().length === 0) {
         this.emptyMessage('暂无教学楼，请先获取当天空教室')
@@ -855,9 +865,12 @@ export struct PlannerView {
   @Builder
   buildingChip(building: string) {
     Row({ space: 3 }) {
-      SymbolGlyph($r('sys.symbol.pin'))
-        .fontSize(18)
-        .fontColor([this.model.selectedBuildings.has(building) ? AppTheme.onPrimary() : AppTheme.text()])
+      Image($r('app.media.ic_building_location'))
+        .width(16)
+        .height(16)
+        .fillColor(this.model.selectedBuildings.has(building) ? AppTheme.onPrimary() : AppTheme.text())
+        .flexShrink(0)
+        .accessibilityLevel('no')
       Text(building)
         .fontSize(this.isCompact() ? 13 : 15)
         .fontWeight(FontWeight.Bold)
@@ -876,6 +889,11 @@ export struct PlannerView {
       color: this.model.selectedBuildings.has(building) ? AppTheme.primaryFill() : AppTheme.border()
     })
     .animation({ duration: 160, curve: Curve.EaseOut })
+    .id('planner.building.' + building)
+    .accessibilityGroup(true)
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
+    .accessibilityText(building)
+    .accessibilitySelected(this.model.selectedBuildings.has(building))
     .onClick(() => {
       this.model.toggleBuilding(building);
     })
@@ -1029,9 +1047,9 @@ export struct PlannerView {
   }
 
   private weatherSummary(): string {
-    const weather: CampusWeather | undefined = this.model.weatherByCampus.get(this.model.queryCampusID);
+    const weather: CampusWeather | undefined = this.campusWeather;
     if (weather === undefined) {
-      return '今日与明日';
+      return this.model.text('今日与明日');
     }
     return weather.campusName + ' · ' + weather.district + ' · ' + weather.currentWeather + ' ' +
       weather.currentTemperature.toString() + '°';

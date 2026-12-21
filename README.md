@@ -4,7 +4,7 @@
 
 [在线使用](https://where-to-study.cn/) · [下载正式版](https://github.com/Nemoyuzx/where_to_study/releases/latest) · [使用帮助](./SUPPORT.md) · [反馈问题](https://github.com/Nemoyuzx/where_to_study/issues) · [隐私说明](./PRIVACY.md)
 
-**当前分支为 0.4.1.1 Beta。** 包含 [0.4.1](https://github.com/Nemoyuzx/where_to_study/tree/codex/v0.4.1) 的免登录空教室、教学日推测和服务时间，并增加了[课表分享](#课表分享)。这些功能尚未随 v0.4.0 发布。
+**当前开发版本为 0.4.2。** 本分支合并了 0.4.1 的免登录空教室、教学日推测和服务时间，以及 0.4.1.1 Beta 的[课表分享](#课表分享)与日程多选。下方下载链接仍指向已发布的 v0.4.0。
 
 [首次使用](#第一次使用) · [主要功能](#主要功能) · [课表分享](#课表分享) · [课程提醒](#课程提醒与桌面小组件) · [数据安全](#数据来源与数据安全) · [终端与 MCP](#终端与-mcp) · [交流群](#反馈与交流群) · [开发与运行](#开发与运行)
 

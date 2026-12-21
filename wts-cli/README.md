@@ -2,7 +2,7 @@
 
 纯命令行版的北邮课表、成绩、考试、作业、空教室与校园信息查询工具，支持在 macOS 和 Linux 终端运行，与桌面版共享 Rust 核心逻辑。
 
-本文介绍 **0.4.1.1 Beta 开发分支** 的 CLI。已发布的 v0.4.0 查询当天空教室需要登录。本文中的免登录空教室、校园服务时间、指定日期空教室、`cloud-catalogue`、`qmplus`、`custom-calendar` 和 WTS1 课表分享需从对应分支源码构建。
+本文介绍 **0.4.2 开发分支** 的 CLI。已发布的 v0.4.0 查询当天空教室需要登录。本文中的免登录空教室、校园服务时间、指定日期空教室、`cloud-catalogue`、`qmplus`、`custom-calendar` 和 WTS1 课表分享需从对应分支源码构建。
 
 ## 功能
 
@@ -61,7 +61,7 @@ cargo build --manifest-path wts-cli/Cargo.toml --release --locked
 初次从源码安装时，取用本文对应的分支。
 
 ```bash
-git clone --branch codex/v0.4.1.1-beta https://github.com/Nemoyuzx/where_to_study.git &&
+git clone --branch codex/v0.4.2 https://github.com/Nemoyuzx/where_to_study.git &&
   cd where_to_study &&
   cargo install --path wts-cli --locked
 ```

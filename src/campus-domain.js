@@ -7,6 +7,13 @@ export function campusDates(today, lastOffset) {
   return Array.from({length: lastOffset + 1}, (_, index) => addDays(today, index))
 }
 
+// The weather card always labels its two rows Today and Tomorrow, even
+// while classroom results are showing another date.
+export function matchesCampusWeather(report, campusId, today) {
+  return report?.campus_id === campusId && report.days?.[0]?.date === today
+    && report.days?.[1]?.date === addDays(today, 1)
+}
+
 // Public classroom availability follows the campus calendar even when no
 // personal timetable has been loaded. Only today is available outside it.
 export function classroomDays(today, holidays = new Set()) {

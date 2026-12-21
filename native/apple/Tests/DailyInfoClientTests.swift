@@ -6,6 +6,111 @@ import XCTest
 #endif
 
 final class DailyInfoClientTests: XCTestCase {
+    @MainActor
+    func testSwitchingBackToCampusDuringWeatherRequestStillReceivesWeather() async throws {
+        let client = ControlledWeatherClient()
+        let store = DailyInfoStore(client: client)
+        let date = try XCTUnwrap(StrictContractDateParser.date(from: "2026-12-21"))
+        let xitucheng = CampusWeatherQuery(campusID: "01", now: date, sampleMode: false)
+        let shahe = CampusWeatherQuery(campusID: "04", now: date, sampleMode: false)
+
+        let firstSelection = Task { await store.loadWeather(xitucheng) }
+        await client.waitUntilStarted(1)
+        firstSelection.cancel()
+        let otherSelection = Task { await store.loadWeather(shahe) }
+        await client.waitUntilStarted(2)
+        await client.release(2)
+        await otherSelection.value
+        XCTAssertEqual(store.weather(for: shahe)?.currentTemperature, 28)
+
+        var newSelectionStarted = false
+        let newSelection = Task {
+            newSelectionStarted = true
+            await store.loadWeather(xitucheng)
+        }
+        while !newSelectionStarted { await Task.yield() }
+        await client.release(1)
+        await firstSelection.value
+        await newSelection.value
+        XCTAssertEqual(store.weather(for: xitucheng)?.currentTemperature, 27)
+        XCTAssertNil(store.weatherError(for: xitucheng))
+        let requests = await client.requestCount
+        XCTAssertEqual(requests, 2, "Returning to a pending campus joins the first request.")
+    }
+
+    @MainActor
+    func testWeatherCacheRefreshesOnTheNextDayAndIgnoresOlderResponses() async throws {
+        let client = ControlledWeatherClient(ignoresCancellation: true, responseDates: [
+            ["2026-12-21", "2026-12-22"],
+            ["2026-12-22", "2026-12-23"],
+            ["2026-12-22", "2026-12-23"]
+        ])
+        let store = DailyInfoStore(client: client)
+        let firstDate = try XCTUnwrap(StrictContractDateParser.date(from: "2026-12-21"))
+        let nextDate = try XCTUnwrap(StrictContractDateParser.date(from: "2026-12-22"))
+        let firstDay = CampusWeatherQuery(campusID: "01", now: firstDate, sampleMode: false)
+        let nextDay = CampusWeatherQuery(campusID: "01", now: nextDate, sampleMode: false)
+        let first = Task { await store.loadWeather(firstDay) }
+        await client.waitUntilStarted(1)
+        let next = Task { await store.loadWeather(nextDay) }
+        await client.waitUntilStarted(2)
+        await client.release(2)
+        await next.value
+        await client.release(1)
+        await first.value
+
+        XCTAssertNil(store.weather(for: firstDay))
+        XCTAssertNil(store.weatherError(for: firstDay))
+        XCTAssertEqual(store.weather(for: nextDay)?.currentTemperature, 28)
+        await store.loadWeather(nextDay)
+        let cachedRequests = await client.requestCount
+        XCTAssertEqual(cachedRequests, 2)
+        await store.loadWeather(nextDay, force: true)
+        XCTAssertEqual(store.weather(for: nextDay)?.currentTemperature, 29)
+    }
+
+    @MainActor
+    func testWeatherRejectsYesterdayAndTodayAsTheNewDaysAndAllowsRetry() async throws {
+        let client = ControlledWeatherClient(responseDates: [
+            ["2026-12-21", "2026-12-22"],
+            ["2026-12-21", "2026-12-22"],
+            ["2026-12-22", "2026-12-23"]
+        ])
+        let store = DailyInfoStore(client: client)
+        let firstDate = try XCTUnwrap(StrictContractDateParser.date(from: "2026-12-21"))
+        let nextDate = try XCTUnwrap(StrictContractDateParser.date(from: "2026-12-22"))
+        let firstDay = CampusWeatherQuery(campusID: "01", now: firstDate, sampleMode: false)
+        let nextDay = CampusWeatherQuery(campusID: "01", now: nextDate, sampleMode: false)
+
+        let first = Task { await store.loadWeather(firstDay) }
+        await client.waitUntilStarted(1)
+        await client.release(1)
+        await first.value
+        XCTAssertEqual(store.weather(for: firstDay)?.days.map(\.date), ["2026-12-21", "2026-12-22"])
+
+        let stale = Task { await store.loadWeather(nextDay) }
+        await client.waitUntilStarted(2)
+        await client.release(2)
+        await stale.value
+        XCTAssertNil(store.weather(for: firstDay))
+        XCTAssertNil(store.weather(for: nextDay))
+        XCTAssertNotNil(store.weatherError(for: nextDay))
+        XCTAssertFalse(store.isWeatherLoading(nextDay))
+
+        await store.loadWeather(nextDay, force: true)
+        XCTAssertEqual(store.weather(for: nextDay)?.days.map(\.date), ["2026-12-22", "2026-12-23"])
+        XCTAssertNil(store.weatherError(for: nextDay))
+    }
+
+    @MainActor
+    func testSampleWeatherUsesTheRequestedCurrentDay() async throws {
+        let store = DailyInfoStore()
+        let date = try XCTUnwrap(StrictContractDateParser.date(from: "2026-12-21"))
+        let query = CampusWeatherQuery(campusID: "01", now: date, sampleMode: true)
+        await store.loadWeather(query)
+        XCTAssertEqual(store.weather(for: query)?.days.map(\.date), ["2026-12-21", "2026-12-22"])
+    }
+
     func testWeatherParserKeepsTodayAndTomorrow() throws {
         let data = Data(#"""
         {
@@ -85,5 +190,52 @@ final class DailyInfoClientTests: XCTestCase {
                 requestedDate: "2026-08-23"
             )
         )
+    }
+}
+
+private actor ControlledWeatherClient: DailyInfoFetching {
+    private(set) var requestCount = 0
+    private var startWaiters = [Int: CheckedContinuation<Void, Never>]()
+    private var responses = [Int: CheckedContinuation<Void, Never>]()
+    private let ignoresCancellation: Bool
+    private let responseDates: [[String]]
+
+    init(ignoresCancellation: Bool = false, responseDates: [[String]] = []) {
+        self.ignoresCancellation = ignoresCancellation
+        self.responseDates = responseDates
+    }
+
+    func waitUntilStarted(_ number: Int) async {
+        if requestCount >= number { return }
+        await withCheckedContinuation { startWaiters[number] = $0 }
+    }
+
+    func release(_ number: Int) {
+        responses.removeValue(forKey: number)?.resume()
+    }
+
+    func fetchWeather(campusID: String) async throws -> CampusWeather {
+        requestCount += 1
+        let number = requestCount
+        if number <= 2 {
+            await withCheckedContinuation { continuation in
+                responses[number] = continuation
+                startWaiters.removeValue(forKey: number)?.resume()
+            }
+        }
+        if !ignoresCancellation { try Task.checkCancellation() }
+        let dates = responseDates.indices.contains(number - 1)
+            ? responseDates[number - 1] : ["2026-12-21", "2026-12-22"]
+        let days = dates.map { date in
+            CampusWeatherDay(date: date, weekday: "", weatherDay: "多云", weatherNight: "多云",
+                             temperatureMaximum: 27, temperatureMinimum: 13, precipitationProbability: nil)
+        }
+        return CampusWeather(campusID: campusID, campusName: campusID == "04" ? "沙河" : "西土城",
+                             district: campusID == "04" ? "昌平区" : "海淀区", currentWeather: "多云",
+                             currentTemperature: 26 + number, reportTime: "Fixture", days: days)
+    }
+
+    func fetchAlmanac(date: String) async throws -> AlmanacInfo {
+        throw URLError(.notConnectedToInternet)
     }
 }

@@ -9,7 +9,6 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
@@ -261,53 +260,79 @@ class WeatherRepository(
     private val client: UapiWeatherClient = UapiWeatherClient(),
     private val usesSampleData: Boolean = DailyCourseNotificationRuntimeMode.isUiTesting,
     private val fetchOverride: ((String) -> CampusWeather)? = null,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val dispatch: ((() -> Unit) -> Unit)? = null,
 ) {
+    private class WeatherDay(val date: String) {
+        val weather = ConcurrentHashMap<String, CampusWeather>()
+        val errors = ConcurrentHashMap<String, String>()
+        val loading = ConcurrentHashMap.newKeySet<String>()
+    }
+
     private val worker = Executors.newSingleThreadExecutor()
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val weatherByCampus = ConcurrentHashMap<String, CampusWeather>()
-    private val errorsByCampus = ConcurrentHashMap<String, String>()
-    private val loadingCampuses = ConcurrentHashMap.newKeySet<String>()
+    private val mainHandler = if (dispatch == null) Handler(Looper.getMainLooper()) else null
     private val closed = AtomicBoolean(false)
+    private var cachedDay: WeatherDay? = null
 
-    fun weather(campusID: String): CampusWeather? = weatherByCampus[campusID]
+    @Synchronized
+    private fun currentDay(): WeatherDay {
+        val today = CampusPublicDay.date(nowMillis())
+        return cachedDay?.takeIf { it.date == today } ?: WeatherDay(today).also { cachedDay = it }
+    }
 
-    fun error(campusID: String): String? = errorsByCampus[campusID]
+    private fun isCurrent(day: WeatherDay): Boolean = !closed.get() && currentDay() === day
 
-    fun isLoading(campusID: String): Boolean = campusID in loadingCampuses
+    fun weather(campusID: String): CampusWeather? = currentDay().weather[campusID]
+
+    fun error(campusID: String): String? = currentDay().errors[campusID]
+
+    fun isLoading(campusID: String): Boolean = campusID in currentDay().loading
 
     fun load(campusID: String, force: Boolean = false, onComplete: () -> Unit) {
         if (closed.get()) return
-        if (!force && weatherByCampus[campusID] != null) return
-        if (!loadingCampuses.add(campusID)) return
-        errorsByCampus.remove(campusID)
+        val day = currentDay()
+        if (!force && day.weather[campusID] != null) return
+        if (!day.loading.add(campusID)) return
+        day.errors.remove(campusID)
         try {
             worker.execute {
-                val result = runCatching {
-                    fetchOverride?.invoke(campusID) ?: if (usesSampleData) sampleWeather(campusID) else client.fetch(campusID)
+                if (!isCurrent(day)) {
+                    day.loading.remove(campusID)
+                    return@execute
                 }
-                result.onSuccess { weatherByCampus[campusID] = it }
-                    .onFailure { errorsByCampus[campusID] = it.message ?: "天气获取失败。" }
-                loadingCampuses.remove(campusID)
-                if (!closed.get()) mainHandler.post { if (!closed.get()) onComplete() }
+                val result = runCatching {
+                    val weather = fetchOverride?.invoke(campusID) ?:
+                        if (usesSampleData) sampleWeather(campusID, day.date) else client.fetch(campusID)
+                    if (weather.days.map(CampusWeatherDay::date) != listOf(day.date) + CampusPublicDay.nextDays(day.date, 1)) {
+                        throw DailyInfoClientException("天气数据缺少今日或明日信息。")
+                    }
+                    weather
+                }
+                if (isCurrent(day)) {
+                    result.onSuccess { day.weather[campusID] = it }
+                        .onFailure { day.errors[campusID] = it.message ?: "天气获取失败。" }
+                }
+                day.loading.remove(campusID)
+                if (isCurrent(day)) {
+                    val publish = { if (isCurrent(day)) onComplete() }
+                    val post = dispatch
+                    if (post != null) post(publish) else mainHandler?.post { publish() }
+                }
             }
         } catch (_: RejectedExecutionException) {
-            loadingCampuses.remove(campusID)
+            day.loading.remove(campusID)
         }
     }
 
     fun close() {
         if (!closed.compareAndSet(false, true)) return
-        mainHandler.removeCallbacksAndMessages(null)
+        mainHandler?.removeCallbacksAndMessages(null)
         worker.shutdownNow()
     }
 
-    private fun sampleWeather(campusID: String): CampusWeather {
+    private fun sampleWeather(campusID: String, today: String): CampusWeather {
         val target = CampusWeatherTargets.resolve(campusID)
-        val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("Asia/Shanghai")
-        }
-        val today = Date()
-        val tomorrow = Date(today.time + 24 * 60 * 60 * 1000L)
+        val tomorrow = CampusPublicDay.nextDays(today, 1).single()
         return CampusWeather(
             campusID = target.campusID,
             campusName = target.campusName,
@@ -316,8 +341,8 @@ class WeatherRepository(
             currentTemperature = 27,
             reportTime = "示例数据",
             days = listOf(
-                CampusWeatherDay(date.format(today), "今天", "多云", "雷阵雨", 32, 23, 40),
-                CampusWeatherDay(date.format(tomorrow), "明天", "晴", "多云", 33, 22, 10),
+                CampusWeatherDay(today, "今天", "多云", "雷阵雨", 32, 23, 40),
+                CampusWeatherDay(tomorrow, "明天", "晴", "多云", 33, 22, 10),
             ),
         )
     }

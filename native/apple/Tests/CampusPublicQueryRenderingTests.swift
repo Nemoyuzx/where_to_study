@@ -347,6 +347,45 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         XCTAssertTrue(todayRequests.isEmpty, "Returning to valid observed data does not require another fetch")
     }
 
+    func testPlannerOffersRetryInsteadOfLabelingYesterdayAsToday() async throws {
+        let fixture = try RenderingModel()
+        defer { fixture.cleanUp() }
+        fixture.model.setWeatherEnabled(true)
+        fixture.model.classroomsCache = liveClassrooms(date: "2026-12-14")
+        let weather = RenderingWeatherClient(responseDates: [
+            ["2026-12-13", "2026-12-14"],
+            ["2026-12-14", "2026-12-15"]
+        ])
+        let now = fixture.now
+        let dailyInfo = DailyInfoStore(client: weather)
+        let query = CampusWeatherQuery(campusID: "01", now: now, sampleMode: false)
+        let host = NSHostingView(rootView: PlannerView(clock: { now })
+            .environmentObject(fixture.model).environmentObject(dailyInfo)
+            .environment(\.locale, AppLanguage.english.locale).environment(\.colorScheme, .light)
+            .transaction { transaction in
+                transaction.disablesAnimations = true
+                transaction.animation = nil
+            })
+        let window = mount(host, width: 1000, height: 1150)
+        defer { window.close() }
+        for _ in 0..<100 where dailyInfo.weatherError(for: query) == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNotNil(dailyInfo.weatherError(for: query))
+        _ = try await renderedText(host, waitsFor: "Campus Weather", attachment: nil)
+        try HostedMacInteraction.clickLabel("Campus Weather", in: host, window: window)
+        let languages = ["zh-Hans", "en-US"]
+        let stale = try await renderedText(host, waitsFor: "Tap to retry", attachment: "apple-weather-stale-retry",
+                                          recognitionLanguages: languages)
+        XCTAssertFalse(stale.contains("12/13"), stale)
+        XCTAssertFalse(stale.contains("Tomorrow"), stale)
+
+        try HostedMacInteraction.clickLabel("Tap to retry", in: host, window: window, recognitionLanguages: languages)
+        let updated = try await renderedText(host, waitsFor: "Tomorrow", attachment: "apple-weather-recovered")
+        XCTAssertTrue(updated.contains("12/14"), updated)
+        XCTAssertTrue(updated.contains("12/15"), updated)
+        let requests = await weather.campuses
+        XCTAssertEqual(requests, ["01", "01"])
+    }
+
     func testPlannerUsesTodayWhenTeachingWeeksAreUnknownOrTheForecastReportsAHoliday() async throws {
         let fixture = try RenderingModel()
         defer { fixture.cleanUp() }
@@ -441,11 +480,12 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
         return view.subviews.lazy.compactMap { self.find(type, in: $0, matching: matching) }.first
     }
 
-    private func renderedText(_ view: NSView, waitsFor expected: String, attachment name: String?) async throws -> String {
+    private func renderedText(_ view: NSView, waitsFor expected: String, attachment name: String?,
+                              recognitionLanguages: [String] = ["en-US"]) async throws -> String {
         var text = ""
         for _ in 0..<16 {
             try await Task.sleep(for: .milliseconds(70))
-            let (bitmap, lines) = try HostedMacInteraction.recognize(view)
+            let (bitmap, lines) = try HostedMacInteraction.recognize(view, languages: recognitionLanguages)
             text = lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
             if text.localizedCaseInsensitiveContains(expected) {
                 if let name {
@@ -465,8 +505,9 @@ final class CampusPublicQueryRenderingTests: XCTestCase {
 
 @MainActor
 enum HostedMacInteraction {
-    static func clickLabel(_ label: String, in view: NSView, window: NSWindow) throws {
-        let frame = try XCTUnwrap(recognize(view).lines.first {
+    static func clickLabel(_ label: String, in view: NSView, window: NSWindow,
+                           recognitionLanguages: [String] = ["en-US"]) throws {
+        let frame = try XCTUnwrap(recognize(view, languages: recognitionLanguages).lines.first {
             $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(label) == true
         }?.boundingBox)
         let heightFraction = view.isFlipped ? 1 - frame.midY : frame.midY
@@ -480,14 +521,15 @@ enum HostedMacInteraction {
         }
     }
 
-    static func recognize(_ view: NSView) throws -> (bitmap: NSBitmapImageRep, lines: [VNRecognizedTextObservation]) {
+    static func recognize(_ view: NSView, languages: [String] = ["en-US"]) throws
+        -> (bitmap: NSBitmapImageRep, lines: [VNRecognizedTextObservation]) {
         view.layoutSubtreeIfNeeded()
         let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
         let image = try XCTUnwrap(bitmap.cgImage)
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
-        request.recognitionLanguages = ["en-US"]
+        request.recognitionLanguages = languages
         try VNImageRequestHandler(cgImage: image).perform([request])
         return (bitmap, request.results ?? [])
     }
@@ -632,10 +674,16 @@ private actor ForecastRenderingResponses {
 
 private actor RenderingWeatherClient: DailyInfoFetching {
     private(set) var campuses = [String]()
+    private let responseDates: [[String]]
+
+    init(responseDates: [[String]] = [["2026-12-14", "2026-12-15"]]) {
+        self.responseDates = responseDates
+    }
 
     func fetchWeather(campusID: String) async throws -> CampusWeather {
         campuses.append(campusID)
-        let days = ["2026-12-14", "2026-12-15"].map { date in
+        let dates = responseDates[min(campuses.count - 1, responseDates.count - 1)]
+        let days = dates.map { date in
             CampusWeatherDay(date: date, weekday: "", weatherDay: "Clear", weatherNight: "Clear",
                              temperatureMaximum: 23, temperatureMinimum: 11, precipitationProbability: nil)
         }

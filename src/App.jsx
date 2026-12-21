@@ -133,7 +133,7 @@ import {
 import QueryHub from './QueryHub.jsx'
 import {courseLaneStyles,overlayLookup,readShared,writeShared,updateShared,SHARED_STORAGE_KEY} from './schedule-share.js'
 import {ClassroomResults, ClassroomWeekdays, useRoomForecast, useTodayClassrooms} from './CampusQueries.jsx'
-import {forecastMatch, pastClassroomSlots} from './campus-domain.js'
+import {forecastMatch, matchesCampusWeather, pastClassroomSlots} from './campus-domain.js'
 import CourseHub, { CalendarAssignmentCourseDetail } from './CourseHub.jsx'
 import ColorThemeSettings, { useColorTheme } from './ColorThemeSettings.jsx'
 import { colorThemeHeatmap, resolvedColorTheme } from './color-themes.js'
@@ -839,7 +839,7 @@ function browserPreviewCommand(name, payload = {}) {
     const campusId = payload.campus_id || '01'
     const campusName = campusId === '04' ? '沙河' : '西土城'
     const district = campusId === '04' ? '昌平区' : '海淀区'
-    const today = localDateString()
+    const today = shanghaiDateString()
     const tomorrow = addDays(today, 1)
     return {
       campus_id: campusId,
@@ -3615,6 +3615,7 @@ function App() {
       }
       const data = await weatherRequestRef.current.pending
       if (revision !== weatherRevisionRef.current) return
+      if (!matchesCampusWeather(data, campusId, todayDate)) throw new Error('天气获取失败')
       setWeather(data)
     } catch (weatherFetchError) {
       if (revision !== weatherRevisionRef.current) return
@@ -4234,7 +4235,7 @@ function App() {
         <>
         {settings.weatherEnabled ? (
           <WeatherStrip
-            weather={weather?.campus_id === queryCampusId ? weather : null}
+            weather={matchesCampusWeather(weather, queryCampusId, todayDate) ? weather : null}
             loading={weatherLoading}
             error={weatherError}
             onRetry={() => loadWeather(queryCampusId)}

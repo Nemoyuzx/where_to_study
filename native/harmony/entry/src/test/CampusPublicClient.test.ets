@@ -8,7 +8,7 @@ import { AppModel } from '../main/ets/model/AppModel';
 import { RecordingFavoritePreferences, testModel } from './FavoriteDeadlineLimit.test';
 import { classroomsText } from './fixtures/classrooms';
 import { CampusServicesSession } from '../main/ets/view/CampusServicesSession';
-import { CampusWeather, WeatherFetching } from '../main/ets/net/DailyInfoClient';
+import { CampusWeather, CampusWeatherDay, WeatherFetching } from '../main/ets/net/DailyInfoClient';
 
 const baseServiceTime: string = '2026-12-14T15:59:30.250Z';
 const serviceFixture: string = '{"schema_version":"1.0","timeZone":"Asia/Shanghai","status":"healthy",' +
@@ -47,11 +47,26 @@ class ForecastResponse {
   reject(): void { this.fail(new Error('offline forecast fixture')); }
 }
 
+function weatherForDay(campusID: string, day: DateParts, degrees: number = 2): CampusWeather {
+  const days: CampusWeatherDay[] = [0, 1].map((offset: number): CampusWeatherDay =>
+    new CampusWeatherDay(StrictDates.formatDateParts(StrictDates.addDays(day, offset)),
+      '', '晴', '多云', degrees + 3, degrees - 4, null));
+  return new CampusWeather(campusID, campusID === '01' ? '西土城' : '沙河',
+    campusID === '01' ? '海淀区' : '昌平区', '晴', degrees, '12:00', days);
+}
+
+class PendingWeatherClient implements WeatherFetching {
+  requests: Array<(value: CampusWeather) => void> = [];
+  fetchWeather(campusID: string): Promise<CampusWeather> {
+    return new Promise<CampusWeather>((resolve) => { this.requests.push(resolve); });
+  }
+}
+
 class RecordingForecastWeather implements WeatherFetching {
   requests: string[] = [];
   async fetchWeather(campusID: string): Promise<CampusWeather> {
     this.requests.push(campusID);
-    return new CampusWeather(campusID, '西土城', '海淀区', '晴', 2, '2026-12-14 10:00:00', []);
+    return weatherForDay(campusID, new DateParts(2026, 12, 14));
   }
 }
 
@@ -372,6 +387,44 @@ export default function campusPublicClientTest() {
       model.selectedSlots = new Set<number>([0]);
       expect(model.classroomResultsAvailable()).assertTrue();
       expect(model.matchingRooms().length).assertEqual(1);
+    });
+
+    it('weather_uses_beijing_day_and_rejects_late_or_outdated_responses', 0, async () => {
+      const before: DateParts = new DateParts(2026, 12, 31);
+      const after: DateParts = new DateParts(2027, 1, 1);
+      let day: DateParts = before;
+      const weather: PendingWeatherClient = new PendingWeatherClient();
+      const model: AppModel = testModel(new RecordingFavoritePreferences('weather-rollover'),
+        undefined, undefined, undefined, undefined, undefined, undefined, (): DateParts => day,
+        undefined, undefined, undefined, undefined, weather);
+      model.weatherEnabled = true;
+      model.loadWeather('01');
+      model.loadWeather('04');
+      weather.requests[0](weatherForDay('01', before));
+      await Promise.resolve();
+      model.loadWeather('01');
+      expect(weather.requests.length).assertEqual(2);
+      day = after;
+      model.loadWeather('04');
+      expect(model.weatherByCampus.has('01')).assertFalse();
+      expect(weather.requests.length).assertEqual(3);
+      weather.requests[1](weatherForDay('04', before));
+      await Promise.resolve();
+      expect(model.loadingWeatherCampuses.has('04')).assertTrue();
+      expect(model.weatherByCampus.has('04')).assertFalse();
+      weather.requests[2](weatherForDay('04', after, 8));
+      await Promise.resolve();
+      expect(model.weatherByCampus.get('04')?.currentTemperature).assertEqual(8);
+      model.loadWeather('01');
+      weather.requests[3](weatherForDay('01', before));
+      await Promise.resolve();
+      expect(model.weatherErrors.has('01')).assertTrue();
+      expect(model.weatherByCampus.has('01')).assertFalse();
+      model.loadWeather('01', true);
+      weather.requests[4](weatherForDay('01', after, 11));
+      await Promise.resolve();
+      expect(model.weatherByCampus.get('01')?.currentTemperature).assertEqual(11);
+      expect(model.weatherErrors.has('01')).assertFalse();
     });
 
     it('planner_reuses_fresh_forecasts_and_same_inflight_request_across_dates_without_weather_reload', 0, async () => {

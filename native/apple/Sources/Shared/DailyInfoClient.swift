@@ -22,6 +22,18 @@ struct CampusWeather: Equatable, Sendable {
     let days: [CampusWeatherDay]
 }
 
+struct CampusWeatherQuery: Hashable, Sendable {
+    let campusID: String
+    let today: Date
+    let sampleMode: Bool
+
+    init(campusID: String, now: Date, sampleMode: Bool) {
+        self.campusID = campusID
+        today = Calendar.shanghai.startOfDay(for: now)
+        self.sampleMode = sampleMode
+    }
+}
+
 struct AlmanacInfo: Equatable, Sendable {
     let date: String
     let weekday: String
@@ -417,33 +429,79 @@ private final class DailyInfoRedirectDelegate: NSObject, URLSessionTaskDelegate 
 
 @MainActor
 final class DailyInfoStore: ObservableObject {
-    @Published private(set) var weatherByCampus = [String: CampusWeather]()
-    @Published private(set) var weatherErrors = [String: String]()
-    @Published private(set) var loadingWeatherCampuses = Set<String>()
+    private struct WeatherFlight {
+        let id: UUID
+        let task: Task<Void, Never>
+    }
+
+    @Published private var weatherByQuery = [CampusWeatherQuery: CampusWeather]()
+    @Published private var weatherErrors = [CampusWeatherQuery: String]()
+    @Published private var loadingWeatherQueries = Set<CampusWeatherQuery>()
     @Published private(set) var almanacByDate = [String: AlmanacInfo]()
     @Published private(set) var almanacErrors = [String: String]()
     @Published private(set) var loadingAlmanacDates = Set<String>()
 
     private let client: any DailyInfoFetching
+    private var weatherFlights = [CampusWeatherQuery: WeatherFlight]()
+    private var activeWeatherDay: Date?
 
     init(client: any DailyInfoFetching = UAPIDailyInfoClient()) {
         self.client = client
     }
 
-    func loadWeather(campusID: String, sampleMode: Bool, force: Bool = false) async {
-        guard force || weatherByCampus[campusID] == nil else { return }
-        guard !loadingWeatherCampuses.contains(campusID) else { return }
-        loadingWeatherCampuses.insert(campusID)
-        weatherErrors.removeValue(forKey: campusID)
-        defer { loadingWeatherCampuses.remove(campusID) }
-        if sampleMode {
-            weatherByCampus[campusID] = Self.sampleWeather(campusID: campusID)
+    func weather(for query: CampusWeatherQuery) -> CampusWeather? { weatherByQuery[query] }
+    func weatherError(for query: CampusWeatherQuery) -> String? { weatherErrors[query] }
+    func isWeatherLoading(_ query: CampusWeatherQuery) -> Bool { loadingWeatherQueries.contains(query) }
+
+    func loadWeather(_ query: CampusWeatherQuery, force: Bool = false) async {
+        if activeWeatherDay != query.today {
+            weatherFlights.values.forEach { $0.task.cancel() }
+            weatherFlights.removeAll()
+            weatherByQuery.removeAll()
+            weatherErrors.removeAll()
+            loadingWeatherQueries.removeAll()
+            activeWeatherDay = query.today
+        }
+        if let flight = weatherFlights[query] {
+            await flight.task.value
             return
         }
-        do {
-            weatherByCampus[campusID] = try await client.fetchWeather(campusID: campusID)
-        } catch {
-            weatherErrors[campusID] = error.localizedDescription
+        guard force || weatherByQuery[query] == nil else { return }
+        weatherErrors.removeValue(forKey: query)
+        if query.sampleMode {
+            weatherByQuery[query] = Self.sampleWeather(campusID: query.campusID, today: query.today)
+            return
+        }
+
+        loadingWeatherQueries.insert(query)
+        let id = UUID()
+        // Keep campus requests alive when the view's selection changes.
+        let task = Task { [weak self, client] in
+            do {
+                let weather = try await client.fetchWeather(campusID: query.campusID)
+                self?.finishWeather(query, id: id, result: .success(weather))
+            } catch {
+                self?.finishWeather(query, id: id, result: .failure(error))
+            }
+        }
+        weatherFlights[query] = WeatherFlight(id: id, task: task)
+        await task.value
+    }
+
+    private func finishWeather(_ query: CampusWeatherQuery, id: UUID, result: Result<CampusWeather, Error>) {
+        guard activeWeatherDay == query.today, weatherFlights[query]?.id == id else { return }
+        weatherFlights.removeValue(forKey: query)
+        loadingWeatherQueries.remove(query)
+        switch result {
+        case let .success(weather):
+            guard let tomorrow = Calendar.shanghai.date(byAdding: .day, value: 1, to: query.today),
+                  weather.days.map(\.date) == [StrictContractDateParser.string(from: query.today),
+                                                StrictContractDateParser.string(from: tomorrow)] else {
+                weatherErrors[query] = "天气数据缺少今日或明日信息。"
+                return
+            }
+            weatherByQuery[query] = weather
+        case let .failure(error): weatherErrors[query] = error.localizedDescription
         }
     }
 
@@ -464,8 +522,7 @@ final class DailyInfoStore: ObservableObject {
         }
     }
 
-    private static func sampleWeather(campusID: String) -> CampusWeather {
-        let today = Date()
+    private static func sampleWeather(campusID: String, today: Date) -> CampusWeather {
         let tomorrow = Calendar.shanghai.date(byAdding: .day, value: 1, to: today) ?? today
         let campus = campusID == "04" ? ("沙河", "昌平区") : ("西土城", "海淀区")
         return CampusWeather(

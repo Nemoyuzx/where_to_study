@@ -46,6 +46,44 @@ class MobileViewportUiTest {
     private val arguments get() = InstrumentationRegistry.getArguments()
     private val serviceRequests = AtomicInteger()
 
+    @Test fun weatherSummaryWrapsWithoutObscuringTheDisclosureIndicator() {
+        ensurePrivacyConsentForUiTest()
+        val preferences = AppPreferences(context)
+        val previousLanguage = preferences.languageCode
+        val previousWeather = preferences.weatherEnabled
+        preferences.languageCode = "zh-Hans"
+        preferences.weatherEnabled = true
+        try {
+            ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)
+                .putExtra(DailyCourseNotificationRuntimeMode.UI_TEST_INTENT_EXTRA, true)).use { scenario ->
+                assertTrue(device.wait(Until.hasObject(By.textContains("27°")), 5_000))
+                settled()
+                var arrow = Rect()
+                scenario.onActivity { activity ->
+                    val weather = activity.findViewById<View>(R.id.planner_weather_surface)
+                    val summary = descendants(weather).filterIsInstance<TextView>()
+                        .single { it.text.contains("27°") }
+                    val layout = requireNotNull(summary.layout)
+                    for (line in 0 until layout.lineCount) assertEquals(0, layout.getEllipsisCount(line))
+                    assertEquals(summary.text.length, layout.getLineEnd(layout.lineCount - 1))
+                    val summaryBounds = Rect().also(summary::getGlobalVisibleRect)
+                    assertTrue(activity.findViewById<View>(R.id.planner_weather_indicator).getGlobalVisibleRect(arrow))
+                    assertTrue(summaryBounds.right <= arrow.left)
+                }
+                assertTrue(device.click(arrow.centerX(), arrow.centerY()))
+                SystemClock.sleep(300)
+                settled()
+                scenario.onActivity { activity ->
+                    assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.planner_weather_content).visibility)
+                    assertEquals(180f, activity.findViewById<View>(R.id.planner_weather_indicator).rotation, 0.5f)
+                }
+            }
+        } finally {
+            preferences.languageCode = previousLanguage
+            preferences.weatherEnabled = previousWeather
+        }
+    }
+
     @Test fun allForecastDatesFitAndTheLastDateIsDirectlyClickable() {
         ensurePrivacyConsentForUiTest()
         val preferences = AppPreferences(context)

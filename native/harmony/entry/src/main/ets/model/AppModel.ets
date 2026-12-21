@@ -426,6 +426,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
   private readonly preferencesName: string;
   private readonly classroomRefreshTokens: Map<string, number> = new Map<string, number>();
   private weatherRevision: number = 0;
+  private weatherDay: string = '';
   @Trace calendarDailyInfoRevision: number = 0;
   private assignmentMarkerLoadingDates: Set<string> = new Set<string>();
   private deadlineMarkerLoadingDates: Set<string> = new Set<string>();
@@ -3025,6 +3026,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
 
   private resetWeatherState(): void {
     this.weatherRevision++;
+    this.weatherDay = '';
     this.weatherByCampus = new Map<string, CampusWeather>();
     this.weatherErrors = new Map<string, string>();
     this.loadingWeatherCampuses = new Set<string>();
@@ -3033,6 +3035,14 @@ export class AppModel implements CalendarViewportPreloadTarget {
   loadWeather(campusID: string, force: boolean = false): void {
     if (!this.weatherEnabled) {
       return;
+    }
+    // The planner's selected date may be in the future. Weather always uses
+    // the current Beijing day, including when the app resumes after midnight.
+    const day: DateParts = this.classroomToday();
+    const today: string = StrictDates.formatDateParts(day);
+    if (today !== this.weatherDay) {
+      if (this.weatherDay.length > 0) { this.resetWeatherState(); }
+      this.weatherDay = today;
     }
     if (!force && this.weatherByCampus.has(campusID)) {
       return;
@@ -3059,16 +3069,16 @@ export class AppModel implements CalendarViewportPreloadTarget {
     const work: Promise<void> = (async (): Promise<void> => {
       try {
         const fetched: CampusWeather = await this.weatherClient.fetchWeather(campusID);
-        if (revision !== this.weatherRevision) {
-          return;
+        if (revision !== this.weatherRevision || today !== this.classroomTodayString()) { return; }
+        if (fetched.campusID !== campusID || fetched.days.length < 2 || fetched.days[0].date !== today ||
+          fetched.days[1].date !== StrictDates.formatDateParts(StrictDates.addDays(day, 1))) {
+          throw new Error('天气获取失败');
         }
         const next: Map<string, CampusWeather> = new Map<string, CampusWeather>(this.weatherByCampus);
         next.set(campusID, fetched);
         this.weatherByCampus = next;
       } catch (e) {
-        if (revision !== this.weatherRevision) {
-          return;
-        }
+        if (revision !== this.weatherRevision || today !== this.classroomTodayString()) { return; }
         const nextErrors: Map<string, string> = new Map<string, string>(this.weatherErrors);
         nextErrors.set(campusID, e instanceof Error ? e.message : '天气获取失败。');
         this.weatherErrors = nextErrors;
