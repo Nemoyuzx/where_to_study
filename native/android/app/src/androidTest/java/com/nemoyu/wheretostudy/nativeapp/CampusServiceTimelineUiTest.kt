@@ -139,12 +139,7 @@ class CampusServiceTimelineUiTest {
                 screenshot("$screenshotName-meal")
                 scrollToTrack(scenario, 1)
                 screenshot("$screenshotName-shops")
-                scenario.onActivity { activity ->
-                    val scroll = activity.findViewById<ScrollView>(R.id.information_query_service_hours_scroll)
-                    scroll.fullScroll(View.FOCUS_DOWN)
-                }
-                instrumentation.waitForIdleSync()
-                device.waitForIdle()
+                scrollToFooter(scenario)
                 screenshot("$screenshotName-end")
                 scenario.onActivity { activity ->
                     val scroll = activity.findViewById<ScrollView>(R.id.information_query_service_hours_scroll)
@@ -215,6 +210,29 @@ class CampusServiceTimelineUiTest {
             grades.close()
             schedules.close()
             preferences.languageCode = originalLanguage
+        }
+    }
+
+    private fun scrollToFooter(scenario: ActivityScenario<MainActivity>) {
+        val drawn = CountDownLatch(1)
+        scenario.onActivity { activity ->
+            val scroll = activity.findViewById<ScrollView>(R.id.information_query_service_hours_scroll)
+            scroll.scrollTo(0, (scroll.getChildAt(0).bottom + scroll.paddingBottom - scroll.height).coerceAtLeast(0))
+            scroll.postOnAnimation { scroll.postOnAnimation { drawn.countDown() } }
+        }
+        assertTrue(drawn.await(5, TimeUnit.SECONDS))
+        instrumentation.waitForIdleSync()
+        device.waitForIdle()
+        scenario.onActivity { activity ->
+            val scroll = activity.findViewById<ScrollView>(R.id.information_query_service_hours_scroll)
+            val website = descendants(scroll).filterIsInstance<TextView>().first { it.text == activity.uiText("查看官网") }
+            val visible = Rect()
+            assertTrue(website.getGlobalVisibleRect(visible))
+            assertEquals(website.height, visible.height())
+            activity.findViewById<View?>(R.id.phone_navigation)?.let { nav ->
+                val navBounds = Rect().also(nav::getGlobalVisibleRect)
+                assertTrue("Website action must clear the floating navigation", visible.bottom <= navBounds.top)
+            }
         }
     }
 
