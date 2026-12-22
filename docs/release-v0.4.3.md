@@ -22,4 +22,4 @@
 ## Windows / Linux / CLI / TUI
 
 - 版本同步至 0.4.3。Windows 和 Linux 保留原有时间轴，命令行与终端界面保留文字时段查询。
-- Arch Linux 用户可按[社区 PKGBUILD 安装指南](https://github.com/Nemoyuzx/where_to_study#arch-linux)使用 `makepkg -si` 从 `main` 分支构建。如需固定使用 0.4.3，请下载 [Release](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.3) 中对应架构的 AppImage。
+- Arch Linux x86_64 可[下载 0.4.3 安装包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/where-to-study-0.4.3-1-x86_64.pkg.tar.zst)，在下载目录执行 `sudo pacman -U ./where-to-study-0.4.3-1-x86_64.pkg.tar.zst`。也可按[社区 PKGBUILD 安装指南](https://github.com/Nemoyuzx/where_to_study#arch-linux)从 `main` 构建。

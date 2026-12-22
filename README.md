@@ -20,7 +20,7 @@
 | macOS 13+ | [Universal DMG](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-native-macos-universal.dmg) | 打开 DMG，将应用拖入「应用程序」。兼容 Apple 芯片与 Intel。 |
 | Android | [Universal APK](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-native-android-universal.apk) | 在设备上打开 APK，按系统提示安装。也可在 vivo 或华为应用商店搜索应用名。 |
 | Ubuntu/Debian Linux | [x86_64 DEB](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-linux-x86_64.deb) · [aarch64 DEB](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-linux-aarch64.deb) | 按处理器架构选择，用系统软件安装器打开。 |
-| Arch Linux | [社区 PKGBUILD](https://github.com/86zZh/where-to-study-arch) | [使用 `makepkg -si` 安装](#arch-linux)，由 `pacman` 管理。 |
+| Arch Linux | [x86_64 安装包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/where-to-study-0.4.3-1-x86_64.pkg.tar.zst) · [社区 PKGBUILD](https://github.com/86zZh/where-to-study-arch) | [用 `pacman` 安装或从源码构建](#arch-linux)。 |
 | Linux 通用 | [x86_64 AppImage](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-linux-x86_64.AppImage) · [aarch64 AppImage](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-linux-aarch64.AppImage) | 允许文件「作为程序执行」后打开。 |
 | iPhone/iPad（iOS/iPadOS 16+） | [TestFlight 公测邀请](https://testflight.apple.com/join/yuzpAtDJ) | 先安装 TestFlight。可安装版本以 Apple 页面为准。 |
 | HarmonyOS NEXT | 华为应用市场 | 搜索 Where To Study，安装适用于鸿蒙的版本。 |
@@ -32,7 +32,13 @@
 
 ### Arch Linux
 
-[86zZh 维护的社区打包脚本](https://github.com/86zZh/where-to-study-arch) 会从本项目的 `main` 分支下载源码，构建 `where-to-study-git`。如果只想运行固定的正式版，可直接下载上表中的 AppImage。
+**安装正式版（x86_64）**　[下载安装包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/where-to-study-0.4.3-1-x86_64.pkg.tar.zst)后，在下载目录执行
+
+```sh
+sudo pacman -U ./where-to-study-0.4.3-1-x86_64.pkg.tar.zst
+```
+
+**从源码构建**　[86zZh 维护的社区 PKGBUILD](https://github.com/86zZh/where-to-study-arch) 会从本项目的 `main` 分支构建 `where-to-study-git`。它与正式版 `where-to-study` 使用同一个启动命令，请任选一种安装方式。
 
 如未安装 Git 和基础构建工具，先运行以下命令。
 
@@ -276,6 +282,8 @@ npm run tauri:build:linux
 ```
 
 打包脚本读取项目版本，检查架构、运行时依赖、数据源和许可文件，在 `release-artifacts/` 下输出 DEB、AppImage 和 SHA-256 校验文件。Linux 工作流在 Ubuntu 22.04 构建，并在 Ubuntu 24.04 验证 DEB 安装。
+
+**Arch Linux x86_64**　在已安装 Git、Docker、`jq` 和 `sha256sum` 的 Linux 主机上执行 `./scripts/archlinux-package.sh`。脚本从当前 Git 提交构建，在另一个干净的 Arch 容器里测试安装，输出 `.pkg.tar.zst` 与 SHA-256 校验文件。发布前请核对[构建来源与发布流程](./packaging/archlinux/README.md)。
 
 **macOS** 正式版使用原生 SwiftUI Universal 构建，见下方 Apple 说明。仓库另保留 [Tauri Apple Silicon 兼容构建](./.github/workflows/build-macos.yml)。
 

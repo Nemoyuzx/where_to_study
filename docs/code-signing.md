@@ -8,11 +8,14 @@
 | --- | --- | --- |
 | Windows NSIS | `v*` 标签构建使用 GitHub OIDC 生成 Sigstore/SLSA 构建来源证明，并在 CI 内回验 | Windows“已验证发布者”仍需公众信任的 Authenticode 证书或 Microsoft Artifact Signing Public Trust 配置 |
 | Linux Debian / AppImage | `v*` 标签构建使用 GitHub OIDC 生成 Sigstore/SLSA 构建来源证明，并在 CI 内回验 | 当前 GitHub 直链分发没有可由系统安装器自动信任的统一 Linux 证书 |
+| Arch Linux x86_64 | 新版正式 Release 触发构建、安装测试和 GitHub 来源证明验证 | 直接下载的 `.pkg.tar.zst` 没有 pacman 仓库签名，分支构建的补包请核查具体构建记录 |
 | Linux CLI / TUI | 与图形客户端相同，对两个架构的最终 `tar.gz` 生成并回验来源证明 | 如需独立于 GitHub 的维护者身份，还要另行建立 OpenPGP 密钥发布和轮换制度 |
 
 这些来源证明不使用仓库长期私钥。GitHub Actions 为每次标签工作流签发短期 OIDC 身份，`actions/attest` 把最终文件摘要、仓库、提交、引用和签名工作流写入可验证的证明。它证明制品来自指定构建链，不等同于保证代码没有漏洞，也不等同于 Windows Authenticode。
 
 本配置只对合入后的新 `v*` 标签构建生效，不会追溯签署已经发布的 `v0.2.7` 文件。不得通过重新指向旧标签来补签；应使用新的版本标签构建新的最终字节。
+
+**Arch Linux 0.4.3**　[分支构建 51115646934](https://github.com/nemoyuzx-byte/where_to_study/actions/runs/51115646934/job/157847404848) 采用提交 `8c0bbd82`。与原标签相比只增加文档和打包流程，原标签未移动。这份补包没有标签来源证明。可对照 GitHub Release 的 SHA-256 核验下载文件。
 
 ## 下载后验证
 

@@ -287,8 +287,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           asset="where-to-study-${GITHUB_REF_NAME#v}-1-x86_64.pkg.tar.zst"
           test -s "$asset"
-          [[ "$(sha256sum "$asset")" == "$(cat "$asset.sha256")" ]]
+          test -s "$asset.sha256"
+          digest=$(sha256sum "$asset")
+          [[ "$digest" == "$(cat "$asset.sha256")" ]] || exit 1
           gh release upload "$GITHUB_REF_NAME" "$asset" --repo "$GITHUB_REPOSITORY"
