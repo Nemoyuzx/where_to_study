@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Where To Study
+Comment=View your BUPT timetable and find available classrooms
+Comment[zh_CN]=查看北邮课表并查询空教室
+Type=Application
+Exec=where-to-study
+Icon=where-to-study
+Terminal=false
+Categories=Education;

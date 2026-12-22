@@ -1,0 +1,41 @@
+# Generated with scripts/archlinux-package.sh from one checked-out commit.
+pkgname=where-to-study
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Find BUPT classrooms and view your timetable'
+arch=('x86_64')
+url='https://github.com/Nemoyuzx/where_to_study'
+license=('GPL-3.0-only')
+depends=('gtk3' 'webkit2gtk-4.1' 'libsoup3' 'librsvg' 'libayatana-appindicator' 'dbus')
+makedepends=('rust' 'nodejs' 'npm' 'pkgconf' 'git')
+conflicts=('where-to-study-git')
+# GCC LTO objects from ring cannot be linked by rustc. Ship just the main package.
+options=('!lto' '!debug')
+source=('where-to-study.tar')
+sha256sums=('@SHA256@')
+
+build() {
+  cd "$srcdir/where-to-study"
+  npm ci --no-audit --no-fund
+  npm run licenses:check
+  TAURI_ENV_PLATFORM=linux npm run build
+  export CARGO_TARGET_DIR="$srcdir/target"
+  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=. --remap-path-prefix=$HOME=/build"
+  cargo build --manifest-path src-tauri/Cargo.toml --release --locked --features custom-protocol
+}
+
+package() {
+  cd "$srcdir/where-to-study"
+  install -Dm755 "$srcdir/target/release/where_to_study" "$pkgdir/usr/bin/$pkgname"
+  install -Dm644 "packaging/archlinux/where-to-study.desktop" "$pkgdir/usr/share/applications/$pkgname.desktop"
+  local size icon
+  for size in 32 128 256 512; do
+    case "$size" in
+      256) icon=128x128@2x ;;
+      512) icon=icon ;;
+      *) icon=${size}x${size} ;;
+    esac
+    install -Dm644 "src-tauri/icons/$icon.png" "$pkgdir/usr/share/icons/hicolor/${size}x$size/apps/$pkgname.png"
+  done
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE THIRD_PARTY_LICENSES.html THIRD_PARTY_NOTICES.md
+}
