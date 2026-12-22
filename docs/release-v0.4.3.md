@@ -22,3 +22,4 @@
 ## Windows / Linux / CLI / TUI
 
 - 版本同步至 0.4.3。Windows 和 Linux 保留原有时间轴，命令行与终端界面保留文字时段查询。
+- Arch Linux 用户可按[社区 PKGBUILD 安装指南](https://github.com/Nemoyuzx/where_to_study#arch-linux)使用 `makepkg -si` 从 `main` 分支构建。如需固定使用 0.4.3，请下载 [Release](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.3) 中对应架构的 AppImage。

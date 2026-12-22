@@ -12,7 +12,7 @@
 
 ## 下载与安装
 
-以下为 [v0.4.3 正式版](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.3) 的安装入口。
+[v0.4.3 正式版](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.3) 提供下表中的预编译安装包。Arch Linux 用户还可以从源码构建。
 
 | 设备 | 下载或测试渠道 | 安装方式 |
 | --- | --- | --- |
@@ -20,7 +20,8 @@
 | macOS 13+ | [Universal DMG](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-native-macos-universal.dmg) | 打开 DMG，将应用拖入「应用程序」。兼容 Apple 芯片与 Intel。 |
 | Android | [Universal APK](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-native-android-universal.apk) | 在设备上打开 APK，按系统提示安装。也可在 vivo 或华为应用商店搜索应用名。 |
 | Ubuntu/Debian Linux | [x86_64 DEB](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-linux-x86_64.deb) · [aarch64 DEB](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-linux-aarch64.deb) | 按处理器架构选择，用系统软件安装器打开。 |
-| 其他 Linux | [x86_64 AppImage](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-linux-x86_64.AppImage) · [aarch64 AppImage](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-linux-aarch64.AppImage) | 允许文件「作为程序执行」后打开。 |
+| Arch Linux | [社区 PKGBUILD](https://github.com/86zZh/where-to-study-arch) | [使用 `makepkg -si` 安装](#arch-linux)，由 `pacman` 管理。 |
+| Linux 通用 | [x86_64 AppImage](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-linux-x86_64.AppImage) · [aarch64 AppImage](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-linux-aarch64.AppImage) | 允许文件「作为程序执行」后打开。 |
 | iPhone/iPad（iOS/iPadOS 16+） | [TestFlight 公测邀请](https://testflight.apple.com/join/yuzpAtDJ) | 先安装 TestFlight。可安装版本以 Apple 页面为准。 |
 | HarmonyOS NEXT | 华为应用市场 | 搜索 Where To Study，安装适用于鸿蒙的版本。 |
 | Linux 终端 | [CLI 命令行](./wts-cli/README.md) · [TUI 交互界面](./wts-tui/README.md) | 下载对应架构的压缩包，解压后在终端使用。 |
@@ -28,6 +29,31 @@
 - **选择架构**　普通 Intel 或 AMD 64 位电脑选 `x86_64`，ARM 64 位设备选 `aarch64`。Linux 可用 `uname -m` 查看。Release 里的 `Source code` 是源码，安装应用请选上表中的文件。
 - **安装提示**　GitHub 的 Windows 安装包没有 Authenticode 签名，macOS DMG 未经 Apple 公证。遇到系统安全提示，请先核对下载来源并阅读[下载文件验证说明](./docs/code-signing.md)。
 - **版本和渠道**　商店、TestFlight 和 GitHub 各自更新。GitHub 不提供 iOS 或鸿蒙安装包，商店可安装版本以对应页面为准。如果 TestFlight 邀请无法使用，可通过[开发者邮箱](mailto:2099905168@qq.com)咨询内测名额。历史版本见 [v0.4.0](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.0)、[v0.3.2](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.3.2)、[v0.3.1](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.3.1) 和[全部发布记录](https://github.com/Nemoyuzx/where_to_study/releases)。
+
+### Arch Linux
+
+[86zZh 维护的社区打包脚本](https://github.com/86zZh/where-to-study-arch) 会从本项目的 `main` 分支下载源码，构建 `where-to-study-git`。如果只想运行固定的正式版，可直接下载上表中的 AppImage。
+
+如未安装 Git 和基础构建工具，先运行以下命令。
+
+```sh
+sudo pacman -S --needed base-devel git
+```
+
+克隆打包仓库，查看 [PKGBUILD](https://github.com/86zZh/where-to-study-arch/blob/main/PKGBUILD) 中的构建和安装步骤。
+
+```sh
+git clone https://github.com/86zZh/where-to-study-arch.git && cd where-to-study-arch
+cat PKGBUILD
+```
+
+确认脚本内容后，在该目录以普通用户执行以下命令。构建时会联网下载依赖。
+
+```sh
+makepkg -si
+```
+
+安装完成后，从应用菜单打开 **Where To Study**，或在终端运行 `where-to-study`。
 
 ## 第一次使用
 
