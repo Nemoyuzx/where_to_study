@@ -38,17 +38,20 @@ test('expanded month fills measured height and updates only local geometry after
   assert.match(rows,/minOf\(monthCellHeightDp\(false\), expandedHeightDp\.coerceAtLeast\(0\)\)/)
 })
 
-test('folded month squares use measured row width, cell margins and the fitted viewport budget',()=>{
+test('folded month squares use measured row width, cell margins and the budget remaining above details',()=>{
   const geometry=section(calendar,'fun collapsedMonthRowHeightPx(','fun monthNavigationBottomInsetPx(')
   assert.match(geometry,/contentWidthPx - horizontalCellMarginsPx/)
   assert.match(geometry,/cellWidth \+ cellBottomMarginPx/)
-  assert.match(geometry,/availableGridHeightPx\.coerceAtLeast\(0\) \/ rowCount/)
+  assert.match(geometry,/val gridHeight = availableGridHeightPx\.coerceAtLeast\(0\)/)
+  assert.match(geometry,/preferredDetailsHeightPx\.coerceIn\(0, gridHeight - readableGridHeight\)/)
+  assert.match(geometry,/\(gridHeight - detailsHeight\) \/ rowCount/)
   const month=section(calendar,'private fun monthView(','private fun monthExpansionHandle(')
   assert.match(month,/contentWidthPx = row\.width - row\.paddingLeft - row\.paddingRight/)
   assert.match(month,/horizontalCellMarginsPx = horizontalMarginsPx/)
   assert.match(month,/cellBottomMarginPx = cellMargins\?\.bottomMargin/)
   assert.match(month,/rowCount = grid\.childCount/)
   assert.match(month,/columnCount = row\.childCount/)
+  assert.match(month,/TeachingCalendarLogic\.preferredMonthDetailsViewportHeightDp/)
   assert.doesNotMatch(month,/screenHeightDp|screenWidthDp|displayMetrics\.(widthPixels|heightPixels)/)
   const getter=section(calendar,'private fun measuredMonthSheetTravelDp(','private fun refreshSelectedMonthDetailsInPlace(')
   assert.match(getter,/val compactPx = resolvedMonthRowHeightPx\(TeachingCalendarLogic\.monthSheetDetailsPosition\)/)

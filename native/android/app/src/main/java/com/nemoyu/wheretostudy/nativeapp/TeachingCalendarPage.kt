@@ -240,6 +240,7 @@ object TeachingCalendarLogic {
     const val monthWeekdayHeaderHeightDp = 26
     const val monthWeekdayHeaderBottomMarginDp = 8
     const val monthDragHandleHeightDp = 28
+    const val preferredMonthDetailsViewportHeightDp = 160
     const val compactCalendarBreakpointDp = 1200
     // The floating phone navigation is 56dp tall with a 10dp bottom margin.
     // Keep a small visual gap without shrinking the fixed month viewport by
@@ -396,12 +397,19 @@ object TeachingCalendarLogic {
         availableGridHeightPx: Int,
         rowCount: Int,
         columnCount: Int = 7,
+        preferredDetailsHeightPx: Int = 0,
+        minimumRowHeightPx: Int = 0,
     ): Int {
         if (rowCount <= 0 || columnCount <= 0) return 0
         val cellWidth = (contentWidthPx - horizontalCellMarginsPx.coerceAtLeast(0))
             .coerceAtLeast(0) / columnCount
         val squareRowHeight = cellWidth + cellBottomMarginPx.coerceAtLeast(0)
-        return minOf(squareRowHeight, availableGridHeightPx.coerceAtLeast(0) / rowCount)
+        val gridHeight = availableGridHeightPx.coerceAtLeast(0)
+        // Wide cells can fill the whole viewport at the details anchor. Leave space
+        // for the agenda while keeping the date and markers readable in short windows.
+        val readableGridHeight = minOf(minimumRowHeightPx.coerceAtLeast(0), gridHeight / rowCount) * rowCount
+        val detailsHeight = preferredDetailsHeightPx.coerceIn(0, gridHeight - readableGridHeight)
+        return minOf(squareRowHeight, (gridHeight - detailsHeight) / rowCount)
     }
 
     fun monthRowHeightPx(position: Float, collapsedHeightPx: Int, expandedHeightPx: Int): Int =
@@ -2934,12 +2942,15 @@ internal class TeachingCalendarPage(
                     contentWidthPx = row.width - row.paddingLeft - row.paddingRight,
                     horizontalCellMarginsPx = horizontalMarginsPx,
                     cellBottomMarginPx = cellMargins?.bottomMargin ?: 0,
-                    // The parent's measured height already excludes the phone
-                    // header and the observed navigation overlap/system insets.
-                    // Keep the existing expanded-grid budget and weighted details policy.
+                    // The parent's measured height already excludes the header,
+                    // navigation overlap and system insets.
                     availableGridHeightPx = activity.dp(measuredHeightDp) * grid.childCount,
                     rowCount = grid.childCount,
                     columnCount = row.childCount,
+                    preferredDetailsHeightPx = activity.dp(
+                        TeachingCalendarLogic.preferredMonthDetailsViewportHeightDp,
+                    ),
+                    minimumRowHeightPx = activity.dp(TeachingCalendarLogic.monthCellHeightDp(false)),
                 )
                 if (expandedMonthCellHeightDp != measuredHeightDp ||
                     collapsedMonthRowHeightPx != measuredCollapsedHeightPx

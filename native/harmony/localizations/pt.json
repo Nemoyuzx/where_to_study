@@ -1687,5 +1687,19 @@
   "长按课程可多选分享": "Mantenha uma aula pressionada para selecionar e compartilhar várias",
   "已选日程": "Eventos selecionados",
   "多选课程": "Selecionar aulas",
-  "已选择": "Selecionado"
+  "已选择": "Selecionado",
+  "自动检查更新": "Verificar atualizações automaticamente",
+  "检查更新": "Verificar atualizações",
+  "正在检查更新…": "Verificando atualizações…",
+  "已是最新版本": "Você já tem a versão mais recente",
+  "暂时无法检查更新": "Não foi possível verificar atualizações no momento",
+  "发现新版本": "Nova versão disponível",
+  "查看更新说明": "Ver notas da versão",
+  "查看详情": "Ver detalhes",
+  "关闭提示": "Fechar aviso",
+  "前往应用商店": "Abrir a loja de aplicativos",
+  "更新说明": "Notas da versão",
+  "每天自动检查一次，仅获取公开版本信息。": "A verificação é feita uma vez por dia e consulta apenas informações públicas da versão.",
+  "当前版本": "Versão atual",
+  "商店可安装版本以应用商店为准。": "Consulte na loja de aplicativos qual versão está disponível para instalação."
 }

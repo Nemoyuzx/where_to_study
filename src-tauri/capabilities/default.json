@@ -15,6 +15,8 @@
     "allow-clear-qmplus-login",
     "core:event:default",
     "allow-get-metadata",
+    "allow-check-desktop-update",
+    "allow-open-desktop-update-release",
     "allow-get-campus-service-hours",
     "allow-get-classroom-forecast",
     "allow-load-saved-settings",

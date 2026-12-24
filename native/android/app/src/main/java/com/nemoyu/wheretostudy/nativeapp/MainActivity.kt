@@ -74,6 +74,8 @@ class MainActivity : Activity() {
     }
 
     private lateinit var content: FrameLayout
+    private var updateBanner: UpdateBanner? = null
+    internal val updates get() = activitySession.updates
     private lateinit var adaptiveRoot: FrameLayout
     private val navigationViews = mutableMapOf<Destination, TextView>()
     private var phoneNavigationBar: PhoneNavigationBar? = null
@@ -119,7 +121,7 @@ class MainActivity : Activity() {
     private var notificationPermissionAccountKey = ""
     private var pendingNotificationPermissionCompletion: ((Boolean) -> Unit)? = null
     private var currentLayoutSpec: AdaptiveLayoutSpec? = null
-    private var navigationRailCollapsed = false
+    private var navigationRailCollapsedOverride: Boolean? = null
     private var navigationRail: ScrollView? = null
     private var navigationRailHeader: LinearLayout? = null
     private var navigationRailBrand: LinearLayout? = null
@@ -184,9 +186,9 @@ class MainActivity : Activity() {
             ?.let { value -> CourseNotificationKind.entries.firstOrNull { it.name == value } }
             ?: CourseNotificationKind.DAILY_SUMMARY
         notificationPermissionAccountKey = savedInstanceState?.getString(NOTIFICATION_PERMISSION_ACCOUNT_KEY).orEmpty()
-        navigationRailCollapsed = savedInstanceState
-            ?.getBoolean(NAVIGATION_RAIL_COLLAPSED_KEY, false)
-            ?: false
+        navigationRailCollapsedOverride = savedInstanceState
+            ?.takeIf { it.containsKey(NAVIGATION_RAIL_COLLAPSED_KEY) }
+            ?.getBoolean(NAVIGATION_RAIL_COLLAPSED_KEY)
         selectedDestination = savedInstanceState
             ?.getString(SELECTED_DESTINATION_KEY)
             ?.let { saved -> Destination.entries.firstOrNull { it.name == saved } }
@@ -271,6 +273,7 @@ class MainActivity : Activity() {
             calendarImportToken?.let(::reattachCalendarImport)
         }
         showIncomingTimetableIfReady()
+        updates.check()
     }
 
     private fun installAdaptiveRoot() {
@@ -283,8 +286,10 @@ class MainActivity : Activity() {
         adaptiveRoot = FrameLayout(this).apply {
             id = R.id.adaptive_root
             setThemeBackgroundColor { Palette.background }
-            addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
-                if (right - left != oldRight - oldLeft) scheduleAdaptiveLayout()
+            addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                    scheduleAdaptiveLayout()
+                }
             }
         }
         applySystemInsets(adaptiveRoot)
@@ -295,6 +300,8 @@ class MainActivity : Activity() {
         super.onResume()
         if (!applicationContentStarted) return
         showNewAssignmentNotices()
+        updates.check()
+        updateCheckDidChange()
         qmWarmRefreshForeground = true
         activitySession.qmplus.addObserver(this) { maybeStartWarmQMplusRefresh() }
         window.decorView.post { maybeStartWarmQMplusRefresh() }
@@ -339,15 +346,35 @@ class MainActivity : Activity() {
         super.onStop()
     }
 
+    internal fun updateCheckDidChange() {
+        if (!applicationContentStarted || !isCurrentUiOwner()) return
+        updateBanner?.render()
+        settingsPage?.updateCheckDidChange()
+    }
+
+    internal fun showUpdateInfo() {
+        if (selectedDestination != Destination.SETTINGS) navigate(Destination.SETTINGS)
+        content.findViewById<View>(R.id.settings_update_info)?.let { card ->
+            card.post {
+                if (card.isAttachedToWindow) {
+                    card.requestRectangleOnScreen(Rect(0, 0, card.width, card.height), true)
+                }
+            }
+        }
+    }
+
+    private fun updateContentColumn(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(UpdateBanner(this@MainActivity, updates).also { updateBanner = it; it.render() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        content = FrameLayout(this@MainActivity).apply { setThemeBackgroundColor { Palette.background } }
+        addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+    }
+
     private fun phoneLayout(): FrameLayout = FrameLayout(this).apply {
         setThemeBackgroundColor { Palette.background }
-        content = FrameLayout(this@MainActivity).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            )
-        }
-        addView(content)
+        addView(updateContentColumn(), FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         addView(PhoneNavigationBar(this@MainActivity).apply {
             id = R.id.phone_navigation
             setItems(Destination.entries.map { destination -> navigationTab(destination, compact = true) })
@@ -423,7 +450,7 @@ class MainActivity : Activity() {
         }
         navigationRail = rail
         addView(rail, LinearLayout.LayoutParams(dp(spec.navigationWidthDp), ViewGroup.LayoutParams.MATCH_PARENT))
-        if (spec.hingeSpacerDp > 0) {
+        if (spec.avoidsVerticalHinge) {
             val spacer = View(this@MainActivity).apply {
                 id = R.id.folding_feature_spacer
                 setThemeBackgroundColor { Palette.background }
@@ -431,14 +458,11 @@ class MainActivity : Activity() {
             foldingFeatureSpacer = spacer
             addView(
                 spacer,
-                LinearLayout.LayoutParams(dp(spec.hingeSpacerDp), ViewGroup.LayoutParams.MATCH_PARENT),
+                LinearLayout.LayoutParams(hingeSpacerWidthPx(spec), ViewGroup.LayoutParams.MATCH_PARENT),
             )
         }
-        content = FrameLayout(this@MainActivity).apply {
-            setThemeBackgroundColor { Palette.background }
-        }
-        addView(content, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        updateNavigationRailPresentation()
+        addView(updateContentColumn(), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        updateNavigationRailPresentation(spec)
     }
 
     private fun scheduleAdaptiveLayout() {
@@ -449,9 +473,9 @@ class MainActivity : Activity() {
 
     private fun updateAdaptiveLayout(force: Boolean = false) {
         if (!applicationContentStarted || !::adaptiveRoot.isInitialized) return
-        val windowWidthDp = currentWindowWidthDp()
-        if (windowWidthDp <= 0) return
-        val spec = resolveAdaptiveLayout(windowWidthDp, navigationRailCollapsed)
+        val windowBounds = currentWindowBounds()
+        if (windowBounds.isEmpty) return
+        val spec = resolveAdaptiveLayout(windowBounds)
         if (!force && spec == currentLayoutSpec) return
         captureUiSession()
 
@@ -485,41 +509,39 @@ class MainActivity : Activity() {
     }
 
     private fun resolveAdaptiveLayout(
-        windowWidthDp: Int = currentWindowWidthDp(),
-        collapsed: Boolean = navigationRailCollapsed,
-    ): AdaptiveLayoutSpec = AdaptiveLayoutLogic.resolve(
-        windowWidthDp = windowWidthDp,
-        availableWidthDp = currentAvailableWidthDp(),
-        verticalHinge = verticalHingeBoundsDp(),
-        navigationCollapsed = collapsed,
-    )
-
-    private fun currentWindowWidthDp(): Int {
-        val widthPx = WindowMetricsCalculator.getOrCreate()
-            .computeCurrentWindowMetrics(this)
-            .bounds
-            .width()
-        return (widthPx.coerceAtLeast(0) / resources.displayMetrics.density).toInt()
-    }
-
-    private fun currentAvailableWidthDp(): Int {
-        val widthPx = if (adaptiveRoot.width > 0) {
+        windowBounds: Rect = currentWindowBounds(),
+    ): AdaptiveLayoutSpec {
+        val availableWidthPx = if (adaptiveRoot.width > 0) {
             adaptiveRoot.width - adaptiveRoot.paddingLeft - adaptiveRoot.paddingRight
         } else {
-            WindowMetricsCalculator.getOrCreate()
-                .computeCurrentWindowMetrics(this)
-                .bounds
-                .width()
+            windowBounds.width()
         }
-        return (widthPx.coerceAtLeast(0) / resources.displayMetrics.density).toInt()
+        return AdaptiveLayoutLogic.resolve(
+            windowWidthDp = pxToDp(windowBounds.width()),
+            windowHeightDp = pxToDp(windowBounds.height()),
+            availableWidthDp = pxToDp(availableWidthPx),
+            verticalHinge = verticalHingeBoundsDp(),
+            navigationCollapsed = navigationRailCollapsedOverride,
+        )
     }
+
+    private fun currentWindowBounds(): Rect = WindowMetricsCalculator.getOrCreate()
+        .computeCurrentWindowMetrics(this).bounds
+
+    private fun currentWindowWidthDp(): Int = pxToDp(currentWindowBounds().width())
+
+    private fun pxToDp(px: Int): Int = (px.coerceAtLeast(0) / resources.displayMetrics.density).toInt()
+
+    private fun hingeSpacerWidthPx(spec: AdaptiveLayoutSpec): Int =
+        dp(spec.navigationWidthDp + spec.hingeSpacerDp) - dp(spec.navigationWidthDp)
 
     private fun verticalHingeBoundsDp(): VerticalHingeBoundsDp? {
         val feature = currentFoldingFeature ?: return null
         if (!shouldAvoidFoldingFeature(feature) || adaptiveRoot.width <= 0) return null
+        val contentWidthPx = adaptiveRoot.width - adaptiveRoot.paddingLeft - adaptiveRoot.paddingRight
+        if (contentWidthPx <= 0) return null
         val rootLocation = IntArray(2).also(adaptiveRoot::getLocationInWindow)
         val contentOriginX = rootLocation[0] + adaptiveRoot.paddingLeft
-        val contentWidthPx = adaptiveRoot.width - adaptiveRoot.paddingLeft - adaptiveRoot.paddingRight
         val leftPx = (feature.bounds.left - contentOriginX).coerceIn(0, contentWidthPx)
         val rightPx = (feature.bounds.right - contentOriginX).coerceIn(0, contentWidthPx)
         if (rightPx < leftPx || leftPx >= contentWidthPx) return null
@@ -560,8 +582,6 @@ class MainActivity : Activity() {
                 compoundDrawablePadding = dp(2)
                 setPadding(dp(1), dp(3), dp(1), dp(2))
                 if (android.os.Build.VERSION.SDK_INT >= 26) tooltipText = uiText(destination.label)
-            } else {
-                applyNavigationRailTabPresentation(this, destination)
             }
             setOnClickListener {
                 performControlHaptic(it)
@@ -607,10 +627,10 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun applyNavigationRailTabPresentation(view: TextView, destination: Destination) {
-        view.text = if (navigationRailCollapsed) null else uiText(destination.label)
-        view.gravity = if (navigationRailCollapsed) Gravity.CENTER else Gravity.CENTER_VERTICAL
-        if (navigationRailCollapsed) {
+    private fun applyNavigationRailTabPresentation(view: TextView, destination: Destination, collapsed: Boolean) {
+        view.text = if (collapsed) null else uiText(destination.label)
+        view.gravity = if (collapsed) Gravity.CENTER else Gravity.CENTER_VERTICAL
+        if (collapsed) {
             // Foreground gravity centers the icon against the selected square
             // itself. TextView compound drawables retain an empty text line
             // and can sit a few pixels high even when the label is null.
@@ -626,17 +646,17 @@ class MainActivity : Activity() {
                 0,
             )
         }
-        view.compoundDrawablePadding = if (navigationRailCollapsed) 0 else dp(10)
-        view.setPadding(if (navigationRailCollapsed) 0 else dp(12), 0, 0, 0)
+        view.compoundDrawablePadding = if (collapsed) 0 else dp(10)
+        view.setPadding(if (collapsed) 0 else dp(12), 0, 0, 0)
         view.layoutParams = (view.layoutParams as? LinearLayout.LayoutParams
             ?: LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48))).apply {
-            width = if (navigationRailCollapsed) {
+            width = if (collapsed) {
                 dp(AdaptiveLayoutLogic.COLLAPSED_NAVIGATION_ITEM_SIZE_DP)
             } else {
                 ViewGroup.LayoutParams.MATCH_PARENT
             }
             height = dp(AdaptiveLayoutLogic.COLLAPSED_NAVIGATION_ITEM_SIZE_DP)
-            gravity = if (navigationRailCollapsed) Gravity.CENTER_HORIZONTAL else Gravity.NO_GRAVITY
+            gravity = if (collapsed) Gravity.CENTER_HORIZONTAL else Gravity.NO_GRAVITY
             bottomMargin = dp(4)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -644,31 +664,30 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun updateNavigationRailPresentation() {
-        val spec = currentLayoutSpec ?: return
-        if (spec.usesBottomNavigation) return
+    private fun updateNavigationRailPresentation(spec: AdaptiveLayoutSpec) {
+        val collapsed = spec.navigationCollapsed
         val horizontalPadding = AdaptiveLayoutLogic.navigationHorizontalPaddingDp(
-            collapsed = navigationRailCollapsed,
+            collapsed = collapsed,
             widthClass = spec.widthClass,
         )
         navigationRail?.setPadding(dp(horizontalPadding), dp(8), dp(horizontalPadding), dp(16))
-        navigationRailBrand?.visibility = if (navigationRailCollapsed) View.GONE else View.VISIBLE
-        navigationRailHeader?.gravity = if (navigationRailCollapsed) {
+        navigationRailBrand?.visibility = if (collapsed) View.GONE else View.VISIBLE
+        navigationRailHeader?.gravity = if (collapsed) {
             Gravity.CENTER
         } else {
             Gravity.CENTER_VERTICAL
         }
         navigationRailToggle?.apply {
-            text = if (navigationRailCollapsed) "›" else "‹"
+            text = if (collapsed) "›" else "‹"
             contentDescription = uiText(
-                if (navigationRailCollapsed) "展开导航栏" else "收起导航栏",
+                if (collapsed) "展开导航栏" else "收起导航栏",
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 tooltipText = contentDescription
             }
         }
         navigationViews.forEach { (destination, view) ->
-            applyNavigationRailTabPresentation(view, destination)
+            applyNavigationRailTabPresentation(view, destination, collapsed)
         }
     }
 
@@ -681,16 +700,20 @@ class MainActivity : Activity() {
         previousAnimator?.cancel()
 
         performControlHaptic(source)
-        val targetCollapsed = !navigationRailCollapsed
-        navigationRailCollapsed = targetCollapsed
-        val targetSpec = resolveAdaptiveLayout(collapsed = targetCollapsed)
+        val targetCollapsed = !(navigationRailCollapsedOverride ?: oldSpec.navigationCollapsed)
+        navigationRailCollapsedOverride = targetCollapsed
+        val targetSpec = resolveAdaptiveLayout()
+        if (targetSpec.usesBottomNavigation || targetSpec.avoidsVerticalHinge != oldSpec.avoidsVerticalHinge) {
+            updateAdaptiveLayout()
+            return
+        }
         val startNavigationWidth = rail.layoutParams.width
             .takeIf { it > 0 }
             ?: dp(oldSpec.navigationWidthDp)
         val targetNavigationWidth = dp(targetSpec.navigationWidthDp)
         val spacer = foldingFeatureSpacer
-        val startSpacerWidth = spacer?.layoutParams?.width ?: 0
-        val targetSpacerWidth = dp(targetSpec.hingeSpacerDp)
+        val startContentOffset = startNavigationWidth + (spacer?.layoutParams?.width ?: 0)
+        val targetContentOffset = targetNavigationWidth + hingeSpacerWidthPx(targetSpec)
         var presentationUpdated = false
         var cancelled = false
 
@@ -701,14 +724,15 @@ class MainActivity : Activity() {
                 val fraction = animation.animatedFraction
                 if (!presentationUpdated && fraction >= 0.35f) {
                     presentationUpdated = true
-                    updateNavigationRailPresentation()
+                    updateNavigationRailPresentation(targetSpec)
                 }
+                val navigationWidth = lerp(startNavigationWidth, targetNavigationWidth, fraction)
                 rail.layoutParams = rail.layoutParams.apply {
-                    width = lerp(startNavigationWidth, targetNavigationWidth, fraction)
+                    width = navigationWidth
                 }
                 spacer?.let { spacerView ->
                     spacerView.layoutParams = spacerView.layoutParams.apply {
-                        width = lerp(startSpacerWidth, targetSpacerWidth, fraction)
+                        width = lerp(startContentOffset, targetContentOffset, fraction) - navigationWidth
                     }
                 }
                 (rail.parent as? View)?.requestLayout()
@@ -723,7 +747,7 @@ class MainActivity : Activity() {
                     navigationRailAnimator = null
                     if (cancelled) return
                     currentLayoutSpec = targetSpec
-                    updateNavigationRailPresentation()
+                    updateNavigationRailPresentation(targetSpec)
                     if (oldSpec.contentWidthDp != targetSpec.contentWidthDp) {
                         navigate(selectedDestination)
                     }
@@ -1572,7 +1596,7 @@ class MainActivity : Activity() {
             informationQuerySessionState.selectedMode.name,
         )
         outState.putString(COURSE_MODE_KEY, courseSessionState.selectedMode.name)
-        outState.putBoolean(NAVIGATION_RAIL_COLLAPSED_KEY, navigationRailCollapsed)
+        navigationRailCollapsedOverride?.let { outState.putBoolean(NAVIGATION_RAIL_COLLAPSED_KEY, it) }
         outState.putBoolean(
             CALENDAR_PERMISSION_PENDING_KEY,
             calendarPermissionRequestPending || pendingCalendarImport != null,
@@ -1644,6 +1668,7 @@ class MainActivity : Activity() {
                 activitySession.qmplus.clear()
             }
             clearItem("账号和密码") { credentialStore.clear() }
+            updates.invalidate()
             clearItem("应用设置") { preferences.clear() }
             clearItem("颜色主题") { ColorThemePreferences(this).clear() }
             clearItem("后台刷新状态") { DailyClassroomRetryStore(this).clear() }
@@ -2038,7 +2063,7 @@ class MainActivity : Activity() {
     private companion object {
         const val ADAPTIVE_LAYOUT_DEBOUNCE_MILLIS = 80L
         const val NAVIGATION_RAIL_ANIMATION_MILLIS = 240L
-        const val NAVIGATION_RAIL_COLLAPSED_KEY = "navigation_rail_collapsed"
+        const val NAVIGATION_RAIL_COLLAPSED_KEY = "navigation_rail_collapsed_override"
         const val SELECTED_DESTINATION_KEY = "selected_destination"
         const val SETTINGS_ROUTE_KEY = "settings_route"
         const val INFORMATION_QUERY_MODE_KEY = "information_query_mode"

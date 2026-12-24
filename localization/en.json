@@ -1687,5 +1687,19 @@
   "长按课程可多选分享": "Touch and hold a class to select and share",
   "已选日程": "Selected events",
   "多选课程": "Select classes",
-  "已选择": "Selected"
+  "已选择": "Selected",
+  "自动检查更新": "Automatically check for updates",
+  "检查更新": "Check for updates",
+  "正在检查更新…": "Checking for updates…",
+  "已是最新版本": "You’re up to date",
+  "暂时无法检查更新": "Unable to check for updates right now",
+  "发现新版本": "New version available",
+  "查看更新说明": "View release notes",
+  "查看详情": "View details",
+  "关闭提示": "Dismiss",
+  "前往应用商店": "Open app store",
+  "更新说明": "Release notes",
+  "每天自动检查一次，仅获取公开版本信息。": "Checks once a day and only retrieves public version information.",
+  "当前版本": "Current version",
+  "商店可安装版本以应用商店为准。": "See the app store for the version available to install."
 }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-desktop-update-release"
+description = "Enables the open_desktop_update_release command without any pre-configured scope."
+commands.allow = ["open_desktop_update_release"]
+
+[[permission]]
+identifier = "deny-open-desktop-update-release"
+description = "Denies the open_desktop_update_release command without any pre-configured scope."
+commands.deny = ["open_desktop_update_release"]

@@ -1,6 +1,6 @@
 [package]
 name = "where_to_study"
-version = "0.4.3"
+version = "0.4.4"
 description = "BUPT empty classroom planner for desktop and mobile"
 authors = ["Nemoyu"]
 license = "GPL-3.0-only"
@@ -48,7 +48,7 @@ android-native-keyring-store = "1.0"
 keyring-core = "1.0"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 windows = { version = "0.61.3", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications", "Win32_System_WinRT"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

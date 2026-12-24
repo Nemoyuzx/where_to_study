@@ -127,6 +127,7 @@
 "关闭“启用 QMplus”只暂停连接和同步，保留登录资料、会话及课程缓存。关闭自动填写、删除登录资料或退出并清除数据，请使用对应操作。" = "“QMplus’ı etkinleştir” seçeneğini kapatmak yalnızca bağlantı ve eşitlemeyi duraklatır; kayıtlı giriş bilgileri, oturum ve ders önbelleği korunur. Otomatik doldurmayı kapatmak, giriş bilgilerini silmek veya bağlantıyı kesip verileri temizlemek için ilgili kontrolleri kullanın.";
 "关闭全天日程" = "Tüm gün etkinliklerini kapat";
 "关闭弹层" = "Katmanı kapat";
+"关闭提示" = "Bildirimi kapat";
 "关闭时间" = "Kapanış";
 "关闭自动填写并删除 QMplus 登录信息" = "Otomatik doldurmayı kapat ve QMplus giriş bilgilerini sil";
 "其他学期" = "Diğer dönem";
@@ -148,6 +149,7 @@
 "刷新课表后可查看学校公布的考试安排。" = "Yayımlanan sınav düzenini görmek için ders programını yenileyin.";
 "刷新课表和考试" = "Ders programını ve sınavları yenile";
 "前往个人账户" = "Kişisel hesabı aç";
+"前往应用商店" = "Uygulama mağazasını aç";
 "北京时间" = "Pekin saati";
 "匹配教室" = "Eşleşen sınıflar";
 "午餐" = "Öğle yemeği";
@@ -156,6 +158,7 @@
 "参考日期" = "Örnek tarihler";
 "友" = "A";
 "反馈时请说明应用版本、系统版本、操作步骤和错误提示。请勿发送密码、令牌或包含个人信息的课表截图。" = "Uygulama ve işletim sistemi sürümünü, sorunu yeniden oluşturma adımlarını ve hata mesajını belirtin. Parola, belirteç veya kişisel bilgi içeren ders programı ekran görüntüsü göndermeyin.";
+"发现新版本" = "Yeni sürüm mevcut";
 "取消" = "İptal";
 "取消多选" = "Seçimi iptal et";
 "取消收藏" = "Favoriden kaldır";
@@ -183,6 +186,7 @@
 "周日" = "Paz";
 "周视图" = "Hafta görünümü";
 "周视图全天日程" = "Haftanın tüm gün etkinlikleri";
+"商店可安装版本以应用商店为准。" = "Yüklenebilecek sürümü uygulama mağazasında görebilirsiniz.";
 "商铺" = "Mağazalar";
 "四" = "Pe";
 "图书馆" = "Kütüphane";
@@ -261,6 +265,7 @@
 "已提交" = "Teslim edildi";
 "已提交 QMplus 官方登录步骤，正在等待页面确认…" = "Resmi QMplus giriş adımı gönderildi. Sayfa onayı bekleniyor…";
 "已收起" = "Daraltıldı";
+"已是最新版本" = "En güncel sürümü kullanıyorsunuz";
 "已暂停" = "Duraklatıldı";
 "已滚动" = "Kaydırıldı";
 "已结束" = "Bitti";
@@ -293,6 +298,7 @@
 "当前时间" = "Şu an";
 "当前时间（北京时间）" = "Şu an Pekin saati";
 "当前有作业将在 24 小时内截止，已自动切换为每 10 分钟同步。" = "24 saat içinde teslim edilecek ödev var; eşitleme aralığı 10 dakikaya hızlandırıldı.";
+"当前版本" = "Mevcut sürüm";
 "当前筛选没有本学期或学期未确认的课程。" = "Bu filtreye uyan geçerli veya dönemi doğrulanmamış ders yok.";
 "当前筛选没有活动；不代表所有作业已完成。" = "Bu filtreye uyan etkinlik yok; tüm ödevlerin tamamlandığı anlamına gelmez.";
 "当前系统使用隔离临时会话，关闭应用后可能需要重新登录。" = "Bu sistem yalıtılmış geçici oturum kullanır. Uygulamayı kapattıktan sonra yeniden giriş gerekebilir.";
@@ -382,6 +388,7 @@
 "无法保存 QMplus 登录信息，自动填写未启用。" = "QMplus giriş bilgileri kaydedilemedi. Otomatik doldurma açık değil.";
 "无法保存本地偏好。" = "Yerel tercihler kaydedilemedi.";
 "无法同步公开活动或校内通知，请稍后重试。" = "Herkese açık etkinlikler veya kampüs duyuruları eşitlenemedi. Daha sonra deneyin.";
+"无法打开链接" = "Bağlantı açılamadı";
 "无法清除原账号的课表与空教室缓存，账号未更改。" = "Önceki hesabın programı ve sınıf önbelleği temizlenemedi; hesap değiştirilmedi.";
 "无法确认 QMplus 登录信息的保存状态，请重新保存或删除。" = "Kayıtlı QMplus giriş bilgileri doğrulanamadı. Yeniden kaydedin veya silin.";
 "无法读取钥匙串，教务和教学云同步已暂停。请在设置中重新授权。" = "Anahtar Zinciri’nden veri okunamadı. Akademik sistem ve Teaching Cloud ile eşitleme duraklatıldı. Ayarlar’dan yeniden erişim izni verin.";
@@ -426,9 +433,11 @@
 "暂无课程" = "Ders yok";
 "暂无预测数据" = "Tahmin verisi yok";
 "暂时无法核对最新时刻表。" = "Güncel saatler doğrulanamadı.";
+"暂时无法检查更新" = "Şu anda güncellemeler denetlenemiyor";
 "暖琥珀" = "Sıcak kehribar";
 "更换教务账号时必须输入新密码。" = "Akademik hesap değiştirirken yeni parolayı girin.";
 "更新时间" = "Güncellendi";
+"更新说明" = "Sürüm notları";
 "最多显示课程" = "En fazla ders";
 "最好成绩" = "En iyi not";
 "最终提交时间" = "Son teslim sınırı";
@@ -473,10 +482,12 @@
 "查看完整隐私政策" = "Tam Gizlilik Politikasını görüntüle";
 "查看官网" = "Resmî site";
 "查看数据来源" = "Veri kaynağını görüntüle";
+"查看更新说明" = "Sürüm notlarını görüntüle";
 "查看月份" = "Ayı görüntüle";
 "查看活动原文" = "Özgün etkinlik sayfasını görüntüle";
 "查看班车通知原文" = "Özgün servis duyurusunu görüntüle";
 "查看空教室" = "Boş sınıfları görüntüle";
+"查看详情" = "Ayrıntıları görüntüle";
 "查看课表" = "Programı görüntüle";
 "查看隐私政策" = "Gizlilik Politikasını görüntüle";
 "查询" = "Ara";
@@ -495,6 +506,7 @@
 "样式预览" = "Önizleme";
 "样本" = "Örnekler";
 "桌面小组件" = "Widget'lar";
+"检查更新" = "Güncellemeleri denetle";
 "欢迎使用 Where To Study" = "Where To Study'ye hoş geldiniz";
 "正在切换界面语言" = "Arayüz dili değiştiriliyor";
 "正在加载…" = "Yükleniyor…";
@@ -515,6 +527,7 @@
 "正在查询…" = "Yükleniyor…";
 "正在校验…" = "Doğrulanıyor…";
 "正在校验自定义日程源…" = "Özel takvim kaynağı doğrulanıyor…";
+"正在检查更新…" = "Güncellemeler denetleniyor…";
 "正在确认 QMplus 登录状态…" = "QMplus giriş durumu kontrol ediliyor…";
 "正在确认通知权限…" = "Bildirim izni kontrol ediliyor…";
 "正在获取…" = "Yükleniyor…";
@@ -529,6 +542,7 @@
 "此操作会删除本机保存的账户密码、个人课表、空教室和节假日缓存，且无法撤销。" = "Bu cihazdaki kayıtlı hesap, parola, kişisel program, sınıf ve tatil önbellekleri kaldırılır. İşlem geri alınamaz.";
 "此页面的联系方式和常见问题可离线查看。" = "Bu sayfanın iletişim bilgileri ve sık sorulan soruları çevrimdışı kullanılabilir.";
 "每天发送当日课程摘要" = "Bugünün ders özetini her gün gönder";
+"每天自动检查一次，仅获取公开版本信息。" = "Günde bir kez otomatik olarak denetlenir ve yalnızca herkese açık sürüm bilgileri alınır.";
 "每日课程摘要已关闭" = "Günlük ders özetleri kapalı";
 "每日课程摘要已开启，当前课表没有待通知课程" = "Günlük ders özetleri açık; geçerli programda yaklaşan ders günü yok";
 "每日课程摘要已开启，获取课表后自动安排" = "Günlük ders özetleri açık; program alındıktan sonra planlanacak";
@@ -654,6 +668,7 @@
 "联动查询" = "Bağlantılı arama";
 "联系维护者" = "Proje yöneticisine ulaş";
 "自动同步课程与作业" = "Ders ve Ödevleri Otomatik Eşitle";
+"自动检查更新" = "Güncellemeleri otomatik olarak denetle";
 "自动检测当前学期" = "Geçerli dönemi otomatik algıla";
 "自动登录已暂停，可选择“手动继续”查看官方页面。" = "Otomatik oturum açma duraklatıldı. Resmî sayfayı görmek için “Manuel devam et”i seçin.";
 "自助售卖" = "Self servis";

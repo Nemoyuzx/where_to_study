@@ -74,6 +74,54 @@ class AdaptiveLayoutLogicTest {
     }
 
     @Test
+    fun nearSquareInnerWindowDefaultsToIconRailInBothOrientationsAndDensities() {
+        for (density in listOf(2.625, 3.0, 3.5)) {
+            for ((widthPx, heightPx) in listOf(2352 to 2172, 2172 to 2352)) {
+                val availableWidthDp = ((widthPx - 80) / density).toInt()
+                val spec = AdaptiveLayoutLogic.resolve(
+                    windowWidthDp = (widthPx / density).toInt(),
+                    windowHeightDp = (heightPx / density).toInt(),
+                    availableWidthDp = availableWidthDp,
+                )
+
+                assertFalse(spec.usesBottomNavigation)
+                assertTrue(spec.navigationCollapsed)
+                assertEquals(AdaptiveLayoutLogic.COLLAPSED_NAVIGATION_WIDTH_DP, spec.navigationWidthDp)
+                assertEquals(0, spec.hingeSpacerDp)
+                assertEquals(availableWidthDp - spec.navigationWidthDp, spec.contentWidthDp)
+            }
+        }
+    }
+
+    @Test
+    fun explicitExpansionOverridesTheNearSquareDefaultEvenBelowTheTabletWidthBreakpoint() {
+        val default = AdaptiveLayoutLogic.resolve(windowWidthDp = 620, windowHeightDp = 672)
+        val expanded = AdaptiveLayoutLogic.resolve(
+            windowWidthDp = 620,
+            windowHeightDp = 672,
+            navigationCollapsed = false,
+        )
+
+        assertTrue(default.navigationCollapsed)
+        assertFalse(expanded.navigationCollapsed)
+        assertFalse(expanded.usesBottomNavigation)
+        assertTrue(expanded.navigationWidthDp > default.navigationWidthDp)
+        assertEquals(620 - expanded.navigationWidthDp, expanded.contentWidthDp)
+    }
+
+    @Test
+    fun ordinaryPhoneAndRectangularTabletKeepTheirNavigationDefaults() {
+        val smallNearSquare = AdaptiveLayoutLogic.resolve(windowWidthDp = 588, windowHeightDp = 543)
+        val portraitPhone = AdaptiveLayoutLogic.resolve(windowWidthDp = 420, windowHeightDp = 920)
+        val landscapeTablet = AdaptiveLayoutLogic.resolve(windowWidthDp = 1280, windowHeightDp = 800)
+
+        assertTrue(smallNearSquare.usesBottomNavigation)
+        assertTrue(portraitPhone.usesBottomNavigation)
+        assertFalse(landscapeTablet.usesBottomNavigation)
+        assertFalse(landscapeTablet.navigationCollapsed)
+    }
+
+    @Test
     fun collapsedRailUsesTheWholeSeventyTwoDpContainerForCenteredIcons() {
         assertEquals(
             0,
@@ -141,11 +189,13 @@ class AdaptiveLayoutLogicTest {
     fun verticalHingeSpacerMovesContentPastAFeature() {
         val spec = AdaptiveLayoutLogic.resolve(
             windowWidthDp = 1_200,
+            windowHeightDp = 1_100,
             availableWidthDp = 1_200,
             verticalHinge = VerticalHingeBoundsDp(left = 590, right = 610),
         )
 
         assertEquals(WindowWidthClass.EXPANDED, spec.widthClass)
+        assertFalse(spec.navigationCollapsed)
         assertEquals(230, spec.navigationWidthDp)
         assertEquals(380, spec.hingeSpacerDp)
         assertEquals(590, spec.contentWidthDp)

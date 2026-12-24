@@ -171,6 +171,12 @@ struct RootView: View {
             if model.isSampleMode {
                 sampleModeBanner
             }
+            AppReleaseUpdateWindow(
+                updates: model.releaseUpdates,
+                scene: model.releaseUpdateSceneID,
+                active: scenePhase == .active && !model.isSampleMode && AppLaunchConfiguration.allowsReleaseUpdateRequests,
+                canPresentNotice: selectedSection != .settings && presentedAssignmentNotice == nil
+            )
             Group {
             #if os(macOS)
             splitNavigation

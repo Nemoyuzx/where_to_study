@@ -17,9 +17,10 @@ data class AdaptiveLayoutSpec(
     val hingeSpacerDp: Int,
     val contentWidthDp: Int,
     val avoidsVerticalHinge: Boolean,
+    val navigationCollapsed: Boolean = false,
 ) {
     val usesBottomNavigation: Boolean
-        get() = widthClass == WindowWidthClass.COMPACT && !avoidsVerticalHinge
+        get() = navigationWidthDp == 0
 }
 
 object PhoneNavigationLayoutLogic {
@@ -39,6 +40,8 @@ object AdaptiveLayoutLogic {
     const val EXPANDED_NAVIGATION_WIDTH_DP = 230
     const val COLLAPSED_NAVIGATION_WIDTH_DP = 72
     const val COLLAPSED_NAVIGATION_ITEM_SIZE_DP = 48
+    private const val NEAR_SQUARE_MINIMUM_SIDE_DP = 600
+    private const val NEAR_SQUARE_MAXIMUM_ASPECT_RATIO = 1.25
 
     fun navigationHorizontalPaddingDp(
         collapsed: Boolean,
@@ -59,25 +62,30 @@ object AdaptiveLayoutLogic {
         windowWidthDp: Int,
         availableWidthDp: Int = windowWidthDp,
         verticalHinge: VerticalHingeBoundsDp? = null,
-        navigationCollapsed: Boolean = false,
+        navigationCollapsed: Boolean? = null,
+        windowHeightDp: Int = 0,
     ): AdaptiveLayoutSpec {
         val safeAvailableWidth = availableWidthDp.coerceAtLeast(0)
         val widthClass = widthClass(windowWidthDp.coerceAtLeast(0))
         val hinge = verticalHinge?.takeIf {
             it.left > 0 && it.right >= it.left && it.right < safeAvailableWidth
         }
-        if (widthClass == WindowWidthClass.COMPACT && hinge == null) {
+        val shortSide = minOf(windowWidthDp, windowHeightDp)
+        val longSide = maxOf(windowWidthDp, windowHeightDp)
+        val nearSquare = hinge == null && shortSide >= NEAR_SQUARE_MINIMUM_SIDE_DP &&
+            longSide <= shortSide * NEAR_SQUARE_MAXIMUM_ASPECT_RATIO
+        if (widthClass == WindowWidthClass.COMPACT && hinge == null && !nearSquare) {
             return AdaptiveLayoutSpec(widthClass, 0, 0, safeAvailableWidth, false)
         }
 
         val preferredNavigationWidth = when (widthClass) {
-            WindowWidthClass.COMPACT -> checkNotNull(hinge).left
+            WindowWidthClass.COMPACT -> hinge?.left ?: MEDIUM_NAVIGATION_WIDTH_DP
             WindowWidthClass.MEDIUM -> MEDIUM_NAVIGATION_WIDTH_DP
             WindowWidthClass.EXPANDED -> EXPANDED_NAVIGATION_WIDTH_DP
         }
-        val expandedNavigationWidth = hinge?.let { minOf(preferredNavigationWidth, it.left) }
-            ?: preferredNavigationWidth
-        val navigationWidth = if (navigationCollapsed) {
+        val expandedNavigationWidth = minOf(preferredNavigationWidth, hinge?.left ?: safeAvailableWidth)
+        val collapsed = navigationCollapsed ?: nearSquare
+        val navigationWidth = if (collapsed) {
             minOf(COLLAPSED_NAVIGATION_WIDTH_DP, expandedNavigationWidth)
         } else {
             expandedNavigationWidth
@@ -93,6 +101,7 @@ object AdaptiveLayoutLogic {
             hingeSpacerDp = hingeSpacer,
             contentWidthDp = (safeAvailableWidth - navigationWidth - hingeSpacer).coerceAtLeast(0),
             avoidsVerticalHinge = hinge != null,
+            navigationCollapsed = collapsed,
         )
     }
 

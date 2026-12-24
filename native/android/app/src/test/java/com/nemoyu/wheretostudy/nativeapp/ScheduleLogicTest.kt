@@ -575,6 +575,48 @@ class ScheduleLogicTest {
     }
 
     @Test
+    fun foldedMonthLeavesRoomForDetailsInBothNearSquareOrientations() {
+        val density = 3
+        val detailsHeight = TeachingCalendarLogic.preferredMonthDetailsViewportHeightDp * density
+        val minimumRowHeight = TeachingCalendarLogic.monthCellHeightDp(false) * density
+        // Measured widths exclude the calendar padding and the expanded or collapsed rail.
+        for ((contentWidthDp, monthViewHeightDp) in listOf(482 to 690, 620 to 690, 542 to 630, 680 to 630)) {
+            val expanded = TeachingCalendarLogic.expandedMonthCellHeightDp(monthViewHeightDp, 8, 34, 28) * density
+            val budget = expanded * 6
+            val folded = TeachingCalendarLogic.collapsedMonthRowHeightPx(
+                contentWidthPx = contentWidthDp * density,
+                horizontalCellMarginsPx = 14 * density,
+                cellBottomMarginPx = 2 * density,
+                availableGridHeightPx = budget,
+                rowCount = 6,
+                preferredDetailsHeightPx = detailsHeight,
+                minimumRowHeightPx = minimumRowHeight,
+            )
+            assertTrue(folded in minimumRowHeight until expanded)
+            assertTrue(budget - TeachingCalendarLogic.monthGridViewportHeight(1f, 6, folded) >= detailsHeight)
+            assertEquals(folded, TeachingCalendarLogic.monthGridViewportHeight(2f, 6, folded))
+        }
+    }
+
+    @Test
+    fun reservingMonthDetailsKeepsSquareRowsWithSpaceAndReadableRowsInShortWindows() {
+        fun height(width: Int, available: Int): Int = TeachingCalendarLogic.collapsedMonthRowHeightPx(
+            contentWidthPx = width,
+            horizontalCellMarginsPx = 14,
+            cellBottomMarginPx = 2,
+            availableGridHeightPx = available,
+            rowCount = 6,
+            preferredDetailsHeightPx = TeachingCalendarLogic.preferredMonthDetailsViewportHeightDp,
+            minimumRowHeightPx = TeachingCalendarLogic.monthCellHeightDp(false),
+        )
+
+        assertEquals(60, height(420, 600))
+        assertEquals(46, height(700, 330))
+        assertEquals(40, height(700, 240))
+        assertEquals(0, height(700, 0))
+    }
+
+    @Test
     fun measuredFoldedRowsRemainStableWhileClippingToTheSelectedWeek() {
         for (width in listOf(280, 420, 700)) {
             for (budget in listOf(0, 48, 240, 360, 720)) {

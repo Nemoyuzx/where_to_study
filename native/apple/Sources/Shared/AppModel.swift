@@ -309,6 +309,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var appLanguage: AppLanguage
 
     let slots = SlotMetadata.defaults
+    let releaseUpdates: AppReleaseUpdateStore
+    let releaseUpdateSceneID = UUID()
     @Published private(set) var runtimeMode: AppRuntimeMode
     private let credentialStore: any CredentialStoring
     private let scheduleStore: any ScheduleStoring
@@ -393,7 +395,8 @@ final class AppModel: ObservableObject {
             guard !AppLaunchConfiguration.isXCTestRunning else { return }
             WidgetCenter.shared.reloadAllTimelines()
         },
-        deferLocalDataLoading: Bool = false
+        deferLocalDataLoading: Bool = false,
+        releaseUpdates: AppReleaseUpdateStore? = nil
     ) {
         self.runtimeMode = runtimeMode
         supportsRuntimeModeSwitching = runtimeMode == .live
@@ -405,6 +408,7 @@ final class AppModel: ObservableObject {
         qmplus = QMplusStore(defaults: defaults, allowsCredentialStorage: !runtimeMode.isSample
             && AppLaunchConfiguration.allowsSystemCredentials)
         courseSync = CourseSyncScheduler(defaults: defaults, nowProvider: now)
+        self.releaseUpdates = releaseUpdates ?? AppReleaseUpdateStore(defaults: defaults, now: now)
         self.classroomStore = classroomStore
         self.classroomClient = classroomClient
         self.publicClassroomClient = publicClassroomClient
@@ -1048,6 +1052,7 @@ final class AppModel: ObservableObject {
 
     func enterReviewDemo() {
         guard canEnterReviewDemo else { return }
+        releaseUpdates.updateScene(releaseUpdateSceneID, active: false, canPresentNotice: false)
         #if os(macOS)
         (credentialStore as? MacAcademicCredentialStore)?.setSampleMode(true)
         credentialAccessPaused = false
@@ -1641,6 +1646,7 @@ final class AppModel: ObservableObject {
         }
         invalidatePendingOperations()
         courseSync.resetAllState()
+        releaseUpdates.clearLocalData()
         setQMplusEnabled(false)
         qmplus.disconnect()
         if !qmplus.credentialAuthorization.removalNeedsAttention {

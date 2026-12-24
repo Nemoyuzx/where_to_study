@@ -15,10 +15,15 @@ function section(start,end) {
 test('local clear distinguishes a pending WebView restart from failures before and after revocation',async()=>{
   const body=section('async function clearAllLocalData()', 'function clearAccountScopedViewState()')
   for (const outcome of ['restart','before','after','clear']) {
-    const state={cleared:false,removed:false,reset:false,classroomsRetired:false,message:''}
+    const state={cleared:false,removed:false,reset:false,classroomsRetired:false,updatesPaused:false,updateDataCleared:null,message:''}
     const noop=()=>{}
     const env={
       languageTransition:{cancel:noop},courseDataOwner:{current:{clear:noop}},
+      desktopUpdatesSupported:true,setDesktopReleaseLinkError:noop,
+      desktopUpdates:{
+        pause(){state.updatesPaused=true},
+        resume({clear}){state.updatesPaused=false;state.updateDataCleared=clear},
+      },
       todayAvailability:{reset(){state.classroomsRetired=true}},
       runTask:async (_,action)=>action(),savedCredentialState:{current:{account:'fixture',hasSavedPassword:true}},
       credentialStateRevision:{current:0},localDataClearRevision:{current:0},qmplusFeatureRevision:{current:0},
@@ -26,6 +31,7 @@ test('local clear distinguishes a pending WebView restart from failures before a
       command:async name=>{
         assert.equal(name,'clear_local_data')
         assert.equal(state.classroomsRetired,true)
+        assert.equal(state.updatesPaused,true)
         if (['before','after'].includes(outcome)) throw Object.assign(new Error('failure'),{accountScopeCleared:outcome==='after'})
         return {cleared:true,restart_required:outcome==='restart'}
       },
@@ -43,6 +49,7 @@ test('local clear distinguishes a pending WebView restart from failures before a
     assert.equal(state.classroomsRetired,true)
     assert.equal(env.savedCredentialState.current.hasSavedPassword,outcome==='before')
     assert.deepEqual([state.cleared,state.removed,state.reset],[outcome!=='before',success,success])
+    assert.deepEqual([state.updatesPaused,state.updateDataCleared],[false,success])
     assert.equal(state.message.includes('重新启动'),outcome==='restart')
   }
 })

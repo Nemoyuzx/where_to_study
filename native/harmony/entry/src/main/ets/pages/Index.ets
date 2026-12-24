@@ -83,7 +83,10 @@ struct Index {
   build() {
     Stack() {
       if (this.privacyConsentPhase === PrivacyConsentPhase.accepted) {
-        RootView({ backHandler: this.backHandler })
+        RootView({
+          backHandler: this.backHandler,
+          releaseChecksAllowed: !AppLaunchConfiguration.hasAcceptedPrivacyConsentForTesting()
+        })
       } else if (this.showingPrivacyPolicy) {
         PrivacyPolicyView({
           onClose: (): void => {

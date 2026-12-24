@@ -127,6 +127,7 @@
 "关闭“启用 QMplus”只暂停连接和同步，保留登录资料、会话及课程缓存。关闭自动填写、删除登录资料或退出并清除数据，请使用对应操作。" = "Mematikan “Dayakan QMplus” hanya menjeda sambungan dan penyegerakan; maklumat log masuk tersimpan, sesi dan cache kursus dikekalkan. Gunakan kawalan berasingan untuk mematikan autofill, memadam maklumat log masuk atau memutuskan sambungan dan mengosongkan data.";
 "关闭全天日程" = "Tutup acara sepanjang hari";
 "关闭弹层" = "Tutup lapisan";
+"关闭提示" = "Tutup pemberitahuan";
 "关闭时间" = "Masa penutupan";
 "关闭自动填写并删除 QMplus 登录信息" = "Matikan autofill dan padam maklumat log masuk QMplus";
 "其他学期" = "Semester lain";
@@ -148,6 +149,7 @@
 "刷新课表后可查看学校公布的考试安排。" = "Muat semula jadual untuk melihat aturan peperiksaan yang diumumkan universiti.";
 "刷新课表和考试" = "Muat semula jadual dan peperiksaan";
 "前往个人账户" = "Buka Akaun Peribadi";
+"前往应用商店" = "Buka gedung aplikasi";
 "北京时间" = "Waktu Beijing";
 "匹配教室" = "Bilik yang sepadan";
 "午餐" = "Makan tengah hari";
@@ -156,6 +158,7 @@
 "参考日期" = "Tarikh rujukan";
 "友" = "R";
 "反馈时请说明应用版本、系统版本、操作步骤和错误提示。请勿发送密码、令牌或包含个人信息的课表截图。" = "Semasa memberi maklum balas, nyatakan versi aplikasi dan sistem, langkah mengulang masalah serta mesej ralat. Jangan hantar kata laluan, token atau tangkapan skrin jadual yang mengandungi maklumat peribadi.";
+"发现新版本" = "Versi baharu tersedia";
 "取消" = "Batal";
 "取消多选" = "Batal pilihan";
 "取消收藏" = "Buang daripada kegemaran";
@@ -183,6 +186,7 @@
 "周日" = "Aha";
 "周视图" = "Paparan minggu";
 "周视图全天日程" = "Acara sepanjang hari dalam paparan minggu";
+"商店可安装版本以应用商店为准。" = "Semak versi yang boleh dipasang di gedung aplikasi.";
 "商铺" = "Kedai";
 "四" = "Kha";
 "图书馆" = "Perpustakaan";
@@ -261,6 +265,7 @@
 "已提交" = "Telah dihantar";
 "已提交 QMplus 官方登录步骤，正在等待页面确认…" = "Langkah log masuk rasmi QMplus telah dihantar. Menunggu pengesahan halaman…";
 "已收起" = "Dikecilkan";
+"已是最新版本" = "Anda menggunakan versi terkini";
 "已暂停" = "Dijeda";
 "已滚动" = "Telah ditatal";
 "已结束" = "Tamat";
@@ -293,6 +298,7 @@
 "当前时间" = "Masa semasa";
 "当前时间（北京时间）" = "Masa semasa di Beijing";
 "当前有作业将在 24 小时内截止，已自动切换为每 10 分钟同步。" = "Ada tugasan yang tamat dalam 24 jam; selang segerak dipercepat kepada 10 minit.";
+"当前版本" = "Versi semasa";
 "当前筛选没有本学期或学期未确认的课程。" = "Tiada kursus semester semasa atau yang semesternya belum disahkan sepadan dengan penapis.";
 "当前筛选没有活动；不代表所有作业已完成。" = "Tiada aktiviti sepadan dengan penapis; ini tidak bermakna semua tugasan telah selesai.";
 "当前系统使用隔离临时会话，关闭应用后可能需要重新登录。" = "Sistem ini menggunakan sesi sementara yang diasingkan. Anda mungkin perlu log masuk semula selepas aplikasi ditutup.";
@@ -382,6 +388,7 @@
 "无法保存 QMplus 登录信息，自动填写未启用。" = "Maklumat log masuk QMplus tidak dapat disimpan; autofill belum dihidupkan.";
 "无法保存本地偏好。" = "Tidak dapat menyimpan keutamaan setempat.";
 "无法同步公开活动或校内通知，请稍后重试。" = "Acara awam atau notis kampus tidak dapat disegerakkan. Cuba lagi kemudian.";
+"无法打开链接" = "Pautan tidak dapat dibuka";
 "无法清除原账号的课表与空教室缓存，账号未更改。" = "Jadual dan cache bilik kosong akaun sebelumnya tidak dapat dipadam, jadi akaun tidak ditukar.";
 "无法确认 QMplus 登录信息的保存状态，请重新保存或删除。" = "Status penyimpanan maklumat log masuk QMplus tidak dapat dipastikan. Simpan semula atau padam.";
 "无法读取钥匙串，教务和教学云同步已暂停。请在设置中重新授权。" = "Data Keychain tidak dapat dibaca. Penyegerakan dengan sistem akademik dan Teaching Cloud dihentikan sementara. Benarkan akses semula dalam Tetapan.";
@@ -426,9 +433,11 @@
 "暂无课程" = "Belum ada kursus";
 "暂无预测数据" = "Tiada data ramalan";
 "暂时无法核对最新时刻表。" = "Jadual terkini tidak dapat disahkan.";
+"暂时无法检查更新" = "Kemas kini tidak dapat disemak buat masa ini";
 "暖琥珀" = "Ambar hangat";
 "更换教务账号时必须输入新密码。" = "Masukkan kata laluan baharu apabila menukar akaun akademik.";
 "更新时间" = "Masa kemas kini";
+"更新说明" = "Nota keluaran";
 "最多显示课程" = "Bilangan maksimum kursus dipaparkan";
 "最好成绩" = "Gred terbaik";
 "最终提交时间" = "Tarikh akhir penyerahan";
@@ -473,10 +482,12 @@
 "查看完整隐私政策" = "Lihat Dasar Privasi penuh";
 "查看官网" = "Laman rasmi";
 "查看数据来源" = "Lihat sumber data";
+"查看更新说明" = "Lihat nota keluaran";
 "查看月份" = "Lihat bulan";
 "查看活动原文" = "Lihat laman asal aktiviti";
 "查看班车通知原文" = "Lihat notis asal bas kampus";
 "查看空教室" = "Lihat bilik kosong";
+"查看详情" = "Lihat butiran";
 "查看课表" = "Lihat jadual kuliah";
 "查看隐私政策" = "Lihat Dasar Privasi";
 "查询" = "Cari";
@@ -495,6 +506,7 @@
 "样式预览" = "Pratonton gaya";
 "样本" = "Sampel";
 "桌面小组件" = "Widget skrin utama";
+"检查更新" = "Semak kemas kini";
 "欢迎使用 Where To Study" = "Selamat datang ke Where To Study";
 "正在切换界面语言" = "Sedang menukar bahasa antara muka";
 "正在加载…" = "Memuatkan…";
@@ -515,6 +527,7 @@
 "正在查询…" = "Sedang memuatkan…";
 "正在校验…" = "Sedang mengesahkan…";
 "正在校验自定义日程源…" = "Sedang mengesahkan sumber jadual tersuai…";
+"正在检查更新…" = "Sedang menyemak kemas kini…";
 "正在确认 QMplus 登录状态…" = "Sedang menyemak status log masuk QMplus…";
 "正在确认通知权限…" = "Sedang menyemak kebenaran pemberitahuan…";
 "正在获取…" = "Sedang memuatkan…";
@@ -529,6 +542,7 @@
 "此操作会删除本机保存的账户密码、个人课表、空教室和节假日缓存，且无法撤销。" = "Tindakan ini memadam akaun dan kata laluan, jadual peribadi serta cache bilik kosong dan cuti daripada peranti ini. Tindakan tidak boleh dibatalkan.";
 "此页面的联系方式和常见问题可离线查看。" = "Maklumat hubungan dan soalan lazim pada halaman ini boleh dilihat tanpa rangkaian.";
 "每天发送当日课程摘要" = "Hantar ringkasan kelas hari ini setiap hari";
+"每天自动检查一次，仅获取公开版本信息。" = "Semakan dibuat secara automatik sekali sehari dan hanya mendapatkan maklumat versi yang tersedia kepada umum.";
 "每日课程摘要已关闭" = "Ringkasan kelas harian dimatikan";
 "每日课程摘要已开启，当前课表没有待通知课程" = "Ringkasan kelas harian aktif, tetapi belum ada hari kelas akan datang dalam jadual semasa";
 "每日课程摘要已开启，获取课表后自动安排" = "Ringkasan kelas harian aktif dan akan dijadualkan secara automatik selepas jadual diambil";
@@ -654,6 +668,7 @@
 "联动查询" = "Carian bersepadu";
 "联系维护者" = "Hubungi penyelenggara";
 "自动同步课程与作业" = "Segerak Automatik Kursus & Tugasan";
+"自动检查更新" = "Semak kemas kini secara automatik";
 "自动检测当前学期" = "Kesan semester semasa secara automatik";
 "自动登录已暂停，可选择“手动继续”查看官方页面。" = "Log masuk automatik dijeda. Pilih “Teruskan secara manual” untuk melihat halaman rasmi.";
 "自助售卖" = "Layan diri";

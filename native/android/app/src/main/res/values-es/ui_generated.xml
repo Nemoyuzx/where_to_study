@@ -1050,4 +1050,18 @@
     <string name="ui_generated_b5b17c18db7e38">"Eventos seleccionados"</string>
     <string name="ui_generated_50452ee77c3dba">"Seleccionar clases"</string>
     <string name="ui_generated_3f4ebc4aad9793">"Seleccionado"</string>
+    <string name="ui_generated_c42a3dd9c2e40b">"Buscar actualizaciones automáticamente"</string>
+    <string name="ui_generated_7f68ebad19ba6b">"Buscar actualizaciones"</string>
+    <string name="ui_generated_91834aebecabcb">"Buscando actualizaciones…"</string>
+    <string name="ui_generated_bc310480b4ce92">"Ya tienes la versión más reciente"</string>
+    <string name="ui_generated_4b8c4281957fa3">"Por ahora no se pueden buscar actualizaciones"</string>
+    <string name="ui_generated_ac217e4d1ca410">"Nueva versión disponible"</string>
+    <string name="ui_generated_00ed9eef1b6e07">"Ver notas de la versión"</string>
+    <string name="ui_generated_a748cc074f78de">"Ver detalles"</string>
+    <string name="ui_generated_d301bc1258334c">"Cerrar aviso"</string>
+    <string name="ui_generated_0227647af5fe4a">"Abrir la tienda de aplicaciones"</string>
+    <string name="ui_generated_0ff983ee831d05">"Notas de la versión"</string>
+    <string name="ui_generated_08e7ece9c1eb53">"Se comprueba una vez al día y solo se consulta información pública de la versión."</string>
+    <string name="ui_generated_837bc957672116">"Versión actual"</string>
+    <string name="ui_generated_a50b22b799e1b6">"Consulta en la tienda de aplicaciones qué versión puedes instalar."</string>
 </resources>

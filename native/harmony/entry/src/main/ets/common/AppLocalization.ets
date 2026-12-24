@@ -877,7 +877,22 @@ export class AppLocalization {
       'The account changed; summaries will be rescheduled after fetching the schedule',
     '本地数据已清除': 'Local data cleared',
     '仅在已核验的官方登录页自动选择精确匹配的已保存账号，并填写账号和密码，各步骤最多一次。未匹配的账号选择、MFA、验证码、保持登录、风险及协议确认仍须本人操作。': 'Only verified official sign-in pages may select the exact saved account and fill the username and password, with each step attempted at most once. Unmatched account choices, MFA, CAPTCHA, staying signed in, risk and terms confirmations still require your action.',
-    '关闭“启用 QMplus”只暂停连接和同步，保留登录资料、会话及课程缓存。关闭自动填写、删除登录资料或退出并清除数据，请使用对应操作。': 'Turning off “Enable QMplus” only pauses connection and sync; saved credentials, the session and course cache are retained. Use the separate controls to turn off autofill, delete credentials, or disconnect and clear data.'
+    '关闭“启用 QMplus”只暂停连接和同步，保留登录资料、会话及课程缓存。关闭自动填写、删除登录资料或退出并清除数据，请使用对应操作。': 'Turning off “Enable QMplus” only pauses connection and sync; saved credentials, the session and course cache are retained. Use the separate controls to turn off autofill, delete credentials, or disconnect and clear data.',
+    '自动检查更新': 'Automatically check for updates',
+    '检查更新': 'Check for updates',
+    '正在检查更新…': 'Checking for updates…',
+    '已是最新版本': 'You’re up to date',
+    '暂时无法检查更新': 'Unable to check for updates right now',
+    '发现新版本': 'New version available',
+    '查看更新说明': 'View release notes',
+    '查看详情': 'View details',
+    '关闭提示': 'Dismiss',
+    '前往应用商店': 'Open app store',
+    '更新说明': 'Release notes',
+    '每天自动检查一次，仅获取公开版本信息。': 'Checks once a day and only retrieves public version information.',
+    '当前版本': 'Current version',
+    '商店可安装版本以应用商店为准。': 'See the app store for the version available to install.',
+    '无法打开链接': 'Unable to open link'
   };
 
   static text(source: string, setting: AppLanguage, systemLanguage: string): string {

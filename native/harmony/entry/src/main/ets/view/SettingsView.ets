@@ -2,6 +2,9 @@
 import { LengthMetrics } from '@kit.ArkUI';
 import { AppModel } from '../model/AppModel';
 import { AppMeta } from '../common/AppMeta';
+import { ReleaseCheckStatus } from '../model/ReleaseUpdateSession';
+import { ReleaseUpdate } from '../net/ReleaseUpdateClient';
+import { ReleaseUpdatePresentation } from './ReleaseUpdatePresentation';
 import { CourseRemovalRecord } from '../common/CourseRemoval';
 import { AppTheme } from '../common/AppTheme';
 import { ControlMetrics } from '../common/ControlMetrics';
@@ -67,6 +70,7 @@ export struct SettingsView {
   @Local requestedFavoriteCount: number = 20;
   @Local qmplusFeatureSwitchValue: boolean = false;
   @Local qmplusFeatureSaving: boolean = false;
+  @Local releasePreferenceSaveFailed: boolean = false;
   private statusDismissRevision: number = 0;
   private readonly settingsScroller: Scroller = new Scroller();
   private languageCardGlobalY: number = Number.NaN;
@@ -1832,6 +1836,10 @@ export struct SettingsView {
         .width('100%')
         .padding({ bottom: this.isCompact() ? 8 : 12 })
 
+      if (this.model.releaseUpdates.allowed) {
+        this.releaseUpdateSettings()
+      }
+
       this.reviewDemoSurface()
       Button(this.model.text(AppMeta.appFilingLabel))
         .type(ButtonType.Normal)
@@ -1867,6 +1875,75 @@ export struct SettingsView {
     .backgroundColor(AppTheme.surface())
     .id('settings_about_surface')
     .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  releaseUpdateSettings() {
+    Column({ space: 7 }) {
+      Row({ space: 8 }) {
+        Column({ space: 3 }) {
+          Text(this.model.text('自动检查更新'))
+            .fontSize(15)
+            .fontColor(AppTheme.text())
+            .width('100%')
+          Text(this.model.text('每天自动检查一次，仅获取公开版本信息。'))
+            .fontSize(12)
+            .fontColor(AppTheme.secondaryText())
+            .width('100%')
+        }
+        .layoutWeight(1)
+        Toggle({ type: ToggleType.Switch, isOn: this.model.releaseUpdates.automatic })
+          .selectedColor(AppTheme.primaryFill())
+          .width(48)
+          .height(28)
+          .id('settings_automatic_release_check')
+          .accessibilityText(this.model.text('自动检查更新'))
+          .enabled(this.model.releaseUpdates.ready && !this.model.releaseUpdates.saving &&
+            !this.model.releaseUpdates.clearing)
+          .onChange((value: boolean) => {
+            void this.model.releaseUpdates.setAutomatic(value).then((saved: boolean): void => {
+              this.releasePreferenceSaveFailed = !saved;
+            });
+          })
+      }
+      .width('100%')
+      .constraintSize({ minHeight: ControlMetrics.height })
+      if (this.releasePreferenceSaveFailed) {
+        this.releaseCheckMessage(this.model.text('无法保存本地偏好。'))
+      }
+      this.linkButton('检查更新', (): void => { void this.model.releaseUpdates.checkManually(); },
+        this.model.releaseUpdates.checkStatus !== ReleaseCheckStatus.checking && !this.model.releaseUpdates.saving &&
+        !this.model.releaseUpdates.clearing,
+        'settings_check_release')
+      if (this.model.releaseUpdates.checkStatus === ReleaseCheckStatus.checking) {
+        this.releaseCheckMessage(this.model.text('正在检查更新…'))
+      } else if (this.model.releaseUpdates.checkStatus === ReleaseCheckStatus.current) {
+        this.releaseCheckMessage(this.model.text('已是最新版本'))
+      } else if (this.model.releaseUpdates.checkStatus === ReleaseCheckStatus.failed) {
+        this.releaseCheckMessage(this.model.text('暂时无法检查更新'))
+      }
+      if (this.model.releaseUpdates.available !== null) {
+        this.releaseCheckMessage(this.model.text('发现新版本') + ' ' + (this.model.releaseUpdates.available?.tag ?? ''))
+        this.linkButton('查看更新说明', (): void => {
+          const release: ReleaseUpdate | null = this.model.releaseUpdates.available;
+          if (release !== null) {
+            this.model.releaseUpdates.dismissBanner();
+            ReleaseUpdatePresentation.showNotes(this.getUIContext(), release, (source: string): string =>
+              this.model.text(source));
+          }
+        }, true, 'settings_release_notes')
+      }
+    }
+    .width('100%')
+    .padding({ bottom: 12 })
+  }
+
+  @Builder
+  releaseCheckMessage(message: string) {
+    Text(message)
+      .fontSize(13)
+      .fontColor(AppTheme.secondaryText())
+      .width('100%')
   }
 
   @Builder

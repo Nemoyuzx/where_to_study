@@ -561,6 +561,62 @@ button:disabled {
   background: var(--primary-surface);
 }
 
+.desktop-update-settings {
+  border-block-start: 1px solid var(--border);
+  margin-block-start: 12px;
+  padding-block-start: 12px;
+}
+
+.desktop-update-settings p,
+.desktop-update-status {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.desktop-update-settings p {
+  margin: 0;
+}
+
+.desktop-update-action {
+  margin-block-start: 8px;
+}
+
+.desktop-update-status:not(:empty),
+.desktop-update-result {
+  margin-block-start: 8px;
+}
+
+.desktop-update-result p {
+  margin-block: 4px 8px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.desktop-update-result a {
+  align-items: center;
+  color: var(--control-text-blue);
+  display: inline-flex;
+  gap: 6px;
+}
+
+.desktop-update-notice {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-popover);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  inset-block-end: 16px;
+  inset-inline-end: 16px;
+  max-inline-size: calc(100% - 32px);
+  padding: 8px 12px;
+  position: fixed;
+  z-index: 40;
+}
+
 .settings-switch-row {
   align-items: center;
   display: flex;

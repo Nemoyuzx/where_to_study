@@ -317,11 +317,20 @@ class MotionLifecycleAuditUiTest {
             lateinit var rail: View
             lateinit var toggle: View
             var expandedWidth = 0
+            var startsCollapsed = false
             scenario.onActivity { activity ->
                 rail = activity.findViewById<View?>(R.id.tablet_navigation)
                     ?: throw AssertionError("This method requires a tablet or foldable rail layout")
                 assertNull(activity.findViewById<View?>(R.id.phone_navigation))
                 toggle = activity.findViewById(R.id.navigation_rail_toggle)
+                startsCollapsed = rail.width == activity.dp(AdaptiveLayoutLogic.COLLAPSED_NAVIGATION_WIDTH_DP)
+                if (startsCollapsed) assertTrue(toggle.performClick())
+            }
+            if (startsCollapsed) {
+                SystemClock.sleep(340L)
+                instrumentation.waitForIdleSync()
+            }
+            scenario.onActivity { activity ->
                 expandedWidth = rail.width
                 assertTrue(expandedWidth > activity.dp(AdaptiveLayoutLogic.COLLAPSED_NAVIGATION_WIDTH_DP))
                 assertTrue(toggle.performClick())

@@ -1148,7 +1148,7 @@ test('collapsed Android foldable rail centers icons inside selection frames', ()
     /private fun applyNavigationRailTabPresentation[\s\S]*?private fun updateNavigationRailPresentation/,
   )?.[0] ?? ''
   const collapsedBranch = presentation.match(
-    /if \(navigationRailCollapsed\) \{([\s\S]*?)\} else/,
+    /if \(collapsed\) \{([\s\S]*?)\} else/,
   )?.[1] ?? ''
   assert.match(
     collapsedBranch,
@@ -1164,7 +1164,7 @@ test('collapsed Android foldable rail centers icons inside selection frames', ()
     collapsedBranch,
     /setCompoundDrawablesRelativeWithIntrinsicBounds\(\s*0,\s*destination\.iconResource/,
   )
-  assert.match(presentation, /view\.gravity = if \(navigationRailCollapsed\) Gravity\.CENTER/)
+  assert.match(presentation, /view\.gravity = if \(collapsed\) Gravity\.CENTER/)
   assert.match(androidMainActivitySource, /view\.bindTheme\("navigationTint"\)[\s\S]*val color = ColorStateList\.valueOf\(if \(selected\) Palette\.primaryText else Palette\.muted\)/)
   assert.match(androidMainActivitySource, /view\.foregroundTintList = color/)
 })

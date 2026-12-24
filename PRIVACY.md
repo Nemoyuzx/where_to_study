@@ -2,6 +2,8 @@
 
 生效日期 / Effective date: 2026-10-05
 
+0.4.4 版本更新说明 / Updated for 0.4.4: 2026-12-25
+
 Where To Study 是用于查看北京邮电大学个人课表、空教室及相关学习信息的独立非官方客户端，不由北京邮电大学运营，也不代表学校官方立场。
 
 Where To Study is an independent, unofficial client for viewing BUPT schedules, empty classrooms, and related study information. It is not operated by or affiliated with Beijing University of Posts and Telecommunications.
@@ -116,11 +118,17 @@ The app writes to the system calendar or schedules local notifications, includin
 
 Schedule codes contain only selected classes, including names, teachers, locations, term start, weeks and periods. Selections including exams, assignment deadlines or custom events generate a plain text list of dates, times, types and titles only. Text and QR codes are readable by recipients. Check the contents before sending. Shared data is read only when you paste or import it. After you confirm the preview, the schedule is stored separately on this device. Delete it individually or clear local data to remove it. Account IDs, credentials, source course IDs, grades, exam and seat numbers, and submission status are excluded. The project server does not handle these transfers. The system clipboard and chosen sharing destination handle copies under their own settings. Removing a local record cannot recall a sent copy.
 
+## 版本检查 / Update checks
+
+Android、Apple、鸿蒙和 Windows / Linux 图形客户端默认在启动或回到前台时检查更新，每 24 小时最多自动查询一次。可在「设置 → 关于本应用」关闭自动检查或手动查询。应用通过 HTTPS 向 `https://where-to-study.cn/api/releases/latest` 请求公开的正式版信息，在本机比较版本号。请求不附带登录凭据、学号、课表或已装版本号。检查偏好、上次检查时间、已提示的版本和最新版本摘要保存在本机。应用不会自动下载安装包。
+
+The Android, Apple, HarmonyOS and Windows/Linux graphical clients check for updates on launch or return to the foreground, at most once every 24 hours by default. You can disable automatic checks or check manually in Settings → About. The app requests public release information from `https://where-to-study.cn/api/releases/latest` over HTTPS and compares versions locally. The request does not include account credentials, student IDs, schedules or the installed version number. Preferences, the last check time, a release summary and the version already shown are stored locally. The app does not download or install updates automatically.
+
 ## 不收集的数据与第三方元数据 / Data not collected and third-party metadata
 
-本项目运营的固定公开接口提供班车、活动、服务时间、当天空教室与空教室预测数据，不提供用户账户、云端同步、广告、分析或行为跟踪服务，也不收集 GPS 位置、联系人、广告标识符、诊断或使用行为。北邮服务、QMplus、Microsoft、unpkg、UAPI、Timeless、GitHub Pages、Where To Study 固定公开接口和用户选择的自定义日程服务器可能依据各自政策处理 IP 地址、请求时间等普通网络元数据。你在 QMplus／Microsoft 官方网页登录页主动输入的信息由其官方服务按自身政策处理，并非提交给本项目服务器。
+本项目运营的固定公开接口提供班车、活动、服务时间、当天空教室、空教室预测和正式版本信息，不提供用户账户、云端同步、广告、分析或行为跟踪服务，也不收集 GPS 位置、联系人、广告标识符、诊断或使用行为。北邮服务、QMplus、Microsoft、unpkg、UAPI、Timeless、GitHub Pages、Where To Study 固定公开接口和用户选择的自定义日程服务器可能依据各自政策处理 IP 地址、请求时间等普通网络元数据。你在 QMplus／Microsoft 官方网页登录页主动输入的信息由其官方服务按自身政策处理，并非提交给本项目服务器。
 
-The project operates fixed public endpoints for shuttles, events, service hours, today's classroom availability, and classroom forecasts. It provides no user accounts, cloud synchronization, advertising, analytics, or behavioral tracking and does not collect GPS location, contacts, advertising identifiers, diagnostics, or usage behavior. BUPT services, QMplus, Microsoft, unpkg, UAPI, Timeless, GitHub Pages, the fixed public Where To Study endpoints, and a user-selected custom schedule server may process ordinary network metadata such as IP address and request time under their own policies. Information you enter on official QMplus/Microsoft sign-in pages is handled by those services under their own policies, not submitted to this project's server.
+The project operates fixed public endpoints for shuttles, events, service hours, today's classroom availability, classroom forecasts, and release information. It provides no user accounts, cloud synchronization, advertising, analytics, or behavioral tracking and does not collect GPS location, contacts, advertising identifiers, diagnostics, or usage behavior. BUPT services, QMplus, Microsoft, unpkg, UAPI, Timeless, GitHub Pages, the fixed public Where To Study endpoints, and a user-selected custom schedule server may process ordinary network metadata such as IP address and request time under their own policies. Information you enter on official QMplus/Microsoft sign-in pages is handled by those services under their own policies, not submitted to this project's server.
 
 ## 保留与删除 / Retention and deletion
 

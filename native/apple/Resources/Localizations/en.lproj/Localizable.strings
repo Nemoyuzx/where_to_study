@@ -127,6 +127,7 @@
 "关闭“启用 QMplus”只暂停连接和同步，保留登录资料、会话及课程缓存。关闭自动填写、删除登录资料或退出并清除数据，请使用对应操作。" = "Turning off “Enable QMplus” only pauses connection and sync; saved credentials, the session and course cache are retained. Use the separate controls to turn off autofill, delete credentials, or disconnect and clear data.";
 "关闭全天日程" = "Close all-day events";
 "关闭弹层" = "Close Overlay";
+"关闭提示" = "Dismiss";
 "关闭时间" = "Closes";
 "关闭自动填写并删除 QMplus 登录信息" = "Disable autofill and delete QMplus sign-in details";
 "其他学期" = "Other term";
@@ -148,6 +149,7 @@
 "刷新课表后可查看学校公布的考试安排。" = "Refresh the timetable to view published exam arrangements.";
 "刷新课表和考试" = "Refresh timetable and exams";
 "前往个人账户" = "Open Personal Account";
+"前往应用商店" = "Open app store";
 "北京时间" = "Beijing time";
 "匹配教室" = "Matching rooms";
 "午餐" = "Lunch";
@@ -156,6 +158,7 @@
 "参考日期" = "Sample dates";
 "友" = "F";
 "反馈时请说明应用版本、系统版本、操作步骤和错误提示。请勿发送密码、令牌或包含个人信息的课表截图。" = "Include your app version, OS version, steps to reproduce, and any error message. Do not send passwords, tokens, or schedule screenshots containing personal information.";
+"发现新版本" = "New version available";
 "取消" = "Cancel";
 "取消多选" = "Cancel selection";
 "取消收藏" = "Remove favorite";
@@ -183,6 +186,7 @@
 "周日" = "Sun";
 "周视图" = "Week view";
 "周视图全天日程" = "Week All-day Events";
+"商店可安装版本以应用商店为准。" = "See the app store for the version available to install.";
 "商铺" = "Shops";
 "四" = "T";
 "图书馆" = "Library";
@@ -261,6 +265,7 @@
 "已提交" = "Submitted";
 "已提交 QMplus 官方登录步骤，正在等待页面确认…" = "The official QMplus sign-in step was submitted. Waiting for page confirmation…";
 "已收起" = "Collapsed";
+"已是最新版本" = "You’re up to date";
 "已暂停" = "Paused";
 "已滚动" = "Scrolled";
 "已结束" = "Finished";
@@ -293,6 +298,7 @@
 "当前时间" = "Current time";
 "当前时间（北京时间）" = "Current time (Beijing)";
 "当前有作业将在 24 小时内截止，已自动切换为每 10 分钟同步。" = "An assignment is due within 24 hours; sync interval accelerated to 10 minutes.";
+"当前版本" = "Current version";
 "当前筛选没有本学期或学期未确认的课程。" = "No current or unconfirmed-term courses match this filter.";
 "当前筛选没有活动；不代表所有作业已完成。" = "No activities match this filter; it does not mean all assignments are completed.";
 "当前系统使用隔离临时会话，关闭应用后可能需要重新登录。" = "This system uses an isolated temporary session. You may need to sign in again after closing the app.";
@@ -382,6 +388,7 @@
 "无法保存 QMplus 登录信息，自动填写未启用。" = "Could not save QMplus sign-in details. Autofill is not enabled.";
 "无法保存本地偏好。" = "Unable to save local preferences.";
 "无法同步公开活动或校内通知，请稍后重试。" = "Unable to sync public events or on-campus notices. Try again later.";
+"无法打开链接" = "Unable to open link";
 "无法清除原账号的课表与空教室缓存，账号未更改。" = "The previous account's schedule and room cache could not be cleared, so the account was not changed.";
 "无法确认 QMplus 登录信息的保存状态，请重新保存或删除。" = "Cannot verify saved QMplus sign-in details. Save them again or delete them.";
 "无法读取钥匙串，教务和教学云同步已暂停。请在设置中重新授权。" = "Unable to read the Keychain. Syncing with the academic system and Teaching Cloud is paused. Reauthorize access in Settings.";
@@ -426,9 +433,11 @@
 "暂无课程" = "No courses";
 "暂无预测数据" = "No forecast data";
 "暂时无法核对最新时刻表。" = "Unable to verify the latest schedule.";
+"暂时无法检查更新" = "Unable to check for updates right now";
 "暖琥珀" = "Warm Amber";
 "更换教务账号时必须输入新密码。" = "Enter the new password when changing the academic account.";
 "更新时间" = "Updated";
+"更新说明" = "Release notes";
 "最多显示课程" = "Maximum courses";
 "最好成绩" = "Best";
 "最终提交时间" = "Submission cut-off";
@@ -473,10 +482,12 @@
 "查看完整隐私政策" = "View Full Privacy Policy";
 "查看官网" = "Visit website";
 "查看数据来源" = "View data source";
+"查看更新说明" = "View release notes";
 "查看月份" = "View month";
 "查看活动原文" = "View original event page";
 "查看班车通知原文" = "View original shuttle notice";
 "查看空教室" = "View Empty Rooms";
+"查看详情" = "View details";
 "查看课表" = "View Schedule";
 "查看隐私政策" = "View Privacy Policy";
 "查询" = "Search";
@@ -495,6 +506,7 @@
 "样式预览" = "Preview";
 "样本" = "Samples";
 "桌面小组件" = "Widgets";
+"检查更新" = "Check for updates";
 "欢迎使用 Where To Study" = "Welcome to Where To Study";
 "正在切换界面语言" = "Switching interface language";
 "正在加载…" = "Loading…";
@@ -515,6 +527,7 @@
 "正在查询…" = "Loading…";
 "正在校验…" = "Validating…";
 "正在校验自定义日程源…" = "Validating custom schedule feed…";
+"正在检查更新…" = "Checking for updates…";
 "正在确认 QMplus 登录状态…" = "Checking QMplus sign-in status…";
 "正在确认通知权限…" = "Checking notification permission…";
 "正在获取…" = "Loading…";
@@ -529,6 +542,7 @@
 "此操作会删除本机保存的账户密码、个人课表、空教室和节假日缓存，且无法撤销。" = "This removes the saved account, password, personal schedule, room and holiday caches from this device. It cannot be undone.";
 "此页面的联系方式和常见问题可离线查看。" = "Contact details and frequently asked questions on this page are available offline.";
 "每天发送当日课程摘要" = "Send today's course summary every day";
+"每天自动检查一次，仅获取公开版本信息。" = "Checks once a day and only retrieves public version information.";
 "每日课程摘要已关闭" = "Daily course summaries are disabled";
 "每日课程摘要已开启，当前课表没有待通知课程" = "Daily course summaries are enabled; the current schedule has no upcoming class days";
 "每日课程摘要已开启，获取课表后自动安排" = "Daily course summaries are enabled and will be scheduled after fetching the schedule";
@@ -654,6 +668,7 @@
 "联动查询" = "Combined Search";
 "联系维护者" = "Contact the Maintainer";
 "自动同步课程与作业" = "Auto-Sync Courses & Assignments";
+"自动检查更新" = "Automatically check for updates";
 "自动检测当前学期" = "Detect current semester automatically";
 "自动登录已暂停，可选择“手动继续”查看官方页面。" = "Automatic sign-in paused. Choose “Continue manually” to view the official page.";
 "自助售卖" = "Self-service";

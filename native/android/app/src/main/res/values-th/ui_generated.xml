@@ -1050,4 +1050,18 @@
     <string name="ui_generated_b5b17c18db7e38">"กิจกรรมที่เลือก"</string>
     <string name="ui_generated_50452ee77c3dba">"เลือกวิชา"</string>
     <string name="ui_generated_3f4ebc4aad9793">"เลือกแล้ว"</string>
+    <string name="ui_generated_c42a3dd9c2e40b">"ตรวจสอบการอัปเดตอัตโนมัติ"</string>
+    <string name="ui_generated_7f68ebad19ba6b">"ตรวจสอบการอัปเดต"</string>
+    <string name="ui_generated_91834aebecabcb">"กำลังตรวจสอบการอัปเดต…"</string>
+    <string name="ui_generated_bc310480b4ce92">"ใช้เวอร์ชันล่าสุดอยู่แล้ว"</string>
+    <string name="ui_generated_4b8c4281957fa3">"ไม่สามารถตรวจสอบการอัปเดตได้ในขณะนี้"</string>
+    <string name="ui_generated_ac217e4d1ca410">"มีเวอร์ชันใหม่"</string>
+    <string name="ui_generated_00ed9eef1b6e07">"ดูบันทึกประจำรุ่น"</string>
+    <string name="ui_generated_a748cc074f78de">"ดูรายละเอียด"</string>
+    <string name="ui_generated_d301bc1258334c">"ปิดข้อความแจ้งเตือน"</string>
+    <string name="ui_generated_0227647af5fe4a">"เปิดร้านค้าแอป"</string>
+    <string name="ui_generated_0ff983ee831d05">"บันทึกประจำรุ่น"</string>
+    <string name="ui_generated_08e7ece9c1eb53">"ตรวจสอบโดยอัตโนมัติวันละครั้ง โดยดึงเฉพาะข้อมูลเวอร์ชันที่เปิดเผยต่อสาธารณะ"</string>
+    <string name="ui_generated_837bc957672116">"เวอร์ชันปัจจุบัน"</string>
+    <string name="ui_generated_a50b22b799e1b6">"ตรวจสอบเวอร์ชันที่ติดตั้งได้ในร้านค้าแอป"</string>
 </resources>

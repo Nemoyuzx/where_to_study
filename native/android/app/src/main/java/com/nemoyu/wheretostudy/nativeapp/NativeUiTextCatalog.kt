@@ -1563,6 +1563,20 @@ internal object NativeUiTextCatalog {
         "已选日程" to R.string.ui_generated_b5b17c18db7e38,
         "多选课程" to R.string.ui_generated_50452ee77c3dba,
         "已选择" to R.string.ui_generated_3f4ebc4aad9793,
+        "自动检查更新" to R.string.ui_generated_c42a3dd9c2e40b,
+        "检查更新" to R.string.ui_generated_7f68ebad19ba6b,
+        "正在检查更新…" to R.string.ui_generated_91834aebecabcb,
+        "已是最新版本" to R.string.ui_generated_bc310480b4ce92,
+        "暂时无法检查更新" to R.string.ui_generated_4b8c4281957fa3,
+        "发现新版本" to R.string.ui_generated_ac217e4d1ca410,
+        "查看更新说明" to R.string.ui_generated_00ed9eef1b6e07,
+        "查看详情" to R.string.ui_generated_a748cc074f78de,
+        "关闭提示" to R.string.ui_generated_d301bc1258334c,
+        "前往应用商店" to R.string.ui_generated_0227647af5fe4a,
+        "更新说明" to R.string.ui_generated_0ff983ee831d05,
+        "每天自动检查一次，仅获取公开版本信息。" to R.string.ui_generated_08e7ece9c1eb53,
+        "当前版本" to R.string.ui_generated_837bc957672116,
+        "商店可安装版本以应用商店为准。" to R.string.ui_generated_a50b22b799e1b6,
     )
     fun resolve(context: Context, source: String): String? = resources[source]?.let(context::getString)
 }

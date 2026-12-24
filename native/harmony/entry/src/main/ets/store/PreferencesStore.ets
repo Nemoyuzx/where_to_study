@@ -3,8 +3,9 @@
 import { preferences } from '@kit.ArkData';
 import { AppContext } from './AppContext';
 import { ColorThemePreferences } from './ColorThemeStore';
+import { ReleaseUpdatePreferences } from '../model/ReleaseUpdateSession';
 
-export class PreferencesStore implements ColorThemePreferences {
+export class PreferencesStore implements ColorThemePreferences, ReleaseUpdatePreferences {
   private readonly name: string;
   private opening: Promise<preferences.Preferences> | null = null;
 

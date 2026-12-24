@@ -112,12 +112,24 @@ enum AppLaunchConfiguration {
         !isXCTestRunning && !isUITesting && !isUITestingLive && !isReviewDemo
     }
 
+    static var usesReleaseUpdateFixture: Bool {
+        #if DEBUG
+        isUITestingLive && ProcessInfo.processInfo.arguments.contains("--ui-test-release-update")
+        #else
+        false
+        #endif
+    }
+
+    static var allowsReleaseUpdateRequests: Bool {
+        usesReleaseUpdateFixture || (!isXCTestRunning && !isUITesting && !isUITestingLive && !isReviewDemo)
+    }
+
     @MainActor
     static func makeModel() -> AppModel {
         // Hosted XCTest sessions must not launch real account/cache work while
         // their tests exercise isolated models and preferences.
         guard isUITesting || isUITestingLive || isReviewDemo || isXCTestRunning else {
-            return AppModel(deferLocalDataLoading: true)
+            return AppModel(deferLocalDataLoading: true, releaseUpdates: .shared)
         }
 
         let suiteName: String
@@ -135,6 +147,11 @@ enum AppLaunchConfiguration {
             defaults.set(language, forKey: AppLocalization.defaultsKey)
         }
         if isUITestingLive {
+            let releaseUpdates = usesReleaseUpdateFixture
+                ? AppReleaseUpdateStore(defaults: defaults, fetch: {
+                    AppReleaseUpdate(version: AppReleaseVersion("99.0.0")!, summary: "Sample release summary.")
+                })
+                : nil
             return AppModel(
                 credentialStore: SampleCredentialStore(),
                 scheduleStore: SampleScheduleStore(schedule: nil),
@@ -145,7 +162,8 @@ enum AppLaunchConfiguration {
                 holidayClient: SampleHolidayClient(),
                 calendarImporter: SampleCalendarImporter(),
                 dailyCourseNotificationScheduler: SampleDailyCourseNotificationScheduler(),
-                defaults: defaults
+                defaults: defaults,
+                releaseUpdates: releaseUpdates
             )
         }
         return AppModel(

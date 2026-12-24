@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useId } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useId, useSyncExternalStore } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { DesktopUpdateCheck } from './desktop-update.js'
 import QmplusLoginSettings from './QmplusLoginSettings.jsx'
 import {uiFormat,uiText} from './ui-text.js'
 import {useLanguageTransition} from './use-language-transition.js'
@@ -487,6 +488,15 @@ const DEADLINE_PREFETCH_RETRY_MS = 30 * 1000
 const DEADLINE_SOURCE_REFRESH_MS = 5 * 60 * 1000 + 1000
 const FAVORITE_DEADLINES_STORAGE_KEY = 'where-to-study.favorite-deadlines.v1'
 const PRIVACY_POLICY_URL = 'https://github.com/Nemoyuzx/where_to_study/blob/main/PRIVACY.md'
+const DESKTOP_UPDATE_STATUS_KEYS = {
+  checking: '正在检查更新…',
+  current: '已是最新版本',
+  error: '暂时无法检查更新',
+}
+
+function desktopUpdateIsForeground() {
+  return document.visibilityState === 'visible' && document.hasFocus()
+}
 
 function loadFavoriteDeadlines() {
   try {
@@ -543,8 +553,12 @@ const PRIVACY_SECTIONS = [
     body: '只有在你主动操作并授予权限后，应用才会写入系统日历或安排本地课程通知；只管理带 Where To Study 标记的事件。课程小组件只在支持的平台提供。相关数据不上传给维护者。\n\nCalendar writes and local course notifications require your action and permission, and only marked events are managed. Course widgets exist only on supported platforms. This data is not uploaded to the maintainer.',
   },
   {
+    title: '桌面版本更新 / Desktop updates',
+    body: 'Windows 和 Linux 安装版默认在打开应用或回到前台时每天最多自动检查一次版本。应用仅从 where-to-study.cn/api/releases/latest 读取公开版本信息，请求不含账号、Cookie、课表或设备标识。你可在「关于本应用」关闭自动检查或手动检查。更新说明链接需要主动打开。\n\nWindows and Linux installations check for updates at most once every 24 hours by default when you open or return to the app. The app retrieves only public release information from where-to-study.cn/api/releases/latest, without credentials, cookies, schedules, or device identifiers. Use About to disable automatic checks or check manually. Release links open when you select them.',
+  },
+  {
     title: '不收集的数据与第三方元数据 / Data not collected and third-party metadata',
-    body: '项目只运营整理公开班车与活动数据的固定接口，不提供用户账户、云端同步、广告、分析或行为跟踪服务，也不收集 GPS、联系人、广告标识符、诊断或使用行为。公开接口和所连接的第三方服务可能按各自政策处理 IP 和请求时间等普通网络元数据。\n\nThe project operates only fixed endpoints for public shuttle and event data. It provides no user accounts, cloud synchronization, advertising, analytics, or behavioral tracking and collects no GPS, contacts, advertising identifiers, diagnostics, or usage behavior. Public endpoints and connected third parties may process ordinary network metadata under their own policies.',
+    body: '项目提供校园公开数据和应用版本信息，不提供用户账户、云端同步、广告、分析或行为跟踪服务，也不收集 GPS、联系人、广告标识符、诊断或使用行为。公开接口和所连接的第三方服务可能按各自政策处理 IP 和请求时间等普通网络元数据。\n\nThe project provides public campus data and app release information. It provides no user accounts, cloud synchronization, advertising, analytics, or behavioral tracking and collects no GPS, contacts, advertising identifiers, diagnostics, or usage behavior. Public endpoints and connected third parties may process ordinary network metadata under their own policies.',
   },
   {
     title: '保留与删除 / Retention and deletion',
@@ -1710,6 +1724,17 @@ function App() {
   const [settingsSaved, setSettingsSaved] = useState(false)
   const [settingsSaving, setSettingsSaving] = useState(false)
   const [settingsLoaded, setSettingsLoaded] = useState(false)
+  const desktopUpdatesSupported = hasTauriRuntime() && Boolean(metadata.desktop_update_platform)
+  const desktopAutomaticUpdates = desktopUpdatesSupported && metadata.desktop_automatic_updates === true
+  const [desktopUpdates] = useState(() => new DesktopUpdateCheck(payload => command('check_desktop_update', payload), {
+    getItem: key => window.localStorage.getItem(key),
+    setItem: (key, value) => window.localStorage.setItem(key, value),
+    removeItem: key => window.localStorage.removeItem(key),
+  }))
+  const desktopUpdate = useSyncExternalStore(desktopUpdates.subscribe, desktopUpdates.getSnapshot)
+  const desktopUpdateSettingsRef = useRef(null)
+  const desktopUpdateSettingsRequested = useRef(false)
+  const [desktopReleaseLinkError, setDesktopReleaseLinkError] = useState(null)
   const [qmplusFeatureSaving, setQMplusFeatureSaving] = useState(false)
   const [calendarImportedPath, setCalendarImportedPath] = useState('')
   const [clearConfirmationOpen, setClearConfirmationOpen] = useState(false)
@@ -1810,6 +1835,53 @@ function App() {
   calendarViewRef.current = calendarView
   activePageRef.current = activePage
   almanacByDateRef.current = almanacByDate
+
+  useEffect(() => {
+    if (desktopUpdatesSupported) desktopUpdates.setInstalledVersion(metadata.app_version)
+  }, [desktopUpdates, desktopUpdatesSupported, metadata.app_version])
+
+  useEffect(() => {
+    if (!desktopAutomaticUpdates || !settingsLoaded) return undefined
+    const updateForeground = () => {
+      const foreground = desktopUpdateIsForeground()
+      desktopUpdates.setForeground(foreground)
+      if (foreground) void desktopUpdates.check({ automatic: true })
+    }
+    const leaveForeground = () => desktopUpdates.setForeground(false)
+    updateForeground()
+    window.addEventListener('focus', updateForeground)
+    window.addEventListener('blur', leaveForeground)
+    document.addEventListener('visibilitychange', updateForeground)
+    return () => {
+      window.removeEventListener('focus', updateForeground)
+      window.removeEventListener('blur', leaveForeground)
+      document.removeEventListener('visibilitychange', updateForeground)
+    }
+  }, [desktopUpdates, desktopAutomaticUpdates, settingsLoaded])
+
+  useEffect(() => {
+    const version = desktopUpdate.notice?.version
+    if (!version) return undefined
+    let confirmationFrame
+    // Let the banner render before acknowledging it. Visibility can change
+    // between receiving the response and the first paint.
+    const renderFrame = window.requestAnimationFrame(() => {
+      confirmationFrame = window.requestAnimationFrame(() => {
+        if (desktopUpdateIsForeground()) desktopUpdates.markNoticeDisplayed(version)
+      })
+    })
+    return () => {
+      window.cancelAnimationFrame(renderFrame)
+      if (confirmationFrame !== undefined) window.cancelAnimationFrame(confirmationFrame)
+    }
+  }, [desktopUpdates, desktopUpdate.notice])
+
+  useEffect(() => {
+    if (desktopUpdateSettingsRequested.current && desktopUpdateSettingsRef.current) {
+      desktopUpdateSettingsRequested.current = false
+      desktopUpdateSettingsRef.current.focus()
+    }
+  }, [activePage, favoriteManagerOpen])
 
   useEffect(() => {
     try {
@@ -3936,6 +4008,9 @@ function App() {
   async function clearAllLocalData() {
     languageTransition.cancel()
     courseDataOwner.current.clear()
+    let desktopUpdateDataCleared = false
+    if (desktopUpdatesSupported) desktopUpdates.pause()
+    setDesktopReleaseLinkError(null)
     await runTask('clear-local-data', async () => {
       todayAvailability.reset()
       const previousSavedCredential = { ...savedCredentialState.current }
@@ -3950,6 +4025,7 @@ function App() {
         await qmplusFeatureWork.current?.catch(() => {})
         const result = await command('clear_local_data')
         if (result !== true && result?.cleared !== true) throw new Error(t('清除本地数据失败。'))
+        desktopUpdateDataCleared = true
         restartRequired = result?.restart_required === true
       } catch (clearError) {
         if (!clearError.accountScopeCleared) {
@@ -3991,6 +4067,8 @@ function App() {
       setSettingsSaved(false)
       setClearConfirmationOpen(false)
       if (restartRequired) setError(current => [current, t('QMplus 网页会话需要清理，请重新启动应用。')].filter(Boolean).join(' '))
+    }).finally(() => {
+      if (desktopUpdatesSupported) desktopUpdates.resume({ clear: desktopUpdateDataCleared })
     })
   }
 
@@ -5419,6 +5497,49 @@ function App() {
               <h2>{t('关于本应用')}</h2>
             </div>
             <p>{t('Where To Study 是独立开发的非官方客户端，不由北京邮电大学运营，也不代表学校官方立场。')}</p>
+            {desktopUpdatesSupported ? (
+              <div className="desktop-update-settings" ref={desktopUpdateSettingsRef} tabIndex={-1}>
+                <p>{t('当前版本')} {metadata.app_version}</p>
+                {desktopAutomaticUpdates ? <div className="settings-switch-row">
+                  <div>
+                    <strong id="desktop-update-toggle-label">{t('自动检查更新')}</strong>
+                    <p id="desktop-update-toggle-hint">{t('每天自动检查一次，仅获取公开版本信息。')}</p>
+                  </div>
+                  <button type="button" className="settings-switch" role="switch"
+                    aria-labelledby="desktop-update-toggle-label" aria-describedby="desktop-update-toggle-hint"
+                    aria-checked={desktopUpdate.enabled} disabled={loadingTasks.includes('clear-local-data')}
+                    onClick={() => desktopUpdates.setEnabled(!desktopUpdate.enabled)}><span aria-hidden="true" /></button>
+                </div> : null}
+                <button type="button" className="secondary desktop-update-action"
+                  disabled={desktopUpdate.status === 'checking' || loadingTasks.includes('clear-local-data')}
+                  onClick={() => {
+                    setDesktopReleaseLinkError(null)
+                    void desktopUpdates.check()
+                  }}>{t('检查更新')}</button>
+                <div className="desktop-update-status" role="status">
+                  {DESKTOP_UPDATE_STATUS_KEYS[desktopUpdate.status] ? t(DESKTOP_UPDATE_STATUS_KEYS[desktopUpdate.status]) : null}
+                  {desktopUpdate.status === 'available' ? `${t('发现新版本')} ${desktopUpdate.result.version}` : null}
+                </div>
+                {desktopUpdate.result ? (
+                  <div className="desktop-update-result">
+                    {desktopUpdate.result.notes ? (
+                      <><strong>{t('更新说明')}</strong><p>{desktopUpdate.result.notes}</p></>
+                    ) : null}
+                    <a href={desktopUpdate.result.url} target="_blank" rel="noreferrer" onClick={event => {
+                      event.preventDefault()
+                      setDesktopReleaseLinkError(null)
+                      const current = desktopUpdate.result
+                      void command('open_desktop_update_release', { version: current.version }).catch(() => {
+                        if (desktopUpdates.getSnapshot().result === current) setDesktopReleaseLinkError(current)
+                      })
+                    }}>
+                      <ExternalLink size={16} aria-hidden="true" />{t('查看详情')}
+                    </a>
+                    {desktopReleaseLinkError === desktopUpdate.result ? <p role="status">{t('无法打开链接')}</p> : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
             <div className="settings-about-actions">
               <button
                 type="button"
@@ -5549,6 +5670,22 @@ function App() {
           setPrivacyPolicyOpen(false)
           privacyTriggerRef.current?.focus()
         }} />
+      ) : null}
+      {desktopUpdatesSupported && desktopUpdate.notice ? (
+        <aside className="desktop-update-notice">
+          <strong role="status">{t('发现新版本')} {desktopUpdate.notice.version}</strong>
+          <button type="button" className="secondary" onClick={() => {
+            desktopUpdates.dismiss()
+            if (desktopUpdateSettingsRef.current) {
+              desktopUpdateSettingsRef.current.focus()
+            } else {
+              desktopUpdateSettingsRequested.current = true
+              setFavoriteManagerOpen(false)
+              setActivePage('settings')
+            }
+          }}>{t('查看更新说明')}</button>
+          <button type="button" className="secondary" onClick={() => desktopUpdates.dismiss()}>{t('关闭提示')}</button>
+        </aside>
       ) : null}
       {newAssignmentCount>0 ? (
         <CourseManagementDialog title={uiFormat(uiLanguage,'发现 %1$d 项新作业',[newAssignmentCount])} busy={false} onClose={()=>courseDataOwner.current.dismissNewAssignments()} t={t}>

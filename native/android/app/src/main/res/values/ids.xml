@@ -49,6 +49,15 @@
     <item name="privacy_consent_dialog_content" type="id" />
     <item name="privacy_consent_full_policy" type="id" />
     <item name="settings_about_section" type="id" />
+    <item name="update_banner" type="id" />
+    <item name="update_view_notes" type="id" />
+    <item name="update_dismiss" type="id" />
+    <item name="settings_update_info" type="id" />
+    <item name="settings_update_auto" type="id" />
+    <item name="settings_update_check" type="id" />
+    <item name="settings_update_status" type="id" />
+    <item name="settings_update_notes" type="id" />
+    <item name="settings_update_details" type="id" />
     <item name="settings_app_filing_link" type="id" />
     <item name="settings_language_section" type="id" />
     <item name="settings_language_selector" type="id" />

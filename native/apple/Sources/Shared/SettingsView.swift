@@ -407,6 +407,11 @@ struct SettingsView: View {
                     .accessibilityIdentifier("action.enter-sample-mode")
                 }
                 Divider()
+                AppReleaseUpdateSettings(
+                    updates: model.releaseUpdates,
+                    enabled: !model.isSampleMode && AppLaunchConfiguration.allowsReleaseUpdateRequests
+                )
+                Divider()
                 #if os(iOS)
                 Link(destination: AppFilingInformation.registryURL) {
                     HStack(spacing: 8) {

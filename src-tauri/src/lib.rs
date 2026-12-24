@@ -16,6 +16,7 @@ pub mod daily_info;
 pub mod deadlines;
 #[cfg(not(mobile))]
 mod desktop_notifications;
+mod desktop_update;
 pub mod error;
 pub mod holidays;
 pub mod models;
@@ -1174,6 +1175,9 @@ fn get_metadata() -> MetadataResponse {
         default_term_id,
         default_term_start_date,
         supports_calendar_import: calendar_export::is_supported(),
+        desktop_update_platform: desktop_update::platform().map(str::to_owned),
+        desktop_automatic_updates: desktop_update::supports_automatic_checks(),
+        app_version: env!("CARGO_PKG_VERSION").to_owned(),
     }
 }
 
@@ -4401,6 +4405,8 @@ pub fn run() {
             qmplus_login::set_qmplus_autofill,
             qmplus_login::clear_qmplus_login,
             get_metadata,
+            desktop_update::check_desktop_update,
+            desktop_update::open_desktop_update_release,
             get_campus_service_hours,
             get_classroom_forecast,
             load_saved_settings,

@@ -175,7 +175,7 @@ internal class CampusPublicQueries(
     }
 }
 
-private fun getCampusPublicJson(url: String): JSONObject {
+internal fun getCampusPublicJson(url: String): JSONObject {
     // These public requests must never inherit an application-wide cookie jar.
     check(CookieHandler.getDefault() == null)
     val started = System.nanoTime()

@@ -127,6 +127,7 @@
 "关闭“启用 QMplus”只暂停连接和同步，保留登录资料、会话及课程缓存。关闭自动填写、删除登录资料或退出并清除数据，请使用对应操作。" = "Desativar “Ativar QMplus” apenas pausa a conexão e a sincronização; os dados de login salvos, a sessão e o cache de cursos são mantidos. Use os controles correspondentes para desativar o preenchimento automático, excluir dados de login ou desconectar e limpar dados.";
 "关闭全天日程" = "Fechar eventos de dia inteiro";
 "关闭弹层" = "Fechar janela sobreposta";
+"关闭提示" = "Fechar aviso";
 "关闭时间" = "Encerramento";
 "关闭自动填写并删除 QMplus 登录信息" = "Desativar preenchimento automático e excluir dados de login do QMplus";
 "其他学期" = "Outros semestres";
@@ -148,6 +149,7 @@
 "刷新课表后可查看学校公布的考试安排。" = "Atualize a grade para consultar as provas publicadas pela universidade.";
 "刷新课表和考试" = "Atualizar grade e provas";
 "前往个人账户" = "Abrir Conta pessoal";
+"前往应用商店" = "Abrir a loja de aplicativos";
 "北京时间" = "Hora de Pequim";
 "匹配教室" = "Salas correspondentes";
 "午餐" = "Almoço";
@@ -156,6 +158,7 @@
 "参考日期" = "Datas de referência";
 "友" = "A";
 "反馈时请说明应用版本、系统版本、操作步骤和错误提示。请勿发送密码、令牌或包含个人信息的课表截图。" = "Ao enviar comentários, informe a versão do aplicativo, a versão do sistema, os passos realizados e a mensagem de erro. Não envie senhas, tokens nem capturas da grade que contenham dados pessoais.";
+"发现新版本" = "Nova versão disponível";
 "取消" = "Cancelar";
 "取消多选" = "Cancelar seleção";
 "取消收藏" = "Remover dos favoritos";
@@ -183,6 +186,7 @@
 "周日" = "D";
 "周视图" = "Vista semanal";
 "周视图全天日程" = "Eventos de dia inteiro da vista semanal";
+"商店可安装版本以应用商店为准。" = "Consulte na loja de aplicativos qual versão está disponível para instalação.";
 "商铺" = "Lojas";
 "四" = "Q";
 "图书馆" = "Biblioteca";
@@ -261,6 +265,7 @@
 "已提交" = "Entregue";
 "已提交 QMplus 官方登录步骤，正在等待页面确认…" = "A etapa oficial de login do QMplus foi enviada. Aguardando a confirmação da página…";
 "已收起" = "Recolhido";
+"已是最新版本" = "Você já tem a versão mais recente";
 "已暂停" = "Pausado";
 "已滚动" = "Rolado";
 "已结束" = "Encerrado";
@@ -293,6 +298,7 @@
 "当前时间" = "Hora atual";
 "当前时间（北京时间）" = "Hora atual de Pequim";
 "当前有作业将在 24 小时内截止，已自动切换为每 10 分钟同步。" = "Há uma tarefa com prazo em até 24 horas; sincronização acelerada para 10 minutos.";
+"当前版本" = "Versão atual";
 "当前筛选没有本学期或学期未确认的课程。" = "O filtro atual não contém disciplinas deste semestre nem de semestre não confirmado.";
 "当前筛选没有活动；不代表所有作业已完成。" = "O filtro atual não contém atividades; isso não significa que todas as tarefas foram concluídas.";
 "当前系统使用隔离临时会话，关闭应用后可能需要重新登录。" = "Este sistema usa uma sessão temporária isolada. Pode ser necessário entrar novamente após fechar o aplicativo.";
@@ -382,6 +388,7 @@
 "无法保存 QMplus 登录信息，自动填写未启用。" = "Não foi possível salvar os dados de login do QMplus. O preenchimento automático não foi ativado.";
 "无法保存本地偏好。" = "Não foi possível guardar as preferências locais.";
 "无法同步公开活动或校内通知，请稍后重试。" = "Não foi possível sincronizar atividades públicas ou avisos do campus. Tente novamente mais tarde.";
+"无法打开链接" = "Não foi possível abrir o link";
 "无法清除原账号的课表与空教室缓存，账号未更改。" = "Não foi possível limpar a grade e o cache de salas livres da conta anterior. A conta não foi alterada.";
 "无法确认 QMplus 登录信息的保存状态，请重新保存或删除。" = "Não foi possível confirmar se os dados de login do QMplus foram salvos. Salve ou exclua os dados novamente.";
 "无法读取钥匙串，教务和教学云同步已暂停。请在设置中重新授权。" = "Não foi possível acessar o Keychain. A sincronização com o sistema acadêmico e a plataforma de ensino na nuvem foi pausada. Autorize o acesso novamente em Configurações.";
@@ -426,9 +433,11 @@
 "暂无课程" = "Sem aulas";
 "暂无预测数据" = "Sem dados de previsão";
 "暂时无法核对最新时刻表。" = "Não foi possível confirmar o horário mais recente.";
+"暂时无法检查更新" = "Não foi possível verificar atualizações no momento";
 "暖琥珀" = "Âmbar quente";
 "更换教务账号时必须输入新密码。" = "Ao mudar a conta acadêmica, é necessário inserir a nova senha.";
 "更新时间" = "Data de atualização";
+"更新说明" = "Notas da versão";
 "最多显示课程" = "Máximo de disciplinas";
 "最好成绩" = "Melhor nota";
 "最终提交时间" = "Prazo final de entrega";
@@ -473,10 +482,12 @@
 "查看完整隐私政策" = "Ver Política de Privacidade completa";
 "查看官网" = "Site oficial";
 "查看数据来源" = "Ver fonte dos dados";
+"查看更新说明" = "Ver notas da versão";
 "查看月份" = "Ver mês";
 "查看活动原文" = "Ver fonte original da atividade";
 "查看班车通知原文" = "Ver aviso original dos ônibus";
 "查看空教室" = "Ver salas livres";
+"查看详情" = "Ver detalhes";
 "查看课表" = "Ver grade";
 "查看隐私政策" = "Ver Política de Privacidade";
 "查询" = "Buscar";
@@ -495,6 +506,7 @@
 "样式预览" = "Prévia do estilo";
 "样本" = "Amostras";
 "桌面小组件" = "Widgets da área de trabalho";
+"检查更新" = "Verificar atualizações";
 "欢迎使用 Where To Study" = "Boas-vindas ao Where To Study";
 "正在切换界面语言" = "Alterando o idioma da interface";
 "正在加载…" = "Carregando…";
@@ -515,6 +527,7 @@
 "正在查询…" = "Consultando…";
 "正在校验…" = "Validando…";
 "正在校验自定义日程源…" = "Validando fonte da agenda personalizada…";
+"正在检查更新…" = "Verificando atualizações…";
 "正在确认 QMplus 登录状态…" = "Verificando o estado de login do QMplus…";
 "正在确认通知权限…" = "Verificando a permissão de notificações…";
 "正在获取…" = "Carregando…";
@@ -529,6 +542,7 @@
 "此操作会删除本机保存的账户密码、个人课表、空教室和节假日缓存，且无法撤销。" = "Esta ação exclui as senhas de contas, a grade pessoal e os caches de salas livres e feriados salvos neste dispositivo e não pode ser desfeita.";
 "此页面的联系方式和常见问题可离线查看。" = "Os contatos e as perguntas frequentes desta página podem ser consultados offline.";
 "每天发送当日课程摘要" = "Enviar resumo diário de aulas";
+"每天自动检查一次，仅获取公开版本信息。" = "A verificação é feita uma vez por dia e consulta apenas informações públicas da versão.";
 "每日课程摘要已关闭" = "Resumo diário de aulas desativado";
 "每日课程摘要已开启，当前课表没有待通知课程" = "Resumo diário de aulas ativado; a grade atual não tem aulas para notificar";
 "每日课程摘要已开启，获取课表后自动安排" = "Resumo diário de aulas ativado; será agendado automaticamente após obter a grade";
@@ -654,6 +668,7 @@
 "联动查询" = "Busca combinada";
 "联系维护者" = "Contatar o mantenedor";
 "自动同步课程与作业" = "Sincronização automática de cursos e tarefas";
+"自动检查更新" = "Verificar atualizações automaticamente";
 "自动检测当前学期" = "Detectar o semestre atual automaticamente";
 "自动登录已暂停，可选择“手动继续”查看官方页面。" = "O início de sessão automático está pausado. Selecione «Continuar manualmente» para ver a página oficial.";
 "自助售卖" = "Autoatendimento";

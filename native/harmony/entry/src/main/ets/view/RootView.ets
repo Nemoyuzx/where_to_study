@@ -29,6 +29,9 @@ import { QMPlusSession } from './QMPlusSession';
 import { NewAssignmentNotice, NewAssignmentNoticeQueue, NewAssignmentNoticeTicket } from '../common/NewAssignmentNotice';
 import { QMPlusConnectionView } from './QMPlusConnectionView';
 import { LanguagePickerView } from './LanguagePickerView';
+import { AppContext, AppVisibility } from '../store/AppContext';
+import { ReleaseUpdate } from '../net/ReleaseUpdateClient';
+import { ReleaseUpdatePresentation } from './ReleaseUpdatePresentation';
 
 // 布局策略统一在 common/DeviceState.ets 中（含折叠屏半折叠降级规则），
 // 这里保留导出以兼容旧引用。
@@ -60,6 +63,7 @@ class LanguageLayoutFrameCallback extends FrameCallback {
 @ComponentV2
 export struct RootView {
   @Param backHandler: RootBackHandler = new RootBackHandler();
+  @Param releaseChecksAllowed: boolean = false;
   @Consumer('appModel') model: AppModel = new AppModel();
   @Consumer('sharedSchedules') sharedSchedules: SharedScheduleStore = new SharedScheduleStore();
   @Local sharingPresented: boolean = false;
@@ -80,6 +84,7 @@ export struct RootView {
   @Local querySession: QuerySession = new QuerySession();
   @Local courseSession: CourseSession = new CourseSession();
   @Local qmPlusSession: QMPlusSession = new QMPlusSession();
+  @Local appVisibility: AppVisibility = AppContext.visibility;
   @Local phoneNavigationBottomMargin: number = PhoneNavigationLayout.minimumBottomClearanceVp;
   @Local phoneNavigationGlobalTop: number = -1;
   @Local phoneNavigationGlobalBottom: number = -1;
@@ -133,6 +138,12 @@ export struct RootView {
     if (!this.model.isSampleMode()) {
       void this.sharedSchedules.load().catch((): void => {});
     }
+  }
+
+  @Monitor('appVisibility.foreground', 'model.runtimeMode', 'releaseChecksAllowed')
+  refreshReleaseUpdateContext(): void {
+    this.model.releaseUpdates.setContext(this.navigationAvoidanceActive && this.releaseChecksAllowed &&
+      !this.model.isSampleMode(), this.appVisibility.foreground);
   }
 
   @Monitor('model.schedule', 'model.runtimeMode', 'model.account', 'model.termStartDate',
@@ -257,6 +268,7 @@ export struct RootView {
       this.settingsSession.seedReviewPresentationDraftsOnce();
     }
     this.navigationAvoidanceActive = true;
+    this.refreshReleaseUpdateContext();
     this.collectAssignmentNotices();
     this.attachPhoneNavigationAvoidance();
     if (!this.model.isSampleMode()) {
@@ -287,6 +299,7 @@ export struct RootView {
     this.settingsSession.clearTransientPasswords();
     this.cancelLanguageTransition(true);
     this.navigationAvoidanceActive = false;
+    this.refreshReleaseUpdateContext();
     this.querySession.dispose();
     this.qmPlusSession.dispose();
     this.detachPhoneNavigationAvoidance();
@@ -687,6 +700,10 @@ export struct RootView {
       Column() {
         if (this.model.isSampleMode()) {
           this.sampleModeBanner()
+        } else if (this.model.releaseUpdates.banner !== null && this.appVisibility.foreground &&
+          !this.sharingPresented && !this.settingsFavoriteManagerVisible && !this.settingsSession.showingPrivacyPolicy &&
+          !this.languageOverlayVisible && !this.settingsSession.showingLanguagePicker && !this.qmPlusSession.loginPresented) {
+          this.releaseUpdateBanner(this.model.releaseUpdates.banner as ReleaseUpdate)
         }
         if (AdaptiveLayoutPolicy.useSidebar(this.containerWidth) || this.usePhoneRail()) {
           this.sidebarLayout()
@@ -789,6 +806,51 @@ export struct RootView {
       this.rootBottom = Number(newArea.globalPosition.y) + Number(newArea.height);
       if (this.navigationWindow !== null) {
         this.measureWindowInsets(this.navigationWindow);
+      }
+    })
+  }
+
+  @Builder
+  releaseUpdateBanner(release: ReleaseUpdate) {
+    Row({ space: 8 }) {
+      Column({ space: 2 }) {
+        Text(this.model.text('发现新版本') + ' ' + release.tag)
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(AppTheme.text())
+        Button(this.model.text('查看更新说明'), { type: ButtonType.Normal })
+          .fontSize(13)
+          .fontColor(AppTheme.primary())
+          .labelStyle({ maxLines: 2 })
+          .constraintSize({ minHeight: 36 })
+          .padding({ left: 0, right: 6 })
+          .backgroundColor(Color.Transparent)
+          .onClick(() => {
+            this.model.releaseUpdates.dismissBanner();
+            ReleaseUpdatePresentation.showNotes(this.getUIContext(), release, (source: string): string =>
+              this.model.text(source));
+          })
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      Button({ type: ButtonType.Normal }) {
+        SymbolGlyph($r('sys.symbol.xmark'))
+          .fontSize(17)
+          .fontColor([AppTheme.secondaryText()])
+      }
+      .width(44)
+      .height(44)
+      .backgroundColor(Color.Transparent)
+      .accessibilityText(this.model.text('关闭提示'))
+      .onClick(() => { this.model.releaseUpdates.dismissBanner(); })
+    }
+    .padding({ left: 16, right: 8, top: 4, bottom: 4 })
+    .width('100%')
+    .backgroundColor(AppTheme.surfaceVariant())
+    .id('release_update_banner')
+    .onVisibleAreaChange([0.5], (visible: boolean, ratio: number): void => {
+      if (visible && ratio >= 0.5 && this.appVisibility.foreground) {
+        this.model.releaseUpdates.markBannerPresented(release.tag);
       }
     })
   }

@@ -2108,8 +2108,12 @@ class MainNavigationSmokeTest {
                 }
                 assertEquals(
                     "Every Boolean setting must remain a native animated Switch",
-                    16,
+                    17,
                     countSwitches(settingsPage),
+                )
+                assertTrue(
+                    "Automatic update checks must use a native Switch",
+                    settingsPage.findViewById<View?>(R.id.settings_update_auto) is Switch,
                 )
 
                 val preferences = AppPreferences(activity)
@@ -2232,9 +2236,18 @@ class MainNavigationSmokeTest {
             assertVisible(device, "privacy_policy_content")
             // This disclosure is below the fold in the dialog, not the Activity.
             // Scroll to it rather than assuming every policy section is visible.
-            val disclosureChinese = By.textContains("本项目只运营用于整理公开班车与活动数据的固定接口")
-            val disclosureEnglish = By.textContains("The project operates only fixed endpoints")
+            val disclosureChinese = By.textContains("本项目通过固定接口提供公开校园数据和版本信息")
+            val disclosureEnglish = By.textContains(
+                "The project operates fixed endpoints for public campus data and release information",
+            )
+            val updateDisclosureChinese = By.textContains("匿名查询公开正式版本，每 24 小时最多自动查询一次")
+            val updateDisclosureEnglish = By.textContains(
+                "checks public release information anonymously over HTTPS at where-to-study.cn",
+            )
+            var sawUpdateDisclosure = false
             for (attempt in 0 until 12) {
+                sawUpdateDisclosure = sawUpdateDisclosure || device.hasObject(updateDisclosureChinese) ||
+                    device.hasObject(updateDisclosureEnglish)
                 if (device.hasObject(disclosureChinese) || device.hasObject(disclosureEnglish)) break
                 val policyScroll = device.findObject(By.res(
                     instrumentation.targetContext.packageName, "privacy_policy_content"))?.parent
@@ -2243,6 +2256,7 @@ class MainNavigationSmokeTest {
             }
             assertTrue("Privacy policy must disclose fixed public-data endpoints",
                 device.hasObject(disclosureChinese) || device.hasObject(disclosureEnglish))
+            assertTrue("Privacy policy must disclose anonymous update checks", sawUpdateDisclosure)
             assertNull("Privacy policy must not deny the project's backend",
                 device.findObject(By.textContains("项目不运营应用后端")))
             scrollUntilVisible(device, "privacy_github_link")
@@ -2530,8 +2544,11 @@ class MainNavigationSmokeTest {
         device: UiDevice,
     ) {
         var hasNavigationRail = false
+        var startsCollapsed = false
         scenario.onActivity { activity ->
-            hasNavigationRail = activity.findViewById<View?>(R.id.tablet_navigation) != null
+            val rail = activity.findViewById<View?>(R.id.tablet_navigation)
+            hasNavigationRail = rail != null
+            startsCollapsed = rail?.width == activity.dp(AdaptiveLayoutLogic.COLLAPSED_NAVIGATION_WIDTH_DP)
             if (!hasNavigationRail) {
                 assertNull(
                     "Phone layouts must not expose the navigation rail toggle",
@@ -2540,6 +2557,11 @@ class MainNavigationSmokeTest {
             }
         }
         if (!hasNavigationRail) return
+        if (startsCollapsed) {
+            click(device, "navigation_rail_toggle")
+            SystemClock.sleep(400L)
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        }
 
         var expandedWidth = 0
         var hapticsBeforeCollapse = 0

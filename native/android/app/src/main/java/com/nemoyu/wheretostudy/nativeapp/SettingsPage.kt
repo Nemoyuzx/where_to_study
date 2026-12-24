@@ -42,6 +42,9 @@ class SettingsPage internal constructor(
     private var transientToast: Toast? = null
     private var refreshSchedulePresentation: (() -> Unit)? = null
     private var favoriteCountButton: TextView? = null
+    private var updateInfo: UpdateInfoView? = null
+
+    internal fun updateCheckDidChange() { updateInfo?.render() }
     private var scheduleRefreshButton: TextView? = null
     private var accountIdentityReady = false
     private var customURLField: EditText? = null
@@ -1896,6 +1899,16 @@ class SettingsPage internal constructor(
             setLineSpacing(0f, 1.12f)
             setPadding(0, 0, 0, activity.dp(if (isCompact) 8 else 12))
         })
+        addView(featureSwitch("自动检查更新", activity.updates.automatic) {
+            activity.updates.setAutomatic(it)
+        }.apply { id = R.id.settings_update_auto })
+        addView(TextView(activity).apply {
+            text = activity.uiText("每天自动检查一次，仅获取公开版本信息。")
+            textSize = 13f
+            setThemeTextColor { Palette.muted }
+        })
+        addView(UpdateInfoView(activity, activity.updates).also { updateInfo = it })
+        addView(spacer(activity, compactGap))
         addView(settingsLinkButton(APP_FILING_LABEL) {
             activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(APP_FILING_URL)))
         }.apply { id = R.id.settings_app_filing_link })
@@ -2134,7 +2147,7 @@ class SettingsPage internal constructor(
             AppLanguage.ENGLISH -> body.substringAfter("\n\n", body)
             AppLanguage.SIMPLIFIED_CHINESE -> body
             else -> if (body.startsWith("QMplus 与北邮教务账号独立。") ||
-                body.startsWith("服务时间与其它日期空教室预测") ||
+                body.startsWith("服务时间与其它日期空教室预测") || body.startsWith("默认在启动或返回前台时") ||
                 body.startsWith("学号和密码保存在操作系统的受保护凭据存储中。")) body
                 else activity.uiText(body.substringBefore("\n\n"))
         }
@@ -2162,6 +2175,9 @@ class SettingsPage internal constructor(
         "服务时间与空教室预测 / Service hours and classroom forecasts" to
             ("服务时间与其它日期空教室预测通过 HTTPS 从 where-to-study.cn 的公开接口获取。服务时间的校区、分类、搜索和日期筛选在本机进行。预测请求的查询参数仅包含你选定的校区和日期。个人课表只在本机参与筛选，查询不会上传账号、密码或个人课表。营业状态根据常规时段和北京时间当前时刻估算，空教室预测根据历史样本生成，两者均仅供参考。\n\n" +
                 "Service hours and classroom forecasts for other dates come from public HTTPS endpoints on where-to-study.cn. Campus, category, search, and date filters for service hours run on your device. A forecast request includes only the selected campus and date as query parameters. Personal schedules are used locally for filtering. These queries do not upload account details, passwords, or personal schedules. Estimated opening status uses standard hours and the current Beijing time. Classroom forecasts use historical observations. Both are for reference only."),
+        "版本检查 / Update checks" to
+            ("默认在启动或返回前台时通过 HTTPS 向 where-to-study.cn 匿名查询公开正式版本，每 24 小时最多自动查询一次。可在设置的「关于本应用」中关闭或手动检查。版本比较在本机完成，不上传账号、密码、课表或已安装版本号，也不会自动下载安装包。\n\n" +
+                "When the app opens or returns to the foreground, it checks public release information anonymously over HTTPS at where-to-study.cn, at most once every 24 hours by default. You can disable this or check manually in Settings → About. The comparison is local. No account, password, schedule or installed version is sent, and updates are not downloaded or installed automatically."),
         "天气、黄历与公开活动 / Weather, almanac, and public events" to
             ("UAPI 按校区行政区提供天气与基础黄历，不读取 GPS；Timeless 可补充宜忌。公开活动优先读取 GitHub 上的 Contest DDL，where-to-study.cn 镜像仅在数据更新时间较新时使用，两者不可用时改用原有备用 API；校内竞赛通知另有来源。这些公开请求均不附带个人凭据。自定义日程只向用户填写的 HTTPS 地址发送无凭据 GET，拒绝重定向、本机和私有/保留 IP 字面量，响应上限 2 MiB。所有显示数据仅供参考。\n\n" +
                 "UAPI provides district-level weather and base almanac data without GPS. Timeless may add advice. Public events use Contest DDL on GitHub first; the where-to-study.cn mirror is selected only when its generated data is newer, and the existing API is a fallback if both fail. Campus contest notices have a separate source. These public requests carry no personal credentials. Custom schedules use credential-free GET requests only to the user-provided HTTPS URL, reject redirects, localhost, and literal private/reserved IPs, and limit responses to 2 MiB. Displayed data is for reference only."),
@@ -2175,8 +2191,8 @@ class SettingsPage internal constructor(
             ("日历写入和本地课程通知需要你的操作与权限；应用只管理带 Where To Study 标记的事件。课程小组件只在支持的平台提供，相关数据不上传。\n\n" +
                 "Calendar writes and local course notifications require your action and permission, and only marked events are managed. Widgets exist only on supported platforms. This data is not uploaded."),
         "不收集的数据与第三方元数据 / Data not collected and third-party metadata" to
-            ("本项目只运营用于整理公开班车与活动数据的固定接口，不提供用户账户、云端同步、广告、分析或行为跟踪服务，也不收集 GPS 位置、联系人、广告标识符、诊断或使用行为。北邮服务、unpkg、UAPI、Timeless、GitHub Pages、Where To Study 固定公开接口和用户选择的自定义日程服务器可能依据各自政策处理 IP 地址、请求时间等普通网络元数据。\n\n" +
-                "The project operates only fixed endpoints that organize public shuttle and event data. It provides no user accounts, cloud synchronization, advertising, analytics, or behavioral tracking and does not collect GPS location, contacts, advertising identifiers, diagnostics, or usage behavior. BUPT services, unpkg, UAPI, Timeless, GitHub Pages, the fixed public Where To Study endpoints, and a user-selected custom schedule server may process ordinary network metadata such as IP address and request time under their own policies."),
+            ("本项目通过固定接口提供公开校园数据和版本信息，不提供用户账户、云端同步、广告、分析或行为跟踪服务，也不收集 GPS 位置、联系人、广告标识符、诊断或使用行为。北邮服务、unpkg、UAPI、Timeless、GitHub Pages、Where To Study 固定公开接口和用户选择的自定义日程服务器可能依据各自政策处理 IP 地址、请求时间等普通网络元数据。\n\n" +
+                "The project operates fixed endpoints for public campus data and release information. It provides no user accounts, cloud synchronization, advertising, analytics, or behavioral tracking and does not collect GPS location, contacts, advertising identifiers, diagnostics, or usage behavior. BUPT services, unpkg, UAPI, Timeless, GitHub Pages, the fixed public Where To Study endpoints, and a user-selected custom schedule server may process ordinary network metadata such as IP address and request time under their own policies."),
         "保留与删除 / Retention and deletion" to
             ("凭据与缓存保留在设备上，直到被替换、清除或随卸载移除；清除本地数据不会删除学校或第三方持有的记录。\n\n" +
                 "Credentials and caches stay on your device until replaced, cleared, or removed with the app. Clearing local data does not delete third-party records."),

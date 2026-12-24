@@ -52,6 +52,7 @@ import {
   PreClassNotificationSettings, CourseReminderRefill, DailyCourseNotificationAuthorization
 } from '../notify/DailyCoursePlanning';
 import { AppRuntimeMode } from './AppRuntimeMode';
+import { ReleaseUpdateSession } from './ReleaseUpdateSession';
 import { SampleData } from './SampleData';
 import { WidgetSync } from '../widget/WidgetSync';
 import { CalendarViewportPreloadTarget } from '../common/CalendarViewportPreload';
@@ -225,6 +226,7 @@ class LaunchPreferenceReader {
 @ObservedV2
 export class AppModel implements CalendarViewportPreloadTarget {
   readonly sharedScheduleStore: SharedScheduleStore = new SharedScheduleStore();
+  readonly releaseUpdates: ReleaseUpdateSession;
   @Trace localHydrationReady: boolean = false;
   @Trace isSavingAccountSettings: boolean = false;
   @Trace newAssignmentNotice: NewAssignmentNotice | null = null;
@@ -495,6 +497,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
     this.statusMessageAutoDismissMs = 4000;
     this.preferencesName = preferencesName;
     this.preferences = preferencesStore ?? new PreferencesStore(preferencesName);
+    this.releaseUpdates = new ReleaseUpdateSession(this.preferences);
     this.colorThemeStore = new ColorThemeStore(this.colorTheme, this.preferences);
   }
 
@@ -1111,6 +1114,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
     this.invalidatePendingOperations();
     this.localHydrationReady = false;
     this.cancelDailyCourseNotifications().catch(() => {});
+    this.releaseUpdates.setContext(false, false);
     this.runtimeMode = AppRuntimeMode.sample(true);
     this.qmplusPreferenceRevision++;
     this.qmplusEnabled = false;
@@ -2296,6 +2300,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
     }
     this.localHydrationReady = false;
     this.favoriteDeadlineClearInProgress = true;
+    this.releaseUpdates.beginClear();
     this.favoriteDeadlineClearGeneration++;
     this.languageClearGeneration++;
     this.languageSettingRevision++;
@@ -2317,11 +2322,14 @@ export class AppModel implements CalendarViewportPreloadTarget {
       if (this.localDataClearWork === work) {
         this.localDataClearWork = null;
         this.favoriteDeadlineClearInProgress = false;
+        this.releaseUpdates.endClear();
       }
     }
   }
 
   private async clearLocalDataAfterFavoriteWrites(): Promise<void> {
+    const failures: string[] = [];
+    try { await this.releaseUpdates.clearPreferences(); } catch (e) { failures.push('自动检查更新'); }
     // Clearing already advanced localDataGeneration. Drain an in-progress
     // secure/pref write before deletion, so it cannot recreate cleared data.
     await this.accountSettingsSaveWork?.catch(() => false);
@@ -2349,7 +2357,6 @@ export class AppModel implements CalendarViewportPreloadTarget {
     await this.preferences.remove(DailyCourseNotificationSettings.enabledKey);
     await this.preferences.remove(PreClassNotificationSettings.minutesKey);
     await this.preferences.remove(PreClassNotificationSettings.enabledKey);
-    const failures: string[] = [];
 
     try { await this.sharedScheduleStore.clear(); } catch (e) { failures.push('好友课表'); }
     try { await this.courseDTOStore.clear(); } catch (e) { failures.push('课程作业缓存'); }

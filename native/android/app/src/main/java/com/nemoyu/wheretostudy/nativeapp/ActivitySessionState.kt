@@ -46,6 +46,10 @@ internal class ActivitySessionState(context: Context) {
     val holidayDelegate = lazy { HolidayRepository(appContext) }
     val holidays by holidayDelegate
     val uiOwner = CurrentActivityOwner()
+    private val updateDelegate = lazy {
+        AppUpdateCheck.create(appContext) { uiOwner.current()?.updateCheckDidChange() }
+    }
+    val updates by updateDelegate
     val planner = PlannerQueryState(preferences.campusID)
     val plannerClassroomRefresh = PlannerClassroomRefreshGate(ClassroomRepository.today())
     var calendar: TeachingCalendarSessionState? = null
@@ -119,6 +123,7 @@ internal class ActivitySessionState(context: Context) {
 
     fun close() {
         if (!closed.compareAndSet(false, true)) return
+        if (updateDelegate.isInitialized()) updates.close()
         localWorker.shutdownNow()
         mainHandler.removeCallbacksAndMessages(null)
         detachObservers()

@@ -45,6 +45,7 @@ import classroomDateStripLayoutTest from './ClassroomDateStripLayout.test';
 import scheduleShareTest from './ScheduleShare.test';
 import scheduleShareCompactTest from './ScheduleShareCompact.test';
 import todayClassroomClientTest from './TodayClassroomClient.test';
+import releaseUpdateTest from './ReleaseUpdate.test';
 
 export default function testsuite() {
   strictDatesTest();
@@ -93,4 +94,5 @@ export default function testsuite() {
   scheduleShareTest();
   scheduleShareCompactTest();
   todayClassroomClientTest();
+  releaseUpdateTest();
 }

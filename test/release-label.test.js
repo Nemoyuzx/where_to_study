@@ -61,7 +61,7 @@ test("release validation treats shell metacharacters in paths and labels as data
   }
 });
 
-test("client versions consistently release 0.4.3 with fresh distribution build counters", () => {
+test("client versions consistently release 0.4.4 with fresh distribution build counters", () => {
   const packageMetadata = JSON.parse(readFileSync(path.join(root, "package.json")));
   const tauriMetadata = JSON.parse(
     readFileSync(path.join(root, "src-tauri", "tauri.conf.json")),
@@ -113,31 +113,31 @@ test("client versions consistently release 0.4.3 with fresh distribution build c
     "utf8",
   );
 
-  assert.equal(packageMetadata.version, "0.4.3");
-  assert.equal(tauriMetadata.version, "0.4.3");
-  assert.equal(tauriMetadata.bundle.android.versionCode, 2017);
-  assert.match(cargoManifest, /^version = "0\.4\.3"$/m);
-  assert.match(coreManifest, /^version = "0\.4\.3"$/m);
-  assert.match(cliManifest, /^version = "0\.4\.3"$/m);
-  assert.match(tuiManifest, /^version = "0\.4\.3"$/m);
-  assert.match(nativeAndroid, /versionName = "0\.4\.3"/);
-  assert.ok(Number(nativeAndroid.match(/versionCode = (\d+)/)?.[1]) >= 74, 'Android distribution counter must not regress');
-  assert.match(nativeApple, /MARKETING_VERSION: "0\.4\.3"/);
-  assert.ok(Number(nativeApple.match(/CURRENT_PROJECT_VERSION: "(\d+)"/)?.[1]) >= 127, 'Apple distribution counter must not regress');
-  assert.match(nativeHarmony, /"versionName": "0\.4\.3"/);
-  assert.ok(Number(nativeHarmony.match(/"versionCode": (\d+)/)?.[1]) >= 1002053, 'Harmony distribution counter must not regress');
-  assert.match(nativeHarmonyAppMeta, /static readonly version: string = '0\.4\.3'/);
-  assert.match(tauriApple, /CFBundleShortVersionString: 0\.4\.3/);
-  assert.match(tauriApple, /CFBundleVersion: "56"/);
-  assert.match(tauriAppleInfo, /<string>0\.4\.3<\/string>/);
-  assert.match(tauriAppleInfo, /<string>56<\/string>/);
-  assert.match(cliWorkflow, /grep -F '0\.4\.3'/);
-  assert.match(tuiWorkflow, /grep -F '0\.4\.3'/);
+  assert.equal(packageMetadata.version, "0.4.4");
+  assert.equal(tauriMetadata.version, "0.4.4");
+  assert.equal(tauriMetadata.bundle.android.versionCode, 2018);
+  assert.match(cargoManifest, /^version = "0\.4\.4"$/m);
+  assert.match(coreManifest, /^version = "0\.4\.4"$/m);
+  assert.match(cliManifest, /^version = "0\.4\.4"$/m);
+  assert.match(tuiManifest, /^version = "0\.4\.4"$/m);
+  assert.match(nativeAndroid, /versionName = "0\.4\.4"/);
+  assert.ok(Number(nativeAndroid.match(/versionCode = (\d+)/)?.[1]) >= 75, 'Android distribution counter must not regress');
+  assert.match(nativeApple, /MARKETING_VERSION: "0\.4\.4"/);
+  assert.ok(Number(nativeApple.match(/CURRENT_PROJECT_VERSION: "(\d+)"/)?.[1]) >= 128, 'Apple distribution counter must not regress');
+  assert.match(nativeHarmony, /"versionName": "0\.4\.4"/);
+  assert.ok(Number(nativeHarmony.match(/"versionCode": (\d+)/)?.[1]) >= 1002054, 'Harmony distribution counter must not regress');
+  assert.match(nativeHarmonyAppMeta, /static readonly version: string = '0\.4\.4'/);
+  assert.match(tauriApple, /CFBundleShortVersionString: 0\.4\.4/);
+  assert.match(tauriApple, /CFBundleVersion: "57"/);
+  assert.match(tauriAppleInfo, /<string>0\.4\.4<\/string>/);
+  assert.match(tauriAppleInfo, /<string>57<\/string>/);
+  assert.match(cliWorkflow, /grep -F '0\.4\.4'/);
+  assert.match(tuiWorkflow, /grep -F '0\.4\.4'/);
   assert.match(nativeWorkflow, /native-android-universal\.apk/);
   assert.doesNotMatch(nativeWorkflow, /native-android\.aab/);
-  assert.match(androidPackageScript, /RELEASE_LABEL="\$\{1:-v0\.4\.3-prerelease\}"/);
-  assert.match(iosPackageScript, /RELEASE_LABEL="\$\{1:-v0\.4\.3-prerelease\}"/);
-  assert.match(macosPackageScript, /RELEASE_LABEL="\$\{1:-v0\.4\.3-prerelease\}"/);
+  assert.match(androidPackageScript, /RELEASE_LABEL="\$\{1:-v0\.4\.4-prerelease\}"/);
+  assert.match(iosPackageScript, /RELEASE_LABEL="\$\{1:-v0\.4\.4-prerelease\}"/);
+  assert.match(macosPackageScript, /RELEASE_LABEL="\$\{1:-v0\.4\.4-prerelease\}"/);
 });
 
 test("native macOS generated metadata and signed archive gate agree on Utilities", () => {

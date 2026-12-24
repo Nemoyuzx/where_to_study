@@ -127,6 +127,7 @@
 "关闭“启用 QMplus”只暂停连接和同步，保留登录资料、会话及课程缓存。关闭自动填写、删除登录资料或退出并清除数据，请使用对应操作。" = "Tắt “Bật QMplus” chỉ tạm dừng kết nối và đồng bộ; thông tin đăng nhập đã lưu, phiên và bộ nhớ đệm khóa học vẫn được giữ lại. Hãy dùng các thao tác riêng để tắt tự điền, xóa thông tin đăng nhập hoặc ngắt kết nối và xóa dữ liệu.";
 "关闭全天日程" = "Đóng sự kiện cả ngày";
 "关闭弹层" = "Đóng lớp phủ";
+"关闭提示" = "Đóng thông báo";
 "关闭时间" = "Giờ đóng";
 "关闭自动填写并删除 QMplus 登录信息" = "Tắt tự điền và xóa thông tin đăng nhập QMplus";
 "其他学期" = "Học kỳ khác";
@@ -148,6 +149,7 @@
 "刷新课表后可查看学校公布的考试安排。" = "Làm mới thời khóa biểu để xem lịch thi do trường công bố.";
 "刷新课表和考试" = "Làm mới thời khóa biểu và lịch thi";
 "前往个人账户" = "Mở tài khoản cá nhân";
+"前往应用商店" = "Mở cửa hàng ứng dụng";
 "北京时间" = "Giờ Bắc Kinh";
 "匹配教室" = "Phòng học phù hợp";
 "午餐" = "Bữa trưa";
@@ -156,6 +158,7 @@
 "参考日期" = "Ngày tham chiếu";
 "友" = "B";
 "反馈时请说明应用版本、系统版本、操作步骤和错误提示。请勿发送密码、令牌或包含个人信息的课表截图。" = "Khi phản hồi, hãy nêu phiên bản ứng dụng, phiên bản hệ điều hành, các bước tái hiện và thông báo lỗi. Đừng gửi mật khẩu, mã thông báo hoặc ảnh thời khóa biểu có thông tin cá nhân.";
+"发现新版本" = "Có phiên bản mới";
 "取消" = "Hủy";
 "取消多选" = "Hủy chọn";
 "取消收藏" = "Bỏ yêu thích";
@@ -183,6 +186,7 @@
 "周日" = "Chủ Nhật";
 "周视图" = "Xem theo tuần";
 "周视图全天日程" = "Sự kiện cả ngày trong tuần";
+"商店可安装版本以应用商店为准。" = "Xem phiên bản có thể cài đặt trên cửa hàng ứng dụng.";
 "商铺" = "Cửa hàng";
 "四" = "T5";
 "图书馆" = "Thư viện";
@@ -261,6 +265,7 @@
 "已提交" = "Đã nộp";
 "已提交 QMplus 官方登录步骤，正在等待页面确认…" = "Đã gửi bước đăng nhập chính thức của QMplus. Đang chờ trang xác nhận…";
 "已收起" = "Đã thu gọn";
+"已是最新版本" = "Bạn đang dùng phiên bản mới nhất";
 "已暂停" = "Đã tạm dừng";
 "已滚动" = "Đã cuộn";
 "已结束" = "Đã kết thúc";
@@ -293,6 +298,7 @@
 "当前时间" = "Giờ hiện tại";
 "当前时间（北京时间）" = "Giờ hiện tại ở Bắc Kinh";
 "当前有作业将在 24 小时内截止，已自动切换为每 10 分钟同步。" = "Có bài tập hết hạn trong vòng 24 giờ; đã tự động chuyển sang đồng bộ mỗi 10 phút.";
+"当前版本" = "Phiên bản hiện tại";
 "当前筛选没有本学期或学期未确认的课程。" = "Bộ lọc hiện tại không có môn thuộc học kỳ này hoặc môn chưa xác nhận học kỳ.";
 "当前筛选没有活动；不代表所有作业已完成。" = "Không có hoạt động phù hợp bộ lọc hiện tại; điều này không có nghĩa mọi bài tập đã hoàn thành.";
 "当前系统使用隔离临时会话，关闭应用后可能需要重新登录。" = "Hệ thống này dùng phiên tạm thời cách ly. Bạn có thể phải đăng nhập lại sau khi đóng ứng dụng.";
@@ -382,6 +388,7 @@
 "无法保存 QMplus 登录信息，自动填写未启用。" = "Không lưu được thông tin đăng nhập QMplus; tự điền chưa được bật.";
 "无法保存本地偏好。" = "Không thể lưu tùy chọn trên thiết bị.";
 "无法同步公开活动或校内通知，请稍后重试。" = "Không đồng bộ được sự kiện công khai hoặc thông báo trong trường. Hãy thử lại sau.";
+"无法打开链接" = "Không mở được liên kết";
 "无法清除原账号的课表与空教室缓存，账号未更改。" = "Không xóa được thời khóa biểu và bộ nhớ đệm phòng học trống của tài khoản cũ, nên tài khoản chưa được thay đổi.";
 "无法确认 QMplus 登录信息的保存状态，请重新保存或删除。" = "Không xác minh được trạng thái lưu thông tin đăng nhập QMplus. Hãy lưu lại hoặc xóa.";
 "无法读取钥匙串，教务和教学云同步已暂停。请在设置中重新授权。" = "Không đọc được dữ liệu từ Keychain. Đồng bộ với hệ thống học vụ và nền tảng học tập đã tạm dừng. Hãy cấp lại quyền truy cập trong Cài đặt.";
@@ -426,9 +433,11 @@
 "暂无课程" = "Chưa có môn học";
 "暂无预测数据" = "Không có dữ liệu dự báo";
 "暂时无法核对最新时刻表。" = "Chưa thể xác minh lịch mới nhất.";
+"暂时无法检查更新" = "Hiện chưa thể kiểm tra bản cập nhật";
 "暖琥珀" = "Hổ phách ấm";
 "更换教务账号时必须输入新密码。" = "Khi đổi tài khoản học vụ, bạn phải nhập mật khẩu mới.";
 "更新时间" = "Thời điểm cập nhật";
+"更新说明" = "Ghi chú phát hành";
 "最多显示课程" = "Số môn hiển thị tối đa";
 "最好成绩" = "Điểm cao nhất";
 "最终提交时间" = "Hạn nộp cuối cùng";
@@ -473,10 +482,12 @@
 "查看完整隐私政策" = "Xem toàn bộ Chính sách quyền riêng tư";
 "查看官网" = "Trang chính thức";
 "查看数据来源" = "Xem nguồn dữ liệu";
+"查看更新说明" = "Xem ghi chú phát hành";
 "查看月份" = "Xem tháng";
 "查看活动原文" = "Xem trang sự kiện gốc";
 "查看班车通知原文" = "Xem thông báo xe buýt trường gốc";
 "查看空教室" = "Xem phòng học trống";
+"查看详情" = "Xem chi tiết";
 "查看课表" = "Xem thời khóa biểu";
 "查看隐私政策" = "Xem Chính sách quyền riêng tư";
 "查询" = "Tra cứu";
@@ -495,6 +506,7 @@
 "样式预览" = "Xem trước kiểu hiển thị";
 "样本" = "Mẫu";
 "桌面小组件" = "Tiện ích màn hình chính";
+"检查更新" = "Kiểm tra bản cập nhật";
 "欢迎使用 Where To Study" = "Chào mừng bạn đến với Where To Study";
 "正在切换界面语言" = "Đang đổi ngôn ngữ giao diện";
 "正在加载…" = "Đang tải…";
@@ -515,6 +527,7 @@
 "正在查询…" = "Đang tải…";
 "正在校验…" = "Đang xác minh…";
 "正在校验自定义日程源…" = "Đang xác minh nguồn lịch tùy chỉnh…";
+"正在检查更新…" = "Đang kiểm tra bản cập nhật…";
 "正在确认 QMplus 登录状态…" = "Đang kiểm tra trạng thái đăng nhập QMplus…";
 "正在确认通知权限…" = "Đang kiểm tra quyền thông báo…";
 "正在获取…" = "Đang tải…";
@@ -529,6 +542,7 @@
 "此操作会删除本机保存的账户密码、个人课表、空教室和节假日缓存，且无法撤销。" = "Thao tác này xóa tài khoản, mật khẩu, thời khóa biểu cá nhân, bộ nhớ đệm phòng học trống và ngày nghỉ trên thiết bị này. Không thể hoàn tác.";
 "此页面的联系方式和常见问题可离线查看。" = "Thông tin liên hệ và câu hỏi thường gặp trên trang này có thể xem khi ngoại tuyến.";
 "每天发送当日课程摘要" = "Gửi tóm tắt lớp học mỗi ngày";
+"每天自动检查一次，仅获取公开版本信息。" = "Tự động kiểm tra mỗi ngày một lần và chỉ lấy thông tin phiên bản công khai.";
 "每日课程摘要已关闭" = "Đã tắt tóm tắt lớp học hằng ngày";
 "每日课程摘要已开启，当前课表没有待通知课程" = "Đã bật tóm tắt hằng ngày, nhưng thời khóa biểu hiện không có ngày học sắp tới";
 "每日课程摘要已开启，获取课表后自动安排" = "Đã bật tóm tắt hằng ngày; sẽ tự lên lịch sau khi tải thời khóa biểu";
@@ -654,6 +668,7 @@
 "联动查询" = "Tra cứu kết hợp";
 "联系维护者" = "Liên hệ người duy trì";
 "自动同步课程与作业" = "Tự động đồng bộ môn học & bài tập";
+"自动检查更新" = "Tự động kiểm tra bản cập nhật";
 "自动检测当前学期" = "Tự phát hiện học kỳ hiện tại";
 "自动登录已暂停，可选择“手动继续”查看官方页面。" = "Đăng nhập tự động đã tạm dừng. Chọn “Tiếp tục thủ công” để xem trang chính thức.";
 "自助售卖" = "Tự phục vụ";

@@ -1687,5 +1687,19 @@
   "长按课程可多选分享": "Tekan lama kelas untuk memilih dan membagikan beberapa kelas",
   "已选日程": "Acara terpilih",
   "多选课程": "Pilih kelas",
-  "已选择": "Dipilih"
+  "已选择": "Dipilih",
+  "自动检查更新": "Periksa pembaruan secara otomatis",
+  "检查更新": "Periksa pembaruan",
+  "正在检查更新…": "Memeriksa pembaruan…",
+  "已是最新版本": "Anda sudah menggunakan versi terbaru",
+  "暂时无法检查更新": "Pembaruan tidak dapat diperiksa saat ini",
+  "发现新版本": "Versi baru tersedia",
+  "查看更新说明": "Lihat catatan rilis",
+  "查看详情": "Lihat detail",
+  "关闭提示": "Tutup pemberitahuan",
+  "前往应用商店": "Buka toko aplikasi",
+  "更新说明": "Catatan rilis",
+  "每天自动检查一次，仅获取公开版本信息。": "Pemeriksaan dilakukan otomatis sekali sehari dan hanya mengambil informasi versi yang tersedia untuk umum.",
+  "当前版本": "Versi saat ini",
+  "商店可安装版本以应用商店为准。": "Lihat versi yang dapat diinstal di toko aplikasi."
 }

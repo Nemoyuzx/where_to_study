@@ -81,6 +81,9 @@ pub struct MetadataResponse {
     pub default_term_id: String,
     pub default_term_start_date: String,
     pub supports_calendar_import: bool,
+    pub desktop_update_platform: Option<String>,
+    pub desktop_automatic_updates: bool,
+    pub app_version: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -5279,7 +5279,7 @@ dependencies = [
 
 [[package]]
 name = "where_to_study"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "android-native-keyring-store",
  "base64 0.22.1",

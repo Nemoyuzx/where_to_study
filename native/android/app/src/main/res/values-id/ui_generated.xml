@@ -1050,4 +1050,18 @@
     <string name="ui_generated_b5b17c18db7e38">"Acara terpilih"</string>
     <string name="ui_generated_50452ee77c3dba">"Pilih kelas"</string>
     <string name="ui_generated_3f4ebc4aad9793">"Dipilih"</string>
+    <string name="ui_generated_c42a3dd9c2e40b">"Periksa pembaruan secara otomatis"</string>
+    <string name="ui_generated_7f68ebad19ba6b">"Periksa pembaruan"</string>
+    <string name="ui_generated_91834aebecabcb">"Memeriksa pembaruan…"</string>
+    <string name="ui_generated_bc310480b4ce92">"Anda sudah menggunakan versi terbaru"</string>
+    <string name="ui_generated_4b8c4281957fa3">"Pembaruan tidak dapat diperiksa saat ini"</string>
+    <string name="ui_generated_ac217e4d1ca410">"Versi baru tersedia"</string>
+    <string name="ui_generated_00ed9eef1b6e07">"Lihat catatan rilis"</string>
+    <string name="ui_generated_a748cc074f78de">"Lihat detail"</string>
+    <string name="ui_generated_d301bc1258334c">"Tutup pemberitahuan"</string>
+    <string name="ui_generated_0227647af5fe4a">"Buka toko aplikasi"</string>
+    <string name="ui_generated_0ff983ee831d05">"Catatan rilis"</string>
+    <string name="ui_generated_08e7ece9c1eb53">"Pemeriksaan dilakukan otomatis sekali sehari dan hanya mengambil informasi versi yang tersedia untuk umum."</string>
+    <string name="ui_generated_837bc957672116">"Versi saat ini"</string>
+    <string name="ui_generated_a50b22b799e1b6">"Lihat versi yang dapat diinstal di toko aplikasi."</string>
 </resources>
