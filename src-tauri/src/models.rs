@@ -248,48 +248,6 @@ impl SaveSettingsRequest {
     }
 }
 
-#[cfg(test)]
-mod term_default_tests {
-    use super::*;
-
-    #[test]
-    fn saved_and_request_defaults_do_not_materialize_term_values() {
-        let mut saved = SavedSettings::with_defaults();
-        saved.apply_defaults();
-        assert!(saved.term_id.is_empty());
-        assert!(saved.term_start_date.is_empty());
-
-        let mut request = SaveSettingsRequest {
-            account: String::new(),
-            password: None,
-            teaching_cloud_password: None,
-            clear_teaching_cloud_password: false,
-            term_id: String::new(),
-            term_start_date: String::new(),
-            campus_id: String::new(),
-            default_min_seats: 0,
-            ui_language: String::new(),
-            daily_course_notifications_enabled: false,
-            daily_course_notification_minutes: DEFAULT_DAILY_COURSE_NOTIFICATION_MINUTES,
-            course_reminders_enabled: false,
-            course_reminder_minutes: default_course_reminder_minutes(),
-            automatic_term_detection_enabled: true,
-            weather_enabled: true,
-            almanac_enabled: true,
-            competition_deadlines_enabled: true,
-            conference_deadlines_enabled: true,
-            school_contest_notices_enabled: true,
-            summer_camp_deadlines_enabled: true,
-            hackathon_deadlines_enabled: true,
-            custom_deadlines_enabled: false,
-            custom_deadlines_url: String::new(),
-        };
-        request.apply_defaults();
-        assert!(request.term_id.is_empty());
-        assert!(request.term_start_date.is_empty());
-    }
-}
-
 #[derive(Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct ScheduleRequest {
     pub account: Option<String>,
@@ -685,4 +643,46 @@ pub struct DateScheduleState {
     pub busy_slots: Vec<usize>,
     pub free_slots: Vec<usize>,
     pub courses: Vec<Course>,
+}
+
+#[cfg(test)]
+mod term_default_tests {
+    use super::*;
+
+    #[test]
+    fn saved_and_request_defaults_do_not_materialize_term_values() {
+        let mut saved = SavedSettings::with_defaults();
+        saved.apply_defaults();
+        assert!(saved.term_id.is_empty());
+        assert!(saved.term_start_date.is_empty());
+
+        let mut request = SaveSettingsRequest {
+            account: String::new(),
+            password: None,
+            teaching_cloud_password: None,
+            clear_teaching_cloud_password: false,
+            term_id: String::new(),
+            term_start_date: String::new(),
+            campus_id: String::new(),
+            default_min_seats: 0,
+            ui_language: String::new(),
+            daily_course_notifications_enabled: false,
+            daily_course_notification_minutes: DEFAULT_DAILY_COURSE_NOTIFICATION_MINUTES,
+            course_reminders_enabled: false,
+            course_reminder_minutes: default_course_reminder_minutes(),
+            automatic_term_detection_enabled: true,
+            weather_enabled: true,
+            almanac_enabled: true,
+            competition_deadlines_enabled: true,
+            conference_deadlines_enabled: true,
+            school_contest_notices_enabled: true,
+            summer_camp_deadlines_enabled: true,
+            hackathon_deadlines_enabled: true,
+            custom_deadlines_enabled: false,
+            custom_deadlines_url: String::new(),
+        };
+        request.apply_defaults();
+        assert!(request.term_id.is_empty());
+        assert!(request.term_start_date.is_empty());
+    }
 }
