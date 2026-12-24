@@ -494,6 +494,11 @@ const DESKTOP_UPDATE_STATUS_KEYS = {
   error: '暂时无法检查更新',
 }
 
+function focusDesktopUpdateSettings(section) {
+  section.focus({ preventScroll: true })
+  section.scrollIntoView({ block: 'start', behavior: 'instant' })
+}
+
 function desktopUpdateIsForeground() {
   return document.visibilityState === 'visible' && document.hasFocus()
 }
@@ -1877,13 +1882,6 @@ function App() {
   }, [desktopUpdates, desktopUpdate.notice])
 
   useEffect(() => {
-    if (desktopUpdateSettingsRequested.current && desktopUpdateSettingsRef.current) {
-      desktopUpdateSettingsRequested.current = false
-      desktopUpdateSettingsRef.current.focus()
-    }
-  }, [activePage, favoriteManagerOpen])
-
-  useEffect(() => {
     try {
       window.localStorage.setItem(
         FAVORITE_DEADLINES_STORAGE_KEY,
@@ -2048,6 +2046,12 @@ function App() {
   }, [])
 
   useEffect(() => {
+    // A deep link and the normal page reset must never scroll against each other.
+    if (desktopUpdateSettingsRequested.current && desktopUpdateSettingsRef.current) {
+      desktopUpdateSettingsRequested.current = false
+      focusDesktopUpdateSettings(desktopUpdateSettingsRef.current)
+      return
+    }
     pageContentRef.current?.scrollTo({ top: 0, left: 0, behavior: 'auto' })
   }, [activePage, favoriteManagerOpen])
 
@@ -5677,7 +5681,7 @@ function App() {
           <button type="button" className="secondary" onClick={() => {
             desktopUpdates.dismiss()
             if (desktopUpdateSettingsRef.current) {
-              desktopUpdateSettingsRef.current.focus()
+              focusDesktopUpdateSettings(desktopUpdateSettingsRef.current)
             } else {
               desktopUpdateSettingsRequested.current = true
               setFavoriteManagerOpen(false)

@@ -562,6 +562,7 @@ button:disabled {
 }
 
 .desktop-update-settings {
+  scroll-margin-block-start: 16px;
   border-block-start: 1px solid var(--border);
   margin-block-start: 12px;
   padding-block-start: 12px;

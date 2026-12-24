@@ -87,3 +87,28 @@ test('Beijing deadline dates and clocks stay aligned for fractional UTC and unzo
   assert.equal(deadlineMoment('2026-02-29 00:01'),null)
   assert.equal(vm.runInNewContext(body+';publicDeadlineClock(sample)',{sample}),'16:01')
 })
+
+test('opening desktop update notes scrolls to About exactly once without resetting the page', () => {
+  const focus = section('function focusDesktopUpdateSettings(', 'function desktopUpdateIsForeground(')
+  const reset = app.indexOf('pageContentRef.current?.scrollTo(')
+  const start = app.lastIndexOf('useEffect(() => {', reset)
+  const end = app.indexOf('}, [activePage, favoriteManagerOpen])', reset)
+  assert.ok(start >= 0 && start < reset && end > reset)
+  const effect = app.slice(start, end)
+  const events = []
+  const env = {
+    useEffect: fn => fn(),
+    desktopUpdateSettingsRequested: { current: true },
+    desktopUpdateSettingsRef: { current: {
+      focus: options => events.push(['focus', options.preventScroll]),
+      scrollIntoView: options => events.push(['about', options.block]),
+    } },
+    pageContentRef: { current: { scrollTo: options => events.push(['page', options.top]) } },
+  }
+  const navigate = () => vm.runInNewContext(focus + effect + '})', env)
+  navigate()
+  assert.deepEqual(events, [['focus', true], ['about', 'start']])
+  assert.equal(env.desktopUpdateSettingsRequested.current, false)
+  navigate()
+  assert.deepEqual(events.at(-1), ['page', 0])
+})
