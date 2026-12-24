@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
-const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
+const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
 const workflow = read('.github/workflows/build-linux.yml')
 const script = read('scripts/archlinux-package.sh')
 const template = read('packaging/archlinux/PKGBUILD.in')
