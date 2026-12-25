@@ -11,7 +11,7 @@ const scheduleStoreSource = readFileSync(new URL('../src-tauri/src/schedule_stor
 const tauriSource = readFileSync(new URL('../src-tauri/src/lib.rs', import.meta.url), 'utf8')
 const tauriCapabilities = readFileSync(new URL('../src-tauri/capabilities/default.json', import.meta.url), 'utf8')
 
-test('desktop teaching calendar uses the shared high-contrast selected-date blue', () => {
+test('desktop teaching calendar keeps the theme selected-date tokens for non-today selections', () => {
   assert.match(indexCss, /--selected-date-fill:\s*#2563EB;/)
   assert.match(
     indexCss,
@@ -28,10 +28,52 @@ test('desktop teaching calendar uses the shared high-contrast selected-date blue
   assert.match(appSource, /className="time-all-day-cell"[\s\S]*data-selected=\{dateString === calendarDate\}/)
 })
 
+test('desktop week view uses neutral current-day tokens without losing the theme selection', () => {
+  assert.match(appCss, /--calendar-today-fill:\s*var\(--surface-muted\);/)
+  assert.match(
+    appCss,
+    /--calendar-today-lane:\s*color-mix\(in srgb, var\(--text-secondary\) 10%, transparent\);/,
+  )
+  assert.match(appCss, /--calendar-today-ring:\s*var\(--text-secondary\);/)
+  assert.match(
+    appCss,
+    /\.time-day-head\.today\.selected\s*\{[^}]*background:\s*var\(--calendar-today-fill\)/s,
+  )
+  assert.match(
+    appCss,
+    /\.time-day-lane\.today\.selected\s*\{[^}]*background:\s*var\(--calendar-today-lane\)/s,
+  )
+  assert.match(
+    appCss,
+    /\.time-all-day-cell\[data-today='true'\]\[data-selected='true'\]\s*\{[^}]*background:\s*var\(--calendar-today-lane\)/s,
+  )
+  assert.match(appSource, /data-today=\{dateString === todayDate\}/)
+  assert.match(appSource, /className=\{`time-day-lane[^`]*todayDate \? 'today'/)
+})
+
+test('desktop week course titles wrap to three lines and use an ellipsis', () => {
+  assert.match(
+    appCss,
+    /\.time-course-block strong \.course-name-with-badge\s*\{[^}]*-webkit-line-clamp:\s*3;/s,
+  )
+  assert.match(
+    appCss,
+    /\.time-course-block strong \.course-name-with-badge > span\s*\{[^}]*white-space:\s*normal;/s,
+  )
+  assert.match(
+    appCss,
+    /\.time-course-block > span,\s*\.time-course-block > small\s*\{[^}]*white-space:\s*nowrap;/s,
+  )
+})
+
 test('today and deadline priority indicators remain visible on selected dates', () => {
   assert.match(
     appCss,
-    /\.month-cell\.today\.selected\s*\{[^}]*var\(--current-time\)/s,
+    /\.month-cell\.today\.selected,[\s\S]*?background:\s*var\(--calendar-today-fill\)/s,
+  )
+  assert.match(
+    appCss,
+    /\.month-cell\.today\[class\*='deadline-border-'\] \.month-cell-date-button\s*\{[^}]*background:\s*var\(--calendar-today-fill\)/s,
   )
   assert.match(appCss, /\.month-cell\.deadline-border-assignment\s*\{/)
   assert.match(appCss, /\.month-cell\.deadline-border-school-notice\s*\{/)
@@ -181,7 +223,7 @@ test('desktop calendar navigation, background data, and year scrolling stay inde
   assert.match(appCss, /\.calendar-motion-exit-previous\s*\{[^}]*desktop-calendar-exit-previous 180ms/s)
 })
 
-test('desktop month selection matches the macOS light-blue cell and solid date badge', () => {
+test('desktop month selection keeps the theme accent for other dates while today stays neutral', () => {
   assert.match(
     appCss,
     /\.desktop-month-view \.month-cell\.selected,[\s\S]*background:\s*color-mix\(in srgb, var\(--selected-date-fill\) 14%, transparent\);/,
@@ -192,7 +234,11 @@ test('desktop month selection matches the macOS light-blue cell and solid date b
   )
   assert.match(
     appCss,
-    /\.desktop-month-view \.month-cell\.today\.selected \.month-cell-date-button\s*\{[^}]*var\(--selected-date-fill\)[^}]*var\(--current-time\)/s,
+    /\.desktop-month-view \.month-cell\.today\.selected\s*\{[^}]*background:\s*var\(--calendar-today-fill\)/s,
+  )
+  assert.match(
+    appCss,
+    /\.desktop-month-view \.month-cell\.today\.selected \.month-cell-date-button\s*\{[^}]*background:\s*transparent;[^}]*color:\s*var\(--calendar-today-ink\);[^}]*box-shadow:\s*none;/s,
   )
 })
 
@@ -303,9 +349,11 @@ test('desktop year selection persists and today survives holiday and deadline pr
   )
   assert.ok(holidayTodayRule > holidayWorkdayRule)
   assert.ok(assignmentDeadlineRule > holidayTodayRule)
+  const neutralTodayRule = appCss.lastIndexOf('.mini-month-grid button.today {')
+  assert.ok(neutralTodayRule > assignmentDeadlineRule)
   assert.match(
-    appCss.slice(holidayTodayRule, assignmentDeadlineRule),
-    /box-shadow:\s*inset 0 0 0 2px var\(--current-time\)/,
+    appCss.slice(neutralTodayRule, neutralTodayRule + 200),
+    /box-shadow:\s*inset 0 0 0 2px var\(--calendar-today-ring\)/,
   )
   assert.doesNotMatch(
     appCss,

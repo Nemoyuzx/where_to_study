@@ -384,13 +384,14 @@ class ColorThemeUiTest {
                 else -> null
             }
             fun selected(view: View): View? {
-                if (fill(view.background) == Palette.selectedDate) return view
+                if (fill(view.background) == Palette.surfaceVariant) return view
                 if (view is ViewGroup) repeat(view.childCount) { selected(view.getChildAt(it))?.let { found -> return found } }
                 return null
             }
             val cell = selected(month)!!
             val dateDescription = cell.contentDescription.toString()
-            val date = Calendar.getInstance()
+            // A non-today selection keeps using the theme's selected-date accent.
+            val date = Calendar.getInstance().apply { add(Calendar.DAY_OF_MONTH, 1) }
             val timeline = CalendarTimelineView(activity, listOf(TimelineDay(date, emptyList(), emptyList())), date, compact = true)
             timeline.measure(View.MeasureSpec.makeMeasureSpec(activity.dp(320), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
             timeline.layout(0, 0, timeline.measuredWidth, timeline.measuredHeight)
@@ -401,7 +402,7 @@ class ColorThemeUiTest {
             val after = pixels()
             assertFalse("Selected timeline header did not repaint", before.sameAs(after))
             assertSame(month, activity.findViewById(R.id.calendar_month_grid))
-            assertEquals(Palette.selectedDate, fill(cell.background))
+            assertEquals(Palette.surfaceVariant, fill(cell.background))
             assertEquals(dateDescription, cell.contentDescription.toString())
             before.recycle(); after.recycle()
         } }

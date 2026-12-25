@@ -136,6 +136,26 @@ export struct ExpandedTeachingCalendarView {
     return this.session.selectedDate;
   }
 
+  private calendarToday(day: DateParts): boolean {
+    return day.equals(StrictDates.todayParts());
+  }
+
+  private selectedFill(day: DateParts): ResourceColor {
+    return AppTheme.calendarSelectedFill(this.calendarToday(day));
+  }
+
+  private selectedSurface(day: DateParts): ResourceColor {
+    return AppTheme.calendarSelectedSurface(this.calendarToday(day));
+  }
+
+  private selectedText(day: DateParts): ResourceColor {
+    return AppTheme.calendarSelectedText(this.calendarToday(day));
+  }
+
+  private selectedStrong(day: DateParts): ResourceColor {
+    return AppTheme.calendarSelectedStrong(this.calendarToday(day));
+  }
+
   private setSelectedDate(date: DateParts): void {
     this.cancelContentMotion();
     this.session.selectDate(date);
@@ -923,7 +943,7 @@ export struct ExpandedTeachingCalendarView {
             .height(this.allDayRowHeight())
             .border({ width: { left: 1, bottom: 1 }, color: AppTheme.border() })
             .backgroundColor(day.date.equals(this.selectedDate()) ?
-              AppTheme.selectedDateSurface() : AppTheme.background())
+              this.selectedSurface(day.date) : AppTheme.background())
             .alignItems(HorizontalAlign.Start)
             .id('calendar.expanded.all-day.' + dayIndex.toString())
           }, (day: CalendarTimelineDay) => 'wide-all-day-day.' +
@@ -1129,7 +1149,7 @@ export struct ExpandedTeachingCalendarView {
         Text(this.monthWeekLabel(day))
           .fontSize(CalendarTypography.fontSize(8, this.isPc))
           .fontWeight(FontWeight.Medium)
-          .fontColor(day.equals(this.selectedDate()) ? AppTheme.onPrimary() : AppTheme.textOnPrimaryBlend(
+          .fontColor(day.equals(this.selectedDate()) ? this.selectedText(day) : AppTheme.textOnPrimaryBlend(
             Math.min(0.08 + this.coursesOn(day).length * 0.08, 0.36), this.isDarkMode, true))
           .maxLines(1)
           .position({ x: 4, y: 4 })
@@ -1142,7 +1162,7 @@ export struct ExpandedTeachingCalendarView {
             .fontSize(CalendarTypography.fontSize(8, this.isPc))
             .fontWeight(FontWeight.Medium)
             .fontColor(day.equals(this.selectedDate()) ?
-              AppTheme.onPrimary() : AppTheme.textOnPrimaryBlend(
+              this.selectedText(day) : AppTheme.textOnPrimaryBlend(
                 Math.min(0.08 + this.coursesOn(day).length * 0.08, 0.36), this.isDarkMode, true))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -1161,7 +1181,7 @@ export struct ExpandedTeachingCalendarView {
               .width(5)
               .height(5)
               .borderRadius(2.5)
-              .backgroundColor(AppTheme.nowIndicator())
+              .backgroundColor(AppTheme.secondaryText())
           }
           if (this.sharedCoursesOn(day).length > 0) {
             SharedCalendarMarker({ language: this.model.resolvedLanguage(), compact: false, tint: this.monthForeground(day) })
@@ -1178,7 +1198,7 @@ export struct ExpandedTeachingCalendarView {
             Text(event.title)
               .fontSize(10)
               .fontWeight(FontWeight.Medium)
-              .fontColor(day.equals(this.selectedDate()) ? AppTheme.onPrimary() :
+              .fontColor(day.equals(this.selectedDate()) ? this.selectedText(day) :
                 (event.id.startsWith('course-') && this.model.colorTheme.selection.preset !== 'default' ? AppTheme.textOnPrimaryBlend(
                   Math.min(0.08 + this.coursesOn(day).length * 0.08, 0.36), this.isDarkMode) : event.tint))
               .maxLines(1)
@@ -1188,14 +1208,14 @@ export struct ExpandedTeachingCalendarView {
               .height(14)
               .textAlign(TextAlign.Start)
               .backgroundColor(day.equals(this.selectedDate()) ?
-                AppTheme.selectedDateStrong() : Color.Transparent)
+                this.selectedStrong(day) : Color.Transparent)
               .borderRadius(3)
           }, (event: MonthEventItem) => 'month-event.' + event.id + AppTheme.colorKey())
           if (this.monthEvents(day).length > 2) {
             Text('+' + (this.monthEvents(day).length - 2).toString())
               .fontSize(10)
               .fontWeight(FontWeight.Medium)
-              .fontColor(day.equals(this.selectedDate()) ? AppTheme.onPrimary() : AppTheme.textOnPrimaryBlend(
+              .fontColor(day.equals(this.selectedDate()) ? this.selectedText(day) : AppTheme.textOnPrimaryBlend(
                 Math.min(0.08 + this.coursesOn(day).length * 0.08, 0.36), this.isDarkMode, true))
               .width('100%')
               .height(13)
@@ -1211,13 +1231,13 @@ export struct ExpandedTeachingCalendarView {
       .padding({ left: this.isPc ? 4 : 2, right: this.isPc ? 4 : 2,
         bottom: this.isPc ? 4 : 2 })
       this.deadlineBorderLayers(day, this.isPc ? 5 : 9, this.isPc ? 3 : 6, 6,
-        day.equals(this.selectedDate()))
+        day.equals(this.selectedDate()) && !this.calendarToday(day))
     }
     .width('100%')
     .height(this.isPc ? 96 : 82)
     .borderRadius(this.isPc ? 5 : 9)
     .backgroundColor(day.equals(this.selectedDate()) ?
-      AppTheme.selectedDate() : this.monthBackground(day))
+      this.selectedFill(day) : this.monthBackground(day))
     .clip(true)
     .accessibilityText(CalendarFormatters.fullDate(day, this.model.resolvedLanguage()) +
       (this.sharedCoursesOn(day).length > 0 ? ' · ' +
@@ -1272,7 +1292,7 @@ export struct ExpandedTeachingCalendarView {
 
   private monthForeground(day: DateParts): ResourceColor {
     if (day.equals(this.selectedDate())) {
-      return AppTheme.onPrimary();
+      return this.selectedText(day);
     }
     if (day.month !== this.selectedDate().month) {
       return AppTheme.textOnPrimaryBlend(Math.min(0.08 + this.coursesOn(day).length * 0.08, 0.36), this.isDarkMode, true);
@@ -1386,27 +1406,28 @@ export struct ExpandedTeachingCalendarView {
         Row({ space: 2 }) {
           Text(day.day.toString())
             .fontSize(CalendarTypography.fontSize(9, this.isPc))
-            .fontColor(day.equals(this.selectedDate()) ? AppTheme.onPrimary() :
+            .fontColor(day.equals(this.selectedDate()) ? this.selectedText(day) :
               AppTheme.textOnPrimaryBlend(TeachingCalendarLogic.yearCourseOpacity(this.markerCount(day)), this.isDarkMode))
           if (TeachingCalendarLogic.showsTodayMarker(day.equals(StrictDates.todayParts()))) {
             Column()
               .width(4)
               .height(4)
               .borderRadius(2)
-              .backgroundColor(AppTheme.nowIndicator())
+              .backgroundColor(AppTheme.secondaryText())
           }
         }
         .width('100%')
         .height('100%')
         .justifyContent(FlexAlign.Center)
         .alignItems(VerticalAlign.Center)
-        this.deadlineBorderLayers(day, 3, 1.5, 4, day.equals(this.selectedDate()))
+        this.deadlineBorderLayers(day, 3, 1.5, 4,
+          day.equals(this.selectedDate()) && !this.calendarToday(day))
       }
       .width('100%')
       .height(30)
       .borderRadius(3)
       .backgroundColor(day.equals(this.selectedDate()) ?
-        AppTheme.selectedDate() : CalendarColors.primaryWithAlpha(
+        this.selectedFill(day) : CalendarColors.primaryWithAlpha(
           TeachingCalendarLogic.yearCourseOpacity(this.markerCount(day)), this.isDarkMode))
       .clip(true)
       .onClick((event: ClickEvent) => {

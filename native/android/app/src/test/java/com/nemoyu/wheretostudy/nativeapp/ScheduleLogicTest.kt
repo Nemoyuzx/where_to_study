@@ -514,8 +514,18 @@ class ScheduleLogicTest {
         assertEquals(1_010, CalendarTimelineLogic.totalHeightDp(compact = true, showDayHeader = false))
         assertEquals(1_026, CalendarTimelineLogic.totalHeightDp(compact = false, showDayHeader = true))
         assertEquals(0.10f, CalendarTimelineLogic.selectedColumnOpacity, 0.0001f)
-        assertEquals(3, CalendarTimelineLogic.courseAccentWidthDp)
+        assertEquals(16, CalendarTimelineLogic.timelineEndInsetDp)
+        assertEquals(42, CalendarTimelineLogic.hourLineStartDp)
         assertEquals(38, CalendarTimelineLogic.courseMinimumHeightDp)
+    }
+
+    @Test
+    fun selectedTodayUsesNeutralColorWhileOtherSelectedDaysUseThemeAccent() {
+        val neutral = 0xFF3A3A3C.toInt()
+        val selected = 0xFF2563EB.toInt()
+
+        assertEquals(neutral, CalendarTimelineLogic.selectedFillColor(true, neutral, selected))
+        assertEquals(selected, CalendarTimelineLogic.selectedFillColor(false, neutral, selected))
     }
 
     @Test

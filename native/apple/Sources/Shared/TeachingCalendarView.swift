@@ -1389,6 +1389,8 @@ struct TeachingCalendarView: View {
                     withAnimation(Self.viewAnimation) { selectedDate = .now }
                 }
             }
+            .foregroundStyle(theme.secondaryText)
+            .tint(theme.secondaryText)
             .frame(minWidth: 48)
             dateStepButton(systemName: "chevron.right", help: "下一时间段") { moveDate(1) }
         }
@@ -1698,6 +1700,7 @@ struct TeachingCalendarView: View {
         )
         let isSelected = sameDay(day, selectedDate)
         let isToday = sameDay(day, .now)
+        let selectedToday = isSelected && isToday
         let deadlineKinds = snapshot.deadlineKinds
         let inMonth = snapshot.month == monthNumber
 
@@ -1756,7 +1759,7 @@ struct TeachingCalendarView: View {
         )
         .background(
             isSelected
-                ? theme.selectedDate.opacity(0.14)
+                ? (selectedToday ? theme.surfaceVariant : theme.selectedDate.opacity(0.14))
                 : (inMonth ? Color.clear : theme.surface.opacity(0.28))
         )
         .overlay {
@@ -1796,23 +1799,22 @@ struct TeachingCalendarView: View {
             .font(.system(size: 12, weight: isSelected || isToday ? .semibold : .medium))
             .monospacedDigit()
             .foregroundStyle(
-                isSelected || isToday
+                isSelected && !isToday
                     ? theme.onPrimary
-                    : (inMonth ? theme.text : theme.secondaryText.opacity(0.55))
+                    : isToday
+                        ? theme.text
+                        : (inMonth ? theme.text : theme.secondaryText.opacity(0.55))
             )
             .frame(minWidth: 22, minHeight: 22)
             .background {
                 ZStack {
-                    if isSelected {
+                    if isSelected && !isToday {
                         Circle().fill(theme.selectedDate)
-                        if !isToday && theme.configuration.preset != .default {
+                        if theme.configuration.preset != .default {
                             Circle().stroke(theme.selectedDateOutline, lineWidth: 1)
                         }
                     } else if isToday {
-                        Circle().fill(Self.nowRed)
-                    }
-                    if isSelected, isToday {
-                        Circle().stroke(Self.nowRed, lineWidth: 2)
+                        Circle().fill(theme.surfaceVariant)
                     }
                 }
             }
@@ -1999,6 +2001,7 @@ struct TeachingCalendarView: View {
         }
         let isSelected = sameDay(day, selectedDate)
         let isToday = sameDay(day, .now)
+        let selectedToday = isSelected && isToday
         let deadlineKinds = snapshot.deadlineKinds
         let inMonth = snapshot.month == monthNumber
         #if os(macOS)
@@ -2018,7 +2021,8 @@ struct TeachingCalendarView: View {
             detailTint = monthTextColor(
                 selected: isSelected,
                 inMonth: inMonth,
-                holidays: holidays
+                holidays: holidays,
+                today: isToday
             )
         }
         return VStack(alignment: .leading, spacing: 4) {
@@ -2033,14 +2037,14 @@ struct TeachingCalendarView: View {
                         .lineLimit(2)
                         .minimumScaleFactor(0.75)
                         .transition(.opacity.combined(with: .move(edge: .top)))
-                        .foregroundStyle(isSelected ? theme.onPrimary : detailTint)
+                        .foregroundStyle(selectedToday ? theme.text : isSelected ? theme.onPrimary : detailTint)
                 } else {
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(Array(deadlineEvents.prefix(3))) { event in
                             Text(event.title)
                                 .font(.system(size: 9, weight: .semibold))
                                 .lineLimit(1)
-                                .foregroundStyle(isSelected ? theme.onPrimary : event.tint)
+                                .foregroundStyle(selectedToday ? theme.text : isSelected ? theme.onPrimary : event.tint)
                                 .frame(maxWidth: .infinity, minHeight: 13, alignment: .leading)
                         }
                         if deadlineEvents.count > 3 {
@@ -2050,7 +2054,9 @@ struct TeachingCalendarView: View {
                                 Text("+\(deadlineEvents.count - 3)")
                                     .font(.system(size: 9, weight: .semibold))
                                     .foregroundStyle(
-                                        isSelected ? theme.onPrimary : theme.secondaryText
+                                        selectedToday ? theme.text
+                                            : isSelected ? theme.onPrimary
+                                            : theme.secondaryText
                                     )
                             }
                             .buttonStyle(.plain)
@@ -2070,7 +2076,7 @@ struct TeachingCalendarView: View {
                     }
                     ForEach(Array(deadlineEvents.prefix(3))) { event in
                         Circle()
-                            .fill(isSelected ? theme.onPrimary : event.tint)
+                            .fill(selectedToday ? theme.text : isSelected ? theme.onPrimary : event.tint)
                             .frame(width: 4, height: 4)
                     }
                     ForEach(0 ..< min(dayCourses.count, 3), id: \.self) { _ in
@@ -2081,14 +2087,24 @@ struct TeachingCalendarView: View {
                 .transition(.opacity)
             }
         }
-        .foregroundStyle(monthTextColor(selected: isSelected, inMonth: inMonth, holidays: holidays))
+        .foregroundStyle(monthTextColor(
+            selected: isSelected,
+            inMonth: inMonth,
+            holidays: holidays,
+            today: isToday
+        ))
         .padding(6)
         .frame(
             maxWidth: .infinity,
             minHeight: minimumCellHeight,
             alignment: .topLeading
         )
-        .background(monthCellColor(selected: isSelected, inMonth: inMonth, courseCount: dayCourses.count))
+        .background(monthCellColor(
+            selected: isSelected,
+            inMonth: inMonth,
+            courseCount: dayCourses.count,
+            today: isToday
+        ))
         .overlay {
             ZStack {
                 if let outerKind = deadlineKinds.first {
@@ -2105,7 +2121,7 @@ struct TeachingCalendarView: View {
                 }
                 if isToday {
                     Circle()
-                        .fill(Self.nowRed)
+                        .fill(theme.secondaryText)
                         .frame(width: 6, height: 6)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .padding(4)
@@ -2292,15 +2308,19 @@ struct TeachingCalendarView: View {
                 Text(model.localized(item.type == "holiday" ? "休" : "班"))
                     .font(.system(size: layout.holidayFontSize, weight: .semibold))
                     .foregroundStyle(
-                        isSelected || isToday ? theme.onPrimary : holidayColor(item)
+                        isToday
+                            ? theme.text
+                            : isSelected ? theme.onPrimary : holidayColor(item)
                     )
             }
         }
         .font(.system(size: layout.dayFontSize, weight: .medium))
         .foregroundStyle(
-            isSelected || isToday
-                ? theme.onPrimary
-                : (dayCourses.isEmpty || theme.configuration.preset != .default ? theme.text : theme.onPrimary)
+            isToday
+                ? theme.text
+                : isSelected
+                    ? theme.onPrimary
+                    : (dayCourses.isEmpty || theme.configuration.preset != .default ? theme.text : theme.onPrimary)
         )
         .frame(
             maxWidth: .infinity,
@@ -2310,7 +2330,7 @@ struct TeachingCalendarView: View {
         .background {
             ZStack {
                 RoundedRectangle(cornerRadius: 3).fill(baseColor)
-                if isSelected {
+                if isSelected && !isToday {
                     Circle()
                         .fill(theme.selectedDate)
                         .overlay {
@@ -2324,7 +2344,12 @@ struct TeachingCalendarView: View {
                         )
                 } else if isToday {
                     Circle()
-                        .fill(Self.nowRed)
+                        .fill(theme.surfaceVariant)
+                        .overlay {
+                            if isSelected {
+                                Circle().stroke(theme.secondaryText, lineWidth: 1)
+                            }
+                        }
                         .frame(
                             width: layout.selectionDiameter,
                             height: layout.selectionDiameter
@@ -2342,14 +2367,6 @@ struct TeachingCalendarView: View {
                     RoundedRectangle(cornerRadius: 1)
                         .stroke(allDayEventTint(deadlineKinds[1]), lineWidth: 1)
                         .padding(2.5)
-                }
-                if isSelected, isToday {
-                    Circle()
-                        .stroke(Self.nowRed, lineWidth: 1)
-                        .frame(
-                            width: layout.selectionDiameter - 3,
-                            height: layout.selectionDiameter - 3
-                        )
                 }
             }
         }
@@ -2447,17 +2464,30 @@ struct TeachingCalendarView: View {
             let isToday = sameDay(day, .now)
             let deadlineKinds = snapshot.deadlineKinds
             let isSelected = sameDay(selectedDate, day)
+            let selectedToday = isSelected && isToday
             let cell = VStack(spacing: 0) {
                 Text("\(snapshot.dayNumber)")
                 if let item = holidays.first {
                     Text(model.localized(item.type == "holiday" ? "休" : "班"))
-                        .foregroundStyle(isSelected ? theme.onPrimary : holidayColor(item))
+                        .foregroundStyle(
+                            isSelected
+                                ? (selectedToday ? theme.text : theme.onPrimary)
+                                : holidayColor(item)
+                        )
                 }
             }
             .font(.system(size: 9, weight: isSelected && theme.configuration.preset != .default ? .bold : .medium))
-            .foregroundStyle(isSelected ? theme.onPrimary : theme.text)
+            .foregroundStyle(
+                isSelected
+                    ? (selectedToday ? theme.text : theme.onPrimary)
+                    : theme.text
+            )
             .frame(maxWidth: .infinity, minHeight: 30)
-            .background(yearCellColor(selected: isSelected, courseCount: dayCourses.count))
+            .background(yearCellColor(
+                selected: isSelected,
+                courseCount: dayCourses.count,
+                today: isToday
+            ))
             .overlay {
                 ZStack {
                     if let outerKind = deadlineKinds.first {
@@ -2465,7 +2495,8 @@ struct TeachingCalendarView: View {
                             .stroke(allDayEventTint(outerKind), lineWidth: 1.5)
                     } else {
                         RoundedRectangle(cornerRadius: 3)
-                            .stroke(isSelected && theme.configuration.preset != .default ? theme.selectedDateOutline : theme.border,
+                            .stroke(isSelected && !selectedToday && theme.configuration.preset != .default
+                                        ? theme.selectedDateOutline : theme.border,
                                     lineWidth: 1)
                     }
                     if deadlineKinds.count > 1 {
@@ -2475,7 +2506,7 @@ struct TeachingCalendarView: View {
                     }
                     if isToday {
                         Circle()
-                            .fill(Self.nowRed)
+                            .fill(theme.secondaryText)
                             .frame(width: 5, height: 5)
                             .frame(
                                 maxWidth: .infinity,
@@ -4023,22 +4054,32 @@ struct TeachingCalendarView: View {
         return min(max(160, CGFloat(rows * 48 + 124)), min(380, max(160, availableHeight - 32)))
     }
 
-    private func monthCellColor(selected: Bool, inMonth: Bool, courseCount: Int) -> Color {
-        if selected { return theme.selectedDate }
+    private func monthCellColor(
+        selected: Bool,
+        inMonth: Bool,
+        courseCount: Int,
+        today: Bool = false
+    ) -> Color {
+        if selected { return today ? theme.surfaceVariant : theme.selectedDate }
         if !inMonth { return theme.surface }
         guard courseCount > 0 else { return theme.background }
         return theme.primary.opacity(theme.courseOpacity(min(0.08 + Double(courseCount) * 0.10, 0.48)))
     }
 
-    private func monthTextColor(selected: Bool, inMonth: Bool, holidays: [HolidayItem]) -> Color {
-        if selected { return theme.onPrimary }
+    private func monthTextColor(
+        selected: Bool,
+        inMonth: Bool,
+        holidays: [HolidayItem],
+        today: Bool = false
+    ) -> Color {
+        if selected { return today ? theme.text : theme.onPrimary }
         if !inMonth { return theme.secondaryText.opacity(0.55) }
         if let holiday = holidays.first { return holidayColor(holiday) }
         return theme.text
     }
 
-    private func yearCellColor(selected: Bool, courseCount: Int) -> Color {
-        if selected { return theme.selectedDate }
+    private func yearCellColor(selected: Bool, courseCount: Int, today: Bool = false) -> Color {
+        if selected { return today ? theme.surfaceVariant : theme.selectedDate }
         guard courseCount > 0 else { return theme.background }
         return theme.primary.opacity(theme.courseOpacity(TeachingCalendarLogic.yearCourseOpacity(courseCount: courseCount)))
     }
@@ -4060,7 +4101,6 @@ struct TeachingCalendarView: View {
     }
 
     private static let weekdayLabels = ["一", "二", "三", "四", "五", "六", "日"]
-    private static let nowRed = AppTheme.danger
     private static let holidayRed = AppTheme.danger
     private static let calendarCoordinateSpace = "teaching-calendar"
     private static let yearPopoverTopID = "year-popover-top"

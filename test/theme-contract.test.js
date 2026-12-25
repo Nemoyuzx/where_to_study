@@ -462,7 +462,7 @@ test('native calendars render public deadlines, centered agendas, and shared mon
   assert.match(appleMobileCalendarSource, /calendar\.mobile\.week-agenda-dialog/)
   assert.match(appleNativeMonthSource, /day\.deadlineKinds\.count > 1/)
   assert.match(appleNativeYearSource, /day\.deadlineKinds\.count > 1/)
-  assert.match(appleNativeMonthSource, /todayDot\.backgroundColor = color\(AppTheme\.danger\)/)
+  assert.match(appleNativeMonthSource, /todayDot\.backgroundColor = color\(theme\.secondaryText\)/)
   assert.match(appleNativeYearSource, /context\.fillEllipse/)
 
   assert.match(androidCalendarSource, /DeadlineVisualKind\.COMPETITION/)
@@ -512,7 +512,10 @@ test('Apple calendars and settings preserve selected-date, timeline, and categor
     assert.match(source, /@Environment\(\\\.appTheme\)/)
     assert.match(source, /theme\.selectedDate/)
   }
-  assert.match(appleMobileTimelineSource, /theme\.selectedDate\.opacity\(0\.10\)/)
+  assert.match(
+    appleMobileTimelineSource,
+    /selectedIsToday \? theme\.secondaryText : theme\.selectedDate\)\.opacity\(0\.10\)/,
+  )
   assert.ok(
     appleTimelineSource.indexOf('selectedColumn(dayWidth: dayWidth)') <
       appleTimelineSource.indexOf('dayGrid(width: width, dayWidth: dayWidth)'),
@@ -528,7 +531,7 @@ test('Apple calendars and settings preserve selected-date, timeline, and categor
   assert.match(appleNativeMonthSource, /day\.deadlineKinds\.count > 1/)
   assert.match(appleNativeYearSource, /day\.deadlineKinds\.count > 1/)
   assert.match(appleCalendarSource, /if isToday \{[\s\S]*Circle\(\)/)
-  assert.match(appleNativeMonthSource, /todayDot\.backgroundColor = color\(AppTheme\.danger\)/)
+  assert.match(appleNativeMonthSource, /todayDot\.backgroundColor = color\(theme\.secondaryText\)/)
   assert.match(appleNativeYearSource, /context\.fillEllipse/)
 
   assert.match(appleSettingsSource, /deadlineLegend\("课程作业 DDL", color: AppTheme\.assignment\)/)
@@ -695,19 +698,23 @@ test('Harmony selected dates, deadline legends, switches, and timeline lines sta
 
   assert.match(
     harmonyMobileCalendarSource,
-    /backgroundColor\(day\.equals\(this\.selectedDate\(\)\) \? AppTheme\.selectedDate\(\)/,
+    /backgroundColor\(day\.equals\(this\.selectedDate\(\)\) \?\s*this\.selectedFill\(day\)\s*:\s*Color\.Transparent\)/,
   )
   assert.match(
     harmonyMobileCalendarSource,
-    /backgroundColor\(day\.equals\(this\.selectedDate\(\)\) \?\s*AppTheme\.selectedDate\(\)/,
+    /backgroundColor\(day\.equals\(this\.selectedDate\(\)\) \?\s*this\.selectedFill\(day\)\s*:\s*CalendarColors\.primaryWithAlpha\(/,
   )
   assert.match(
     harmonyExpandedCalendarSource,
-    /backgroundColor\(day\.equals\(this\.selectedDate\(\)\) \?\s*AppTheme\.selectedDate\(\)/,
+    /backgroundColor\(day\.equals\(this\.selectedDate\(\)\) \?\s*this\.selectedFill\(day\)\s*:/,
   )
+  assert.match(harmonyThemeSource, /static calendarSelectedFill\(today: boolean\): ResourceColor/)
+  assert.match(harmonyThemeSource, /static calendarSelectedText\(today: boolean\): ResourceColor/)
   assert.match(harmonyMobileCalendarSource, /DeadlineVisual\.borderKinds/)
-  assert.match(harmonyMobileCalendarSource, /deadlineBorderLayers\(day, 10, 7, 6,\s*day\.equals\(this\.renderedMonthDate\(renderDate, interactive\)\)\)/)
-  assert.match(harmonyMobileCalendarSource, /deadlineBorderLayers\(day, 4, 2, 4, day\.equals\(this\.selectedDate\(\)\)\)/)
+  assert.match(harmonyMobileCalendarSource,
+    /deadlineBorderLayers\(day, 10, 7, 6,\s*day\.equals\(this\.renderedMonthDate\(renderDate, interactive\)\) && !this\.calendarToday\(day\)\)/)
+  assert.match(harmonyMobileCalendarSource,
+    /deadlineBorderLayers\(day, 4, 2, 4,\s*day\.equals\(this\.selectedDate\(\)\) && !this\.calendarToday\(day\)\)/)
   assert.match(harmonyExpandedCalendarSource, /deadlineBorderLayers\(day/)
   assert.match(harmonyMobileCalendarSource, /width: index === 0 \? 1\.5 : 1/)
   assert.match(harmonyExpandedCalendarSource, /width: index === 0 \? 1\.5 : 1/)

@@ -4556,6 +4556,7 @@ function App() {
                               className="time-all-day-cell"
                               style={{ gridColumn: dayIndex + 3, gridRow: 2 }}
                               data-selected={dateString === calendarDate}
+                              data-today={dateString === todayDate}
                               role="button"
                               tabIndex={0}
                               aria-label={formatUiCourseDate(dateString, uiLanguage)}
@@ -4661,7 +4662,7 @@ function App() {
                       return (
                         <div
                           key={`lane-${dateString}`}
-                          className={`time-day-lane ${dateString === calendarDate ? 'selected' : ''}`}
+                          className={`time-day-lane ${dateString === calendarDate ? 'selected' : ''} ${dateString === todayDate ? 'today' : ''}`}
                           style={{ gridColumn: dayIndex + 3, gridRow: visibleAllDayItems ? 3 : 2 }}
                           role="button"
                           tabIndex={0}

@@ -237,6 +237,22 @@ export struct MobileTeachingCalendarView {
     return this.session.selectedDate;
   }
 
+  private calendarToday(day: DateParts): boolean {
+    return day.equals(StrictDates.todayParts());
+  }
+
+  private selectedFill(day: DateParts): ResourceColor {
+    return AppTheme.calendarSelectedFill(this.calendarToday(day));
+  }
+
+  private selectedText(day: DateParts): ResourceColor {
+    return AppTheme.calendarSelectedText(this.calendarToday(day));
+  }
+
+  private selectedStrong(day: DateParts): ResourceColor {
+    return AppTheme.calendarSelectedStrong(this.calendarToday(day));
+  }
+
   private setSelectedDate(date: DateParts): void {
     this.cancelPageTransitionForDirectSelection();
     if (!date.equals(this.selectedDate())) {
@@ -886,7 +902,7 @@ export struct MobileTeachingCalendarView {
         Text(this.model.text('今天'))
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
-          .fontColor(AppTheme.primary())
+          .fontColor(AppTheme.secondaryText())
           .width(52)
           .height(36)
           .textAlign(TextAlign.Center)
@@ -996,7 +1012,7 @@ export struct MobileTeachingCalendarView {
       }, (day: DateParts) => 'strip.' + StrictDates.formatDateParts(day))
     }
     .width('100%')
-    .padding({ left: 0, right: 0 })
+    .padding({ left: 0, right: MobileCalendarTimelineLayout.compactEndInset })
     .gesture(
       PanGesture({ fingers: 1, direction: PanDirection.Horizontal, distance: 18 })
         .onActionEnd((event: GestureEvent) => {
@@ -1014,20 +1030,20 @@ export struct MobileTeachingCalendarView {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .fontWeight(day.equals(this.selectedDate()) || day.equals(StrictDates.todayParts()) ?
           FontWeight.Bold : FontWeight.Regular)
-        .fontColor(day.equals(this.selectedDate()) ? AppTheme.onPrimary() :
+        .fontColor(day.equals(this.selectedDate()) ? this.selectedText(day) :
           this.stripForeground(this.firstHoliday(day)))
       Text(day.day.toString())
         .fontSize(11)
         .fontWeight(day.equals(this.selectedDate()) || day.equals(StrictDates.todayParts()) ?
           FontWeight.Bold : FontWeight.Regular)
-        .fontColor(day.equals(this.selectedDate()) ? AppTheme.onPrimary() :
+        .fontColor(day.equals(this.selectedDate()) ? this.selectedText(day) :
           this.stripForeground(this.firstHoliday(day)))
       Row({ space: 2 }) {
         if (this.firstHoliday(day) !== null) {
           Text(this.model.text(this.firstHoliday(day)?.type === 'holiday' ? '休' : '班'))
             .fontSize(CalendarTypography.fontSize(8, this.isPc))
             .fontWeight(FontWeight.Bold)
-            .fontColor(day.equals(this.selectedDate()) ? AppTheme.onPrimary() :
+            .fontColor(day.equals(this.selectedDate()) ? this.selectedText(day) :
               this.stripForeground(this.firstHoliday(day)))
         }
         if (this.coursesOn(day).length > 0) {
@@ -1035,12 +1051,12 @@ export struct MobileTeachingCalendarView {
             .width(4)
             .height(4)
             .borderRadius(2)
-            .backgroundColor(day.equals(this.selectedDate()) ? AppTheme.onPrimary() :
+            .backgroundColor(day.equals(this.selectedDate()) ? this.selectedText(day) :
               this.stripForeground(this.firstHoliday(day)))
         }
         if (this.sharedCoursesOn(day).length > 0) {
           SharedCalendarMarker({ language: this.model.resolvedLanguage(),
-            tint: day.equals(this.selectedDate()) ? AppTheme.onPrimary() : AppTheme.secondaryText() })
+            tint: day.equals(this.selectedDate()) ? this.selectedText(day) : AppTheme.secondaryText() })
         }
       }
       .height(this.isPc ? 14 : 8)
@@ -1052,13 +1068,13 @@ export struct MobileTeachingCalendarView {
     .accessibilityText(CalendarFormatters.fullDate(day, this.model.resolvedLanguage()) +
       (this.sharedCoursesOn(day).length > 0 ? ' · ' +
         SharedCalendarProjection.countLabel(this.sharedCoursesOn(day).length, this.model.resolvedLanguage()) : ''))
-    .backgroundColor(day.equals(this.selectedDate()) ? AppTheme.selectedDate() : Color.Transparent)
+    .backgroundColor(day.equals(this.selectedDate()) ? this.selectedFill(day) : Color.Transparent)
     .borderRadius(10)
     .border({
       radius: 10,
-      width: day.equals(StrictDates.todayParts()) ? 2 : 0,
-      color: day.equals(StrictDates.todayParts()) ?
-        AppTheme.nowIndicator() : Color.Transparent
+      width: this.calendarToday(day) && !day.equals(this.selectedDate()) ? 2 : 0,
+      color: this.calendarToday(day) ?
+        AppTheme.secondaryText() : Color.Transparent
     })
     .onClick(() => {
       this.navigateTo(day);
@@ -1327,11 +1343,6 @@ export struct MobileTeachingCalendarView {
       } else {
         ForEach(this.coursesOn(renderDate), (course: Course, index: number) => {
           Row({ space: 8 }) {
-            Column()
-              .width(3)
-              .height(30)
-              .borderRadius(1.5)
-              .backgroundColor(AppTheme.primaryFill())
             Column({ space: 1 }) {
               Text((this.session.courseSelection.isSelected(course, renderDate) ? '✓ ' : '') + course.name)
                 .fontSize(12)
@@ -1475,6 +1486,7 @@ export struct MobileTeachingCalendarView {
     .width('100%')
     .height(26)
     .alignItems(VerticalAlign.Center)
+    .padding({ left: 0, right: MobileCalendarTimelineLayout.compactEndInset })
     .backgroundColor(AppTheme.surface())
     .id('calendar.mobile.week-all-day-compact')
   }
@@ -1510,6 +1522,7 @@ export struct MobileTeachingCalendarView {
     .width('100%')
     .alignItems(VerticalAlign.Top)
     .constraintSize({ minHeight: 40 })
+    .padding({ left: 0, right: MobileCalendarTimelineLayout.compactEndInset })
     .backgroundColor(AppTheme.surface())
   }
 
@@ -1896,7 +1909,7 @@ export struct MobileTeachingCalendarView {
               .width(5)
               .height(5)
               .borderRadius(2.5)
-              .backgroundColor(AppTheme.nowIndicator())
+              .backgroundColor(AppTheme.secondaryText())
           }
           if (this.sharedCoursesOn(day).length > 0) {
             SharedCalendarMarker({ language: this.model.resolvedLanguage(),
@@ -1955,7 +1968,7 @@ export struct MobileTeachingCalendarView {
         this.renderedMonthSheetPosition(interactive)) > 0.01 ?
         FlexAlign.Start : FlexAlign.Center)
       this.deadlineBorderLayers(day, 10, 7, 6,
-        day.equals(this.renderedMonthDate(renderDate, interactive)))
+        day.equals(this.renderedMonthDate(renderDate, interactive)) && !this.calendarToday(day))
     }
     .layoutWeight(1)
     .height(this.currentMonthCellHeight(interactive))
@@ -2039,14 +2052,14 @@ export struct MobileTeachingCalendarView {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .fontWeight(FontWeight.Medium)
           .fontColor(day.equals(this.renderedMonthDate(renderDate, interactive)) ?
-            AppTheme.onPrimary() : AppTheme.text())
+            this.selectedText(day) : AppTheme.text())
           .width('100%')
           .height(14)
           .padding({ left: 3, right: 3 })
           .textAlign(TextAlign.Start)
           .borderRadius(4)
           .backgroundColor(day.equals(this.renderedMonthDate(renderDate, interactive)) ?
-            AppTheme.selectedDateStrong() : AppTheme.selection())
+            this.selectedStrong(day) : AppTheme.selection())
         }
       }
     .width('100%')
@@ -2064,7 +2077,7 @@ export struct MobileTeachingCalendarView {
       .fontSize(CalendarTypography.fontSize(9.5, this.isPc))
       .fontWeight(FontWeight.Medium)
       .fontColor(day.equals(this.renderedMonthDate(renderDate, interactive)) ?
-        AppTheme.onPrimary() : (event.id.startsWith('course-') ?
+        this.selectedText(day) : (event.id.startsWith('course-') ?
           AppTheme.textOnSelectionBlend(Math.min(0.08 + this.markerCount(day) * 0.08, 0.36), this.isDarkMode) : event.tint))
       .maxLines(1)
       .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -2073,7 +2086,7 @@ export struct MobileTeachingCalendarView {
       .height(14)
       .textAlign(TextAlign.Start)
       .backgroundColor(day.equals(this.renderedMonthDate(renderDate, interactive)) ?
-        AppTheme.selectedDateStrong() : event.fill)
+        this.selectedStrong(day) : event.fill)
       .borderRadius(4)
   }
 
@@ -2157,7 +2170,7 @@ export struct MobileTeachingCalendarView {
 
   private monthForeground(day: DateParts, renderDate: DateParts): ResourceColor {
     if (day.equals(renderDate)) {
-      return AppTheme.onPrimary();
+      return this.selectedText(day);
     }
     if (day.month !== renderDate.month) {
       return AppTheme.textOnPrimaryBlend(Math.min(0.08 + this.markerCount(day) * 0.08, 0.36), this.isDarkMode, true);
@@ -2171,7 +2184,7 @@ export struct MobileTeachingCalendarView {
 
   private monthBackground(day: DateParts, renderDate: DateParts): ResourceColor {
     if (day.equals(renderDate)) {
-      return AppTheme.selectedDate();
+      return this.selectedFill(day);
     }
     const count: number = this.markerCount(day);
     if (count <= 0) {
@@ -2291,27 +2304,28 @@ export struct MobileTeachingCalendarView {
           Text(day.day.toString())
             .fontSize(CalendarTypography.fontSize(8, this.isPc))
             .fontColor(day.equals(this.selectedDate()) ?
-              AppTheme.onPrimary() : AppTheme.textOnPrimaryBlend(
+              this.selectedText(day) : AppTheme.textOnPrimaryBlend(
                 TeachingCalendarLogic.yearCourseOpacity(this.markerCount(day)), this.isDarkMode))
           if (TeachingCalendarLogic.showsTodayMarker(day.equals(StrictDates.todayParts()))) {
             Column()
               .width(4)
               .height(4)
               .borderRadius(2)
-              .backgroundColor(AppTheme.nowIndicator())
+              .backgroundColor(AppTheme.secondaryText())
           }
         }
         .width('100%')
         .height('100%')
         .justifyContent(FlexAlign.Center)
         .alignItems(VerticalAlign.Center)
-        this.deadlineBorderLayers(day, 4, 2, 4, day.equals(this.selectedDate()))
+        this.deadlineBorderLayers(day, 4, 2, 4,
+          day.equals(this.selectedDate()) && !this.calendarToday(day))
       }
       .width('100%')
       .height(26)
       .borderRadius(4)
       .backgroundColor(day.equals(this.selectedDate()) ?
-        AppTheme.selectedDate() : CalendarColors.primaryWithAlpha(
+        this.selectedFill(day) : CalendarColors.primaryWithAlpha(
           TeachingCalendarLogic.yearCourseOpacity(this.markerCount(day)), this.isDarkMode))
       .clip(true)
       .onClick((event: ClickEvent) => {
@@ -2725,11 +2739,6 @@ export struct MobileTeachingCalendarView {
       } else {
         ForEach(this.coursesOn(day), (course: Course, index: number) => {
           Row({ space: 10 }) {
-            Column()
-              .width(4)
-              .height(38)
-              .borderRadius(2)
-              .backgroundColor(AppTheme.primaryFill())
             Column({ space: 2 }) {
               Text((this.session.courseSelection.isSelected(course, day) ? '✓ ' : '') + course.name)
                 .fontSize(14)

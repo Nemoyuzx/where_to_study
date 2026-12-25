@@ -526,8 +526,9 @@ struct CalendarTimelineView: View {
         if let index = days.firstIndex(where: {
             calendar.isDate($0.date, inSameDayAs: selectedDate)
         }) {
+            let selectedIsToday = calendar.isDate(selectedDate, inSameDayAs: .now)
             Rectangle()
-                .fill(theme.selectedDate.opacity(0.10))
+                .fill((selectedIsToday ? theme.secondaryText : theme.selectedDate).opacity(0.10))
                 .frame(width: dayWidth, height: totalHeight)
                 .offset(x: CGFloat(index) * dayWidth)
                 .allowsHitTesting(false)
@@ -677,31 +678,35 @@ struct CalendarTimelineView: View {
         ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
             let isSelected = calendar.isDate(day.date, inSameDayAs: selectedDate)
             let isToday = calendar.isDate(day.date, inSameDayAs: now)
+            let selectedToday = isSelected && isToday
             Button {
                 onSelectDay?(day.date)
             } label: {
                 VStack(spacing: 5) {
                     Text(dayHeaderFormatter.string(from: day.date))
                         .font(.caption.bold())
-                        .foregroundStyle(isSelected ? theme.onPrimary : theme.text)
+                        .foregroundStyle(isSelected ? (selectedToday ? theme.text : theme.onPrimary) : theme.text)
                     Text(headerDetail(for: day))
                         .font(.system(size: 10))
-                        .foregroundStyle(isSelected ? theme.onPrimary : headerDetailColor(for: day))
+                        .foregroundStyle(selectedToday ? theme.text
+                            : isSelected ? theme.onPrimary : headerDetailColor(for: day))
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                 }
                 .padding(.horizontal, 4)
                 .frame(width: dayWidth, height: baseHeaderHeight)
-                .background(isSelected ? theme.selectedDate : Color.clear)
+                .background(isSelected
+                    ? (selectedToday ? theme.surfaceVariant : theme.selectedDate)
+                    : Color.clear)
                 .overlay {
-                    if isSelected && theme.configuration.preset != .default {
+                    if isSelected && !selectedToday && theme.configuration.preset != .default {
                         Rectangle().strokeBorder(theme.selectedDateOutline, lineWidth: 1)
                     }
                 }
                 .contentShape(Rectangle())
                 .overlay(alignment: .bottom) {
                     if isToday {
-                        Rectangle().fill(Self.nowRed).frame(height: 3).padding(.horizontal, 6)
+                        Rectangle().fill(theme.secondaryText).frame(height: 3).padding(.horizontal, 6)
                     }
                 }
             }
@@ -888,8 +893,8 @@ struct CalendarTimelineView: View {
             if placement.course.isExam { Text(model.localized("考试")).font(.system(size: 8, weight: .bold)) }
             Text(placement.course.name)
                 .font(.system(size: isSingleDay ? 11 : 9, weight: .semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
             if blockHeight >= 38 {
                 Text(placement.course.timeRange)
                     .font(.system(size: isSingleDay ? 9 : 8, design: .monospaced))

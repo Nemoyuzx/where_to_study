@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.TypedValue
@@ -43,8 +42,9 @@ object CalendarTimelineLogic {
     const val endMinute = 22 * 60
     const val selectedColumnOpacity = 0.10f
     const val courseSlotLineAlpha = 0.44f
-    const val courseAccentWidthDp = 3
     const val courseMinimumHeightDp = 38
+    const val timelineEndInsetDp = 16
+    const val hourLineStartDp = 42
 
     fun minuteOfDay(value: String): Int? {
         val parts = value.split(':')
@@ -64,6 +64,17 @@ object CalendarTimelineLogic {
         currentMinute: Int,
         threshold: Int = 12,
     ): Boolean = abs(hourMinute - currentMinute) <= threshold
+
+    /**
+     * The selected date normally uses the theme's selected-date accent. When today is
+     * selected, the neutral token keeps the calendar page from introducing a second
+     * highlight color for the current day.
+     */
+    fun selectedFillColor(
+        selectedIsToday: Boolean,
+        neutralColor: Int,
+        selectedDateColor: Int,
+    ): Int = if (selectedIsToday) neutralColor else selectedDateColor
 
     fun dayColumnBounds(
         dayIndex: Int,
@@ -217,6 +228,10 @@ class CalendarTimelineView(
                 LayoutParams(0, totalHeight, 1f),
             )
         }
+        addView(
+            View(context),
+            LayoutParams(context.dp(CalendarTimelineLogic.timelineEndInsetDp), totalHeight),
+        )
     }
 }
 
@@ -275,6 +290,7 @@ private class CalendarTimelineCanvas(
     private val hourAxisWidth = dp(48).toFloat()
     private val slotAxisWidth = if (showCourseSlots && !compact) dp(96).toFloat() else 0f
     private val axisWidth = hourAxisWidth + slotAxisWidth
+    private val hourLineStart = dp(CalendarTimelineLogic.hourLineStartDp).toFloat()
     private val headerHeight = dp(if (showDayHeader) 72 else 0).toFloat()
     private val hourHeight = dp(CalendarTimelineLogic.hourHeightDp(compact)).toFloat()
     private val deadlineMinutes = days.flatMap(TimelineDay::deadlines).map { it.minute }
@@ -462,7 +478,7 @@ private class CalendarTimelineCanvas(
             }
         }
 
-        canvas.drawLine(0f, headerHeight, width.toFloat(), headerHeight, linePaint)
+        canvas.drawLine(hourLineStart, headerHeight, width.toFloat(), headerHeight, linePaint)
         if (showCourseSlots) {
             canvas.drawLine(hourAxisWidth, 0f, hourAxisWidth, totalHeight, linePaint)
         }
@@ -472,18 +488,19 @@ private class CalendarTimelineCanvas(
         textPaint.color = Palette.muted
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.textSize = sp(if (compact) 9f else 11f)
+        val labelHalfHeight = (textPaint.descent() - textPaint.ascent()) / 2f
+        val labelBoundsTop = headerHeight + labelHalfHeight
+        val labelBoundsBottom = totalHeight - labelHalfHeight
         for (hour in hourBounds) {
             val hourMinute = hour * 60
             val y = yForMinute(hourMinute)
-            canvas.drawLine(0f, y, width.toFloat(), y, linePaint)
+            canvas.drawLine(hourLineStart, y, width.toFloat(), y, linePaint)
             if (currentMinute != null && CalendarTimelineLogic.hourLabelIsObscured(hourMinute, currentMinute)) {
                 continue
             }
-            val labelY = when (hour) {
-                hourBounds.first -> y + dp(11)
-                hourBounds.last -> y - dp(5)
-                else -> y - dp(4)
-            }
+            // Center the hour label on its line; only the first/last rows are clamped
+            // so the glyphs never clip against the timeline edges.
+            val labelY = y.coerceIn(labelBoundsTop, labelBoundsBottom)
             drawCenteredText(canvas, "%02d:00".format(hour), hourAxisWidth / 2f, labelY, textPaint)
         }
 
@@ -568,8 +585,13 @@ private class CalendarTimelineCanvas(
                 CalendarTimelineGridLayer.SELECTED_DATE_BACKGROUND -> if (days.size > 1) {
                     val selectedIndex = days.indexOfFirst { sameDay(it.date, selectedDate) }
                     if (selectedIndex >= 0) {
+                        val todayIndex = days.indexOfFirst { sameDay(it.date, Calendar.getInstance(shanghai)) }
                         fillPaint.color = blend(
-                            Palette.selectedDate,
+                            CalendarTimelineLogic.selectedFillColor(
+                                selectedIsToday = selectedIndex == todayIndex,
+                                neutralColor = Palette.muted,
+                                selectedDateColor = Palette.selectedDate,
+                            ),
                             Palette.surface,
                             CalendarTimelineLogic.selectedColumnOpacity,
                         )
@@ -597,24 +619,31 @@ private class CalendarTimelineCanvas(
 
         if (showDayHeader) {
             val formatter = SimpleDateFormat("M/d E", Locale.CHINA).apply { timeZone = shanghai }
+            val now = Calendar.getInstance(shanghai)
             days.forEachIndexed { index, day ->
                 val left = dayWidth * index
                 val right = left + dayWidth
                 val selected = sameDay(day.date, selectedDate)
+                val today = sameDay(day.date, now)
+                val selectedToday = selected && today
                 fillPaint.color = CalendarTimelineLogic.dayHeaderBackgroundColor(
                     selected = selected,
-                    selectedDateColor = Palette.selectedDate,
+                    selectedDateColor = CalendarTimelineLogic.selectedFillColor(
+                        selectedIsToday = selectedToday,
+                        neutralColor = Palette.surfaceVariant,
+                        selectedDateColor = Palette.selectedDate,
+                    ),
                     surfaceColor = Palette.surface,
                 )
                 canvas.drawRect(left, 0f, right, headerHeight, fillPaint)
-                linePaint.color = if (selected && Palette.selection.preset != "default")
+                linePaint.color = if (selected && !selectedToday && Palette.selection.preset != "default")
                     Palette.selectedDateOutline else Palette.border
                 canvas.drawLine(left, 0f, left, headerHeight, linePaint)
                 canvas.drawLine(right, 0f, right, headerHeight, linePaint)
                 canvas.drawLine(left, headerHeight, right, headerHeight, linePaint)
                 boldPaint.color = CalendarTimelineLogic.dayHeaderTextColor(
                     selected = selected,
-                    onPrimaryColor = Palette.onPrimary,
+                    onPrimaryColor = if (selectedToday) Palette.text else Palette.onPrimary,
                     defaultColor = Palette.text,
                 )
                 boldPaint.textAlign = Paint.Align.CENTER
@@ -628,7 +657,7 @@ private class CalendarTimelineCanvas(
                 )
 
                 textPaint.color = if (selected) {
-                    Palette.onPrimary
+                    if (selectedToday) Palette.text else Palette.onPrimary
                 } else if (day.courses.isEmpty()) {
                     Palette.muted
                 } else {
@@ -646,8 +675,8 @@ private class CalendarTimelineCanvas(
                     dp(49).toFloat(),
                     textPaint,
                 )
-                if (sameDay(day.date, Calendar.getInstance(shanghai))) {
-                    fillPaint.color = Palette.nowIndicator
+                if (today) {
+                    fillPaint.color = Palette.muted
                     canvas.drawRect(left + dp(6), headerHeight - dp(3), right - dp(6), headerHeight, fillPaint)
                 }
             }
@@ -676,94 +705,75 @@ private class CalendarTimelineCanvas(
                 fillPaint.color = Palette.primaryFill
                 canvas.drawRoundRect(blockBounds, cornerRadius, cornerRadius, fillPaint)
 
-                canvas.save()
-                canvas.clipPath(Path().apply {
-                    addRoundRect(blockBounds, cornerRadius, cornerRadius, Path.Direction.CW)
-                })
-                fillPaint.color = Palette.accent
-                canvas.drawRect(
-                    left,
-                    top,
-                    left + dp(CalendarTimelineLogic.courseAccentWidthDp),
-                    bottom,
-                    fillPaint,
-                )
                 boldPaint.color = Palette.onPrimary
                 boldPaint.textAlign = Paint.Align.LEFT
                 val singleDay = days.size == 1
-                val blockHeight = bottom - top
                 boldPaint.textSize = sp(if (singleDay) 12f else 10f)
                 textPaint.color = Palette.onPrimary
                 textPaint.textAlign = Paint.Align.LEFT
                 textPaint.textSize = sp(if (singleDay) 10f else 8f)
-                val leadingContentInset = max(
-                    contentInset,
-                    dp(CalendarTimelineLogic.courseAccentWidthDp + 2),
-                )
+                val leadingContentInset = contentInset
                 val availableWidth = right - left - leadingContentInset - contentInset
-                if (singleDay) {
-                    canvas.drawText(
-                        ellipsize(placement.course.name, availableWidth, boldPaint),
-                        left + leadingContentInset,
-                        top + dp(17),
-                        boldPaint,
-                    )
-                    if (blockHeight >= dp(42)) {
-                        canvas.drawText(
-                            ellipsize(listOfNotNull(if (placement.course.eventKind == "exam") context.uiText("考试") else null,
-                                placement.course.timeRange).joinToString(" · "), availableWidth, textPaint),
-                            left + leadingContentInset,
-                            top + dp(33),
-                            textPaint,
-                        )
-                    }
-                    if (blockHeight >= dp(60)) {
-                        canvas.drawText(
-                            ellipsize(placement.course.room, availableWidth, textPaint),
-                            left + leadingContentInset,
-                            top + dp(49),
-                            textPaint,
-                        )
-                    }
-                    if (blockHeight >= dp(76) && placement.course.teacher.isNotEmpty()) {
-                        canvas.drawText(
-                            ellipsize(placement.course.teacher, availableWidth, textPaint),
-                            left + leadingContentInset,
-                            top + dp(65),
-                            textPaint,
-                        )
-                    }
-                } else {
-                    var baseline = top + dp(12)
-                    val lineStep = dp(11).toFloat()
-                    val maximumBaseline = bottom - dp(2)
-                    fun drawLines(value: String, paint: Paint, maximumLines: Int) {
-                        if (value.isEmpty() || baseline > maximumBaseline) return
-                        wrapText(value, availableWidth, paint, maximumLines).forEach { line ->
-                            if (baseline <= maximumBaseline) {
-                                canvas.drawText(line, left + leadingContentInset, baseline, paint)
-                                baseline += lineStep
-                            }
+                val maximumBaseline = bottom - dp(2)
+                var baseline = if (singleDay) top + dp(17) else top + dp(12)
+                fun drawWrapped(value: String, paint: Paint, maximumLines: Int, lineStep: Float) {
+                    if (value.isEmpty()) return
+                    wrapText(value, availableWidth, paint, maximumLines).forEach { line ->
+                        if (baseline <= maximumBaseline) {
+                            canvas.drawText(line, left + leadingContentInset, baseline, paint)
+                            baseline += lineStep
                         }
                     }
-                    drawLines(placement.course.name, boldPaint, 3)
-                    drawLines(listOfNotNull(if (placement.course.eventKind == "exam") context.uiText("考试") else null,
-                        placement.course.timeRange).joinToString(" · "), textPaint, 2)
-                    textPaint.textSize = sp(10f)
-                    drawLines(
+                }
+                fun drawSingleLine(value: String, paint: Paint, lineStep: Float) {
+                    if (value.isEmpty() || baseline > maximumBaseline) return
+                    canvas.drawText(
+                        ellipsize(value, availableWidth, paint),
+                        left + leadingContentInset,
+                        baseline,
+                        paint,
+                    )
+                    baseline += lineStep
+                }
+                // Titles wrap to at most three lines; any remainder ends in an ellipsis.
+                drawWrapped(placement.course.name, boldPaint, 3, boldPaint.textSize * 1.15f)
+                drawSingleLine(
+                    listOfNotNull(
+                        if (placement.course.eventKind == "exam") context.uiText("考试") else null,
+                        placement.course.timeRange,
+                    ).joinToString(" · "),
+                    textPaint,
+                    if (singleDay) dp(16).toFloat() else max(dp(11).toFloat(), textPaint.textSize * 1.2f),
+                )
+                textPaint.textSize = sp(10f)
+                val placeStep = if (singleDay) {
+                    dp(16).toFloat()
+                } else {
+                    max(dp(11).toFloat(), textPaint.textSize * 1.15f)
+                }
+                if (singleDay) {
+                    if (placement.course.room.isNotEmpty()) {
+                        drawWrapped(placement.course.room, textPaint, 3, placeStep)
+                    }
+                    if (placement.course.teacher.isNotEmpty()) {
+                        drawWrapped(context.uiText("教师：") + placement.course.teacher, textPaint, 3, placeStep)
+                    }
+                } else {
+                    drawWrapped(
                         placement.course.room.ifEmpty { context.uiText("地点未标注") },
                         textPaint,
                         3,
+                        placeStep,
                     )
-                    drawLines(
+                    drawWrapped(
                         placement.course.teacher.takeIf(String::isNotEmpty)
                             ?.let { context.uiText("教师：") + it }
                             ?: context.uiText("教师未标注"),
                         textPaint,
                         3,
+                        placeStep,
                     )
                 }
-                canvas.restore()
                 if (isCourseShareSelected?.invoke(day.date, placement.course) == true) {
                     drawShareOutline(canvas, blockBounds, cornerRadius)
                 }
@@ -917,24 +927,76 @@ private class CalendarTimelineCanvas(
 
     private fun wrapText(text: String, maxWidth: Float, paint: Paint, maximumLines: Int): List<String> {
         if (text.isEmpty() || maximumLines <= 0 || maxWidth <= 0f) return emptyList()
+        val tokenStarts = lineBreakPositions(text)
         val lines = mutableListOf<String>()
         var start = 0
         while (start < text.length && lines.size < maximumLines) {
+            while (start < text.length && text[start].isWhitespace()) start++
+            if (start >= text.length) break
             var end = start + 1
             var fittingEnd = end
             while (end <= text.length && paint.measureText(text, start, end) <= maxWidth) {
                 fittingEnd = end
                 end += 1
             }
+            if (fittingEnd >= text.length) {
+                lines += text.substring(start).trimEnd()
+                break
+            }
             if (lines.size == maximumLines - 1 && fittingEnd < text.length) {
                 lines += ellipsize(text.substring(start), maxWidth, paint)
                 break
             }
-            lines += text.substring(start, fittingEnd)
-            start = fittingEnd
+            // Prefer a token boundary (CJK character, word, time range) over
+            // splitting a number or a time in the middle.
+            val breakAt = tokenStarts.lastOrNull { it > start && it <= fittingEnd } ?: fittingEnd
+            var lineEnd = breakAt
+            while (lineEnd > start && text[lineEnd - 1].isWhitespace()) lineEnd--
+            if (lineEnd <= start) lineEnd = start + 1
+            lines += text.substring(start, lineEnd)
+            start = breakAt
         }
         return lines
     }
+
+    /**
+     * Start and end offsets of breakable units. CJK characters are their own units, while
+     * Latin/digit runs stay together so dates, times and room numbers do not get
+     * split between two digits. Closing CJK punctuation stays with the previous
+     * unit so it never starts a line by itself.
+     */
+    private fun lineBreakPositions(text: String): List<Int> {
+        val positions = mutableListOf<Int>()
+        var index = 0
+        while (index < text.length) {
+            if (text[index].isWhitespace()) {
+                index += 1
+                continue
+            }
+            positions += index
+            if (isCjkCharacter(text[index])) {
+                index += 1
+                while (index < text.length && isCjkPunctuation(text[index])) index += 1
+            } else {
+                index += 1
+                while (index < text.length &&
+                    !text[index].isWhitespace() &&
+                    !isCjkCharacter(text[index])
+                ) {
+                    index += 1
+                }
+                while (index < text.length && isCjkPunctuation(text[index])) index += 1
+            }
+            positions += index
+        }
+        return positions
+    }
+
+    private fun isCjkCharacter(value: Char): Boolean = value.code in 0x2E80..0x9FFF ||
+        value.code in 0xAC00..0xD7AF || value.code in 0xF900..0xFAFF
+
+    private fun isCjkPunctuation(value: Char): Boolean = value.code in 0x3000..0x303F ||
+        value.code in 0xFF00..0xFFEF
 
     private fun buildAxisContentDescription(): String = buildString {
         append(context.uiText("整点"))
