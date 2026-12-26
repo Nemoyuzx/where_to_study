@@ -191,11 +191,6 @@ export struct CalendarDailyInfoCards {
   @Builder
   assignmentRow(item: AssignmentDeadlineItem) {
     Row({ space: 9 }) {
-      Column()
-        .width(4)
-        .height(38)
-        .borderRadius(2)
-        .backgroundColor(AppTheme.assignment())
       Column({ space: 2 }) {
         Text((this.courseSelection.contains(this.assignmentSelection(item).key) ? '✓ ' : '') + item.title)
           .fontSize(13)

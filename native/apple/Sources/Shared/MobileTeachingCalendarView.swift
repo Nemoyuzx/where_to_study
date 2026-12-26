@@ -580,6 +580,9 @@ struct MobileTeachingCalendarView: View {
             ForEach(days, id: \.self) { day in
                 dateStripButton(day)
             }
+            Color.clear
+                .frame(width: MobileCalendarTimelineLayout.trailingInset, height: 56)
+                .accessibilityHidden(true)
         }
         .padding(.horizontal, -16)
         .accessibilityElement(children: .contain)
@@ -1422,21 +1425,16 @@ struct MobileTeachingCalendarView: View {
                     Button {
                         presentCourse(course, on: day)
                     } label: {
-                        HStack(alignment: .top, spacing: 10) {
-                            RoundedRectangle(cornerRadius: 2)
-                                .fill(theme.primary)
-                                .frame(width: 4, height: 38)
-                            VStack(alignment: .leading, spacing: 2) {
-                                if course.isExam { Text(model.localized("考试")).font(.caption.bold()).foregroundStyle(AppTheme.danger) }
-                                Text(course.name).font(.subheadline.weight(.semibold))
-                                Text(
-                                    [course.timeRange, CalendarTimelineLogic.courseMetadata(course)]
-                                        .filter { !$0.isEmpty }
-                                        .joined(separator: " · ")
-                                )
-                                .font(.caption)
-                                .foregroundStyle(theme.secondaryText)
-                            }
+                        VStack(alignment: .leading, spacing: 2) {
+                            if course.isExam { Text(model.localized("考试")).font(.caption.bold()).foregroundStyle(AppTheme.danger) }
+                            Text(course.name).font(.subheadline.weight(.semibold))
+                            Text(
+                                [course.timeRange, CalendarTimelineLogic.courseMetadata(course)]
+                                    .filter { !$0.isEmpty }
+                                    .joined(separator: " · ")
+                            )
+                            .font(.caption)
+                            .foregroundStyle(theme.secondaryText)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }

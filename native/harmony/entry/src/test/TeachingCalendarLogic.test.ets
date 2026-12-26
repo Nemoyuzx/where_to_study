@@ -726,6 +726,15 @@ export default function teachingCalendarLogicTest() {
         new DateParts(2026, 8, 31), true)).assertEqual('8/31 Mon');
     });
 
+    it('timeline_course_title_leaves_room_for_wrapped_time', 0, () => {
+      // A 38vp phone week card with two 10vp time lines, 4vp padding and 1vp gap.
+      expect(MobileCalendarTimelineLayout.courseTitleLineLimit(38, 12, 25)).assertEqual(1);
+      expect(MobileCalendarTimelineLayout.courseTitleLineLimit(48, 12, 25)).assertEqual(1);
+      expect(MobileCalendarTimelineLayout.courseTitleLineLimit(49, 12, 25)).assertEqual(2);
+      expect(MobileCalendarTimelineLayout.courseTitleLineLimit(68, 12, 31)).assertEqual(3);
+      expect(MobileCalendarTimelineLayout.courseTitleLineLimit(120, 12, 31)).assertEqual(3);
+    });
+
     it('timeline_minute_and_metadata_helpers', 0, () => {
       expect(CalendarTimelineLogic.minuteOf('09:50')).assertEqual(9 * 60 + 50);
       expect(CalendarTimelineLogic.minuteOf('24:00')).assertNull();

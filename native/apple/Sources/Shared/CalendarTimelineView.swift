@@ -329,6 +329,79 @@ enum CalendarTimelineLogic {
     }
 }
 
+struct CalendarCourseBlockLabels: View {
+    let title: String
+    let timeRange: String
+    let examLabel: String?
+    let titleSize: CGFloat
+    let timeSize: CGFloat
+    let spacing: CGFloat
+
+    var body: some View {
+        // Give a short card fewer title lines before shrinking its full time range.
+        ViewThatFits(in: .vertical) {
+            labels(titleLines: 3)
+            labels(titleLines: 2)
+            labels(titleLines: 1)
+            labels(titleLines: 1, wrapsTime: false)
+            if examLabel != nil {
+                labels(titleLines: 1, wrapsTime: false, putsExamInTitle: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private func labels(
+        titleLines: Int, wrapsTime: Bool = true, putsExamInTitle: Bool = false
+    ) -> some View {
+        VStack(alignment: .leading, spacing: spacing) {
+            if putsExamInTitle, let examLabel {
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    examText(examLabel).layoutPriority(1)
+                    titleText(lines: 1).minimumScaleFactor(0.75)
+                }
+            } else {
+                if let examLabel { examText(examLabel) }
+                titleText(lines: titleLines)
+            }
+            timeLabel(timeRange, wraps: wrapsTime)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func examText(_ label: String) -> some View {
+        Text(label)
+            .font(.system(size: 8, weight: .bold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+    }
+
+    private func titleText(lines: Int) -> some View {
+        Text(title)
+            .font(.system(size: titleSize, weight: .semibold))
+            .lineLimit(lines)
+    }
+
+    private func timeLabel(_ range: String, wraps: Bool) -> some View {
+        Group {
+            if wraps, let separator = range.firstIndex(of: "-") {
+                ViewThatFits(in: .horizontal) {
+                    Text(range).fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(range[...separator])
+                        Text(range[range.index(after: separator)...])
+                    }
+                }
+            } else {
+                Text(range)
+            }
+        }
+        .font(.system(size: timeSize, design: .monospaced))
+        .lineLimit(1)
+        .minimumScaleFactor(0.1)
+    }
+}
+
 struct CalendarTimelineView: View {
     @Environment(\.appTheme) private var theme
     @Environment(\.openURL) private var openURL
@@ -885,17 +958,15 @@ struct CalendarTimelineView: View {
             : theme.primaryFill.opacity(0.86)
 
         return VStack(alignment: .leading, spacing: 1) {
-            if placement.course.isExam { Text(model.localized("考试")).font(.system(size: 8, weight: .bold)) }
-            Text(placement.course.name)
-                .font(.system(size: isSingleDay ? 11 : 9, weight: .semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-            if blockHeight >= 38 {
-                Text(placement.course.timeRange)
-                    .font(.system(size: isSingleDay ? 9 : 8, design: .monospaced))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
+            CalendarCourseBlockLabels(
+                title: placement.course.name,
+                timeRange: placement.course.timeRange,
+                examLabel: placement.course.isExam ? model.localized("考试") : nil,
+                titleSize: isSingleDay ? 11 : 9,
+                timeSize: isSingleDay ? 9 : 8,
+                spacing: 1
+            )
+            .layoutPriority(1)
             if blockHeight >= 42, !metadata.isEmpty {
                 Text(metadata)
                     .font(.system(size: isSingleDay ? 9 : 8))

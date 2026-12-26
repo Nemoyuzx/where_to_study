@@ -7,6 +7,7 @@ enum MobileCalendarTimelineLayout {
     static let endMinute = 22 * 60
     static let hourHeight: CGFloat = 72
     static let axisWidth: CGFloat = 56
+    static let trailingInset: CGFloat = 16
     static let bottomContentInset: CGFloat = 104
 
     static func contentBottomInset(isLandscape: Bool) -> CGFloat {
@@ -27,7 +28,7 @@ enum MobileCalendarTimelineLayout {
         dayCount: Int,
         showsWeekColumns: Bool
     ) -> CGFloat {
-        let viewportWidth = max(availableWidth - axisWidth, 1)
+        let viewportWidth = max(availableWidth - axisWidth - trailingInset, 1)
         return viewportWidth
     }
 
@@ -190,7 +191,7 @@ struct MobileCalendarTimelineView: View {
             showsWeekColumns: showsWeekColumns
         )
         timelineGrid(width: contentWidth)
-            .frame(width: viewportWidth, height: timelineHeight)
+            .frame(width: viewportWidth, height: timelineHeight, alignment: .topLeading)
     }
 
     private func timelineGrid(width: CGFloat) -> some View {
@@ -358,26 +359,22 @@ struct MobileCalendarTimelineView: View {
             onSelectCourse?(date, placement.course)
         } label: {
             VStack(alignment: .leading, spacing: showsWeekColumns ? 1 : 2) {
-                if placement.course.isExam { Text("考试").font(.system(size: 8, weight: .bold)) }
-                Text(placement.course.name)
-                    .font(.system(size: showsWeekColumns ? 10 : 12, weight: .semibold))
-                    .lineLimit(showsWeekColumns ? 3 : 1)
-                    .fixedSize(horizontal: false, vertical: true)
-                if height >= 38 {
-                    Text(placement.course.timeRange)
-                        .font(.system(size: showsWeekColumns ? 8 : 10, design: .monospaced))
-                        .lineLimit(showsWeekColumns ? 2 : 1)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                CalendarCourseBlockLabels(
+                    title: placement.course.name,
+                    timeRange: placement.course.timeRange,
+                    examLabel: placement.course.isExam ? model.localized("考试") : nil,
+                    titleSize: showsWeekColumns ? 10 : 12,
+                    timeSize: showsWeekColumns ? 8 : 10,
+                    spacing: showsWeekColumns ? 1 : 2
+                )
+                .layoutPriority(1)
                 if showsWeekColumns, height >= 48 {
                     Text(placement.course.room.isEmpty ? "地点未标注" : placement.course.room)
                         .font(.system(size: 10, weight: .medium))
                         .lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
                     Text(placement.course.teacher.isEmpty ? "教师未标注" : "教师：\(placement.course.teacher)")
                         .font(.system(size: 10, weight: .medium))
                         .lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
                 } else if height >= 44, !metadata.isEmpty {
                     Text(metadata)
                         .font(.system(size: 10))
@@ -390,9 +387,6 @@ struct MobileCalendarTimelineView: View {
             .frame(width: width, height: height, alignment: .topLeading)
             .background(theme.primaryFill)
             .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay(alignment: .leading) {
-                Rectangle().fill(theme.accent).frame(width: 3)
-            }
         }
         .buttonStyle(.plain)
         .modifier(CalendarShareItemModifier(occurrence: model.calendarShareOccurrence(placement.course, on: date), showsCheckmark: width >= 90))
