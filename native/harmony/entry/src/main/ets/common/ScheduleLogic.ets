@@ -5,7 +5,48 @@ import { Course, ScheduleSnapshot, SlotMetadata } from './Models';
 import { AcademicTime, ExamArrangement } from './AcademicModels';
 import { DateParts, StrictDates } from './StrictDates';
 
+export class CoursePeriodEnd {
+  readonly label: string;
+  readonly time: string;
+  readonly minute: number;
+
+  constructor(label: string, time: string, minute: number) {
+    this.label = label;
+    this.time = time;
+    this.minute = minute;
+  }
+}
+
 export class ScheduleLogic {
+  static isRegularCourse(course: Course): boolean {
+    return course.eventKind === 'shared-course' ||
+      (course.eventDate.length === 0 && (course.eventKind.length === 0 || course.eventKind === 'course'));
+  }
+
+  static coursePeriodEnds(course: Course, slots: SlotMetadata[] = SlotMetadata.defaults): CoursePeriodEnd[] {
+    if (!ScheduleLogic.isRegularCourse(course) || !Number.isInteger(course.startSlot) ||
+      !Number.isInteger(course.endSlot) || course.startSlot < 0 || course.endSlot >= slots.length ||
+      course.startSlot >= course.endSlot) {
+      return [];
+    }
+
+    const ends: CoursePeriodEnd[] = [];
+    let previousEnd: number = -1;
+    for (let i: number = course.startSlot; i <= course.endSlot; i++) {
+      const slot: SlotMetadata | undefined = slots[i];
+      if (slot === undefined) { return []; }
+      const start: number | null = AcademicTime.minute(slot.start);
+      const end: number | null = AcademicTime.minute(slot.end);
+      if (slot.index !== i || slot.label.length === 0 || start === null || end === null ||
+        start < previousEnd || end <= start) {
+        return [];
+      }
+      ends.push(new CoursePeriodEnd(slot.label, slot.end, end));
+      previousEnd = end;
+    }
+    return ends;
+  }
+
   static startTime(course: Course, slots: SlotMetadata[] = SlotMetadata.defaults): string {
     return course.eventKind === 'exam' ? course.startTime : slots[course.startSlot]?.start ?? '';
   }

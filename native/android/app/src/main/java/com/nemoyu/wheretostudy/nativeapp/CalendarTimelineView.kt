@@ -40,6 +40,8 @@ enum class CalendarTimelineGridLayer {
     COURSE_SLOT_LINES,
 }
 
+internal data class TimelineCourseTextSpan(val top: Float, val bottom: Float, val right: Float)
+
 object CalendarTimelineLogic {
     const val startMinute = 8 * 60
     const val endMinute = 22 * 60
@@ -120,6 +122,15 @@ object CalendarTimelineLogic {
         val timeSpan = (timeLineCount - 1).coerceAtLeast(0) * timeLineStep
         val titleSteps = floor((baselineSpan - timeSpan) / titleLineStep).toInt()
         return (titleSteps + if (timeLineCount == 0) 1 else 0).coerceIn(0, 3)
+    }
+
+    internal fun courseTextRight(
+        spans: List<TimelineCourseTextSpan>,
+        left: Float,
+        top: Float,
+        bottom: Float,
+    ): Float = spans.fold(left) { right, span ->
+        if (top < span.bottom && bottom > span.top) max(right, span.right) else right
     }
 
     private val timeRangeSeparators = charArrayOf('-', '–', '—', '−', '~', '～', '－')
@@ -332,6 +343,13 @@ private class CalendarTimelineCanvas(
             0f,
         )
     }
+    private val coursePeriodLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = (resources.displayMetrics.density * 0.6f).coerceAtLeast(1f)
+        pathEffect = DashPathEffect(floatArrayOf(dp(3).toFloat(), dp(2).toFloat()), 0f)
+    }
+    private val coursePeriodTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.RIGHT
+    }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Palette.muted
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
@@ -448,6 +466,8 @@ private class CalendarTimelineCanvas(
         // Paint instances are cached across draws; resolve their theme colors every frame.
         linePaint.color = Palette.border
         slotLinePaint.color = CalendarTimelineLogic.courseSlotLineColor(Palette.muted)
+        coursePeriodLinePaint.color = CalendarTimelineLogic.courseSlotLineColor(Palette.onPrimary)
+        coursePeriodTextPaint.color = Palette.onPrimary
         slotLabelStrokePaint.color = Palette.border
         textPaint.color = Palette.muted
         boldPaint.color = Palette.text
@@ -769,15 +789,24 @@ private class CalendarTimelineCanvas(
                 textPaint.color = Palette.onPrimary
                 textPaint.textAlign = Paint.Align.LEFT
                 textPaint.textSize = sp(if (singleDay) 10f else 8f)
-                val leadingContentInset = contentInset
-                val availableWidth = right - left - leadingContentInset - contentInset
+                val contentLeft = left + contentInset
+                val availableWidth = right - contentLeft - contentInset
                 val maximumBaseline = bottom - max(dp(2).toFloat(), boldPaint.descent())
                 var baseline = if (singleDay) top + dp(17) else top + dp(12)
+                val textSpans = if (block.breakPeriods.isEmpty()) null else mutableListOf<TimelineCourseTextSpan>()
+                fun drawCourseText(line: String, paint: Paint) {
+                    canvas.drawText(line, contentLeft, baseline, paint)
+                    textSpans?.add(TimelineCourseTextSpan(
+                        top = baseline + paint.ascent(),
+                        bottom = baseline + paint.descent(),
+                        right = contentLeft + paint.measureText(line),
+                    ))
+                }
                 fun drawWrapped(value: String, paint: Paint, maximumLines: Int, lineStep: Float) {
                     if (value.isEmpty()) return
                     wrapText(value, availableWidth, paint, maximumLines).forEach { line ->
                         if (baseline <= maximumBaseline) {
-                            canvas.drawText(line, left + leadingContentInset, baseline, paint)
+                            drawCourseText(line, paint)
                             baseline += lineStep
                         }
                     }
@@ -802,7 +831,7 @@ private class CalendarTimelineCanvas(
                 )
                 drawWrapped(course.name, boldPaint, titleLineLimit, titleStep)
                 timeLines.forEach { line ->
-                    canvas.drawText(line, left + leadingContentInset, baseline, textPaint)
+                    drawCourseText(line, textPaint)
                     baseline += timeStep
                 }
                 textPaint.textSize = sp(10f)
@@ -834,11 +863,57 @@ private class CalendarTimelineCanvas(
                         placeStep,
                     )
                 }
+                if (textSpans != null) {
+                    drawCoursePeriodEnds(canvas, block.breakPeriods, blockBounds, contentInset, textSpans, singleDay)
+                }
                 canvas.restore()
                 if (isCourseShareSelected?.invoke(day.date, course) == true) {
                     drawShareOutline(canvas, blockBounds, cornerRadius)
                 }
             }
+        }
+    }
+
+    private fun drawCoursePeriodEnds(
+        canvas: Canvas,
+        periods: List<SlotMetadata>,
+        bounds: RectF,
+        contentInset: Int,
+        textSpans: List<TimelineCourseTextSpan>,
+        singleDay: Boolean,
+    ) {
+        val left = bounds.left + contentInset
+        val right = bounds.right - contentInset
+        val gap = dp(2).toFloat()
+        val textPaint = coursePeriodTextPaint
+        textPaint.textSize = sp(if (singleDay) 10f else 8f)
+        val ascent = textPaint.ascent()
+        val descent = textPaint.descent()
+        val labelClearance = descent - ascent + 2 * gap
+        fun trailingEdge(top: Float, bottom: Float): Float =
+            CalendarTimelineLogic.courseTextRight(textSpans, left - gap, top - gap, bottom + gap) + gap
+
+        periods.forEach { period ->
+            val minute = AcademicScheduleLogic.minute(period.end) ?: return@forEach
+            val y = yForMinute(minute)
+            if (y <= bounds.top || y >= bounds.bottom) return@forEach
+            val lineStart = trailingEdge(y, y)
+            if (right - lineStart >= dp(3)) {
+                canvas.drawLine(lineStart, y, right, y, coursePeriodLinePaint)
+            } else {
+                canvas.drawLine(bounds.left + dp(1), y, left - dp(1), y, coursePeriodLinePaint)
+            }
+
+            val labelLeft = right - textPaint.measureText(period.end)
+            val above = y - gap - descent
+            val below = y + gap - ascent
+            // Give the label one more row of clearance when the boundary passes through course text.
+            val labelBaseline = listOf(above, below, above - labelClearance, below + labelClearance).firstOrNull { baseline ->
+                val top = baseline + ascent
+                val bottom = baseline + descent
+                top >= bounds.top + gap && bottom <= bounds.bottom - gap && labelLeft >= trailingEdge(top, bottom)
+            }
+            if (labelBaseline != null) canvas.drawText(period.end, right, labelBaseline, textPaint)
         }
     }
 
@@ -1180,6 +1255,7 @@ private class CalendarTimelineCanvas(
     private data class CourseBlock(val course: Course, override val start: Int, override val end: Int) : TimelineBlock {
         override val title get() = course.name
         override val minimumHeight = CalendarTimelineLogic.courseMinimumHeightDp
+        val breakPeriods = AcademicScheduleLogic.multiPeriodCourseSlots(course).dropLast(1)
     }
     private data class ActivityBlock(val item: PersonalActivity, override val start: Int, override val end: Int) : TimelineBlock {
         override val title get() = item.title

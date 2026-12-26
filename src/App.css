@@ -7217,3 +7217,75 @@ input:disabled {
   font-size: 13px;
 }
 .activity-notice button:last-child { color: var(--text-secondary); background: transparent; }
+
+.course-period-details { margin-block-start: 16px; }
+.course-period-details h4 { font-size: 13px; font-weight: 650; margin: 0 0 7px; }
+.course-period-details dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(94px, 100%), 1fr));
+  gap: 6px;
+  margin: 0;
+}
+.course-period-details dl > div {
+  display: grid;
+  align-content: space-between;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--primary-surface);
+  color: var(--primary-text-strong);
+  overflow-wrap: anywhere;
+}
+.course-period-details dt { font-size: 12px; }
+.course-period-details dd { margin: 0; font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.time-course-block[data-periods] .course-block-place {
+  position: absolute;
+  top: var(--period-top);
+  max-height: var(--period-space);
+  inset-inline: 8px;
+  overflow: hidden;
+  align-content: start;
+}
+.time-course-block > .course-period-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: inherit;
+  text-align: end;
+}
+.time-course-block .course-period-mark {
+  position: absolute;
+  inset-inline: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  transform: translateY(-50%);
+  gap: 4px;
+  height: 14px;
+}
+.course-period-mark::before {
+  content: '';
+  flex: 1;
+  border-block-start: 1px dashed currentColor;
+  opacity: 0.55;
+}
+.course-period-mark time {
+  font-size: 10px;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  transform: translateY(var(--period-shift, 0px));
+}
+.course-period-mark[data-mode="tick"] time { display: none; }
+.time-course-block .course-period-mark:not([data-mode="full"])::before {
+  position: absolute;
+  inset-inline-end: -4px;
+  width: 4px;
+  border-block-start-style: solid;
+}
+@container calendar-card (max-width: 52px) {
+  .time-course-block[data-periods] .course-block-place { display: none; }
+  .time-course-block .course-period-mark { inset-inline: 2px; gap: 2px; }
+  .course-period-mark time { font-size: 9px; }
+  .time-course-block .course-period-mark:not([data-mode="full"])::before { inset-inline-end: -1px; }
+}

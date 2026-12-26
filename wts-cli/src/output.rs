@@ -3,6 +3,7 @@ use where_to_study_lib::academic::{self, GradeReport};
 use where_to_study_lib::error::ServiceResult;
 use where_to_study_lib::models::{ClassroomsResponse, Course, HolidaysResponse, ScheduleResponse};
 use where_to_study_lib::public_queries::{TodayShuttlePresentation, TodayShuttleRoute};
+use where_to_study_lib::terminal_schedule::course_period_ends_label;
 
 const WEEKDAY_LABELS: [&str; 7] = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
@@ -74,6 +75,35 @@ pub fn course_time(course: &Course) -> String {
         None if academic::is_exam(course) => "无时间".into(),
         None => "全天 · 时间待定".into(),
     }
+}
+
+fn schedule_course_text(course: &Course, indent: &str, include_teacher: bool) -> String {
+    let kind = if academic::is_exam(course) {
+        "考试 · "
+    } else {
+        ""
+    };
+    let room = if course.room.is_empty() {
+        "地点未标注"
+    } else {
+        &course.room
+    };
+    let mut text = format!(
+        "{indent}{kind}{}  {}  {room}",
+        course.name,
+        course_time(course)
+    );
+    if include_teacher {
+        text.push_str("  ");
+        text.push_str(&course.teacher);
+    }
+    if let Some(periods) = course_period_ends_label(course) {
+        text.push('\n');
+        text.push_str(indent);
+        text.push_str("  ");
+        text.push_str(&periods);
+    }
+    text
 }
 
 pub fn exam_status(schedule: &ScheduleResponse) -> String {
@@ -204,29 +234,7 @@ pub fn print_schedule_day(
         return Ok(());
     }
     for course in &courses {
-        let time = course_time(course);
-        let room = if course.room.is_empty() {
-            "地点未标注"
-        } else {
-            &course.room
-        };
-        let teacher = if course.teacher.is_empty() {
-            ""
-        } else {
-            &course.teacher
-        };
-        println!(
-            "  {}{}  {}  {}  {}",
-            if academic::is_exam(course) {
-                "考试 · "
-            } else {
-                ""
-            },
-            course.name,
-            time,
-            room,
-            teacher
-        );
+        println!("{}", schedule_course_text(course, "  ", true));
     }
     Ok(())
 }
@@ -260,23 +268,7 @@ pub fn print_schedule_week(
         }
         println!("  {} {}：", day.format("%m-%d"), weekday);
         for course in &courses {
-            let time = course_time(course);
-            let room = if course.room.is_empty() {
-                "地点未标注"
-            } else {
-                &course.room
-            };
-            println!(
-                "    {}{}  {}  {}",
-                if academic::is_exam(course) {
-                    "考试 · "
-                } else {
-                    ""
-                },
-                course.name,
-                time,
-                room
-            );
+            println!("{}", schedule_course_text(course, "    ", false));
         }
     }
     Ok(())
@@ -464,6 +456,39 @@ pub fn print_important_events(
 mod academic_tests {
     use super::*;
     use where_to_study_lib::academic::GradeItem;
+
+    #[test]
+    fn day_and_week_text_show_the_same_period_ends_without_repeating_single_periods() {
+        let mut course = Course {
+            name: "数学".into(),
+            room: "教1".into(),
+            teacher: "张老师".into(),
+            start_slot: 0,
+            end_slot: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            schedule_course_text(&course, "  ", true),
+            "  数学  08:00-09:35  教1  张老师\n    每节下课时间 · 第1节 08:45 · 第2节 09:35"
+        );
+        assert_eq!(
+            schedule_course_text(&course, "    ", false),
+            "    数学  08:00-09:35  教1\n      每节下课时间 · 第1节 08:45 · 第2节 09:35"
+        );
+        course.end_slot = 0;
+        assert_eq!(
+            schedule_course_text(&course, "  ", true),
+            "  数学  08:00-08:45  教1  张老师"
+        );
+        course.end_slot = 1;
+        course.event_kind = Some("exam".into());
+        course.start_time = Some("08:20".into());
+        course.end_time = Some("10:10".into());
+        assert_eq!(
+            schedule_course_text(&course, "  ", true),
+            "  考试 · 数学  08:20-10:10  教1  张老师"
+        );
+    }
 
     #[test]
     fn week_courses_matches_daily_views_for_dates_exams_and_ordering() {

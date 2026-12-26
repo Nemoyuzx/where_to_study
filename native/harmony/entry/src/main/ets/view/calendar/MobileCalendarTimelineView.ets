@@ -2,7 +2,7 @@
 // 08:00–22:00，每小时 72vp，共 1008vp；左侧小时轴 + 网格线 + 课程块 +
 // 当前时间红线。用普通组件定位代替 Canvas，避免画布 API 的平台差异。
 import { Course, SlotMetadata } from '../../common/Models';
-import { ScheduleLogic } from '../../common/ScheduleLogic';
+import { CoursePeriodEnd, ScheduleLogic } from '../../common/ScheduleLogic';
 import { PersonalActivity } from '../../common/PersonalActivity';
 import { DateParts, StrictDates } from '../../common/StrictDates';
 import { AppTheme } from '../../common/AppTheme';
@@ -15,6 +15,8 @@ import { CalendarFormatters, CalendarTimelineActivity, CalendarTimelineDay, Cale
 import { CalendarCourseworkItem, CalendarDeadlineMoment, CalendarDeadlineBadge, CalendarDeadlineMoments } from './CalendarCourseworkProjection';
 import { SharedCalendarBlock, SharedCalendarCourse, SharedCalendarProjection } from './SharedCalendarProjection';
 import { SharedCalendarCourseList } from './SharedCalendarCourseList';
+import { CoursePeriodEndList } from './CoursePeriodEndList';
+import { CoursePeriodGuideLayout, CoursePeriodGuideView } from './CoursePeriodGuideView';
 
 export class MobileCalendarTimelineLayout {
   static readonly startMinute: number = 8 * 60;
@@ -241,10 +243,12 @@ export struct ExpandedCalendarTimelineDayHeaderView {
 export class CoursePlacement {
   readonly course: Course;
   readonly track: number;
+  readonly periodEnds: CoursePeriodEnd[];
 
   constructor(course: Course, track: number) {
     this.course = course;
     this.track = track;
+    this.periodEnds = ScheduleLogic.coursePeriodEnds(course);
   }
 }
 
@@ -273,6 +277,7 @@ export struct MobileCalendarTimelineView {
   @Local sharedDetailsVisible: boolean = false;
   @Local sharedDetailsEntries: SharedCalendarCourse[] = [];
   @Local sharedDetailsDate: DateParts = StrictDates.todayParts();
+  @Local courseDetails: Course | null = null;
   private readonly isPc: boolean = DeviceState.isPc2in1();
   private scroller: Scroller = new Scroller();
   private timerId: number = -1;
@@ -322,6 +327,15 @@ export struct MobileCalendarTimelineView {
   @Monitor('days')
   onTimelineDaysChanged(): void {
     if (!this.sharedDetailsVisible) { return; }
+    const selected: Course | null = this.courseDetails;
+    if (selected !== null) {
+      const current: Course | undefined = this.days.find((day: CalendarTimelineDay) =>
+        day.date.equals(this.sharedDetailsDate))?.courses.find((course: Course) =>
+        course.id === selected.id && course.startSlot === selected.startSlot && course.endSlot === selected.endSlot);
+      if (current === undefined) { this.sharedDetailsVisible = false; }
+      else { this.courseDetails = current; }
+      return;
+    }
     const displayed: Set<string> = new Set<string>(
       this.sharedDetailsEntries.map((entry: SharedCalendarCourse) => entry.id));
     const current: SharedCalendarCourse[] = this.sharedCoursesOn(this.sharedDetailsDate)
@@ -411,6 +425,7 @@ export struct MobileCalendarTimelineView {
 
   private openSharedDetails(date: DateParts, entries: SharedCalendarCourse[]): void {
     if (!this.sharedInteractionEnabled || entries.length === 0) { return; }
+    this.courseDetails = null;
     this.sharedDetailsDate = date;
     this.sharedDetailsEntries = entries;
     this.sharedDetailsVisible = true;
@@ -742,10 +757,14 @@ export struct MobileCalendarTimelineView {
     .bindSheet(this.sharedDetailsVisible, this.sharedDetailsSheet(), {
       height: SheetSize.MEDIUM,
       detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      title: { title: SharedCalendarProjection.title(this.model.resolvedLanguage()),
+      title: { title: this.courseDetails?.name ?? SharedCalendarProjection.title(this.model.resolvedLanguage()),
         subtitle: CalendarFormatters.fullDate(this.sharedDetailsDate, this.model.resolvedLanguage()) },
       backgroundColor: AppTheme.background(),
-      onDisappear: (): void => { this.sharedDetailsVisible = false; this.sharedDetailsEntries = []; }
+      onDisappear: (): void => {
+        this.sharedDetailsVisible = false;
+        this.sharedDetailsEntries = [];
+        this.courseDetails = null;
+      }
     })
     .onAreaChange((oldArea: Area, newArea: Area) => {
       this.viewportWidth = Math.max(Number(newArea.width) - this.axisWidth() -
@@ -812,8 +831,14 @@ export struct MobileCalendarTimelineView {
   }
 
   private toggleOccurrence(dayIndex: number, course: Course, longPress: boolean): void {
-    if (this.sharedInteractionEnabled && (longPress || this.courseSelection.active)) {
-      this.courseSelection.toggle(this.model.schedule, course, this.days[dayIndex].date);
+    if (!this.sharedInteractionEnabled) { return; }
+    const date: DateParts = this.days[dayIndex].date;
+    if (longPress || this.courseSelection.active) {
+      this.courseSelection.toggle(this.model.schedule, course, date);
+    } else if (ScheduleLogic.isRegularCourse(course)) {
+      this.courseDetails = course;
+      this.sharedDetailsDate = date;
+      this.sharedDetailsVisible = true;
     }
   }
 
@@ -920,17 +945,59 @@ export struct MobileCalendarTimelineView {
 
   @Builder
   courseBlock(dayIndex: number, placement: CoursePlacement) {
-    if (this.expanded) {
-      this.courseBlockForExpanded(dayIndex, placement)
-    } else if (this.showsWeekColumns) {
-      this.courseBlockForWeek(dayIndex, placement)
-    } else {
-      this.courseBlockForDay(dayIndex, placement)
+    Stack({ alignContent: Alignment.TopStart }) {
+      if (this.expanded) {
+        this.courseBlockForExpanded(dayIndex, placement)
+      } else if (this.showsWeekColumns) {
+        this.courseBlockForWeek(dayIndex, placement)
+      } else {
+        this.courseBlockForDay(dayIndex, placement)
+      }
+      if (placement.periodEnds.length > 1) {
+        CoursePeriodGuideView({
+          ends: placement.periodEnds,
+          cardWidth: this.courseCardWidth(dayIndex, placement),
+          cardTop: this.blockTop(placement.course),
+          cardHeight: this.blockHeight(placement.course),
+          axisStartMinute: this.axisStartMinute(),
+          hourHeight: this.hourHeight(),
+          tint: AppTheme.onPrimary()
+        })
+      }
     }
+    .width(this.courseCardWidth(dayIndex, placement))
+    .height(this.blockHeight(placement.course))
+    .zIndex(MobileCalendarTimelineLayout.courseBlockLayerZ)
+    .position({ x: this.courseCardX(dayIndex, placement), y: this.blockTop(placement.course) })
   }
 
   @Builder
   sharedCourseBlock(dayIndex: number, date: DateParts, block: SharedCalendarBlock) {
+    Stack({ alignContent: Alignment.TopStart }) {
+      this.sharedCourseCard(dayIndex, date, block)
+      if (block.periodEnds.length > 1) {
+        CoursePeriodGuideView({
+          ends: block.periodEnds,
+          cardWidth: this.sharedBlockWidth(dayIndex, block),
+          cardTop: this.yPos(block.startMinute) + 2,
+          cardHeight: this.sharedBlockHeight(block),
+          axisStartMinute: this.axisStartMinute(),
+          hourHeight: this.hourHeight(),
+          tint: AppTheme.secondaryText()
+        })
+      }
+    }
+    .width(this.sharedBlockWidth(dayIndex, block))
+    .height(this.sharedBlockHeight(block))
+    .zIndex(MobileCalendarTimelineLayout.courseBlockLayerZ)
+    .position({ x: dayIndex * this.dayWidthValue() + this.existingLaneWidth(dayIndex) -
+      this.sharedBlockAreaWidth(dayIndex, block) +
+      this.sharedBlockInset(dayIndex, block), y: this.yPos(block.startMinute) + 2 })
+    .hitTestBehavior(this.sharedInteractionEnabled ? HitTestMode.Default : HitTestMode.None)
+  }
+
+  @Builder
+  sharedCourseCard(dayIndex: number, date: DateParts, block: SharedCalendarBlock) {
     Column({ space: 2 }) {
       Text(this.sharedBlockLabel(dayIndex, block))
         .fontSize(10).fontWeight(FontWeight.Bold).fontColor(AppTheme.text())
@@ -941,20 +1008,19 @@ export struct MobileCalendarTimelineView {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
     }
-    .width(this.sharedBlockAreaWidth(dayIndex, block) - 2 * this.sharedBlockInset(dayIndex, block))
-    .height(Math.max(this.yPos(block.endMinute) - this.yPos(block.startMinute) - 4, 1))
-    .padding(this.sharedBlockInset(dayIndex, block))
+    .width(this.sharedBlockWidth(dayIndex, block))
+    .height(this.sharedBlockHeight(block))
+    .padding({ left: this.sharedBlockInset(dayIndex, block), top: this.sharedBlockInset(dayIndex, block),
+      bottom: this.sharedBlockInset(dayIndex, block),
+      right: CoursePeriodGuideLayout.rightPadding(block.periodEnds, this.sharedBlockWidth(dayIndex, block),
+        this.sharedBlockInset(dayIndex, block)) })
     .alignItems(HorizontalAlign.Start)
     .border({ width: 1, radius: 5, color: AppTheme.selectedDate(), style: BorderStyle.Dashed })
     .borderRadius(5)
     .backgroundColor(AppTheme.surfaceVariant())
     .clip(true)
-    .zIndex(MobileCalendarTimelineLayout.courseBlockLayerZ)
     .hitTestBehavior(this.sharedInteractionEnabled ? HitTestMode.Block : HitTestMode.None)
     .focusable(this.sharedInteractionEnabled)
-    .position({ x: dayIndex * this.dayWidthValue() + this.existingLaneWidth(dayIndex) -
-      this.sharedBlockAreaWidth(dayIndex, block) +
-      this.sharedBlockInset(dayIndex, block), y: this.yPos(block.startMinute) + 2 })
     .accessibilityGroup(true)
     .accessibilityText(SharedCalendarProjection.title(this.model.resolvedLanguage()) + ' · ' +
       (block.entries.length === 1 ? SharedCalendarProjection.calendarLabel(block.entries[0]) : block.entries.length.toString()))
@@ -967,8 +1033,13 @@ export struct MobileCalendarTimelineView {
   @Builder
   sharedDetailsSheet() {
     Scroll() {
-      SharedCalendarCourseList({ entries: this.sharedDetailsEntries, language: this.model.resolvedLanguage(), showHeading: false })
-        .padding({ left: 16, right: 16, top: 8, bottom: 16 })
+      if (this.courseDetails !== null) {
+        this.regularCourseDetail(this.courseDetails as Course)
+      } else {
+        SharedCalendarCourseList({ entries: this.sharedDetailsEntries, language: this.model.resolvedLanguage(),
+          showHeading: false, showPeriodEnds: true })
+          .padding({ left: 16, right: 16, top: 8, bottom: 16 })
+      }
     }
     .width('100%')
     .height('100%')
@@ -976,6 +1047,21 @@ export struct MobileCalendarTimelineView {
     .scrollBar(BarState.Auto)
     .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
     .id('calendar.shared.details-scroll')
+  }
+
+  @Builder
+  regularCourseDetail(course: Course) {
+    Column({ space: 8 }) {
+      Text(course.timeRange).fontSize(14).fontColor(AppTheme.text())
+      if (this.courseMetadataOf(course).length > 0) {
+        Text(this.courseMetadataOf(course)).fontSize(13).fontColor(AppTheme.secondaryText())
+      }
+      CoursePeriodEndList({ ends: ScheduleLogic.coursePeriodEnds(course), language: this.model.resolvedLanguage() })
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding({ left: 16, right: 16, top: 8, bottom: 16 })
+    .id('calendar.course-detail')
   }
 
   private sharedBlockLabel(dayIndex: number, block: SharedCalendarBlock): string {
@@ -992,6 +1078,14 @@ export struct MobileCalendarTimelineView {
 
   private sharedBlockAreaWidth(dayIndex: number, block: SharedCalendarBlock): number {
     return block.conflictsWithPersonal ? this.sharedLaneWidth(dayIndex) : this.existingLaneWidth(dayIndex);
+  }
+
+  private sharedBlockWidth(dayIndex: number, block: SharedCalendarBlock): number {
+    return this.sharedBlockAreaWidth(dayIndex, block) - 2 * this.sharedBlockInset(dayIndex, block);
+  }
+
+  private sharedBlockHeight(block: SharedCalendarBlock): number {
+    return Math.max(this.yPos(block.endMinute) - this.yPos(block.startMinute) - 4, 1);
   }
 
   private sharedLaneWidth(dayIndex: number): number {
@@ -1035,7 +1129,9 @@ export struct MobileCalendarTimelineView {
       }
     }
     .alignItems(HorizontalAlign.Start)
-    .padding({ left: this.showsWeekColumns ? 4 : 5, right: this.showsWeekColumns ? 4 : 5,
+    .padding({ left: this.showsWeekColumns ? 4 : 5,
+      right: CoursePeriodGuideLayout.rightPadding(placement.periodEnds, this.blockExpandedWidth(dayIndex),
+        this.showsWeekColumns ? 4 : 5),
       top: this.courseVerticalPadding(placement.course, this.showsWeekColumns ? 4 : 5),
       bottom: this.courseVerticalPadding(placement.course, this.showsWeekColumns ? 4 : 5) })
     .width(this.blockExpandedWidth(dayIndex))
@@ -1044,9 +1140,7 @@ export struct MobileCalendarTimelineView {
     .border({ radius: 5, width: this.occurrenceSelected(dayIndex, placement.course) ? 2 : 0, color: AppTheme.onPrimary() })
     .backgroundColor(this.occurrenceSelected(dayIndex, placement.course) ? AppTheme.selectedDateStrong() : AppTheme.primaryFill())
     .clip(true)
-    .zIndex(MobileCalendarTimelineLayout.courseBlockLayerZ)
     .hitTestBehavior(HitTestMode.Block)
-    .position({ x: this.blockExpandedX(dayIndex, placement), y: this.blockTop(placement.course) })
     .accessibilityGroup(true)
     .accessibilitySelected(this.occurrenceSelected(dayIndex, placement.course))
     .accessibilityText(this.occurrenceLabel(dayIndex, placement.course))
@@ -1097,7 +1191,8 @@ export struct MobileCalendarTimelineView {
       }
     }
     .alignItems(HorizontalAlign.Start)
-    .padding({ left: 6, right: 6,
+    .padding({ left: 6, right: CoursePeriodGuideLayout.rightPadding(placement.periodEnds,
+      this.blockDayWidth(dayIndex, placement), 6),
       top: this.courseVerticalPadding(placement.course, 6),
       bottom: this.courseVerticalPadding(placement.course, 6) })
     .width(this.blockDayWidth(dayIndex, placement))
@@ -1107,9 +1202,7 @@ export struct MobileCalendarTimelineView {
       color: AppTheme.onPrimary() })
     .backgroundColor(this.occurrenceSelected(dayIndex, placement.course) ? AppTheme.selectedDateStrong() : AppTheme.primaryFill())
     .clip(true)
-    .zIndex(MobileCalendarTimelineLayout.courseBlockLayerZ)
     .hitTestBehavior(HitTestMode.Block)
-    .position({ x: this.blockDayX(dayIndex, placement), y: this.blockTop(placement.course) })
     .accessibilityGroup(true)
     .accessibilitySelected(this.occurrenceSelected(dayIndex, placement.course))
     .accessibilityText(this.occurrenceLabel(dayIndex, placement.course))
@@ -1167,7 +1260,8 @@ export struct MobileCalendarTimelineView {
       }
     }
     .alignItems(HorizontalAlign.Start)
-    .padding({ left: 5, right: 5,
+    .padding({ left: 5, right: CoursePeriodGuideLayout.rightPadding(placement.periodEnds,
+      this.blockWeekWidth(dayIndex, placement), 5),
       top: this.courseVerticalPadding(placement.course, 5),
       bottom: this.courseVerticalPadding(placement.course, 5) })
     .width(this.blockWeekWidth(dayIndex, placement))
@@ -1177,12 +1271,7 @@ export struct MobileCalendarTimelineView {
       color: AppTheme.onPrimary() })
     .backgroundColor(this.occurrenceSelected(dayIndex, placement.course) ? AppTheme.selectedDateStrong() : AppTheme.primaryFill())
     .clip(true)
-    .zIndex(MobileCalendarTimelineLayout.courseBlockLayerZ)
     .hitTestBehavior(HitTestMode.Block)
-    .position({
-      x: this.blockWeekX(dayIndex, placement),
-      y: this.blockTop(placement.course)
-    })
     .accessibilityGroup(true)
     .accessibilitySelected(this.occurrenceSelected(dayIndex, placement.course))
     .accessibilityText(this.occurrenceLabel(dayIndex, placement.course))
@@ -1210,6 +1299,16 @@ export struct MobileCalendarTimelineView {
     const bottom: number = Math.max(top + (this.expanded ? 34 : 38),
       this.yPos(this.blockEndMinute(course)) - 2);
     return bottom - top;
+  }
+
+  private courseCardWidth(dayIndex: number, placement: CoursePlacement): number {
+    if (this.expanded) { return this.blockExpandedWidth(dayIndex); }
+    return this.showsWeekColumns ? this.blockWeekWidth(dayIndex, placement) : this.blockDayWidth(dayIndex, placement);
+  }
+
+  private courseCardX(dayIndex: number, placement: CoursePlacement): number {
+    if (this.expanded) { return this.blockExpandedX(dayIndex, placement); }
+    return this.showsWeekColumns ? this.blockWeekX(dayIndex, placement) : this.blockDayX(dayIndex, placement);
   }
 
   private courseMetadataOf(course: Course): string {

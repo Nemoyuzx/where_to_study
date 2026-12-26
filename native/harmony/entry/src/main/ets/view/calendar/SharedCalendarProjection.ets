@@ -1,7 +1,7 @@
 import { Course } from '../../common/Models';
 import { AppLanguage } from '../../common/AppLocalization';
 import { ScheduleSharingLocalization } from '../../common/ScheduleSharingLocalization';
-import { ScheduleLogic } from '../../common/ScheduleLogic';
+import { CoursePeriodEnd, ScheduleLogic } from '../../common/ScheduleLogic';
 import { ScheduleShareCodec } from '../../common/ScheduleShare';
 import { DateParts, StrictDates } from '../../common/StrictDates';
 import { SharedScheduleRecord } from '../../store/SharedScheduleStore';
@@ -27,12 +27,14 @@ export class SharedCalendarBlock {
   readonly startMinute: number;
   readonly endMinute: number;
   readonly conflictsWithPersonal: boolean;
+  readonly periodEnds: CoursePeriodEnd[];
 
   constructor(entries: SharedCalendarCourse[], startMinute: number, endMinute: number, conflictsWithPersonal: boolean) {
     this.entries = entries;
     this.startMinute = startMinute;
     this.endMinute = endMinute;
     this.conflictsWithPersonal = conflictsWithPersonal;
+    this.periodEnds = entries.length === 1 ? ScheduleLogic.coursePeriodEnds(entries[0].course) : [];
   }
 }
 

@@ -90,6 +90,15 @@ internal object AcademicScheduleLogic {
         return (start to end).takeIf { start < end }
     }
 
+    fun multiPeriodCourseSlots(course: Course): List<SlotMetadata> {
+        if (course.eventKind != null && course.eventKind != sharedTimetableCourseKind) return emptyList()
+        val slots = AppMetadata.slots
+        if (course.startSlot !in slots.indices || course.endSlot !in slots.indices || course.startSlot >= course.endSlot) {
+            return emptyList()
+        }
+        return slots.subList(course.startSlot, course.endSlot + 1)
+    }
+
     fun examTimeLabel(exam: ExamArrangement): String {
         val start = minute(exam.startTime)
         val end = minute(exam.endTime)

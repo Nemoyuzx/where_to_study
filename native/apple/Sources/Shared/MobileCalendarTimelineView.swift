@@ -375,10 +375,14 @@ struct MobileCalendarTimelineView: View {
     ) -> some View {
         let height = bottom - top
         let metadata = CalendarTimelineLogic.courseMetadata(placement.course)
+        let padding: CGFloat = showsWeekColumns ? 5 : 6
         return Button {
             onSelectCourse?(date, placement.course)
         } label: {
-            VStack(alignment: .leading, spacing: showsWeekColumns ? 1 : 2) {
+            CalendarCoursePeriodContent(
+                course: placement.course, spacing: showsWeekColumns ? 1 : 2,
+                periodEndY: { yPosition(minute: $0) - top - padding }
+            ) {
                 CalendarCourseBlockLabels(
                     title: placement.course.name,
                     timeRange: placement.course.timeRange,
@@ -387,7 +391,7 @@ struct MobileCalendarTimelineView: View {
                     timeSize: showsWeekColumns ? 8 : 10,
                     spacing: showsWeekColumns ? 1 : 2
                 )
-                .layoutPriority(1)
+            } metadata: {
                 if showsWeekColumns, height >= 48 {
                     Text(placement.course.room.isEmpty ? "地点未标注" : placement.course.room)
                         .font(.system(size: 10, weight: .medium))
@@ -403,7 +407,7 @@ struct MobileCalendarTimelineView: View {
                 }
             }
             .foregroundStyle(theme.onPrimary)
-            .padding(showsWeekColumns ? 5 : 6)
+            .padding(padding)
             .frame(width: width, height: height, alignment: .topLeading)
             .background(theme.primaryFill)
             .clipShape(RoundedRectangle(cornerRadius: 6))

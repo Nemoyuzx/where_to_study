@@ -651,6 +651,9 @@ object TeachingCalendarLogic {
         selectedDateColor: Int,
     ): Int = if (selected) selectedDateColor else surfaceVariantColor
 
+    fun coursePeriodEndRows(course: Course): List<Pair<String, String>> =
+        AcademicScheduleLogic.multiPeriodCourseSlots(course).map { period -> "第 ${period.label} 节" to period.end }
+
     fun courseDetailLines(course: Course): List<String> = buildList {
         if (course.eventKind == "exam") add("考试")
         add("时间：${course.timeRange.ifEmpty { "未标注" }}")
@@ -659,6 +662,11 @@ object TeachingCalendarLogic {
         if (course.eventKind != "exam") {
             add("教师：${course.teacher.ifEmpty { "未标注" }}")
             add("周次：${course.weekText.ifEmpty { course.weekNumbers.joinToString(",") }}")
+        }
+        val periodEndRows = coursePeriodEndRows(course)
+        if (periodEndRows.isNotEmpty()) {
+            add("每节下课时间")
+            periodEndRows.forEach { (label, time) -> add("$label：$time") }
         }
     }
 
@@ -4629,6 +4637,26 @@ internal class TeachingCalendarPage(
             ).apply {
                 if (index > 0) topMargin = activity.dp(10)
             })
+        }
+        val periodEndRows = TeachingCalendarLogic.coursePeriodEndRows(course)
+        if (periodEndRows.isNotEmpty()) {
+            card.addView(TextView(activity).apply {
+                text = activity.uiText("每节下课时间")
+                textSize = 12f
+                setTypeface(typeface, Typeface.BOLD)
+                setThemeTextColor { Palette.muted }
+                includeFontPadding = false
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = activity.dp(12)
+            })
+            periodEndRows.forEach { (label, time) ->
+                card.addView(courseDetailRow(activity.uiText(label), time), LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    topMargin = activity.dp(6)
+                })
+            }
         }
         shareSelection.course(day, course)?.let { item ->
             card.addView(fixedTab(activity, activity.uiText("多选日程")) {

@@ -70,6 +70,13 @@ struct SlotMetadata: Codable, Identifiable, Equatable, Sendable {
     ]
 }
 
+struct CoursePeriodEnd: Identifiable, Equatable {
+    let slot: SlotMetadata
+    let minute: Int
+
+    var id: Int { slot.index }
+}
+
 struct Course: Codable, Identifiable, Equatable, Sendable {
     let id: String
     let name: String
@@ -92,6 +99,17 @@ struct Course: Codable, Identifiable, Equatable, Sendable {
 
     var isExam: Bool { eventKind == "exam" }
     var isSharedSchedule: Bool { eventKind == "shared-course" }
+
+    var periodEnds: [CoursePeriodEnd] {
+        let slots = SlotMetadata.defaults
+        guard eventKind == nil || eventKind == "course" || isSharedSchedule,
+              slots.indices.contains(startSlot), slots.indices.contains(endSlot),
+              startSlot < endSlot
+        else { return [] }
+        return slots[startSlot ... endSlot].compactMap { slot in
+            AcademicTime.minute(slot.end).map { CoursePeriodEnd(slot: slot, minute: $0) }
+        }
+    }
 
     var minuteInterval: Range<Int>? {
         // Ordinary timetable courses have always occupied their inclusive slot

@@ -1723,5 +1723,7 @@
   "请输入活动名称": "Introduce el nombre del evento",
   "请选择有效日期": "Selecciona una fecha válida",
   "多选日程": "Seleccionar varios eventos",
-  "长按日程可多选分享": "Mantén pulsado un evento para seleccionar y compartir varios"
+  "长按日程可多选分享": "Mantén pulsado un evento para seleccionar y compartir varios",
+  "每节下课时间": "Hora de fin de cada periodo",
+  "第 {period} 节": "Franja {period}"
 }

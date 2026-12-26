@@ -1723,5 +1723,7 @@
   "请输入活动名称": "Etkinlik adını girin",
   "请选择有效日期": "Geçerli bir tarih seçin",
   "多选日程": "Birden fazla etkinlik seç",
-  "长按日程可多选分享": "Birden fazla etkinliği seçip paylaşmak için bir etkinliğe basılı tutun"
+  "长按日程可多选分享": "Birden fazla etkinliği seçip paylaşmak için bir etkinliğe basılı tutun",
+  "每节下课时间": "Her ders saatinin bitişi",
+  "第 {period} 节": "Ders saati {period}"
 }

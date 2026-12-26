@@ -49,6 +49,38 @@ struct CourseDeletionControl: View {
     }
 }
 
+struct CoursePeriodEndsSection: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.appTheme) private var theme
+    let course: Course
+
+    var body: some View {
+        let periods = course.periodEnds
+        if !periods.isEmpty {
+            VStack(alignment: .leading, spacing: 7) {
+                Text(model.localized("每节下课时间"))
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("calendar.course.period-ends")
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), alignment: .leading)],
+                          alignment: .leading, spacing: 6) {
+                    ForEach(periods) { period in
+                        HStack(spacing: 6) {
+                            Text(model.localizedFormat("第 %@ 节", period.slot.label))
+                                .foregroundStyle(theme.secondaryText)
+                            Text(period.slot.end)
+                                .monospacedDigit()
+                        }
+                        .font(.subheadline)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("calendar.course.period-end.\(period.slot.label)")
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Gives desktop timeline blocks and the planner the same editable detail as
 /// the mobile calendar without changing their existing layout or data sources.
 struct CourseManagementModifier: ViewModifier {
@@ -83,6 +115,7 @@ struct CourseManagementModifier: ViewModifier {
                     }
                     Text(StrictContractDateParser.string(from: date))
                     Text(course.isExam && course.minuteInterval == nil ? model.localized("无时间") : course.timeRange)
+                    CoursePeriodEndsSection(course: course)
                     Text(course.room)
                     Text(course.teacher)
                     if allowsShareSelection {

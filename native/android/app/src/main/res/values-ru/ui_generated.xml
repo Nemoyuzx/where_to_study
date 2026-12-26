@@ -1086,4 +1086,5 @@
     <string name="ui_generated_557489e6538a04">"Выберите допустимую дату"</string>
     <string name="ui_generated_c88ceefa69f00e">"Выбрать несколько событий"</string>
     <string name="ui_generated_ba0ff3d41932ea">"Нажмите и удерживайте событие, чтобы выбрать несколько событий и поделиться ими"</string>
+    <string name="ui_generated_70df2fae382ccc">"Время окончания каждого периода"</string>
 </resources>

@@ -6,7 +6,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Borders, Cell, Paragraph, Row, Table, Wrap};
 use ratatui::Frame;
 use where_to_study_lib::config::{today_in_app_tz, SLOT_TIMES};
+use where_to_study_lib::models::Course;
 use where_to_study_lib::shared_timetables;
+use where_to_study_lib::terminal_schedule::{course_period_ends_label, period_ends_label};
 
 use crate::app::App;
 use crate::theme::Theme;
@@ -115,7 +117,12 @@ struct Entry<'a> {
     first: usize,
     last: usize,
     time: String,
-    friend: Option<&'a str>,
+    source: EntrySource<'a>,
+}
+
+enum EntrySource<'a> {
+    Personal(&'a Course),
+    Friend(&'a str),
 }
 
 impl Entry<'_> {
@@ -146,7 +153,7 @@ fn entries_on(app: &App, date: NaiveDate) -> Vec<Entry<'_>> {
             } else {
                 course.time_range.clone()
             },
-            friend: None,
+            source: EntrySource::Personal(course),
         });
     let friends = shared_timetables::courses_on(&app.shared_timetables, date)
         .into_iter()
@@ -160,7 +167,7 @@ fn entries_on(app: &App, date: NaiveDate) -> Vec<Entry<'_>> {
                 first: usize::from(course.start_slot),
                 last: usize::from(course.end_slot),
                 time: format!("{start}–{end}"),
-                friend: Some(occurrence.source),
+                source: EntrySource::Friend(occurrence.source),
             }
         });
     own.chain(friends).collect()
@@ -230,12 +237,18 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
                 .into_iter()
                 .filter(|entry| entry.occurs(slot))
                 .flat_map(|entry| {
-                    [
-                        entry.friend.map_or_else(
-                            || entry.name.to_owned(),
-                            |name| format!("好友 {name} · {}", entry.name),
+                    let (name, period_ends) = match entry.source {
+                        EntrySource::Personal(course) => {
+                            (entry.name.to_owned(), course_period_ends_label(course))
+                        }
+                        EntrySource::Friend(name) => (
+                            format!("好友 {name} · {}", entry.name),
+                            period_ends_label(entry.first, entry.last),
                         ),
-                        format!(
+                    };
+                    [
+                        Some(name),
+                        Some(format!(
                             "{} · {} · {}",
                             entry.time,
                             if entry.teacher.is_empty() {
@@ -248,8 +261,11 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
                             } else {
                                 entry.room
                             },
-                        ),
+                        )),
+                        period_ends,
                     ]
+                    .into_iter()
+                    .flatten()
                 })
                 .collect();
             if rows.is_empty() {
@@ -345,7 +361,7 @@ fn draw_grid(
                 let (friends, own): (Vec<_>, Vec<_>) = entries
                     .iter()
                     .filter(|entry| entry.occurs(slot))
-                    .partition(|entry| entry.friend.is_some());
+                    .partition(|entry| matches!(&entry.source, EntrySource::Friend(_)));
                 let mut lines = Vec::new();
                 let own_names = own
                     .iter()
@@ -503,6 +519,11 @@ mod tests {
         let detail = render(&mut app, 42, 12);
         assert!(detail.contains("好友备注小林"));
         assert!(detail.contains("张老师") && detail.contains("教1"));
+        assert!(
+            detail.contains("每节下课时间·第1节08:45·第2节09:35"),
+            "{detail}"
+        );
+        assert_eq!(detail.matches("每节下课时间").count(), 1);
         key(&mut app, KeyCode::Esc);
         app.shared_timetables[0].enabled = false;
         assert!(!render(&mut app, 100, 26).contains("数学"));
@@ -619,6 +640,7 @@ mod tests {
                     end_slot: 3,
                     weekday,
                     week_numbers: vec![2, 3, 4],
+                    event_kind: Some("course".into()),
                     ..Default::default()
                 },
                 Course {
@@ -643,5 +665,15 @@ mod tests {
             .collect::<String>();
         assert_eq!(rendered.matches("LessonX").count(), 2);
         assert!(!rendered.contains("ExamX"));
+
+        key(&mut app, KeyCode::Down);
+        key(&mut app, KeyCode::Down);
+        key(&mut app, KeyCode::Enter);
+        let detail = render(&mut app, 45, 9);
+        assert!(
+            detail.contains("每节下课时间·第3节10:35·第4节11:25"),
+            "{detail}"
+        );
+        assert!(!detail.contains("ExamX"));
     }
 }

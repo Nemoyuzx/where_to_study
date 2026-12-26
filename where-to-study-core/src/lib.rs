@@ -36,5 +36,6 @@ pub mod session_cache;
 pub mod shared_timetables;
 pub mod terminal_course_deletions;
 mod terminal_data;
+pub mod terminal_schedule;
 
 pub mod qm_snapshot;

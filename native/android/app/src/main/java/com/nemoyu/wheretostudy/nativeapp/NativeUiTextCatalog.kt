@@ -1599,6 +1599,7 @@ internal object NativeUiTextCatalog {
         "请选择有效日期" to R.string.ui_generated_557489e6538a04,
         "多选日程" to R.string.ui_generated_c88ceefa69f00e,
         "长按日程可多选分享" to R.string.ui_generated_ba0ff3d41932ea,
+        "每节下课时间" to R.string.ui_generated_70df2fae382ccc,
     )
     fun resolve(context: Context, source: String): String? = resources[source]?.let(context::getString)
 }

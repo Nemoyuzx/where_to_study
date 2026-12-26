@@ -1,7 +1,7 @@
 // 与 iOS 端 ScheduleLogicTests 的核心断言对齐。
 import { describe, it, expect } from '@ohos/hypium';
 import { Course, ClassroomDefaults, SlotMetadata } from '../main/ets/common/Models';
-import { ScheduleLogic } from '../main/ets/common/ScheduleLogic';
+import { CoursePeriodEnd, ScheduleLogic } from '../main/ets/common/ScheduleLogic';
 import { StrictDates, DateParts } from '../main/ets/common/StrictDates';
 
 function course(weekday: number, startSlot: number, endSlot: number, weeks: number[]): Course {
@@ -46,6 +46,38 @@ export default function scheduleLogicTest() {
       expect(SlotMetadata.defaults.length).assertEqual(14);
       expect(SlotMetadata.defaults[0].start).assertEqual('08:00');
       expect(SlotMetadata.defaults[13].end).assertEqual('20:55');
+    });
+
+    it('course_period_ends_use_the_school_timetable_and_include_the_last_period', 0, () => {
+      const ends: CoursePeriodEnd[] = ScheduleLogic.coursePeriodEnds(course(1, 1, 3, [1]));
+      expect(ends.map((end: CoursePeriodEnd): string => end.label + ' ' + end.time).join(','))
+        .assertEqual('2 09:35,3 10:35,4 11:25');
+      expect(ends[0].minute).assertEqual(9 * 60 + 35);
+      const custom: SlotMetadata[] = [new SlotMetadata(0, '1', '08:00', '08:30'),
+        new SlotMetadata(1, '2', '08:40', '09:25')];
+      expect(ScheduleLogic.coursePeriodEnds(course(1, 0, 1, [1]), custom)[0].time).assertEqual('08:30');
+      const shared: Course = new Course('shared', '好友课程', '', '', '', [], [], 1, 11, 12,
+        '12-13节', '18:30-20:05', '', 'shared-course', '2026-03-02');
+      expect(ScheduleLogic.coursePeriodEnds(shared).map((end: CoursePeriodEnd): string => end.time).join(','))
+        .assertEqual('19:15,20:05');
+    });
+
+    it('course_period_ends_skip_single_periods_non_courses_and_invalid_slots', 0, () => {
+      expect(ScheduleLogic.coursePeriodEnds(course(1, 3, 3, [1])).length).assertEqual(0);
+      expect(ScheduleLogic.coursePeriodEnds(course(1, 4, 2, [1])).length).assertEqual(0);
+      expect(ScheduleLogic.coursePeriodEnds(course(1, -1, 1, [1])).length).assertEqual(0);
+      expect(ScheduleLogic.coursePeriodEnds(course(1, 0, 1.5, [1])).length).assertEqual(0);
+      expect(ScheduleLogic.coursePeriodEnds(course(1, 0, 14, [1])).length).assertEqual(0);
+      const invalid: SlotMetadata[] = [new SlotMetadata(0, '1', '08:00', '08:45'),
+        new SlotMetadata(1, '2', '08:30', '09:15')];
+      expect(ScheduleLogic.coursePeriodEnds(course(1, 0, 1, [1]), invalid).length).assertEqual(0);
+      expect(ScheduleLogic.coursePeriodEnds(course(1, 0, 1, [1]), new Array<SlotMetadata>(2)).length).assertEqual(0);
+      const exam: Course = new Course('exam', '测试考试', '', '', '', [], [], 1, 0, 1,
+        '', '08:00-09:35', '', 'exam', '2026-03-02', '08:00', '09:35');
+      const deadline: Course = new Course('deadline', '测试截止', '', '', '', [], [], 1, 0, 1,
+        '', '08:00-09:35', '', 'assignment');
+      expect(ScheduleLogic.coursePeriodEnds(exam).length).assertEqual(0);
+      expect(ScheduleLogic.coursePeriodEnds(deadline).length).assertEqual(0);
     });
   });
 }

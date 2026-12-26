@@ -15,6 +15,7 @@ import {
 } from './personal-activities.js'
 import { useCalendarSelection } from './use-calendar-selection.js'
 import CalendarDeadlineMarkers from './CalendarDeadlineMarkers.jsx'
+import { CoursePeriodDetails, CoursePeriodMarks } from './CoursePeriods.jsx'
 import {useCourseData} from './use-course-data.js'
 import LanguageCompletionMark from './LanguageCompletionMark.jsx'
 import {
@@ -88,6 +89,7 @@ import {
   CALENDAR_WEEKDAYS,
   contractTimestamp,
   courseTimeBounds,
+  coursePeriodEnds,
   courseTimeLabel,
   examTimeNote,
   academicTimelineHours,
@@ -1608,6 +1610,7 @@ function CourseEditDialog({ selection, busy, error, onClose, onDelete, t, langua
         <p>{selection.course.teacher || t('教师未标注')} · {selection.course.room || t('地点未标注')}</p>
         <p>{selection.termId}</p>
       </div>
+      <CoursePeriodDetails course={selection.course} slots={slotMeta} language={language} />
       <fieldset className="course-delete-options" disabled={busy}>
         <legend>{t('选择删除范围')}</legend>
         {[
@@ -2744,6 +2747,15 @@ function App() {
   const calendarDayStates = useMemo(() => new Map(visibleCalendarDays.map(date => [
     date, date === calendarDate ? calendarWeekState : scheduleLookup.stateFor(date),
   ])), [calendarDate, calendarWeekState, scheduleLookup, visibleCalendarDays])
+  const periodsByCourse = useMemo(() => {
+    const periods = new Map()
+    if (calendarView === 'day' || calendarView === 'week') {
+      for (const {dayCourses} of calendarDayStates.values()) {
+        for (const course of dayCourses) periods.set(course, coursePeriodEnds(course, slotMeta))
+      }
+    }
+    return periods
+  }, [calendarDayStates, calendarView, slotMeta])
   const calendarStateFor = (date) => calendarDayStates.get(date) || scheduleLookup.stateFor(date)
   const deadlineMomentGroups=useMemo(()=>courseDeadlineMomentGroups(sharedCourseData),[sharedCourseData.assignments,sharedCourseData.qm])
   const pickProps = (entry, date, passive) =>
@@ -4891,6 +4903,9 @@ function App() {
                               const end = Math.min(bounds.endMinutes, visibleEnd)
                               const top = ((start - visibleStart) / visibleRange) * 100
                               const height = ((end - start) / visibleRange) * 100
+                              const periods = periodsByCourse.get(course)
+                              const periodNote = periods?.length
+                                ? [t('每节下课时间'), ...periods.map(period => period.end)].join(' · ') : ''
                               return (
                                 <button
                                   key={`${dateString}-${course.id}-${index}`}
@@ -4898,10 +4913,11 @@ function App() {
                                   className={`time-course-block ${course.event_kind === 'exam' ? 'exam' : ''}`}
                                   {...pickProps({course}, dateString)}
                                   data-shared={course.sharedOwner ? 'true' : undefined}
+                                  data-periods={periodNote ? 'true' : undefined}
                                   style={{ top: `${top}%`, height: `${height}%`, ...lane.styles[index] }}
-                                  title={`${course.name} · ${bounds.start}-${bounds.end} · ${course.room || t('地点未标注')}`}
+                                  title={[`${course.name} · ${bounds.start}-${bounds.end} · ${course.room || t('地点未标注')}`, periodNote].filter(Boolean).join('\n')}
                                   aria-label={[course.event_kind === 'exam' && t('考试'), course.name || t('课程名称未标注'),
-                                    `${bounds.start}-${bounds.end}`, course.room || t('地点未标注'), course.teacher].filter(Boolean).join(' · ')}
+                                    `${bounds.start}-${bounds.end}`, course.room || t('地点未标注'), course.teacher, periodNote].filter(Boolean).join(' · ')}
                                   onClick={(event) => {
                                     event.stopPropagation()
                                     chooseCalendarDate(dateString)
@@ -4916,6 +4932,7 @@ function App() {
                                     <span>{course.room || t('地点未标注')}</span>
                                     {course.event_kind !== 'exam' ? <span>{course.teacher || t('教师未标注')}</span> : null}
                                   </small>
+                                  {periodNote && <CoursePeriodMarks periods={periods} start={start} end={end} deadlines={visibleDeadlineMoments} />}
                                 </button>
                               )
                             })}
@@ -5870,9 +5887,10 @@ function App() {
         onClose={()=>setSharedDetail(null)} busy={false} t={t}>
         <div className="course-edit-summary">
           <h3>{sharedDetail.course.name}</h3>
-          <p>{formatUiCourseDate(sharedDetail.date,uiLanguage)} · {sharedDetail.course.time_range}</p>
+          <p>{formatUiCourseDate(sharedDetail.date,uiLanguage)} · {courseTimeLabel(sharedDetail.course, slotMeta)}</p>
           <p>{[sharedDetail.course.teacher,sharedDetail.course.room].filter(Boolean).join(' · ')}</p>
         </div>
+        <CoursePeriodDetails course={sharedDetail.course} slots={slotMeta} language={uiLanguage} />
       </CourseManagementDialog>}
       {courseEditDialog ? (
         <CourseEditDialog key={`${courseEditDialog.course.id}:${courseEditDialog.date}`}

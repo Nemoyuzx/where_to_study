@@ -458,6 +458,102 @@ struct CalendarCourseBlockLabels: View {
     }
 }
 
+struct CalendarCoursePeriodContent<Labels: View, Metadata: View>: View {
+    @Environment(\.appTheme) private var theme
+    let course: Course
+    let spacing: CGFloat
+    let periodEndY: (Int) -> CGFloat
+    @ViewBuilder let labels: () -> Labels
+    @ViewBuilder let metadata: () -> Metadata
+
+    var body: some View {
+        let breaks = Array(course.periodEnds.dropLast())
+        if breaks.isEmpty {
+            VStack(alignment: .leading, spacing: spacing) {
+                labels().layoutPriority(1)
+                metadata()
+            }
+        } else {
+            CalendarCoursePeriodLayout(breakPositions: breaks.map { periodEndY($0.minute) }, spacing: spacing) {
+                labels()
+                VStack(alignment: .leading, spacing: spacing, content: metadata)
+                ForEach(breaks) { _ in
+                    Canvas { context, size in
+                        let rule = Path { path in
+                            path.move(to: CGPoint(x: 0, y: size.height / 2))
+                            path.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+                        }
+                        context.stroke(rule, with: .color(theme.onPrimary.opacity(0.58)),
+                                       style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                    }
+                    .frame(height: 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+                ForEach(breaks) { period in
+                    Text(period.slot.end)
+                        .font(.system(size: 8, weight: .medium, design: .monospaced))
+                        .foregroundStyle(theme.onPrimary)
+                        .fixedSize()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+    }
+}
+
+private struct CalendarCoursePeriodLayout: Layout {
+    let breakPositions: [CGFloat]
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let cardSize = ProposedViewSize(width: bounds.width, height: bounds.height)
+        let labels = subviews[0]
+        labels.place(at: bounds.origin, anchor: .topLeading, proposal: cardSize)
+
+        // Preserve the title and range, then fit the metadata between the breaks that remain visible.
+        var start = labels.sizeThatFits(cardSize).height + spacing
+        var metadataBands: [Range<CGFloat>] = []
+        let offscreen = bounds.height + 1
+        let rules = subviews.dropFirst(2).prefix(breakPositions.count)
+        let times = subviews.dropFirst(2 + breakPositions.count)
+        for (position, (rule, time)) in zip(breakPositions, zip(rules, times)) {
+            let timeSize = time.sizeThatFits(.unspecified)
+            let ruleTop = position - 0.5
+            let ruleBottom = position + 0.5
+            let showsRule = ruleTop >= start && ruleBottom <= bounds.height
+            // The clock can sit slightly lower when the rule is close to the course text.
+            let timeTop = max(start, position - timeSize.height / 2)
+            let timeBottom = timeTop + timeSize.height
+            let showsTime = showsRule && bounds.width >= timeSize.width + 8 && timeBottom <= bounds.height
+            let ruleWidth = showsTime ? bounds.width - timeSize.width - 3 : bounds.width
+            rule.place(at: CGPoint(x: bounds.minX, y: bounds.minY + (showsRule ? ruleTop : offscreen)),
+                       anchor: .topLeading, proposal: ProposedViewSize(width: ruleWidth, height: 1))
+            time.place(at: CGPoint(x: bounds.maxX, y: bounds.minY + (showsTime ? timeTop : offscreen)),
+                       anchor: .topTrailing, proposal: ProposedViewSize(timeSize))
+            if showsRule {
+                let beforeBreak = showsTime ? min(ruleTop, timeTop) : ruleTop
+                metadataBands.append(start ..< beforeBreak)
+                start = (showsTime ? max(ruleBottom, timeBottom) : ruleBottom) + spacing
+            }
+        }
+        if start < bounds.height { metadataBands.append(start ..< bounds.height) }
+        let metadata = subviews[1]
+        let idealHeight = metadata.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+        let available = metadataBands.first { $0.upperBound - $0.lowerBound >= idealHeight }
+            ?? metadataBands.max { $0.upperBound - $0.lowerBound < $1.upperBound - $1.lowerBound }
+        let metadataOffset = available?.lowerBound ?? offscreen
+        let metadataHeight = (available?.upperBound ?? metadataOffset) - metadataOffset
+        metadata.place(at: CGPoint(x: bounds.minX, y: bounds.minY + metadataOffset), anchor: .topLeading,
+                       proposal: ProposedViewSize(width: bounds.width, height: metadataHeight))
+    }
+}
+
 struct CalendarTimelineView: View {
     @Environment(\.appTheme) private var theme
     @Environment(\.openURL) private var openURL
@@ -1030,11 +1126,15 @@ struct CalendarTimelineView: View {
         let blockHeight = bottom - top
         let isSingleDay = days.count == 1
         let metadata = CalendarTimelineLogic.courseMetadata(placement.course)
+        let padding: CGFloat = isSingleDay ? 5 : 4
         let background = placement.track == 0
             ? theme.primaryFill
             : theme.primaryFill.opacity(0.86)
 
-        return VStack(alignment: .leading, spacing: 1) {
+        return CalendarCoursePeriodContent(
+            course: placement.course, spacing: 1,
+            periodEndY: { yPosition(minute: $0) - top - padding }
+        ) {
             CalendarCourseBlockLabels(
                 title: placement.course.name,
                 timeRange: placement.course.timeRange,
@@ -1043,7 +1143,7 @@ struct CalendarTimelineView: View {
                 timeSize: isSingleDay ? 9 : 8,
                 spacing: 1
             )
-            .layoutPriority(1)
+        } metadata: {
             if blockHeight >= 42, !metadata.isEmpty {
                 Text(metadata)
                     .font(.system(size: isSingleDay ? 9 : 8))
@@ -1052,7 +1152,7 @@ struct CalendarTimelineView: View {
             }
         }
         .foregroundStyle(theme.onPrimary)
-        .padding(isSingleDay ? 5 : 4)
+        .padding(padding)
         .frame(width: blockWidth, height: blockHeight, alignment: .topLeading)
         .background(background)
         .clipShape(RoundedRectangle(cornerRadius: 5))

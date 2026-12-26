@@ -2011,13 +2011,14 @@ struct MobileTeachingCalendarView: View {
             Label(course.name, systemImage: "book.closed")
                 .font(.headline)
                 .foregroundStyle(theme.text)
-            detailRow("日期", fullDateFormatter.string(from: day))
-            detailRow("时间", course.isExam && course.minuteInterval == nil ? model.localized("无时间") : course.timeRange)
-            if !course.isExam { detailRow("节次", course.sectionText) }
-            detailRow("地点", course.room.isEmpty ? "未标注" : course.room)
+            courseDetailRow("日期", fullDateFormatter.string(from: day))
+            courseDetailRow("时间", course.isExam && course.minuteInterval == nil ? model.localized("无时间") : course.timeRange)
+            if !course.isExam { courseDetailRow("节次", coursePeriodRange(course)) }
+            CoursePeriodEndsSection(course: course)
+            courseDetailRow("地点", course.room)
             if !course.isExam {
-                detailRow("教师", course.teacher.isEmpty ? "未标注" : course.teacher)
-                detailRow("教学周", course.weekText)
+                courseDetailRow("教师", course.teacher)
+                courseDetailRow("教学周", course.weekText)
             }
             if let source = course.sharedScheduleName {
                 Text(ScheduleSharingCopy.sourceLabel(source, language: model.appLanguage))
@@ -2031,6 +2032,36 @@ struct MobileTeachingCalendarView: View {
         .background(theme.surface)
         .overlay { RoundedRectangle(cornerRadius: 10).stroke(theme.border, lineWidth: 1) }
         .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func courseDetailRow(_ label: String, _ value: String) -> some View {
+        let title = Text(model.localized(label))
+            .font(.caption)
+            .foregroundStyle(theme.secondaryText)
+        let detail = Text(value.isEmpty ? model.localized("未标注") : value)
+            .font(.subheadline)
+            .foregroundStyle(theme.text)
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                title.fixedSize(horizontal: true, vertical: false)
+                    .frame(minWidth: 90, alignment: .leading)
+                detail
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                title
+                detail
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func coursePeriodRange(_ course: Course) -> String {
+        let slots = SlotMetadata.defaults
+        guard slots.indices.contains(course.startSlot), slots.indices.contains(course.endSlot),
+              course.startSlot <= course.endSlot else { return "" }
+        let start = slots[course.startSlot].label
+        let end = slots[course.endSlot].label
+        return start == end ? start : "\(start)–\(end)"
     }
 
     private func holidayDetailCard(_ holiday: HolidayItem, on day: Date) -> some View {
@@ -2069,7 +2100,7 @@ struct MobileTeachingCalendarView: View {
         case .day:
             monthDayCompactFormatter.string(from: selection.date)
         case .course:
-            "课程详情"
+            model.localized("课程详情")
         case .holiday:
             "日程详情"
         }

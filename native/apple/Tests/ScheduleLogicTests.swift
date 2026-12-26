@@ -857,6 +857,31 @@ final class ScheduleLogicTests: XCTestCase {
         )
     }
 
+    func testCoursePeriodEndsUseSchoolBellTimesAndIncludeTheLastPeriod() {
+        let periods = periodFixture(start: 3, end: 5).periodEnds
+        XCTAssertEqual(periods.map(\.slot.label), ["4", "5", "6"])
+        XCTAssertEqual(periods.map(\.slot.end), ["11:25", "12:15", "13:45"])
+        XCTAssertEqual(periods.map(\.minute), [11 * 60 + 25, 12 * 60 + 15, 13 * 60 + 45])
+        XCTAssertEqual(periodFixture(start: 3, end: 5, kind: "shared-course").periodEnds, periods)
+    }
+
+    func testCoursePeriodEndsOmitSingleInvalidAndNonCourseEvents() {
+        XCTAssertTrue(periodFixture(start: 3, end: 3).periodEnds.isEmpty)
+        XCTAssertTrue(periodFixture(start: 5, end: 3).periodEnds.isEmpty)
+        XCTAssertTrue(periodFixture(start: -1, end: 3).periodEnds.isEmpty)
+        XCTAssertTrue(periodFixture(start: 3, end: SlotMetadata.defaults.count).periodEnds.isEmpty)
+        XCTAssertTrue(periodFixture(start: 3, end: 5, kind: "exam").periodEnds.isEmpty)
+        XCTAssertTrue(periodFixture(start: 3, end: 5, kind: "personal-activity").periodEnds.isEmpty)
+        XCTAssertTrue(periodFixture(start: 3, end: 5, kind: "deadline").periodEnds.isEmpty)
+    }
+
+    private func periodFixture(start: Int, end: Int, kind: String? = nil) -> Course {
+        Course(id: "period-fixture", name: "Period fixture", teacher: "", room: "",
+               weekText: "", weekNumbers: [1], examWeekNumbers: [], weekday: 1,
+               startSlot: start, endSlot: end, sectionText: "", timeRange: "stale display range",
+               eventKind: kind)
+    }
+
     @MainActor
     func testTimelineShortCourseCardsShowBothTimesWithLongTitles() throws {
         for height: CGFloat in [34, 38] {

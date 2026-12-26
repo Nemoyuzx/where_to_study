@@ -511,6 +511,66 @@ export function courseTimeBounds(course, slotMeta) {
   }
 }
 
+// Only multi-period lessons have internal breaks. The timetable, not the
+// display string or a fixed duration, defines both the breaks and final bell.
+export function coursePeriodEnds(course, slots) {
+  if (!course || !Array.isArray(slots)) return []
+  if (course.event_kind && !['course', 'shared-course'].includes(course.event_kind)) return []
+  const { start_slot: first, end_slot: last } = course
+  if (!Number.isInteger(first) || !Number.isInteger(last) || first < 0 || last <= first || last >= slots.length) return []
+  const result = []
+  const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/
+  for (let index = first; index <= last; index++) {
+    const slot = slots[index]
+    if (!slot || slot.index !== index || typeof slot.start !== 'string' || typeof slot.end !== 'string' ||
+        !clock.test(slot.start) || !clock.test(slot.end) ||
+        slot.start >= slot.end || (index > first && slot.start < slots[index - 1].end)) return []
+    result.push({ index, label: String(slot.label || index + 1), end: slot.end, minute: parseTimeMinutes(slot.end) })
+  }
+  return result
+}
+
+// A marker may yield to a wrapped heading, but never moves its boundary.
+// Prefer the first free gap that can show both the room and the teacher.
+export function periodMarkerLayout(periods, start, end, width, height, contentBottom, blocked = []) {
+  const marks = []
+  const half = 7
+  const contentStart = contentBottom + 2
+  let cursor = contentStart
+  const deadlines = blocked.slice().sort((a, b) => a.top - b.top)
+  const obstacles = deadlines.slice()
+  for (const period of periods.slice(0, -1)) {
+    const y = height * (period.minute - start) / (end - start)
+    let center = Math.max(y, cursor + half)
+    for (const box of deadlines) {
+      if (center + half + 2 <= box.top) break
+      if (center - half < box.bottom + 2) center = box.bottom + half + 2
+    }
+    const offset = center - y
+    if (width < 34 || center + half > height - 2 || offset > 36) {
+      marks.push({mode:'tick', offset:0})
+      continue
+    }
+    marks.push({mode: offset ? 'shift' : 'full', offset})
+    cursor = center + half + 2
+    obstacles.push({top: center - half, bottom: center + half})
+  }
+  obstacles.sort((a, b) => a.top - b.top)
+  obstacles.push({top: height, bottom: height})
+  let placeTop = contentStart
+  let placeHeight = 0
+  cursor = contentStart
+  for (const box of obstacles) {
+    if (box.top - cursor - 2 > placeHeight) {
+      placeTop = cursor
+      placeHeight = box.top - cursor - 2
+      if (placeHeight >= 34) break
+    }
+    cursor = Math.max(cursor, box.bottom + 2)
+  }
+  return { marks, placeTop, placeHeight }
+}
+
 export function courseTimeLabel(course, slotMeta, pending = '无时间') {
   const bounds = courseTimeBounds(course, slotMeta)
   return bounds.timed ? `${bounds.start}-${bounds.end}` : pending

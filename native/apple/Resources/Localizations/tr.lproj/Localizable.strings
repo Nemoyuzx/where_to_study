@@ -558,6 +558,7 @@
 "每日课程摘要已开启，当前课表没有待通知课程" = "Günlük ders özetleri açık; geçerli programda yaklaşan ders günü yok";
 "每日课程摘要已开启，获取课表后自动安排" = "Günlük ders özetleri açık; program alındıktan sonra planlanacak";
 "每次课程或定时考试开始前提醒，默认提前 10 分钟；可设置 1–5 次，每次提前 1–1440 分钟。" = "Her ders veya saati belli sınavdan önce hatırlat. Varsayılan: 10 dakika önce. Her biri 1–1440 dakika önce gönderilen 1–5 hatırlatma ayarlayın.";
+"每节下课时间" = "Her ders saatinin bitişi";
 "民俗信息仅供参考" = "Geleneksel bilgiler yalnızca referans içindir";
 "民俗信息仅供参考 · 第三方来源" = "Yalnızca referans için · Üçüncü taraf kaynaklar";
 "沙河" = "Shahe";

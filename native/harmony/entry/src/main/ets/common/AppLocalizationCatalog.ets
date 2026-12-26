@@ -703,7 +703,9 @@ export class AppLocalizationCatalog {
     "个人活动也会删除。": "個人活動也會刪除。",
     "北京时间": "北京時間",
     "多选日程": "多選行程",
-    "长按日程可多选分享": "長按行程即可多選並分享"
+    "长按日程可多选分享": "長按行程即可多選並分享",
+    "每节下课时间": "每節下課時間",
+    "第 {period} 节": "第 {period} 節"
   },
   "ja": {
     "空教室暂时无法获取，请稍后重试。": "空き教室の情報を一時的に取得できません。しばらくしてからもう一度お試しください。",
@@ -1407,7 +1409,9 @@ export class AppLocalizationCatalog {
     "个人活动也会删除。": "個人の予定も削除されます。",
     "北京时间": "北京時間",
     "多选日程": "予定を複数選択",
-    "长按日程可多选分享": "予定を長押しすると、複数選択して共有できます"
+    "长按日程可多选分享": "予定を長押しすると、複数選択して共有できます",
+    "每节下课时间": "各時限の終了時刻",
+    "第 {period} 节": "{period}時限"
   },
   "es": {
     "空教室暂时无法获取，请稍后重试。": "La disponibilidad de las aulas no se puede consultar por el momento. Inténtalo de nuevo en unos instantes.",
@@ -2111,7 +2115,9 @@ export class AppLocalizationCatalog {
     "个人活动也会删除。": "También se eliminarán los eventos personales.",
     "北京时间": "Hora de Pekín",
     "多选日程": "Seleccionar varios eventos",
-    "长按日程可多选分享": "Mantén pulsado un evento para seleccionar y compartir varios"
+    "长按日程可多选分享": "Mantén pulsado un evento para seleccionar y compartir varios",
+    "每节下课时间": "Hora de fin de cada periodo",
+    "第 {period} 节": "Franja {period}"
   },
   "pt": {
     "空教室暂时无法获取，请稍后重试。": "Não foi possível consultar as salas livres no momento. Tente novamente em instantes.",
@@ -2815,7 +2821,9 @@ export class AppLocalizationCatalog {
     "个人活动也会删除。": "Os eventos pessoais também serão excluídos.",
     "北京时间": "Hora de Pequim",
     "多选日程": "Selecionar vários eventos",
-    "长按日程可多选分享": "Toque e segure um evento para selecionar e compartilhar vários"
+    "长按日程可多选分享": "Toque e segure um evento para selecionar e compartilhar vários",
+    "每节下课时间": "Horários de término de cada período",
+    "第 {period} 节": "Período {period}"
   },
   "ar": {
     "空教室暂时无法获取，请稍后重试。": "يتعذر عرض القاعات الشاغرة مؤقتًا. حاول مرة أخرى بعد قليل.",
@@ -3519,7 +3527,9 @@ export class AppLocalizationCatalog {
     "个人活动也会删除。": "ستُحذف الفعاليات الشخصية أيضًا.",
     "北京时间": "توقيت بكين",
     "多选日程": "تحديد عدة فعاليات",
-    "长按日程可多选分享": "اضغط مطولًا على فعالية لتحديد عدة فعاليات ومشاركتها"
+    "长按日程可多选分享": "اضغط مطولًا على فعالية لتحديد عدة فعاليات ومشاركتها",
+    "每节下课时间": "أوقات انتهاء الحصص",
+    "第 {period} 节": "الحصة {period}"
   },
   "ru": {
     "空教室暂时无法获取，请稍后重试。": "Сведения о свободных аудиториях временно недоступны. Повторите попытку чуть позже.",
@@ -4223,7 +4233,9 @@ export class AppLocalizationCatalog {
     "个人活动也会删除。": "Личные события также будут удалены.",
     "北京时间": "Пекинское время",
     "多选日程": "Выбрать несколько событий",
-    "长按日程可多选分享": "Нажмите и удерживайте событие, чтобы выбрать несколько событий и поделиться ими"
+    "长按日程可多选分享": "Нажмите и удерживайте событие, чтобы выбрать несколько событий и поделиться ими",
+    "每节下课时间": "Время окончания каждого периода",
+    "第 {period} 节": "Период {period}"
   },
   "tr": {
     "空教室暂时无法获取，请稍后重试。": "Boş derslik bilgileri geçici olarak alınamıyor. Lütfen biraz sonra tekrar deneyin.",
@@ -4927,7 +4939,9 @@ export class AppLocalizationCatalog {
     "个人活动也会删除。": "Kişisel etkinlikler de silinecek.",
     "北京时间": "Pekin saati",
     "多选日程": "Birden fazla etkinlik seç",
-    "长按日程可多选分享": "Birden fazla etkinliği seçip paylaşmak için bir etkinliğe basılı tutun"
+    "长按日程可多选分享": "Birden fazla etkinliği seçip paylaşmak için bir etkinliğe basılı tutun",
+    "每节下课时间": "Her ders saatinin bitişi",
+    "第 {period} 节": "Ders saati {period}"
   },
   "th": {
     "空教室暂时无法获取，请稍后重试。": "ไม่สามารถเรียกดูข้อมูลห้องเรียนว่างได้ชั่วคราว โปรดลองอีกครั้งในอีกสักครู่",
@@ -5631,7 +5645,9 @@ export class AppLocalizationCatalog {
     "个人活动也会删除。": "กิจกรรมส่วนตัวจะถูกลบด้วย",
     "北京时间": "เวลาปักกิ่ง",
     "多选日程": "เลือกหลายกิจกรรม",
-    "长按日程可多选分享": "กดกิจกรรมค้างไว้เพื่อเลือกและแชร์หลายกิจกรรม"
+    "长按日程可多选分享": "กดกิจกรรมค้างไว้เพื่อเลือกและแชร์หลายกิจกรรม",
+    "每节下课时间": "เวลาสิ้นสุดของแต่ละคาบ",
+    "第 {period} 节": "คาบที่ {period}"
   },
   "ms": {
     "空教室暂时无法获取，请稍后重试。": "Maklumat bilik kuliah kosong tidak dapat diperoleh buat sementara waktu. Sila cuba lagi sebentar lagi.",
@@ -6335,7 +6351,9 @@ export class AppLocalizationCatalog {
     "个人活动也会删除。": "Acara peribadi juga akan dipadamkan.",
     "北京时间": "Waktu Beijing",
     "多选日程": "Pilih beberapa acara",
-    "长按日程可多选分享": "Tekan dan tahan acara untuk memilih dan berkongsi beberapa acara"
+    "长按日程可多选分享": "Tekan dan tahan acara untuk memilih dan berkongsi beberapa acara",
+    "每节下课时间": "Masa tamat setiap sesi kelas",
+    "第 {period} 节": "Waktu kelas {period}"
   },
   "vi": {
     "空教室暂时无法获取，请稍后重试。": "Tạm thời không thể lấy thông tin phòng học trống. Vui lòng thử lại sau ít phút.",
@@ -7039,7 +7057,9 @@ export class AppLocalizationCatalog {
     "个人活动也会删除。": "Các sự kiện cá nhân cũng sẽ bị xóa.",
     "北京时间": "Giờ Bắc Kinh",
     "多选日程": "Chọn nhiều sự kiện",
-    "长按日程可多选分享": "Nhấn giữ một sự kiện để chọn và chia sẻ nhiều sự kiện"
+    "长按日程可多选分享": "Nhấn giữ một sự kiện để chọn và chia sẻ nhiều sự kiện",
+    "每节下课时间": "Giờ kết thúc từng tiết",
+    "第 {period} 节": "Tiết {period}"
   },
   "id": {
     "空教室暂时无法获取，请稍后重试。": "Informasi ruang kelas kosong untuk sementara tidak dapat diambil. Silakan coba lagi sebentar lagi.",
@@ -7743,7 +7763,9 @@ export class AppLocalizationCatalog {
     "个人活动也会删除。": "Acara pribadi juga akan dihapus.",
     "北京时间": "Waktu Beijing",
     "多选日程": "Pilih beberapa acara",
-    "长按日程可多选分享": "Sentuh dan tahan acara untuk memilih dan membagikan beberapa acara"
+    "长按日程可多选分享": "Sentuh dan tahan acara untuk memilih dan membagikan beberapa acara",
+    "每节下课时间": "Waktu selesai tiap jam kuliah",
+    "第 {period} 节": "Jam kuliah {period}"
   }
 };
   static text(source: string, language: string): string | undefined {

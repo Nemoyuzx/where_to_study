@@ -1723,5 +1723,7 @@
   "请输入活动名称": "Nhập tên sự kiện",
   "请选择有效日期": "Chọn ngày hợp lệ",
   "多选日程": "Chọn nhiều sự kiện",
-  "长按日程可多选分享": "Nhấn giữ một sự kiện để chọn và chia sẻ nhiều sự kiện"
+  "长按日程可多选分享": "Nhấn giữ một sự kiện để chọn và chia sẻ nhiều sự kiện",
+  "每节下课时间": "Giờ kết thúc từng tiết",
+  "第 {period} 节": "Tiết {period}"
 }

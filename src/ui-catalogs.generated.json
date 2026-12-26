@@ -1724,7 +1724,9 @@
     "请输入活动名称": "请输入活动名称",
     "请选择有效日期": "请选择有效日期",
     "多选日程": "多选日程",
-    "长按日程可多选分享": "长按日程可多选分享"
+    "长按日程可多选分享": "长按日程可多选分享",
+    "每节下课时间": "每节下课时间",
+    "第 {period} 节": "第 {period} 节"
   },
   "en": {
     "排除已过节次": "Skip past periods",
@@ -3451,7 +3453,9 @@
     "请输入活动名称": "Enter an event name",
     "请选择有效日期": "Select a valid date",
     "多选日程": "Select multiple events",
-    "长按日程可多选分享": "Press and hold an event to select and share multiple events"
+    "长按日程可多选分享": "Press and hold an event to select and share multiple events",
+    "每节下课时间": "Period end times",
+    "第 {period} 节": "Period {period}"
   },
   "zh-Hant": {
     "排除已过节次": "排除已過節次",
@@ -5178,7 +5182,9 @@
     "请输入活动名称": "請輸入活動名稱",
     "请选择有效日期": "請選擇有效的日期",
     "多选日程": "多選行程",
-    "长按日程可多选分享": "長按行程即可多選並分享"
+    "长按日程可多选分享": "長按行程即可多選並分享",
+    "每节下课时间": "每節下課時間",
+    "第 {period} 节": "第 {period} 節"
   },
   "ja": {
     "排除已过节次": "終了した時限を除く",
@@ -6905,7 +6911,9 @@
     "请输入活动名称": "予定の名前を入力してください",
     "请选择有效日期": "有効な日付を選択してください",
     "多选日程": "予定を複数選択",
-    "长按日程可多选分享": "予定を長押しすると、複数選択して共有できます"
+    "长按日程可多选分享": "予定を長押しすると、複数選択して共有できます",
+    "每节下课时间": "各時限の終了時刻",
+    "第 {period} 节": "{period}時限"
   },
   "es": {
     "排除已过节次": "Omitir clases pasadas",
@@ -8632,7 +8640,9 @@
     "请输入活动名称": "Introduce el nombre del evento",
     "请选择有效日期": "Selecciona una fecha válida",
     "多选日程": "Seleccionar varios eventos",
-    "长按日程可多选分享": "Mantén pulsado un evento para seleccionar y compartir varios"
+    "长按日程可多选分享": "Mantén pulsado un evento para seleccionar y compartir varios",
+    "每节下课时间": "Hora de fin de cada periodo",
+    "第 {period} 节": "Franja {period}"
   },
   "pt": {
     "排除已过节次": "Ignorar aulas passadas",
@@ -10359,7 +10369,9 @@
     "请输入活动名称": "Digite o nome do evento",
     "请选择有效日期": "Selecione uma data válida",
     "多选日程": "Selecionar vários eventos",
-    "长按日程可多选分享": "Toque e segure um evento para selecionar e compartilhar vários"
+    "长按日程可多选分享": "Toque e segure um evento para selecionar e compartilhar vários",
+    "每节下课时间": "Horários de término de cada período",
+    "第 {period} 节": "Período {period}"
   },
   "ar": {
     "排除已过节次": "تخطّي الحصص المنتهية",
@@ -12086,7 +12098,9 @@
     "请输入活动名称": "أدخل اسم الفعالية",
     "请选择有效日期": "اختر تاريخًا صالحًا",
     "多选日程": "تحديد عدة فعاليات",
-    "长按日程可多选分享": "اضغط مطولًا على فعالية لتحديد عدة فعاليات ومشاركتها"
+    "长按日程可多选分享": "اضغط مطولًا على فعالية لتحديد عدة فعاليات ومشاركتها",
+    "每节下课时间": "أوقات انتهاء الحصص",
+    "第 {period} 节": "الحصة {period}"
   },
   "ru": {
     "排除已过节次": "Пропустить прошедшие пары",
@@ -13813,7 +13827,9 @@
     "请输入活动名称": "Введите название события",
     "请选择有效日期": "Выберите допустимую дату",
     "多选日程": "Выбрать несколько событий",
-    "长按日程可多选分享": "Нажмите и удерживайте событие, чтобы выбрать несколько событий и поделиться ими"
+    "长按日程可多选分享": "Нажмите и удерживайте событие, чтобы выбрать несколько событий и поделиться ими",
+    "每节下课时间": "Время окончания каждого периода",
+    "第 {period} 节": "Период {period}"
   },
   "tr": {
     "排除已过节次": "Geçmiş dersleri atla",
@@ -15540,7 +15556,9 @@
     "请输入活动名称": "Etkinlik adını girin",
     "请选择有效日期": "Geçerli bir tarih seçin",
     "多选日程": "Birden fazla etkinlik seç",
-    "长按日程可多选分享": "Birden fazla etkinliği seçip paylaşmak için bir etkinliğe basılı tutun"
+    "长按日程可多选分享": "Birden fazla etkinliği seçip paylaşmak için bir etkinliğe basılı tutun",
+    "每节下课时间": "Her ders saatinin bitişi",
+    "第 {period} 节": "Ders saati {period}"
   },
   "th": {
     "排除已过节次": "ข้ามคาบที่จบแล้ว",
@@ -17267,7 +17285,9 @@
     "请输入活动名称": "โปรดระบุชื่อกิจกรรม",
     "请选择有效日期": "โปรดเลือกวันที่ที่ถูกต้อง",
     "多选日程": "เลือกหลายกิจกรรม",
-    "长按日程可多选分享": "กดกิจกรรมค้างไว้เพื่อเลือกและแชร์หลายกิจกรรม"
+    "长按日程可多选分享": "กดกิจกรรมค้างไว้เพื่อเลือกและแชร์หลายกิจกรรม",
+    "每节下课时间": "เวลาสิ้นสุดของแต่ละคาบ",
+    "第 {period} 节": "คาบที่ {period}"
   },
   "ms": {
     "排除已过节次": "Langkau waktu yang lalu",
@@ -18994,7 +19014,9 @@
     "请输入活动名称": "Masukkan nama acara",
     "请选择有效日期": "Pilih tarikh yang sah",
     "多选日程": "Pilih beberapa acara",
-    "长按日程可多选分享": "Tekan dan tahan acara untuk memilih dan berkongsi beberapa acara"
+    "长按日程可多选分享": "Tekan dan tahan acara untuk memilih dan berkongsi beberapa acara",
+    "每节下课时间": "Masa tamat setiap sesi kelas",
+    "第 {period} 节": "Waktu kelas {period}"
   },
   "vi": {
     "排除已过节次": "Bỏ qua tiết đã kết thúc",
@@ -20721,7 +20743,9 @@
     "请输入活动名称": "Nhập tên sự kiện",
     "请选择有效日期": "Chọn ngày hợp lệ",
     "多选日程": "Chọn nhiều sự kiện",
-    "长按日程可多选分享": "Nhấn giữ một sự kiện để chọn và chia sẻ nhiều sự kiện"
+    "长按日程可多选分享": "Nhấn giữ một sự kiện để chọn và chia sẻ nhiều sự kiện",
+    "每节下课时间": "Giờ kết thúc từng tiết",
+    "第 {period} 节": "Tiết {period}"
   },
   "id": {
     "排除已过节次": "Lewati jam yang telah usai",
@@ -22448,6 +22472,8 @@
     "请输入活动名称": "Masukkan nama acara",
     "请选择有效日期": "Pilih tanggal yang valid",
     "多选日程": "Pilih beberapa acara",
-    "长按日程可多选分享": "Sentuh dan tahan acara untuk memilih dan membagikan beberapa acara"
+    "长按日程可多选分享": "Sentuh dan tahan acara untuk memilih dan membagikan beberapa acara",
+    "每节下课时间": "Waktu selesai tiap jam kuliah",
+    "第 {period} 节": "Jam kuliah {period}"
   }
 }

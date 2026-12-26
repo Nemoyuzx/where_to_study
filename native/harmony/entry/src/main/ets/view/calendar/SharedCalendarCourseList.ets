@@ -2,6 +2,8 @@ import { AppTheme } from '../../common/AppTheme';
 import { AppLanguage } from '../../common/AppLocalization';
 import { CalendarTypography } from '../../common/CalendarTypography';
 import { DeviceState } from '../../common/DeviceState';
+import { ScheduleLogic } from '../../common/ScheduleLogic';
+import { CoursePeriodEndList } from './CoursePeriodEndList';
 import { SharedCalendarCourse, SharedCalendarProjection } from './SharedCalendarProjection';
 
 @ComponentV2
@@ -25,6 +27,7 @@ export struct SharedCalendarCourseList {
   @Param entries: SharedCalendarCourse[] = [];
   @Param language: AppLanguage = AppLanguage.simplifiedChinese;
   @Param showHeading: boolean = true;
+  @Param showPeriodEnds: boolean = false;
 
   build() {
     Column({ space: 10 }) {
@@ -47,6 +50,9 @@ export struct SharedCalendarCourseList {
             .width('100%')
           if (entry.course.room.length > 0) {
             Text(entry.course.room).fontSize(12).fontColor(AppTheme.secondaryText()).width('100%')
+          }
+          if (this.showPeriodEnds) {
+            CoursePeriodEndList({ ends: ScheduleLogic.coursePeriodEnds(entry.course), language: this.language })
           }
         }
         .width('100%')

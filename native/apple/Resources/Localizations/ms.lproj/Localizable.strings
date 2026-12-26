@@ -558,6 +558,7 @@
 "每日课程摘要已开启，当前课表没有待通知课程" = "Ringkasan kelas harian aktif, tetapi belum ada hari kelas akan datang dalam jadual semasa";
 "每日课程摘要已开启，获取课表后自动安排" = "Ringkasan kelas harian aktif dan akan dijadualkan secara automatik selepas jadual diambil";
 "每次课程或定时考试开始前提醒，默认提前 10 分钟；可设置 1–5 次，每次提前 1–1440 分钟。" = "Ingatkan sebelum setiap kelas atau peperiksaan berjadual. Lalai: 10 minit lebih awal. Anda boleh menetapkan 1–5 peringatan, setiap satu 1–1440 minit lebih awal.";
+"每节下课时间" = "Masa tamat setiap sesi kelas";
 "民俗信息仅供参考" = "Maklumat tradisi hanya untuk rujukan";
 "民俗信息仅供参考 · 第三方来源" = "Hanya untuk rujukan · Sumber pihak ketiga";
 "沙河" = "Shahe";

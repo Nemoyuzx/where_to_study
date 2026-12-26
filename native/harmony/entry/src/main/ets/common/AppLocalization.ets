@@ -918,7 +918,9 @@ export class AppLocalization {
     '个人活动也会删除。': 'Personal events will also be deleted.',
     '北京时间': 'Beijing time',
     '多选日程': 'Select multiple events',
-    '长按日程可多选分享': 'Press and hold an event to select and share multiple events'
+    '长按日程可多选分享': 'Press and hold an event to select and share multiple events',
+    '每节下课时间': 'Period end times',
+    '第 {period} 节': 'Period {period}'
   };
 
   static text(source: string, setting: AppLanguage, systemLanguage: string): string {

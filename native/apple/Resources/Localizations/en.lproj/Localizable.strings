@@ -558,6 +558,7 @@
 "每日课程摘要已开启，当前课表没有待通知课程" = "Daily course summaries are enabled; the current schedule has no upcoming class days";
 "每日课程摘要已开启，获取课表后自动安排" = "Daily course summaries are enabled and will be scheduled after fetching the schedule";
 "每次课程或定时考试开始前提醒，默认提前 10 分钟；可设置 1–5 次，每次提前 1–1440 分钟。" = "Remind me before each class or timed exam. Default: 10 minutes before. Set 1–5 reminders, each 1–1440 minutes before.";
+"每节下课时间" = "Period end times";
 "民俗信息仅供参考" = "Folklore information is for reference only";
 "民俗信息仅供参考 · 第三方来源" = "For reference only · Third-party sources";
 "沙河" = "Shahe";

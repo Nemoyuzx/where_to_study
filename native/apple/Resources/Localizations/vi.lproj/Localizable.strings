@@ -558,6 +558,7 @@
 "每日课程摘要已开启，当前课表没有待通知课程" = "Đã bật tóm tắt hằng ngày, nhưng thời khóa biểu hiện không có ngày học sắp tới";
 "每日课程摘要已开启，获取课表后自动安排" = "Đã bật tóm tắt hằng ngày; sẽ tự lên lịch sau khi tải thời khóa biểu";
 "每次课程或定时考试开始前提醒，默认提前 10 分钟；可设置 1–5 次，每次提前 1–1440 分钟。" = "Nhắc trước mỗi lớp học hoặc kỳ thi có giờ xác định; mặc định trước 10 phút. Có thể đặt 1–5 lời nhắc, mỗi lời nhắc trước 1–1440 phút.";
+"每节下课时间" = "Giờ kết thúc từng tiết";
 "民俗信息仅供参考" = "Thông tin dân gian chỉ để tham khảo";
 "民俗信息仅供参考 · 第三方来源" = "Chỉ để tham khảo · Nguồn bên thứ ba";
 "沙河" = "Shahe";

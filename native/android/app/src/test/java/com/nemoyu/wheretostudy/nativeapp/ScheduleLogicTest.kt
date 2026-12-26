@@ -545,6 +545,17 @@ class ScheduleLogicTest {
     }
 
     @Test
+    fun timelinePeriodMarkersFindTrailingSpaceOutsideTheTitleAndTime() {
+        val spans = listOf(
+            TimelineCourseTextSpan(top = 12f, bottom = 23f, right = 56f),
+            TimelineCourseTextSpan(top = 24f, bottom = 33f, right = 74f),
+        )
+        assertEquals(56f, CalendarTimelineLogic.courseTextRight(spans, 6f, 19f, 20f), 0f)
+        assertEquals(74f, CalendarTimelineLogic.courseTextRight(spans, 6f, 22f, 26f), 0f)
+        assertEquals(6f, CalendarTimelineLogic.courseTextRight(spans, 6f, 34f, 44f), 0f)
+    }
+
+    @Test
     fun timelineTimeRangeWrapsAfterHyphenAtMostTwice() {
         val measure: (String) -> Float = { it.length.toFloat() }
 
@@ -831,6 +842,26 @@ class ScheduleLogicTest {
         assertTrue(detail.contains("教二楼-335"))
         assertTrue(detail.contains("徐思雅"))
         assertTrue(detail.contains("1-3周"))
+        assertTrue(detail.contains("每节下课时间\n第 1 节：08:45\n第 2 节：09:35"))
+    }
+
+    @Test
+    fun coursePeriodEndRowsUseTheOriginalSchoolSlotsForLocalAndSharedCourses() {
+        val course = Course(
+            id = "period-ends", name = "Synthetic course", teacher = "", room = "",
+            weekText = "", weekNumbers = listOf(1), examWeekNumbers = emptyList(), weekday = 1,
+            startSlot = 9, endSlot = 12, sectionText = "10-13", timeRange = "16:35-20:05",
+        )
+        val rows = listOf("第 10 节" to "17:20", "第 11 节" to "18:10", "第 12 节" to "19:15", "第 13 节" to "20:05")
+        assertEquals(rows, TeachingCalendarLogic.coursePeriodEndRows(course))
+        assertEquals(rows, TeachingCalendarLogic.coursePeriodEndRows(course.copy(eventKind = sharedTimetableCourseKind)))
+        listOf(
+            course.copy(endSlot = course.startSlot),
+            course.copy(startSlot = -1),
+            course.copy(endSlot = 14),
+            course.copy(startSlot = 11, endSlot = 10),
+            course.copy(eventKind = "exam"),
+        ).forEach { invalid -> assertTrue(TeachingCalendarLogic.coursePeriodEndRows(invalid).isEmpty()) }
     }
 
     @Test

@@ -1723,5 +1723,7 @@
   "请输入活动名称": "Digite o nome do evento",
   "请选择有效日期": "Selecione uma data válida",
   "多选日程": "Selecionar vários eventos",
-  "长按日程可多选分享": "Toque e segure um evento para selecionar e compartilhar vários"
+  "长按日程可多选分享": "Toque e segure um evento para selecionar e compartilhar vários",
+  "每节下课时间": "Horários de término de cada período",
+  "第 {period} 节": "Período {period}"
 }
