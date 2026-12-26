@@ -88,14 +88,17 @@ export class SharedCalendarProjection {
 
   private static block(entries: SharedCalendarCourse[], endMinute: number, personal: Course[]): SharedCalendarBlock {
     const startMinute: number = entries[0].startMinute;
-    const conflicts: boolean = personal.some((course: Course): boolean => {
-      const start: number | null = ScheduleLogic.startMinute(course);
-      const end: number | null = ScheduleLogic.endMinute(course);
-      // A short personal exam can paint beyond its scheduled end to remain legible.
-      return start !== null && end !== null && start < end && start < endMinute &&
-        startMinute < Math.max(end, start + 34);
-    });
+    const conflicts: boolean = personal.some((course: Course): boolean =>
+      SharedCalendarProjection.hasCourseVisualOverlap(course, startMinute, endMinute));
     return new SharedCalendarBlock(entries, startMinute, endMinute, conflicts);
+  }
+
+  static hasCourseVisualOverlap(course: Course, startMinute: number, endMinute: number): boolean {
+    const start: number | null = ScheduleLogic.startMinute(course);
+    const end: number | null = ScheduleLogic.endMinute(course);
+    // A short exam card remains tall enough to read and tap.
+    return start !== null && end !== null && start < end && start < endMinute &&
+      startMinute < Math.max(end, start + 34);
   }
 
   static title(language: AppLanguage): string {

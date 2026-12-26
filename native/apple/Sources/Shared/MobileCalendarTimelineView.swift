@@ -81,10 +81,13 @@ struct MobileCalendarTimelineView: View {
     var onSelectCourse: ((Date, Course) -> Void)?
     var onSelectDeadline: ((Date, CalendarAllDayEvent) -> Void)?
     var onSelectDeadlineOverflow: ((Date, [CalendarAllDayEvent]) -> Void)?
+    var onSelectActivity: ((PersonalActivity) -> Void)?
 
     private let calendar = Calendar.shanghai
     private var bounds: ClosedRange<Int> {
-        CalendarTimelineLogic.bounds(for: days.flatMap(\.courses), deadlineMinutes: days.flatMap { $0.deadlineMoments.map(\.minute) })
+        CalendarTimelineLogic.bounds(for: days.flatMap(\.courses),
+            deadlineMinutes: days.flatMap { $0.deadlineMoments.map(\.minute) },
+            activityIntervals: days.flatMap { $0.activityPlacements.map(\.interval) })
     }
     private var hourRange: ClosedRange<Int> { bounds.lowerBound / 60 ... bounds.upperBound / 60 }
     private var timelineHeight: CGFloat { CGFloat(bounds.upperBound - bounds.lowerBound) / 60 * MobileCalendarTimelineLayout.hourHeight }
@@ -205,6 +208,7 @@ struct MobileCalendarTimelineView: View {
                 slotGuides(width: width)
             }
             courseBlocks(dayWidth: dayWidth)
+            activityBlocks(dayWidth: dayWidth)
             deadlineMarkers(dayWidth: dayWidth)
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 ZStack(alignment: .topLeading) {
@@ -288,6 +292,22 @@ struct MobileCalendarTimelineView: View {
         .frame(width: width, height: timelineHeight, alignment: .topLeading)
     }
 
+    private func activityBlocks(dayWidth: CGFloat) -> some View {
+        ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
+            ForEach(day.activityPlacements) { placement in
+                let trackWidth = dayWidth / CGFloat(day.courseTrackCount)
+                let width = max(trackWidth - (showsWeekColumns ? 2 : 6), 1)
+                let height = max(CalendarTimelineLogic.activityMinimumHeight, yPosition(minute: placement.interval.upperBound) - yPosition(minute: placement.interval.lowerBound) - 4)
+                let top = min(yPosition(minute: placement.interval.lowerBound) + 2, timelineHeight - height)
+                PersonalActivityTimelineBlock(activity: placement.activity, width: width, height: height, compact: showsWeekColumns) {
+                    onSelectActivity?(placement.activity)
+                }
+                .position(x: CGFloat(index) * dayWidth + (CGFloat(placement.track) + 0.5) * trackWidth,
+                          y: top + height / 2)
+            }
+        }
+    }
+
     private func courseBlocks(dayWidth: CGFloat) -> some View {
         ForEach(Array(days.enumerated()), id: \.element.id) { dayIndex, day in
             ForEach(day.coursePlacements) { placement in
@@ -299,7 +319,7 @@ struct MobileCalendarTimelineView: View {
                         + CGFloat(placement.track) * trackWidth
                         + inset
                     let top = yPosition(minute: start) + 2
-                    let bottom = max(top + 38, yPosition(minute: end) - 2)
+                    let bottom = max(top + CalendarTimelineLogic.compactCourseMinimumHeight, yPosition(minute: end) - 2)
                     courseBlock(
                         date: day.date,
                         placement: placement,

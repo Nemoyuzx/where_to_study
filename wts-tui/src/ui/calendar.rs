@@ -3,7 +3,6 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Borders, Cell, Paragraph, Row, Table, Wrap};
 use ratatui::Frame;
-use where_to_study_lib::config::today_in_app_tz;
 use where_to_study_lib::shared_timetables;
 
 use crate::app::App;
@@ -20,14 +19,14 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let header_chunks = Layout::default()
         .vertical_margin(0)
         .constraints([
-            Constraint::Length(1),
+            Constraint::Length(2),
             Constraint::Max(9),
             Constraint::Min(4),
         ])
         .split(area);
 
     let title = Paragraph::new(format!(
-        "{}年{}月 · x 选分享 · u 自定义日程 · ←→ 切换月份 · 空格 回到今天 · s 课表分享",
+        "{}年{}月 · a 新增活动 · v 查看活动 · x 选分享 · u 自定义日程 · s 课表分享\n←→ 切换月份 · Shift+方向键 选日 · 空格 回到今天",
         year,
         month_index + 1
     ))
@@ -38,9 +37,22 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     // Calendar grid: 6 rows x 7 cols
     let first_day = NaiveDate::from_ymd_opt(year, month.month(), 1).unwrap();
     let offset = first_day.weekday().num_days_from_monday() as i64;
-    let today = today_in_app_tz();
+    let selected = app.calendar_date();
     let days_in_month = days_in_month(year, month_index + 1);
     let month_end = first_day + Duration::days(i64::from(days_in_month - 1));
+    let from = first_day.to_string();
+    let to = month_end.to_string();
+    let personal_items: Vec<_> = app
+        .personal_activities
+        .iter()
+        .filter(|entry| (from.as_str()..=to.as_str()).contains(&entry.fields.date.as_str()))
+        .collect();
+    let mut personal_counts = std::collections::HashMap::new();
+    for entry in &personal_items {
+        *personal_counts
+            .entry(entry.fields.date.as_str())
+            .or_insert(0_usize) += 1;
+    }
     let mut assignment_counts = std::collections::HashMap::new();
     for item in app.cloud.deadlines(first_day, month_end) {
         if let Some(date) = item.deadline.get(..10) {
@@ -77,7 +89,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     }
     for day in 1..=days_in_month {
         let date = NaiveDate::from_ymd_opt(year, month.month(), day).unwrap();
-        let is_today = date == today;
+        let is_selected = date == selected;
         let holiday = app.holiday_on(date);
         let courses = app.courses_on(date);
         let shared_count = shared_timetables::courses_on(&app.shared_timetables, date).len();
@@ -98,6 +110,14 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         let mut content = day.to_string();
         if let Some((kind, _)) = &holiday {
             content = format!("{}{}", kind, content);
+        }
+        let personal_count = personal_counts.get(date_key.as_str()).copied().unwrap_or(0);
+        if personal_count > 0 {
+            if area.width < 45 {
+                content.push('+');
+            } else {
+                content = format!("{content}·个{personal_count}");
+            }
         }
         let custom_count = custom_counts.get(&date).copied().unwrap_or(0);
         if custom_count > 0 {
@@ -126,7 +146,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         if other_event_count > 0 {
             content = format!("{content}·事{other_event_count}");
         }
-        let style = if is_today {
+        let style = if is_selected {
             Style::default()
                 .fg(theme.on_selected_date)
                 .bg(theme.selected_date)
@@ -139,6 +159,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
             || other_event_count > 0
             || assignments > 0
             || custom_count > 0
+            || personal_count > 0
         {
             Style::default().fg(theme.event)
         } else if !courses.is_empty() {
@@ -158,11 +179,23 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
 
     let widths = [Constraint::Percentage(14); 7];
     let table = Table::new(rows, widths).block(theme.card_block().borders(Borders::ALL).title(
-        "月历（自/*=自定义 · 休／班 · 作=作业 · 数字=本人课程 · 友=好友 · 会=会议 · 事=重要事件）",
+        "月历（个/+=个人活动 · 自/*=自定义 · 休／班 · 作=作业 · 数字=本人课程 · 友=好友 · 会=会议 · 事=重要事件）",
     ));
 
     frame.render_widget(table, header_chunks[1]);
     let mut deadlines = Vec::new();
+    if let Some(error) = &app.personal_activity_error {
+        deadlines.push(error.clone());
+    }
+    deadlines.extend(personal_items.iter().map(|entry| {
+        let fields = &entry.fields;
+        format!(
+            "{} {} · 个人活动 · {}",
+            fields.date,
+            fields.time_label(),
+            fields.title
+        )
+    }));
     if app.custom_calendar.loading() {
         deadlines.push("正在读取本月自定义日程…".into());
     } else if let Some(error) = &app.custom_calendar.error {

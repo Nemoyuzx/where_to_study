@@ -129,7 +129,7 @@ enum AppLaunchConfiguration {
         // Hosted XCTest sessions must not launch real account/cache work while
         // their tests exercise isolated models and preferences.
         guard isUITesting || isUITestingLive || isReviewDemo || isXCTestRunning else {
-            return AppModel(deferLocalDataLoading: true, releaseUpdates: .shared)
+            return AppModel(personalActivityStore: .device, deferLocalDataLoading: true, releaseUpdates: .shared)
         }
 
         let suiteName: String
@@ -152,9 +152,15 @@ enum AppLaunchConfiguration {
                     AppReleaseUpdate(version: AppReleaseVersion("99.0.0")!, summary: "Sample release summary.")
                 })
                 : nil
+            let activitiesStore = ProcessInfo.processInfo.environment["WHERE_TO_STUDY_UI_ACTIVITIES_RUN"]
+                .flatMap(UUID.init(uuidString:)).map { id in
+                    PersonalActivityStore(fileURL: FileManager.default.temporaryDirectory
+                        .appendingPathComponent("WTSUITestActivities-\(id.uuidString)/activities.json"))
+                }
             return AppModel(
                 credentialStore: SampleCredentialStore(),
                 scheduleStore: SampleScheduleStore(schedule: nil),
+                personalActivityStore: activitiesStore,
                 scheduleClient: SampleScheduleClient(),
                 classroomStore: SampleClassroomStore(cache: nil),
                 classroomClient: SampleClassroomClient(),

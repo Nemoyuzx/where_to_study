@@ -2,6 +2,8 @@
 // 状态使用 V2 的 @ObservedV2/@Trace 装饰，由 Index 根组件通过 @Provider 注入。
 // 账号密码只进 ASSET 安全存储；课表/空教室/节假日缓存只进沙箱 JSON 文件。
 import { SharedScheduleStore } from '../store/SharedScheduleStore';
+import { PersonalActivityStore } from '../store/PersonalActivityStore';
+import { PersonalActivity, PersonalActivityDraft } from '../common/PersonalActivity';
 import { AppSection } from '../common/AppSection';
 import { CampusClassrooms, Classroom, ClassroomDefaults, ClassroomsCache, Course, HolidayItem,
   HolidaysSnapshot, ScheduleDefaults, ScheduleSnapshot, SlotMetadata } from '../common/Models';
@@ -226,6 +228,7 @@ class LaunchPreferenceReader {
 @ObservedV2
 export class AppModel implements CalendarViewportPreloadTarget {
   readonly sharedScheduleStore: SharedScheduleStore = new SharedScheduleStore();
+  @Trace personalActivityStore: PersonalActivityStore = new PersonalActivityStore();
   readonly releaseUpdates: ReleaseUpdateSession;
   @Trace localHydrationReady: boolean = false;
   @Trace isSavingAccountSettings: boolean = false;
@@ -702,6 +705,24 @@ export class AppModel implements CalendarViewportPreloadTarget {
         this.reconcileDailyCourseNotifications(false);
       }
     }
+  }
+
+  personalActivitiesOn(date: DateParts): PersonalActivity[] {
+    return this.isSampleMode() ? [] : this.personalActivityStore.on(date);
+  }
+
+  savePersonalActivity(id: string | null, draft: PersonalActivityDraft): Promise<PersonalActivity> {
+    if (this.isSampleMode() || this.localDataClearWork !== null) {
+      return Promise.reject(new Error('活动保存失败'));
+    }
+    return this.personalActivityStore.save(id, draft);
+  }
+
+  removePersonalActivity(id: string): Promise<void> {
+    if (this.isSampleMode() || this.localDataClearWork !== null) {
+      return Promise.reject(new Error('活动删除失败'));
+    }
+    return this.personalActivityStore.remove(id);
   }
 
   todayCourses(): Course[] {
@@ -2359,6 +2380,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
     await this.preferences.remove(PreClassNotificationSettings.enabledKey);
 
     try { await this.sharedScheduleStore.clear(); } catch (e) { failures.push('好友课表'); }
+    try { await this.personalActivityStore.clear(); } catch (e) { failures.push('个人活动'); }
     try { await this.courseDTOStore.clear(); } catch (e) { failures.push('课程作业缓存'); }
 
     try {

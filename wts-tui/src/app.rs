@@ -12,6 +12,7 @@ use where_to_study_lib::models::{
     ClassroomStatus, ClassroomsCacheResponse, ClassroomsResponse, Course, HolidaysResponse,
     ImportantEventItem, ImportantEventsResponse, ScheduleResponse, ShuttleBusResponse,
 };
+use where_to_study_lib::personal_activities::{PersonalActivity, PersonalActivityStore};
 use where_to_study_lib::public_queries::{
     first_remaining_classroom_slot, ImportantEventFilter, ImportantEventSourceFilter,
 };
@@ -100,7 +101,12 @@ pub struct App {
     pub planner_skip_past: bool,
     pub planner_personal_free_only: bool,
     pub calendar_month: NaiveDate,
+    pub calendar_focus: Option<NaiveDate>,
     pub custom_calendar: crate::custom_calendar::CustomCalendar,
+    pub personal_activity_store: Option<PersonalActivityStore>,
+    pub personal_activities: Vec<PersonalActivity>,
+    pub personal_activity_error: Option<String>,
+    pub personal_activity_panel: Option<crate::personal_activities::Panel>,
     pub login_account: String,
     pub login_password: Zeroizing<String>,
     pub teaching_cloud_password: Zeroizing<String>,
@@ -189,7 +195,12 @@ impl App {
             planner_personal_free_only: false,
             calendar_month: NaiveDate::from_ymd_opt(today.year(), today.month(), 1)
                 .unwrap_or(today),
+            calendar_focus: None,
             custom_calendar: crate::custom_calendar::CustomCalendar::default(),
+            personal_activity_store: PersonalActivityStore::open().ok(),
+            personal_activities: Vec::new(),
+            personal_activity_error: None,
+            personal_activity_panel: None,
             login_account: String::new(),
             login_password: Zeroizing::new(String::new()),
             teaching_cloud_password: Zeroizing::new(String::new()),
@@ -246,6 +257,16 @@ impl App {
     pub fn set_error(&mut self, message: String) {
         self.status_message = None;
         self.error_message = Some(message);
+    }
+
+    pub fn calendar_date(&self) -> NaiveDate {
+        let date = self.calendar_focus.unwrap_or_else(today_in_app_tz);
+        if date.year() == self.calendar_month.year() && date.month() == self.calendar_month.month()
+        {
+            date
+        } else {
+            self.calendar_month
+        }
     }
 
     pub fn set_raw_schedule(&mut self, mut schedule: ScheduleResponse) {

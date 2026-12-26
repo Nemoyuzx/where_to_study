@@ -35,6 +35,7 @@ struct MobileMonthProjectionInput: Sendable {
     let language: AppLanguage
     let today: Date
     var receivedSchedules: [ReceivedSchedule] = []
+    var personalActivitiesByDate: [String: [PersonalActivity]] = [:]
 }
 
 struct MobileMonthEventProjection: Identifiable, Equatable, Sendable {
@@ -93,6 +94,7 @@ actor MobileMonthProjectionWorker {
                 input: input,
                 favorites: favoritesByDate[dateKey] ?? []
             )
+            let activities = input.personalActivitiesByDate[dateKey] ?? []
             let schoolNotices = publicItems.filter { $0.source == .schoolNotice }
             let publicDeadlines = publicItems.filter { $0.source != .schoolNotice }
             let allDayEvents = Self.allDayEvents(
@@ -114,6 +116,10 @@ actor MobileMonthProjectionWorker {
                 holidayLabel: holidayLabel,
                 workdayLabel: workdayLabel
             )
+            let activityEvents = activities.map { activity in
+                MobileMonthEventProjection(id: activity.id.uuidString, title: activity.title,
+                    categoryKey: "个人活动", kind: .personalActivity, deadlineItem: nil)
+            }
             result.append(MobileMonthDayProjection(
                 date: date,
                 dateKey: dateKey,
@@ -122,13 +128,13 @@ actor MobileMonthProjectionWorker {
                     todayText: dateKey == todayKey ? todayLabel : "",
                     formattedDate: formatter.string(from: date),
                     holidayNames: holidays.map(\.name),
-                    courseDescriptions: courses.map { "\($0.timeRange)\($0.name)" }
+                    courseDescriptions: courses.map { "\($0.timeRange)\($0.name)" } + activities.map(\.title)
                 ),
                 courses: courses,
                 holidays: holidays,
                 assignments: assignments,
                 publicItems: publicItems,
-                events: events,
+                events: activityEvents + events,
                 allDayEvents: allDayEvents,
                 deadlineKinds: CalendarDeadlinePresentation.topTwoDeadlineKinds(in: allDayEvents)
             ))

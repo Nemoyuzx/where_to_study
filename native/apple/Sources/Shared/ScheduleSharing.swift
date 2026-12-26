@@ -24,7 +24,7 @@ struct SharedScheduleCourse: Codable, Hashable, Sendable {
 
 struct CalendarShareOccurrence: Identifiable, Equatable, Sendable {
     enum Kind: String, Hashable, Sendable {
-        case course, exam, assignment, custom
+        case course, exam, assignment, custom, personalActivity
 
         var labelKey: String {
             switch self {
@@ -32,6 +32,7 @@ struct CalendarShareOccurrence: Identifiable, Equatable, Sendable {
             case .exam: "考试"
             case .assignment: "课程作业 DDL"
             case .custom: "自定义日程"
+            case .personalActivity: "个人活动"
             }
         }
     }
@@ -49,6 +50,9 @@ struct CalendarShareOccurrence: Identifiable, Equatable, Sendable {
     let course: SharedScheduleCourse?
 
     func textLine(language: AppLanguage) -> String {
+        if id.kind == .personalActivity {
+            return [id.date, time, Self.readableText(title)].filter { !$0.isEmpty }.joined(separator: " · ")
+        }
         let category = AppLocalization.string(id.kind.labelKey, language: language)
         return [id.date, time.isEmpty ? AppLocalization.string("无时间", language: language) : time,
                 category, Self.readableText(title)]

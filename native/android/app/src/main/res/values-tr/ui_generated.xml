@@ -1064,4 +1064,26 @@
     <string name="ui_generated_08e7ece9c1eb53">"Günde bir kez otomatik olarak denetlenir ve yalnızca herkese açık sürüm bilgileri alınır."</string>
     <string name="ui_generated_837bc957672116">"Mevcut sürüm"</string>
     <string name="ui_generated_a50b22b799e1b6">"Yüklenebilecek sürümü uygulama mağazasında görebilirsiniz."</string>
+    <string name="ui_generated_24630028ecc508">"Kişisel etkinlik"</string>
+    <string name="ui_generated_e3b653d2d129f0">"Kişisel etkinlikler de silinecek."</string>
+    <string name="ui_generated_04627c2bc960ad">"Yalnızca bu cihazda saklanır"</string>
+    <string name="ui_generated_a3030bf8f16dc6">"Kaydet"</string>
+    <string name="ui_generated_09f09b3184da4f">"Bu etkinlik silinsin mi?"</string>
+    <string name="ui_generated_693497b4805573">"Etkinliği sil"</string>
+    <string name="ui_generated_6a9906c79f26c0">"Başlangıç saati"</string>
+    <string name="ui_generated_6a355d587e1443">"Etkinliği görüntüle"</string>
+    <string name="ui_generated_2a0d209192cf40">"Etkinlik kaydedilemedi"</string>
+    <string name="ui_generated_7a7cf48fcf9683">"Etkinlik içeriği çok uzun"</string>
+    <string name="ui_generated_2652a220f31052">"Etkinlik silinemedi"</string>
+    <string name="ui_generated_d74d2f99116eae">"Etkinlikler yüklenemedi"</string>
+    <string name="ui_generated_30db88b23b2e8b">"Etkinlik adı"</string>
+    <string name="ui_generated_80c4b7229412b1">"Etkinlik ekle"</string>
+    <string name="ui_generated_f5027644994328">"Bitiş saati"</string>
+    <string name="ui_generated_b170db95cc4fca">"Bitiş saati başlangıç saatinden sonra olmalıdır"</string>
+    <string name="ui_generated_6364984be45bb0">"Etkinliği düzenle"</string>
+    <string name="ui_generated_4eecff395c07a6">"Etkinlik saatini kontrol edin"</string>
+    <string name="ui_generated_88fb2fce716cfe">"Etkinlik adını girin"</string>
+    <string name="ui_generated_557489e6538a04">"Geçerli bir tarih seçin"</string>
+    <string name="ui_generated_c88ceefa69f00e">"Birden fazla etkinlik seç"</string>
+    <string name="ui_generated_ba0ff3d41932ea">"Birden fazla etkinliği seçip paylaşmak için bir etkinliğe basılı tutun"</string>
 </resources>

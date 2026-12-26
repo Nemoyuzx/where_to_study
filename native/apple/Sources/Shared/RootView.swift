@@ -404,6 +404,7 @@ struct RootView: View {
             }
             #endif
             if phase == .active {
+                model.reloadPersonalActivities()
                 model.refreshClassroomsIfNeeded()
                 model.refreshDailyCourseNotificationAuthorization()
                 if !model.isSampleMode {

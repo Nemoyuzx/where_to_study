@@ -275,8 +275,8 @@ final class MobileMonthDetailsScrollState {
 }
 
 struct MobileTeachingCalendarView: View {
-    @State private var showingScheduleSharing = false
-    @State private var sharingSelectedOccurrences = false
+    @State private var sharePresentation: CalendarSharePresentation?
+    @State private var activityPresentation: PersonalActivityPresentation?
     @State private var shareAfterDetailDismiss = false
     @Environment(\.appTheme) private var theme
     @Environment(\.openURL) private var openURL
@@ -358,6 +358,7 @@ struct MobileTeachingCalendarView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 compactHeader
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("layout.calendar.compact")
                 CalendarShareSelectionBar { openScheduleSharing(selected: true) }
                 statusArea
@@ -370,9 +371,11 @@ struct MobileTeachingCalendarView: View {
             }
             .background(theme.background)
             .ignoresSafeArea(.container, edges: .bottom)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("screen.calendar")
             .navigationBarHidden(true)
         }
+        .sheet(item: $activityPresentation) { PersonalActivitySheet($0) }
         .sheet(item: $presentedDetail, onDismiss: {
             if shareAfterDetailDismiss {
                 shareAfterDetailDismiss = false
@@ -403,7 +406,9 @@ struct MobileTeachingCalendarView: View {
             snapshotCache.invalidate()
         }
         .onChange(of: model.calendarShareOwnerRevision) { _ in model.cancelCalendarShareSelection() }
-        .sheet(isPresented: $showingScheduleSharing) { ScheduleSharingView(sharesSelectedOccurrences: sharingSelectedOccurrences) }
+        .sheet(item: $sharePresentation) { presentation in
+            ScheduleSharingView(sharesSelectedOccurrences: presentation == .selected)
+        }
         .onChange(of: selectedDate) { _ in
             if monthPageWindow?.transition == nil || monthPageWindow?.selectedDate != selectedDate {
                 resetMonthDetailsScroll()
@@ -472,6 +477,7 @@ struct MobileTeachingCalendarView: View {
                 }
                 .accessibilityLabel("下一时间段")
 
+                AddPersonalActivityButton(compact: true) { activityPresentation = .add(selectedDate) }
                 actionMenu
             }
 
@@ -554,8 +560,7 @@ struct MobileTeachingCalendarView: View {
     }
 
     private func openScheduleSharing(selected: Bool) {
-        sharingSelectedOccurrences = selected
-        showingScheduleSharing = true
+        sharePresentation = selected ? .selected : .schedule
     }
 
     private var weekDateStrip: some View {
@@ -710,7 +715,8 @@ struct MobileTeachingCalendarView: View {
                 onSelectDeadlineOverflow: { date, events in
                     guard !suppressesEventSelection else { return }
                     presentedWeekAgenda = MobileWeekAgendaSelection(date: date, events: events)
-                }
+                },
+                onSelectActivity: openPersonalActivity
             )
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("calendar.mobile.timeline")
@@ -784,6 +790,12 @@ struct MobileTeachingCalendarView: View {
         .accessibilityElement(children: .contain)
     }
 
+    private func openPersonalActivity(_ activity: PersonalActivity) {
+        guard !suppressesEventSelection else { return }
+        presentedWeekAgenda = nil
+        activityPresentation = .view(activity)
+    }
+
     @ViewBuilder
     private func allDayItems(days: [CalendarTimelineDay]) -> some View {
         let hasAllDayItems = days.contains { !$0.allDayEvents.isEmpty }
@@ -796,19 +808,21 @@ struct MobileTeachingCalendarView: View {
                         .font(.caption)
                         .foregroundStyle(theme.secondaryText)
                     ForEach(Array(day.allDayEvents.prefix(3))) { item in
-                        Button {
-                            if model.toggleCalendarShareEvent(item, on: day.date) { return }
-                            if !presentCourseDeadline(item) { present(.day, on: day.date) }
-                        } label: {
-                            Text("\(monthDayCompactFormatter.string(from: day.date)) · \(item.kind == .exam ? model.localized("考试 · 无时间") + " · " : "")\(item.title)")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(allDayEventTint(item.kind))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(allDayEventTint(item.kind).opacity(0.10), in: Capsule())
+                        if let activity = item.personalActivity {
+                            PersonalActivityButton(activity: activity, open: { openPersonalActivity(activity) }) {
+                                allDayBadge(activity.title, kind: .personalActivity)
+                            }
+                        } else {
+                            Button {
+                                if model.toggleCalendarShareEvent(item, on: day.date) { return }
+                                if !presentCourseDeadline(item) { present(.day, on: day.date) }
+                            } label: {
+                                let exam = item.kind == .exam ? model.localized("考试 · 无时间") + " · " : ""
+                                allDayBadge("\(monthDayCompactFormatter.string(from: day.date)) · \(exam)\(item.title)", kind: item.kind)
+                            }
+                            .buttonStyle(.plain)
+                            .modifier(CalendarShareItemModifier(occurrence: model.calendarShareOccurrence(item, on: day.date)))
                         }
-                        .buttonStyle(.plain)
-                        .modifier(CalendarShareItemModifier(occurrence: model.calendarShareOccurrence(item, on: day.date)))
                     }
                     if day.allDayEvents.count > 3 {
                         Button("+\(day.allDayEvents.count - 3)") {
@@ -826,6 +840,16 @@ struct MobileTeachingCalendarView: View {
             .background(theme.surface)
             .overlay(alignment: .bottom) { Divider() }
         }
+    }
+
+    private func allDayBadge(_ title: String, kind: CalendarAllDayEventKind) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(kind == .personalActivity ? theme.text : allDayEventTint(kind))
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(allDayEventTint(kind).opacity(0.10), in: Capsule())
     }
 
     private func weekAllDayItems(days: [CalendarTimelineDay]) -> some View {
@@ -860,13 +884,14 @@ struct MobileTeachingCalendarView: View {
                                     Button {
                                         if model.toggleCalendarShareEvent(event, on: day.date) { return }
                                         AppHaptics.selection()
+                                        if let activity = event.personalActivity { openPersonalActivity(activity); return }
                                         if !presentCourseDeadline(event) {
                                             presentedWeekAgenda = MobileWeekAgendaSelection(date: day.date, events: day.allDayEvents)
                                         }
                                     } label: {
                                         Text(event.title)
                                             .font(.system(size: 9.5, weight: .semibold))
-                                            .foregroundStyle(allDayEventTint(event.kind))
+                                            .foregroundStyle(event.kind == .personalActivity ? theme.text : allDayEventTint(event.kind))
                                             .lineLimit(1)
                                             .minimumScaleFactor(0.72)
                                             .padding(.horizontal, 3)
@@ -1414,6 +1439,9 @@ struct MobileTeachingCalendarView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(item.type == "holiday" ? AppTheme.danger : theme.primary)
             }
+            ForEach(model.personalActivities(on: day)) { activity in
+                PersonalActivityRow(activity: activity) { openPersonalActivity(activity) }
+            }
             if dayCourses.isEmpty {
                 Text("暂无课程")
                     .foregroundStyle(theme.secondaryText)
@@ -1691,7 +1719,9 @@ struct MobileTeachingCalendarView: View {
             dismiss: { presentedWeekAgenda = nil }
         ) {
             ForEach(selection.events) { event in
-                if event.kind == .assignment {
+                if let activity = event.personalActivity {
+                    PersonalActivityRow(activity: activity) { openPersonalActivity(activity) }
+                } else if event.kind == .assignment {
                     Button {
                         if model.toggleCalendarShareEvent(event, on: selection.date) { return }
                         presentedWeekAgenda = nil
@@ -2114,7 +2144,8 @@ struct MobileTeachingCalendarView: View {
             date: date,
             courses: courses(on: date),
             holidays: holidayItems(on: date),
-            allDayEvents: allDayEvents(on: date)
+            allDayEvents: allDayEvents(on: date),
+            activities: model.personalActivities(on: date)
         )
     }
 
@@ -2379,7 +2410,8 @@ struct MobileTeachingCalendarView: View {
                 summerCampEnabled: model.summerCampDeadlinesEnabled,
                 hackathonEnabled: model.hackathonDeadlinesEnabled,
                 customEnabled: model.customDeadlinesEnabled
-            ), language: model.appLanguage, today: .now, receivedSchedules: model.visibleReceivedScheduleOverlays
+            ), language: model.appLanguage, today: .now, receivedSchedules: model.visibleReceivedScheduleOverlays,
+            personalActivitiesByDate: model.personalActivitiesByDate
         )
     }
 

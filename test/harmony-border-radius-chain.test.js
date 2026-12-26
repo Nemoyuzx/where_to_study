@@ -92,7 +92,8 @@ const expected={
   'view/QueryView.ets':['10','10','10','10','10'],
   'view/calendar/CalendarDailyInfoCards.ets':['10','10','10'],
   'view/calendar/ExpandedTeachingCalendarView.ets':['8','6','7','6','6','6','6','6','10','6'],
-  'view/calendar/MobileCalendarTimelineView.ets':['9','5','6','6'],
+  'view/calendar/MobileCalendarTimelineView.ets':['9','5','5','6','6'],
+  'view/calendar/PersonalActivityList.ets':['8'],
   'view/calendar/MobileTeachingCalendarView.ets':['10','6','12','8','6','framed ? 10 : 0'],
 }
 
@@ -121,9 +122,13 @@ test('conditional card corners and left-only course emphasis preserve their exis
     assert.equal(compact(chain.properties.get('color')),
       'this.occurrenceSelected(dayIndex,placement.course)?AppTheme.onPrimary():AppTheme.accent()')
   }
-  const expanded=borderChains(read('view/calendar/MobileCalendarTimelineView.ets')).find(chain=>chain.radius==='5')
+  const narrowRadiusCards=borderChains(read('view/calendar/MobileCalendarTimelineView.ets'))
+    .filter(chain=>chain.radius==='5')
+  assert.equal(narrowRadiusCards.length,2)
+  const expanded=narrowRadiusCards.find(chain=>chain.properties.get('color')==='AppTheme.onPrimary()')
   assert.equal(compact(expanded.properties.get('width')),'this.occurrenceSelected(dayIndex,placement.course)?2:0')
-  assert.equal(expanded.properties.get('color'),'AppTheme.onPrimary()')
+  const activity=narrowRadiusCards.find(chain=>chain.properties.get('color')==='AppTheme.primary()')
+  assert.equal(compact(activity.properties.get('width')),'this.activitySelected(placement.activity)?2:1')
 })
 
 test('chain scanning distinguishes cards, buttons and nested children from rectangular grids',()=>{

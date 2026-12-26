@@ -1,5 +1,11 @@
 import SwiftUI
 
+enum CalendarSharePresentation: String, Identifiable {
+    case schedule, selected
+
+    var id: Self { self }
+}
+
 struct CalendarShareSelectionBar: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.appTheme) private var theme
@@ -54,7 +60,7 @@ struct CalendarShareItemModifier: ViewModifier {
     func body(content: Content) -> some View {
         if let occurrence {
             let selected = model.calendarShareSelection.contains(occurrence.id)
-            let actionLabel = selectionLabel(selected: selected)
+            let actionLabel = selectionLabel(kind: occurrence.id.kind, selected: selected)
             content
                 .contentShape(Rectangle())
                 .overlay {
@@ -110,9 +116,9 @@ struct CalendarShareItemModifier: ViewModifier {
             }
     }
 
-    private func selectionLabel(selected: Bool) -> String {
+    private func selectionLabel(kind: CalendarShareOccurrence.Kind, selected: Bool) -> String {
         if !model.calendarShareSelection.isActive {
-            return ScheduleSharingCopy.text(model.appLanguage, "多选课程", "Select multiple courses")
+            return initialCalendarSelectionLabel(kind: kind, language: model.appLanguage)
         }
         return selected ? ScheduleSharingCopy.text(model.appLanguage, "已选择", "Selected")
             : ScheduleSharingCopy.text(model.appLanguage, "未选择", "Not selected")
@@ -139,7 +145,7 @@ struct CalendarShareDetailButton: View {
             } label: {
                 Label(model.calendarShareSelection.isActive
                       ? ScheduleSharingCopy.text(model.appLanguage, selected ? "已选择" : "未选择", selected ? "Selected" : "Not selected")
-                      : ScheduleSharingCopy.text(model.appLanguage, "多选课程", "Select multiple courses"),
+                      : initialCalendarSelectionLabel(kind: occurrence.id.kind, language: model.appLanguage),
                       systemImage: selected ? "checkmark.circle.fill" : "checkmark.circle")
             }
             .buttonStyle(.bordered)
@@ -147,4 +153,9 @@ struct CalendarShareDetailButton: View {
             .accessibilityIdentifier("calendar.share-selection.detail.\(occurrence.id.sourceID).\(occurrence.id.date)")
         }
     }
+}
+
+private func initialCalendarSelectionLabel(kind: CalendarShareOccurrence.Kind, language: AppLanguage) -> String {
+    if kind == .personalActivity { return AppLocalization.string("多选日程", language: language) }
+    return ScheduleSharingCopy.text(language, "多选课程", "Select multiple courses")
 }

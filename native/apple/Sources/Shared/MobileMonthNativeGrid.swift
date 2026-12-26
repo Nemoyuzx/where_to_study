@@ -197,6 +197,7 @@ final class MobileMonthDayControl: UIControl {
     private let compactContainer = UIView()
     private let holidayLabel = UILabel()
     private let dots = (0..<3).map { _ in UIView() }
+    private let activityDot = UIView()
     private let todayDot = UIView()
     private let outerBorder = CAShapeLayer()
     private let innerBorder = CAShapeLayer()
@@ -224,6 +225,8 @@ final class MobileMonthDayControl: UIControl {
         [numberButton, compactContainer, eventContainer, todayDot].forEach(addSubview)
         compactContainer.addSubview(holidayLabel)
         dots.forEach { dot in dot.layer.cornerRadius = 1.5; compactContainer.addSubview(dot) }
+        activityDot.layer.cornerRadius = 2
+        compactContainer.addSubview(activityDot)
         compactContainer.accessibilityElementsHidden = true
         compactContainer.isUserInteractionEnabled = false
         todayDot.layer.cornerRadius = 2.5
@@ -297,6 +300,7 @@ final class MobileMonthDayControl: UIControl {
         holidayLabel.text = day.holiday.map { AppLocalization.string($0.type == "holiday" ? "休" : "班", language: language) }
         holidayLabel.isHidden = day.holiday == nil
         for (index, dot) in dots.enumerated() { dot.isHidden = index >= min(day.courses.count, 3) }
+        activityDot.isHidden = !day.events.contains { $0.categoryKey == "个人活动" }
         todayDot.isHidden = day.dateKey != grid.todayKey
         summary.accessibilityLabel = day.accessibilityLabel
         summary.accessibilityValue = day.deadlineKinds.map(\.rawValue).joined(separator: ",")
@@ -359,6 +363,7 @@ final class MobileMonthDayControl: UIControl {
         numberButton.setTitleColor(foreground, for: .normal)
         holidayLabel.textColor = foreground
         dots.forEach { $0.backgroundColor = foreground }
+        activityDot.backgroundColor = dayIsSelected ? foreground : color(theme.accentText)
         todayDot.backgroundColor = color(AppTheme.danger)
         let eventBackground = dayIsSelected ? UIColor.black.withAlphaComponent(0.18) : color(theme.surface).withAlphaComponent(0.78)
         overflowButton.backgroundColor = eventBackground
@@ -367,9 +372,13 @@ final class MobileMonthDayControl: UIControl {
             // Course colors are presentation state, so cached event snapshots
             // remain reusable when the user changes their theme.
             let event = day.events[index]
-            let eventTint = event.categoryKey == "课程详情" || event.categoryKey == "调休工作日" ? theme.primary : event.tint
+            let eventTint: Color = switch event.categoryKey {
+            case "课程详情", "调休工作日": theme.primary
+            case "个人活动": theme.accentText
+            default: event.tint
+            }
             let tint = color(dayIsSelected ? AppTheme.onPrimary : eventTint)
-            eventLabels[index].textColor = tint
+            eventLabels[index].textColor = event.categoryKey == "个人活动" && !dayIsSelected ? color(theme.text) : tint
             eventLabels[index].backgroundColor = eventBackground
             eventLabels[index].layer.borderColor = tint.withAlphaComponent(0.55).cgColor
         }
@@ -405,12 +414,14 @@ final class MobileMonthDayControl: UIControl {
         let rowTop = topInset + 23
         let dotCount = day.map { min($0.courses.count, 3) } ?? 0
         let holidayWidth = holidayLabel.isHidden ? 0 : holidayLabel.intrinsicContentSize.width
-        let count = dotCount + (holidayLabel.isHidden ? 0 : 1)
-        let compactWidth = holidayWidth + CGFloat(dotCount * 3 + max(count - 1, 0) * 2)
+        let count = dotCount + (holidayLabel.isHidden ? 0 : 1) + (activityDot.isHidden ? 0 : 1)
+        let activityWidth = activityDot.isHidden ? CGFloat.zero : 4
+        let compactWidth = holidayWidth + activityWidth + CGFloat(dotCount * 3 + max(count - 1, 0) * 2)
         compactContainer.frame = CGRect(x: (bounds.width - compactWidth) / 2, y: rowTop, width: compactWidth, height: 8)
         holidayLabel.frame = CGRect(x: 0, y: 0, width: holidayWidth, height: 8)
         let dotStart = holidayLabel.isHidden ? 0 : holidayWidth + 2
         for (index, dot) in dots.enumerated() { dot.frame = CGRect(x: dotStart + CGFloat(index * 5), y: 2.5, width: 3, height: 3) }
+        activityDot.frame = CGRect(x: dotStart + CGFloat(dotCount * 5), y: 2, width: activityWidth, height: 4)
         eventContainer.frame = CGRect(x: 2, y: rowTop - 5 * (1 - progress), width: contentWidth,
                                       height: CGFloat(visibleEventCount + (hiddenEventCount > 0 ? 1 : 0)) * 16)
         for (index, label) in eventLabels.enumerated() { label.frame = CGRect(x: 0, y: CGFloat(index * 16), width: contentWidth, height: 14) }

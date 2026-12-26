@@ -563,7 +563,9 @@ test('Apple calendars and settings preserve selected-date, timeline, and categor
     appleTimelineSource,
     /for minute in hourMinutes[\s\S]*context\.stroke\(hourLines, with: \.color\(theme\.border\), lineWidth: 1\)/,
   )
-  assert.match(appleTimelineSource, /CalendarTimelineLogic\.bounds\(for: days\.flatMap\(\\\.courses\), deadlineMinutes: days\.flatMap \{ \$0\.deadlineMoments\.map\(\\\.minute\) \}\)/)
+  for (const timeline of [appleTimelineSource, appleMobileTimelineSource]) {
+    assert.match(timeline, /CalendarTimelineLogic\.bounds\(for: days\.flatMap\(\\\.courses\),\s*deadlineMinutes: days\.flatMap \{ \$0\.deadlineMoments\.map\(\\\.minute\) \},\s*activityIntervals: days\.flatMap \{ \$0\.activityPlacements\.map\(\\\.interval\) \}\)/)
+  }
   assert.match(appleTimelineSource, /hourMinutes:\s*\[Int\]\s*\{\s*Array\(stride\(from: bounds\.lowerBound, through: bounds\.upperBound, by: 60\)\)/)
   assert.match(
     appleTimelineSource,

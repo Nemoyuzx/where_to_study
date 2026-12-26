@@ -1064,4 +1064,26 @@
     <string name="ui_generated_08e7ece9c1eb53">"Tự động kiểm tra mỗi ngày một lần và chỉ lấy thông tin phiên bản công khai."</string>
     <string name="ui_generated_837bc957672116">"Phiên bản hiện tại"</string>
     <string name="ui_generated_a50b22b799e1b6">"Xem phiên bản có thể cài đặt trên cửa hàng ứng dụng."</string>
+    <string name="ui_generated_24630028ecc508">"Sự kiện cá nhân"</string>
+    <string name="ui_generated_e3b653d2d129f0">"Các sự kiện cá nhân cũng sẽ bị xóa."</string>
+    <string name="ui_generated_04627c2bc960ad">"Chỉ lưu trên thiết bị này"</string>
+    <string name="ui_generated_a3030bf8f16dc6">"Lưu"</string>
+    <string name="ui_generated_09f09b3184da4f">"Xóa sự kiện này?"</string>
+    <string name="ui_generated_693497b4805573">"Xóa sự kiện"</string>
+    <string name="ui_generated_6a9906c79f26c0">"Giờ bắt đầu"</string>
+    <string name="ui_generated_6a355d587e1443">"Xem sự kiện"</string>
+    <string name="ui_generated_2a0d209192cf40">"Không thể lưu sự kiện"</string>
+    <string name="ui_generated_7a7cf48fcf9683">"Nội dung sự kiện quá dài"</string>
+    <string name="ui_generated_2652a220f31052">"Không thể xóa sự kiện"</string>
+    <string name="ui_generated_d74d2f99116eae">"Không thể tải sự kiện"</string>
+    <string name="ui_generated_30db88b23b2e8b">"Tên sự kiện"</string>
+    <string name="ui_generated_80c4b7229412b1">"Thêm sự kiện"</string>
+    <string name="ui_generated_f5027644994328">"Giờ kết thúc"</string>
+    <string name="ui_generated_b170db95cc4fca">"Giờ kết thúc phải sau giờ bắt đầu"</string>
+    <string name="ui_generated_6364984be45bb0">"Chỉnh sửa sự kiện"</string>
+    <string name="ui_generated_4eecff395c07a6">"Kiểm tra thời gian diễn ra sự kiện"</string>
+    <string name="ui_generated_88fb2fce716cfe">"Nhập tên sự kiện"</string>
+    <string name="ui_generated_557489e6538a04">"Chọn ngày hợp lệ"</string>
+    <string name="ui_generated_c88ceefa69f00e">"Chọn nhiều sự kiện"</string>
+    <string name="ui_generated_ba0ff3d41932ea">"Nhấn giữ một sự kiện để chọn và chia sẻ nhiều sự kiện"</string>
 </resources>

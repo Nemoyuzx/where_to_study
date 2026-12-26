@@ -1064,4 +1064,26 @@
     <string name="ui_generated_08e7ece9c1eb53">"Checks once a day and only retrieves public version information."</string>
     <string name="ui_generated_837bc957672116">"Current version"</string>
     <string name="ui_generated_a50b22b799e1b6">"See the app store for the version available to install."</string>
+    <string name="ui_generated_24630028ecc508">"Personal event"</string>
+    <string name="ui_generated_e3b653d2d129f0">"Personal events will also be deleted."</string>
+    <string name="ui_generated_04627c2bc960ad">"Stored only on this device"</string>
+    <string name="ui_generated_a3030bf8f16dc6">"Save"</string>
+    <string name="ui_generated_09f09b3184da4f">"Delete this event?"</string>
+    <string name="ui_generated_693497b4805573">"Delete event"</string>
+    <string name="ui_generated_6a9906c79f26c0">"Start time"</string>
+    <string name="ui_generated_6a355d587e1443">"View event"</string>
+    <string name="ui_generated_2a0d209192cf40">"Could not save the event"</string>
+    <string name="ui_generated_7a7cf48fcf9683">"Event content is too long"</string>
+    <string name="ui_generated_2652a220f31052">"Could not delete the event"</string>
+    <string name="ui_generated_d74d2f99116eae">"Could not load events"</string>
+    <string name="ui_generated_30db88b23b2e8b">"Event name"</string>
+    <string name="ui_generated_80c4b7229412b1">"Add event"</string>
+    <string name="ui_generated_f5027644994328">"End time"</string>
+    <string name="ui_generated_b170db95cc4fca">"End time must be after start time"</string>
+    <string name="ui_generated_6364984be45bb0">"Edit event"</string>
+    <string name="ui_generated_4eecff395c07a6">"Check the event time"</string>
+    <string name="ui_generated_88fb2fce716cfe">"Enter an event name"</string>
+    <string name="ui_generated_557489e6538a04">"Select a valid date"</string>
+    <string name="ui_generated_c88ceefa69f00e">"Select multiple events"</string>
+    <string name="ui_generated_ba0ff3d41932ea">"Press and hold an event to select and share multiple events"</string>
 </resources>

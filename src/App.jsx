@@ -6,8 +6,13 @@ import QmplusLoginSettings from './QmplusLoginSettings.jsx'
 import {uiFormat,uiText} from './ui-text.js'
 import {useLanguageTransition} from './use-language-transition.js'
 import {CourseDataOwner} from './course-data-owner.js'
-import {assignmentDay,assignmentTime,courseActivityKey,courseDeadlineMomentGroups,deadlineMoment,timelineForDeadlineMoments} from './course-domain.js'
+import {assignmentDay,assignmentTime,courseActivityKey,courseDeadlineMomentGroups,deadlineMoment} from './course-domain.js'
 import { calendarItem, calendarOptions, calendarShare } from './calendar-selection.js'
+import ActivityEditor from './ActivityEditor.jsx'
+import {
+  ACTIVITY_STORAGE_KEY, activityEntry, calendarTimeLayout, changeActivity, clearActivities, MIN_ACTIVITY_HEIGHT,
+  indexActivities, readActivities,
+} from './personal-activities.js'
 import { useCalendarSelection } from './use-calendar-selection.js'
 import CalendarDeadlineMarkers from './CalendarDeadlineMarkers.jsx'
 import {useCourseData} from './use-course-data.js'
@@ -132,7 +137,7 @@ import {
   yearCourseOpacity,
 } from './planner-domain.js'
 import QueryHub from './QueryHub.jsx'
-import {courseLaneStyles,overlayLookup,readShared,writeShared,updateShared,SHARED_STORAGE_KEY} from './schedule-share.js'
+import {overlayLookup,readShared,writeShared,updateShared,SHARED_STORAGE_KEY} from './schedule-share.js'
 import {ClassroomResults, ClassroomWeekdays, useRoomForecast, useTodayClassrooms} from './CampusQueries.jsx'
 import {forecastMatch, matchesCampusWeather, pastClassroomSlots} from './campus-domain.js'
 import CourseHub, { CalendarAssignmentCourseDetail } from './CourseHub.jsx'
@@ -1543,7 +1548,7 @@ function CourseManagementDialog({ title, busy, onClose, children, t, closeLabel 
         event.stopImmediatePropagation()
         if (!controlsRef.current.busy) controlsRef.current.onClose()
       } else if (event.key === 'Tab') {
-        const items = dialogRef.current?.querySelectorAll('button:not(:disabled), input:not(:disabled), [href]')
+        const items = dialogRef.current?.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [href]')
         if (!items?.length) return
         const first = items[0]
         const last = items[items.length - 1]
@@ -1667,6 +1672,9 @@ function App() {
   const [compactCalendarLayout, setCompactCalendarLayout] = useState(
     () => window.matchMedia('(max-width: 720px)').matches,
   )
+  const [narrowTimeline, setNarrowTimeline] = useState(
+    () => window.matchMedia('(max-width: 1100px)').matches,
+  )
   const [schedule, setSchedule] = useState(null)
   const [courseDeletions, setCourseDeletions] = useState([])
   const [sharingOpen,setSharingOpen] = useState(false)
@@ -1676,10 +1684,55 @@ function App() {
   useEffect(() => {
     if (!picking.enabled && sharingOpen && sharingOpen !== true) setSharingOpen(false)
   }, [picking.enabled, sharingOpen])
+  const [activityLibrary, setActivityLibrary] = useState(readActivities)
+  const [activityEditor, setActivityEditor] = useState(null)
+  const [savedActivity, setSavedActivity] = useState(null)
+  const activityFocus = useRef(null)
+  const activitiesByDate = useMemo(() => indexActivities(activityLibrary.records), [activityLibrary])
+  const activitiesFor = date => activitiesByDate.get(date) || []
+  const activityEntriesFor = date => activitiesFor(date).map(activity => activityEntry(activity, t))
+  function openActivity(original = null) {
+    setCalendarAgendaDialog(null)
+    setCalendarPopover(null)
+    setSavedActivity(null)
+    activityFocus.current = null
+    setActivityEditor({ date: original?.date || calendarDate, original })
+  }
+  async function storeActivity(original, draft) {
+    const { records, saved } = await changeActivity(original, draft)
+    setActivityLibrary({ records })
+    setActivityEditor(null)
+    // Keep the displayed date until the user chooses to navigate. Changing
+    // calendarDate would also start the ordinary almanac and holiday queries.
+    if (saved && (saved.date !== calendarDate || calendarView === 'year')) setSavedActivity(saved)
+    else activityFocus.current = saved?.id
+  }
+  useEffect(() => {
+    if (activePage !== 'calendar' || activityEditor || calendarMotion) return
+    const id = activityFocus.current
+    if (!id) return
+    const node = calendarAnimatedSurfaceRef.current?.querySelector('[data-activity-id="' + id + '"]')
+    activityFocus.current = null
+    if (!node) return
+    node.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'})
+  }, [activityEditor, activityLibrary, activePage, calendarDate, calendarView, calendarMotion])
+  useEffect(() => {
+    if (!savedActivity) return
+    const handle = window.setTimeout(() => setSavedActivity(null), 8000)
+    return () => window.clearTimeout(handle)
+  }, [savedActivity])
   const [sharedLibrary,setSharedLibrary] = useState(readShared)
   const [sharedDetail,setSharedDetail] = useState(null)
   useEffect(() => {
     function syncShared(event) {
+      if (event.key === null || event.key === ACTIVITY_STORAGE_KEY) {
+        setActivityLibrary(readActivities())
+        setSavedActivity(null)
+        // An unrelated change in another window must not throw away this draft.
+        if (event.newValue == null) setActivityEditor(null)
+        setCalendarAgendaDialog(null)
+        picking.clear()
+      }
       if (event.key !== null && event.key !== SHARED_STORAGE_KEY) return
       const library = readShared()
       setSharedLibrary(library)
@@ -1866,7 +1919,7 @@ function App() {
 
   useEffect(() => {
     const version = desktopUpdate.notice?.version
-    if (!version) return undefined
+    if (!version || savedActivity) return undefined
     let confirmationFrame
     // Let the banner render before acknowledging it. Visibility can change
     // between receiving the response and the first paint.
@@ -1879,7 +1932,7 @@ function App() {
       window.cancelAnimationFrame(renderFrame)
       if (confirmationFrame !== undefined) window.cancelAnimationFrame(confirmationFrame)
     }
-  }, [desktopUpdates, desktopUpdate.notice])
+  }, [desktopUpdates, desktopUpdate.notice, savedActivity])
 
   useEffect(() => {
     try {
@@ -1895,7 +1948,7 @@ function App() {
 
   useEffect(() => {
     const handleDesktopShortcut = (event) => {
-      if (courseEditDialog || courseRecoveryOpen || sharingOpen || sharedDetail || picking.picker) return
+      if (activityEditor || courseEditDialog || courseRecoveryOpen || sharingOpen || sharedDetail || picking.picker) return
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
       if (event.altKey && !event.ctrlKey && !event.metaKey) {
@@ -1934,7 +1987,7 @@ function App() {
     }
     window.addEventListener('keydown', handleDesktopShortcut)
     return () => window.removeEventListener('keydown', handleDesktopShortcut)
-  }, [activePage, calendarDate, calendarView, todayDate, courseEditDialog, courseRecoveryOpen, sharingOpen, sharedDetail, picking.picker, calendarPopover, calendarAgendaDialog, calendarDeadlineGroup, calendarAssignmentDetail])
+  }, [activePage, calendarDate, calendarView, todayDate, activityEditor, courseEditDialog, courseRecoveryOpen, sharingOpen, sharedDetail, picking.picker, calendarPopover, calendarAgendaDialog, calendarDeadlineGroup, calendarAssignmentDetail])
 
   const calendarMonthKey = calendarDate.slice(0, 7)
   const calendarScrollSurfaceKey = calendarSurfaceKey(calendarView, calendarDate)
@@ -2039,10 +2092,18 @@ function App() {
   }, [activePage, calendarView, calendarPopover])
   useEffect(() => {
     const query = window.matchMedia('(max-width: 720px)')
-    const updateLayout = () => setCompactCalendarLayout(query.matches)
+    const narrow = window.matchMedia('(max-width: 1100px)')
+    const updateLayout = () => {
+      setCompactCalendarLayout(query.matches)
+      setNarrowTimeline(narrow.matches)
+    }
     updateLayout()
     query.addEventListener('change', updateLayout)
-    return () => query.removeEventListener('change', updateLayout)
+    narrow.addEventListener('change', updateLayout)
+    return () => {
+      query.removeEventListener('change', updateLayout)
+      narrow.removeEventListener('change', updateLayout)
+    }
   }, [])
 
   useEffect(() => {
@@ -2615,6 +2676,7 @@ function App() {
           subtitle: '',
           time: '',
         })),
+        ...activityEntriesFor(dateString).filter(item => !item.activity.start),
         ...supplementalEntriesFor(dateString),
         ...calendarStateFor(dateString).dayCourses
           .filter(course => course.event_kind === 'exam' && !courseTimeBounds(course, slotMeta).timed)
@@ -2683,13 +2745,19 @@ function App() {
     date, date === calendarDate ? calendarWeekState : scheduleLookup.stateFor(date),
   ])), [calendarDate, calendarWeekState, scheduleLookup, visibleCalendarDays])
   const calendarStateFor = (date) => calendarDayStates.get(date) || scheduleLookup.stateFor(date)
-  const sharedLanes = useMemo(() => new Map([...calendarDayStates].map(([date,state]) =>
-    [date,courseLaneStyles(state.dayCourses,slotMeta)])), [calendarDayStates,slotMeta])
   const deadlineMomentGroups=useMemo(()=>courseDeadlineMomentGroups(sharedCourseData),[sharedCourseData.assignments,sharedCourseData.qm])
   const pickProps = (entry, date, passive) =>
     picking.props(calendarItem(entry, date, activeTermStartDate, slotMeta), passive)
+  function renderActivity(entry) {
+    return <button key={entry.key} type="button" data-activity-id={entry.activity.id} className="personal-activity-row"
+      {...pickProps(entry, entry.activity.date)} onClick={() => openActivity(entry.activity)}>
+      <strong>{entry.label}</strong>
+      <span>{[entry.time, entry.subtitle].filter(Boolean).join(' · ')}</span>
+    </button>
+  }
   const pickOptions = picking.picker ? calendarOptions([
     ...calendarStateFor(picking.picker).dayCourses.map(course => ({course})),
+    ...activityEntriesFor(picking.picker),
     ...supplementalEntriesFor(picking.picker),
     ...deadlineMomentGroups.filter(group => group.date === picking.picker).flatMap(group => group.items),
   ], picking.picker, activeTermStartDate, slotMeta) : []
@@ -2712,7 +2780,9 @@ function App() {
   },[calendarDeadlineGroup,deadlineMomentGroups])
   const courseTimelineHours = useMemo(() => academicTimelineHours(courses, visibleCalendarDays, slotMeta, activeTermStartDate),
     [courses, visibleCalendarDays, slotMeta, activeTermStartDate])
-  const timelineHours=useMemo(()=>timelineForDeadlineMoments(courseTimelineHours,visibleDeadlineMoments),[courseTimelineHours,visibleDeadlineMoments])
+  const { hours: timelineHours, lanes: timeLanes } = useMemo(() =>
+    calendarTimeLayout(calendarDayStates, activitiesByDate, slotMeta, courseTimelineHours, visibleDeadlineMoments, narrowTimeline),
+  [calendarDayStates, activitiesByDate, slotMeta, courseTimelineHours, visibleDeadlineMoments, narrowTimeline])
   const calendarHours = useMemo(() => Array.from({ length: timelineHours.end - timelineHours.start + 1 }, (_, i) => timelineHours.start + i), [timelineHours])
   const calendarSlotBoundaryMinutes = useMemo(() => nonHourlyCourseBoundaryMinutes(slotMeta, timelineHours.start * 60, timelineHours.end * 60), [slotMeta, timelineHours])
   const calendarYear = dateFromString(calendarDate).getFullYear()
@@ -4054,6 +4124,14 @@ function App() {
         // hardened/private WebViews, so keep the in-memory reset authoritative.
       }
       setFavoriteDeadlines([])
+      setActivityEditor(null)
+      setSavedActivity(null)
+      try {
+        await clearActivities()
+        setActivityLibrary({records:[]})
+      } catch {
+        setError(t('活动删除失败'))
+      }
       setSharingOpen(false)
       setSharedDetail(null)
       setSharedLibrary({records:[]})
@@ -4260,6 +4338,11 @@ function App() {
             )}
             {activePage === 'calendar' ? (
               <div className="calendar-toolbar-actions">
+                {!picking.enabled && <button type="button" className="activity-add"
+                  onClick={() => openActivity()} disabled={activityLibrary.error || loadingTasks.includes('clear-local-data')}
+                  aria-label={t('添加活动')} title={t('添加活动')}>
+                  <CalendarPlus size={17} aria-hidden="true" /><span>{t('添加活动')}</span>
+                </button>}
                 <div className="calendar-view-switch" aria-label={t('日历视图')}>
                   {CALENDAR_VIEWS.map((view) => (
                     <button
@@ -4511,6 +4594,7 @@ function App() {
 
           {activePage === 'calendar' ? (
         <section className="calendar-page">
+          {activityLibrary.error && <p className="notice error" role="alert">{t('活动加载失败')}</p>}
           <div
             className={`teaching-calendar-layout ${calendarView === 'month' && compactCalendarLayout ? 'month-gesture-surface' : ''}`}
             role={calendarView === 'month' && compactCalendarLayout ? 'region' : undefined}
@@ -4541,18 +4625,18 @@ function App() {
                   <input
                     type="date"
                     value={calendarDate}
-                    min="2024-01-01"
-                    max="2030-12-31"
+                    min="2000-01-01"
+                    max="2099-12-31"
                     onChange={chooseCalendarDateFromInput}
                   />
                   <button type="button" className="calendar-today-button" onClick={() => chooseCalendarDate(todayDate)} aria-keyshortcuts="Home">{t('今天')}</button>
                   <button type="button" className="calendar-icon-button" onClick={() => moveCalendar(1)} aria-label={t('下一段')} aria-keyshortcuts="PageDown Alt+ArrowRight">›</button>
                 </div>
                 <div className="calendar-data-actions">
-                  <button type="button" className="calendar-pick-open" aria-label={picking.enabled ? pickedCount : t('多选课程')}
-                    title={t('长按课程可多选分享')} onClick={() => picking.setPicker(calendarDate)}>
+                  <button type="button" className="calendar-pick-open" aria-label={picking.enabled ? pickedCount : t('多选日程')}
+                    title={t('长按日程可多选分享')} onClick={() => picking.setPicker(calendarDate)}>
                     <CheckCircle2 size={16} aria-hidden="true"/>
-                    {picking.enabled ? <span role="status">{pickedCount}</span> : t('多选课程')}
+                    {picking.enabled ? <span role="status">{pickedCount}</span> : t('多选日程')}
                   </button>
                   {picking.enabled ? <>
                     <button type="button" className="calendar-pick-share" onClick={previewPicked}>
@@ -4651,7 +4735,7 @@ function App() {
                               }}
                             >
                               {summary.visible.map((item) => {
-                                const label = item.type === 'holiday' || item.type === 'workday'
+                                const label = item.activity || item.type === 'holiday' || item.type === 'workday'
                                   ? item.label
                                   : `${supplementalEntryPrefix(item, t)} ${item.label}`
                                 const content = (
@@ -4673,6 +4757,7 @@ function App() {
                                   >{content}</a>
                                 ) : (
                                   <button
+                                    data-activity-id={item.activity?.id}
                                     key={`${dateString}-${item.key}`}
                                     type="button"
                                     className={`time-all-day-item ${item.type}`}
@@ -4681,7 +4766,8 @@ function App() {
                                     aria-label={`${item.label} · ${t(item.assignmentItem ? '课程详情' : '打开全天日程详情')}`}
                                     onClick={(event) => {
                                       event.stopPropagation()
-                                      if (item.assignmentItem) setCalendarAssignmentDetail(item.assignmentItem)
+                                      if (item.activity) openActivity(item.activity)
+                                      else if (item.assignmentItem) setCalendarAssignmentDetail(item.assignmentItem)
                                       else setCalendarAgendaDialog({ date: dateString, sourceView: calendarView })
                                     }}
                                   >{content}</button>
@@ -4737,6 +4823,7 @@ function App() {
                     </div>
                     {visibleCalendarDays.map((dateString, dayIndex) => {
                       const dayState = calendarStateFor(dateString)
+                      const lane = timeLanes.get(dateString)
                       const visibleStart = timelineHours.start * 60
                       const visibleEnd = timelineHours.end * 60
                       const visibleRange = visibleEnd - visibleStart
@@ -4776,6 +4863,25 @@ function App() {
                                 <span>{currentTimeLine.label}</span>
                               </div>
                             ) : null}
+                            {lane.activities.map((activity, index) => {
+                              const { startMinutes, endMinutes } = lane.bounds[index]
+                              const duration = endMinutes - startMinutes
+                              const height = duration / visibleRange * 100
+                              const top = (startMinutes - visibleStart) / visibleRange * 100
+                              const label = [t('个人活动'), activity.title, activity.start + '–' + activity.end, activity.location].filter(Boolean).join(' · ')
+                              return <button key={activity.id} data-activity-id={activity.id} type="button"
+                                className="time-course-block personal-activity"
+                                data-short={duration < 30 || undefined}
+                                style={{ top: `min(${top}%, calc(100% - ${MIN_ACTIVITY_HEIGHT}px))`,
+                                  minHeight: MIN_ACTIVITY_HEIGHT, height: height + '%',
+                                  ...lane.styles[dayState.dayCourses.length + index] }}
+                                title={label} aria-label={label} {...pickProps({activity}, dateString)}
+                                onClick={event => { event.stopPropagation(); openActivity(activity) }}>
+                                <strong>{activity.title}</strong>
+                                <span className="course-block-time">{activity.start}–{activity.end}</span>
+                                {activity.location && <small className="course-block-place">{activity.location}</small>}
+                              </button>
+                            })}
                             {dayState.dayCourses.map((course, index) => {
                               const bounds = courseTimeBounds(course, slotMeta)
                               if (!bounds.timed) return null
@@ -4790,7 +4896,7 @@ function App() {
                                   className={`time-course-block ${course.event_kind === 'exam' ? 'exam' : ''}`}
                                   {...pickProps({course}, dateString)}
                                   data-shared={course.sharedOwner ? 'true' : undefined}
-                                  style={{ top: `${top}%`, height: `${height}%`, ...sharedLanes.get(dateString)?.[index] }}
+                                  style={{ top: `${top}%`, height: `${height}%`, ...lane.styles[index] }}
                                   title={`${course.name} · ${bounds.start}-${bounds.end} · ${course.room || t('地点未标注')}`}
                                   aria-label={[course.event_kind === 'exam' && t('考试'), course.name || t('课程名称未标注'),
                                     `${bounds.start}-${bounds.end}`, course.room || t('地点未标注'), course.teacher].filter(Boolean).join(' · ')}
@@ -4813,7 +4919,7 @@ function App() {
                           <CalendarDeadlineMarkers pickProps={group => group.items.length === 1 ? pickProps(group.items[0], dateString) : {}}
                             groups={visibleDeadlineMoments.filter(group=>group.date===dateString)}
                             start={visibleStart} end={visibleEnd} language={uiLanguage}
-                            courses={dayState.dayCourses.map(course=>courseTimeBounds(course,slotMeta))}
+                            courses={dayState.dayCourses.map(course=>courseTimeBounds(course,slotMeta)).concat(lane.bounds)}
                             pixelsPerMinute={(compactCalendarLayout?1200:896)/((courseTimelineHours.end-courseTimelineHours.start)*60)}
                             onOpen={group=>{
                               if(group.items.length===1)setCalendarAssignmentDetail(group.items[0].assignmentItem)
@@ -4864,10 +4970,12 @@ function App() {
                         const dayState = calendarStateFor(dateString)
                         const calendarItems = calendarItemsFor(dateString)
                         const supplementalEntries = supplementalEntriesFor(dateString)
+                        const personalEntries = activityEntriesFor(dateString)
                         const [, deadlineBorderSecondary] = calendarDeadlineBorderKinds(supplementalEntries)
                         const deadlineBorderPriority = calendarDeadlineBorderPriority(supplementalEntries)
-                        const compactMarkers = Math.min(calendarItems.length + dayState.dayCourses.length + supplementalEntries.length, 3)
+                        const compactMarkers = Math.min(calendarItems.length + dayState.dayCourses.length + supplementalEntries.length + personalEntries.length, 3)
                         const monthAgendaEntries = [
+                          ...personalEntries,
                           ...calendarItems.map((item) => ({
                             key: `${dateString}-${item.type}-${item.name}`,
                             label: `${t(item.type === 'holiday' ? '休' : '班')} ${item.name}`,
@@ -4932,17 +5040,20 @@ function App() {
                                 {monthEntrySummary.visible.map((entry) => (
                                   <button
                                     key={entry.key}
+                                    data-activity-id={entry.activity?.id}
                                     type="button"
                                     className={`month-entry ${entry.type}`}
                                     {...pickProps(entry, dateString)}
                                     title={entry.label}
-                                    aria-label={entry.course
+                                    aria-label={entry.course || entry.activity
                                       ? entry.label
                                       : `${entry.label} · ${t('打开全天日程详情')}`}
                                     onClick={(event) => {
                                       event.stopPropagation()
                                       chooseCalendarDate(dateString)
-                                      if (entry.course) {
+                                      if (entry.activity) {
+                                        openActivity(entry.activity)
+                                      } else if (entry.course) {
                                         openCourseDetails(entry.course, dateString)
                                       } else {
                                         setCalendarAgendaDialog({
@@ -4972,7 +5083,7 @@ function App() {
                                     setCalendarAgendaDialog({
                                       date: dateString,
                                       sourceView: 'month',
-                                      entries: allDayEntriesFor(dateString),
+                                      entries: monthAgendaEntries,
                                     })
                                   }}
                                 >
@@ -5004,6 +5115,10 @@ function App() {
                     ) : null}
                     <div className="month-detail-stack">
                       <SelectedDaySchedule pickProps={pickProps} date={calendarDate} weekState={calendarWeekState} slotMeta={slotMeta} language={uiLanguage} t={t} onCourseSelect={openCourseDetails} />
+                      {!!activitiesFor(calendarDate).length && <section className="panel activity-day-list">
+                        <div className="panel-title"><CalendarDays size={18}/><h2>{t('个人活动')}</h2></div>
+                        {activityEntriesFor(calendarDate).map(renderActivity)}
+                      </section>}
                       <AssignmentDeadlineCard pickProps={pickProps}
                         date={calendarDate}
                         response={assignmentsByDate[calendarDate]}
@@ -5071,6 +5186,7 @@ function App() {
                             const date = dateFromString(dateString)
                             const currentMonth = date.getMonth() === month.monthIndex
                             const courseCount = currentMonth ? scheduleLookup.courseCountFor(dateString) : 0
+                            const personal = currentMonth ? activitiesFor(dateString) : []
                             const courseOpacity = yearCourseOpacity(courseCount)
                             const heatmap = calendarThemePalette && courseCount
                               ? colorThemeHeatmap(calendarThemePalette, courseOpacity) : null
@@ -5096,13 +5212,14 @@ function App() {
                                 } : null}
                                 aria-label={formatUiCourseDate(dateString, uiLanguage)}
                                 title={[
+                                  ...personal.map(activity => activity.title),
                                   ...calendarItems.map((item) => `${t(item.type === 'holiday' ? '休' : '班')} ${item.name}`),
                                   ...supplementalEntries.map((item) => `${supplementalEntryKind(item, uiLanguage, t)} ${item.label}`),
                                 ].join(' / ')}
                                 onClick={(event) => currentMonth && selectYearDate(event, dateString)}
                                 onDoubleClick={(event) => currentMonth && openDesktopYearMonth(event, dateString)}
                               >
-                                <span>{date.getDate()}</span>
+                                <span className={personal.length ? 'activity-date' : undefined}>{date.getDate()}</span>
                                 {hasHoliday ? <em>{t('休')}</em> : null}
                                 {hasWorkday ? <em className="workday">{t('班')}</em> : null}
                                 {hasAssignment ? <em className="assignment">{t('作')}</em> : null}
@@ -5141,6 +5258,7 @@ function App() {
                         ))}
                       </div>
                     ) : null}
+                    {activityEntriesFor(calendarPopover.date).map(renderActivity)}
                     {supplementalEntriesFor(calendarPopover.date).length ? (
                       <div className="popover-supplement-list">
                         {supplementalEntriesFor(calendarPopover.date).map((item) => {
@@ -5568,7 +5686,7 @@ function App() {
               <HardDrive size={18} />
               <h2>{t('本地数据')}</h2>
             </div>
-            <p className="settings-local-data-note">{t('清除已保存的教务账户与密码、个人课表、空教室、节假日缓存、自定义日程设置与收藏，并恢复本地设置。')} {t('已导入的好友课表也会删除。')}</p>
+            <p className="settings-local-data-note">{t('清除已保存的教务账户与密码、个人课表、空教室、节假日缓存、自定义日程设置与收藏，并恢复本地设置。')} {t('已导入的好友课表也会删除。')} {t('个人活动也会删除。')}</p>
             <button
               type="button"
               className="danger"
@@ -5581,7 +5699,7 @@ function App() {
             {clearConfirmationOpen ? (
               <div className="clear-data-confirmation" role="alertdialog" aria-labelledby="clear-data-title">
                 <strong id="clear-data-title">{t('清除全部本地数据？')}</strong>
-                <p>{t('将删除保存的账号、密码、个人课表、空教室缓存、自定义日程设置、收藏和其它设置。此操作无法撤销。')} {t('已导入的好友课表也会删除。')}</p>
+                <p>{t('将删除保存的账号、密码、个人课表、空教室缓存、自定义日程设置、收藏和其它设置。此操作无法撤销。')} {t('已导入的好友课表也会删除。')} {t('个人活动也会删除。')}</p>
                 <div>
                   <button ref={clearCancelButtonRef} type="button" className="secondary" onClick={() => setClearConfirmationOpen(false)} disabled={settingsSaving || !!loading}>
                     {t('取消')}
@@ -5599,6 +5717,17 @@ function App() {
           ) : null}
         </section>
       </div>
+      {activePage === 'calendar' && savedActivity && <aside className="desktop-update-notice activity-notice">
+        <strong role="status">{t('已保存')} · {savedActivity.date}</strong>
+        <button type="button" className="secondary" onClick={() => {
+          activityFocus.current = savedActivity.id
+          transitionCalendar(savedActivity.date, 'day')
+          setSavedActivity(null)
+        }}>{t('查看活动')}</button>
+        <button type="button" className="secondary" onClick={() => setSavedActivity(null)} aria-label={t('关闭提示')}><X size={16}/></button>
+      </aside>}
+      {activityEditor && <ActivityEditor {...activityEditor} Dialog={CourseManagementDialog}
+        onSubmit={storeActivity} onClose={() => setActivityEditor(null)} t={t} />}
       {calendarAgendaDialog ? (
         <div
           className="calendar-agenda-backdrop"
@@ -5621,6 +5750,7 @@ function App() {
             </header>
             <div className="calendar-agenda-list">
               {(calendarAgendaDialog.entries || allDayEntriesFor(calendarAgendaDialog.date)).map((item) => {
+                if (item.activity) return renderActivity(item)
                 const content = (
                   <>
                     <strong>{item.label}</strong>
@@ -5628,6 +5758,11 @@ function App() {
                     {item.time ? <time>{item.time}</time> : null}
                   </>
                 )
+                if (item.course) return <button key={item.key} type="button" className="course agenda-event-main"
+                  {...pickProps(item, calendarAgendaDialog.date)}
+                  onClick={() => { setCalendarAgendaDialog(null); openCourseDetails(item.course, calendarAgendaDialog.date) }}>
+                  {content}
+                </button>
                 if (item.deadlineItem) {
                   return (
                     <article key={item.key} className={`${item.type} agenda-favorite-row`}>
@@ -5675,7 +5810,7 @@ function App() {
           privacyTriggerRef.current?.focus()
         }} />
       ) : null}
-      {desktopUpdatesSupported && desktopUpdate.notice ? (
+      {desktopUpdatesSupported && desktopUpdate.notice && !savedActivity ? (
         <aside className="desktop-update-notice">
           <strong role="status">{t('发现新版本')} {desktopUpdate.notice.version}</strong>
           <button type="button" className="secondary" onClick={() => {
@@ -5707,15 +5842,15 @@ function App() {
       {picking.picker && <CourseManagementDialog title={formatUiCourseDate(picking.picker, uiLanguage)} busy={false}
         onClose={() => picking.setPicker(null)} closeLabel={t('完成')} t={t}>
         <div className="calendar-pick-nav">
-          <button type="button" disabled={picking.picker <= '2024-01-01'} aria-label={formatUiCourseDate(addDays(picking.picker, -1), uiLanguage)} onClick={() => picking.setPicker(addDays(picking.picker, -1))}>‹</button>
+          <button type="button" disabled={picking.picker <= '2000-01-01'} aria-label={formatUiCourseDate(addDays(picking.picker, -1), uiLanguage)} onClick={() => picking.setPicker(addDays(picking.picker, -1))}>‹</button>
           <span role="status">{pickedCount}</span>
-          <button type="button" disabled={picking.picker >= '2030-12-31'} aria-label={formatUiCourseDate(addDays(picking.picker, 1), uiLanguage)} onClick={() => picking.setPicker(addDays(picking.picker, 1))}>›</button>
+          <button type="button" disabled={picking.picker >= '2099-12-31'} aria-label={formatUiCourseDate(addDays(picking.picker, 1), uiLanguage)} onClick={() => picking.setPicker(addDays(picking.picker, 1))}>›</button>
         </div>
         <div className="calendar-pick-list">
           {pickOptions.map(item => <button type="button" key={item.key} aria-pressed={picking.selected.has(item.key)}
             onClick={() => picking.toggle(item)}>
             <CheckCircle2 size={18} aria-hidden="true" />
-            <span><small>{item.date !== picking.picker && item.date + ' · '}{item.time || t('无时间')} · {t(item.type)}</small>{item.title}</span>
+            <span><small>{item.date !== picking.picker && item.date + ' · '}{item.allDay ? t('全天') : item.time || t('无时间')} · {t(item.type)}</small>{item.title}</span>
           </button>)}
           {!pickOptions.length && <p>{t('暂无日程')}</p>}
         </div>

@@ -14,6 +14,7 @@ enum EntryKey {
     Exam(NaiveDate, String, String, String),
     Assignment(NaiveDate, String, Option<String>, String, String),
     Custom(NaiveDate, String, String, String),
+    Personal(NaiveDate, String),
 }
 
 #[derive(Clone)]
@@ -33,6 +34,7 @@ impl CalendarEntry {
             EntryKey::Exam(..) => "考试",
             EntryKey::Assignment(..) => "作业截止",
             EntryKey::Custom(..) => "自定义日程",
+            EntryKey::Personal(..) => "个人活动",
         }
     }
 
@@ -46,6 +48,9 @@ impl CalendarEntry {
     }
 
     fn share_line(&self) -> String {
+        if matches!(self.key, EntryKey::Personal(..)) {
+            return format!("{} {} · {}", self.date, self.time, strip_links(&self.title));
+        }
         format!(
             "{} {} · {} · {}",
             self.date,
@@ -53,6 +58,14 @@ impl CalendarEntry {
             self.kind(),
             strip_links(&self.title)
         )
+    }
+
+    fn time_sort_key(&self) -> &str {
+        if self.time == "全天" {
+            ""
+        } else {
+            &self.time
+        }
     }
 }
 
@@ -212,9 +225,28 @@ pub fn entries_on(app: &App, date: NaiveDate) -> Vec<CalendarEntry> {
             });
         }
     }
+    let date_key = date.to_string();
+    entries.extend(
+        app.personal_activities
+            .iter()
+            .filter(|entry| entry.fields.date == date_key)
+            .map(|entry| CalendarEntry {
+                key: EntryKey::Personal(date, entry.id.clone()),
+                date,
+                time: entry.fields.time_label(),
+                title: clean(&entry.fields.title),
+                detail: String::new(),
+                slots: None,
+            }),
+    );
     entries.retain(|item| !item.title.is_empty());
     entries.sort_by(|a, b| {
-        (&a.time, a.kind(), &a.title, &a.key).cmp(&(&b.time, b.kind(), &b.title, &b.key))
+        (a.time_sort_key(), a.kind(), &a.title, &a.key).cmp(&(
+            b.time_sort_key(),
+            b.kind(),
+            &b.title,
+            &b.key,
+        ))
     });
     entries
 }
@@ -266,9 +298,9 @@ impl Selection {
     fn ordered(&self) -> Vec<&CalendarEntry> {
         let mut entries: Vec<_> = self.selected.values().collect();
         entries.sort_by(|a, b| {
-            (a.date, &a.time, a.kind(), &a.title, &a.key).cmp(&(
+            (a.date, a.time_sort_key(), a.kind(), &a.title, &a.key).cmp(&(
                 b.date,
-                &b.time,
+                b.time_sort_key(),
                 b.kind(),
                 &b.title,
                 &b.key,
@@ -432,6 +464,46 @@ mod tests {
             assert!(!text.contains(forbidden), "{text}");
         }
         assert_eq!(text.lines().count(), 5);
+    }
+
+    #[test]
+    fn personal_activities_share_only_date_time_and_name_in_a_mixed_selection() {
+        use where_to_study_lib::personal_activities::{ActivityFields, PersonalActivity};
+
+        let mut app = fixture();
+        let date = NaiveDate::from_ymd_opt(2026, 9, 7).unwrap();
+        app.personal_activities.push(PersonalActivity {
+            id: "personal-private-id".into(),
+            fields: ActivityFields {
+                title: "公开活动名".into(),
+                date: date.to_string(),
+                start: Some("15:30".into()),
+                end: Some("16:30".into()),
+                location: Some("私人活动地点".into()),
+                notes: Some("私人活动备注".into()),
+            },
+        });
+        let mut selection = Selection::new(&app, date, None);
+        for entry in entries_on(&app, date)
+            .into_iter()
+            .filter(|entry| matches!(&entry.key, EntryKey::Personal(..)) || entry.title == "数学")
+        {
+            selection.toggle(entry);
+        }
+        let Export::Text(text) = selection.export(&app).unwrap() else {
+            panic!("a personal activity must produce readable text")
+        };
+        assert_eq!(
+            text.lines().collect::<Vec<_>>(),
+            [
+                "所选日程（北京时间）",
+                "2026-09-07 08:00-08:45 · 课程 · 数学",
+                "2026-09-07 15:30–16:30 · 公开活动名",
+            ]
+        );
+        assert!(entries_on(&app, date.succ_opt().unwrap())
+            .into_iter()
+            .all(|entry| !matches!(entry.key, EntryKey::Personal(..))));
     }
 
     #[test]

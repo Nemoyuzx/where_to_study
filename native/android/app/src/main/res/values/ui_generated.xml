@@ -1064,4 +1064,26 @@
     <string name="ui_generated_08e7ece9c1eb53">"每天自动检查一次，仅获取公开版本信息。"</string>
     <string name="ui_generated_837bc957672116">"当前版本"</string>
     <string name="ui_generated_a50b22b799e1b6">"商店可安装版本以应用商店为准。"</string>
+    <string name="ui_generated_24630028ecc508">"个人活动"</string>
+    <string name="ui_generated_e3b653d2d129f0">"个人活动也会删除。"</string>
+    <string name="ui_generated_04627c2bc960ad">"仅保存在本机"</string>
+    <string name="ui_generated_a3030bf8f16dc6">"保存"</string>
+    <string name="ui_generated_09f09b3184da4f">"删除此活动？"</string>
+    <string name="ui_generated_693497b4805573">"删除活动"</string>
+    <string name="ui_generated_6a9906c79f26c0">"开始时间"</string>
+    <string name="ui_generated_6a355d587e1443">"查看活动"</string>
+    <string name="ui_generated_2a0d209192cf40">"活动保存失败"</string>
+    <string name="ui_generated_7a7cf48fcf9683">"活动内容过长"</string>
+    <string name="ui_generated_2652a220f31052">"活动删除失败"</string>
+    <string name="ui_generated_d74d2f99116eae">"活动加载失败"</string>
+    <string name="ui_generated_30db88b23b2e8b">"活动名称"</string>
+    <string name="ui_generated_80c4b7229412b1">"添加活动"</string>
+    <string name="ui_generated_f5027644994328">"结束时间"</string>
+    <string name="ui_generated_b170db95cc4fca">"结束时间须晚于开始时间"</string>
+    <string name="ui_generated_6364984be45bb0">"编辑活动"</string>
+    <string name="ui_generated_4eecff395c07a6">"请检查活动时间"</string>
+    <string name="ui_generated_88fb2fce716cfe">"请输入活动名称"</string>
+    <string name="ui_generated_557489e6538a04">"请选择有效日期"</string>
+    <string name="ui_generated_c88ceefa69f00e">"多选日程"</string>
+    <string name="ui_generated_ba0ff3d41932ea">"长按日程可多选分享"</string>
 </resources>

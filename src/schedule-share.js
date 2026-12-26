@@ -152,16 +152,22 @@ export function overlayLookup(personal,records) {
   return {stateFor,courseCountFor:date=>layers.reduce((n,layer)=>n+layer.courseCountFor(date),personal.courseCountFor(date))}
 }
 
-// Leave unrelated events full-width. Simultaneous shared appointments
-// receive separate lanes without writing layout fields into the schedule.
-export function courseLaneStyles(rows,slots) {
-  if (!rows.some(row=>row.sharedOwner)) return []
+// Personal events and shared courses can overlap existing lessons. Calculate
+// lanes for those groups without mutating the underlying timetable.
+export function courseLaneStyles(rows, slots, activities = [], minimumCourseMinutes = 0) {
+  if (!activities.length && !rows.some(row=>row.sharedOwner)) return []
   const styles=[]
-  const blocks=rows.map((row,i)=>({...courseTimeBounds(row,slots),i}))
+  const blocks = rows.map((row, i) => {
+    const bounds = courseTimeBounds(row, slots)
+    const minimum = activities.length && bounds.timed ? minimumCourseMinutes : 0
+    return { ...bounds, i, endMinutes: minimum
+      ? Math.max(bounds.endMinutes, bounds.startMinutes + minimum) : bounds.endMinutes }
+  })
+    .concat(activities.map((bounds, index) => ({...bounds, i: rows.length + index})))
     .filter(block=>block.timed).sort((a,b)=>a.startMinutes-b.startMinutes)
   let group=[],ends=[],until=-1
   function flush() {
-    if (ends.length>1 && group.some(item=>rows[item.i].sharedOwner)) {
+    if (ends.length>1 && group.some(item=>item.i >= rows.length || rows[item.i].sharedOwner)) {
       for (const {i,lane} of group) {
         styles[i]={left:'calc('+lane*100/ends.length+'% + 1px)',right:'auto',width:'calc('+100/ends.length+'% - 2px)'}
       }

@@ -134,7 +134,7 @@ test('desktop month geometry and typography mirror the native macOS grid', () =>
   assert.doesNotMatch(appSource, /monthAllDayEntries|month-all-day-entries|month-all-day-entry/)
   assert.match(
     appSource,
-    /const compactMarkers = Math\.min\(calendarItems\.length \+ dayState\.dayCourses\.length \+ supplementalEntries\.length, 3\)/,
+    /const compactMarkers = Math\.min\(calendarItems\.length \+ dayState\.dayCourses\.length \+ supplementalEntries\.length \+ personalEntries\.length, 3\)/,
   )
   assert.match(appSource, /sourceView: 'month'/)
 })

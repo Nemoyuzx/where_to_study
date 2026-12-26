@@ -14,6 +14,7 @@ const { outputFiles: [module] } = await build({
       export { ScheduleShareCodec } from './common/ScheduleShare.ets';
       export { DateParts } from './common/StrictDates.ets';
       export { Course } from './common/Models.ets';
+      export { PersonalActivity, PersonalActivityDraft } from './common/PersonalActivity.ets';
     `,
     resolveDir: fileURLToPath(ets),
   },
@@ -31,7 +32,8 @@ const { outputFiles: [module] } = await build({
     }))
   } }],
 })
-const { CalendarTimelineDay, CalendarTimelineLogic, Course, DateParts, ScheduleShareCodec, SharedCalendarProjection } =
+const { CalendarTimelineDay, CalendarTimelineLogic, Course, DateParts, PersonalActivity, PersonalActivityDraft,
+  ScheduleShareCodec, SharedCalendarProjection } =
   await import(`data:text/javascript;base64,${Buffer.from(module.contents).toString('base64')}`)
 
 function record(id, title, start, courses, enabled = true) {
@@ -69,8 +71,14 @@ test('timeline coalesces overlapping friends without adding them to personal app
     'exam', '2026-09-14', '08:49', '08:50')
   const personal = [exam]
   const shared = new SharedCalendarProjection().coursesOn(records, monday)
-  const day = new CalendarTimelineDay(monday, personal, [], shared)
+  const activity = new PersonalActivity('activity', new PersonalActivityDraft(
+    'Local activity', '2026-09-14', false, '08:50', '08:51', '', ''))
+  const day = new CalendarTimelineDay(monday, personal, [], shared, [activity])
+  const dayWithoutShared = new CalendarTimelineDay(monday, personal, [], [], [activity])
 
+  assert.equal(day.activityLaneNeeded, true)
+  assert.equal(dayWithoutShared.activityLaneNeeded, true, 'a personal activity also avoids the painted short exam')
+  assert.deepEqual(day.timedActivities.map(item => item.activity), [activity])
   assert.equal(day.sharedCourses.length, 3)
   assert.deepEqual(day.sharedBlocks.map(block => block.entries.map(item => item.course.name)), [
     ['Long class', 'Concurrent class'], ['Later'],
@@ -114,7 +122,11 @@ test('day, week and month expose a separate read-only calendar surface on both l
     'a nested loop beneath a stable date key retains its original day snapshot')
   assert.match(timeline, /private sharedCountOn\(date: DateParts\)[\s\S]*?this\.days\.find/)
   assert.match(timeline, /@Monitor\('days'\)[\s\S]*?if \(current\.length === 0\) \{ this\.sharedDetailsVisible = false; \}/)
-  assert.match(timeline, /this\.dayWidthValue\(\) - this\.sharedLaneWidth\(dayIndex\)/)
+  assert.match(timeline, /this\.dayWidthValue\(\) - this\.activityLaneWidth\(dayIndex\)/)
+  assert.match(timeline, /this\.existingLaneWidth\(dayIndex\) - this\.sharedLaneWidth\(dayIndex\)/)
+  assert.match(timeline, /block\.conflictsWithPersonal \? this\.sharedLaneWidth\(dayIndex\) : this\.existingLaneWidth\(dayIndex\)/)
+  assert.match(timeline, /SharedCalendarProjection\.laneWidth\(this\.existingLaneWidth\(dayIndex\),/)
+  assert.match(timeline, /this\.existingLaneWidth\(dayIndex\) -\s*this\.sharedBlockAreaWidth\(dayIndex, block\)/)
   assert.match(timeline, /\.bindSheet\(this\.sharedDetailsVisible, this\.sharedDetailsSheet\(\)/)
   assert.match(timeline, /\.id\('calendar\.shared\.selected-day-action'\)[\s\S]*?this\.openSharedDetails\(this\.selectedDate, this\.selectedSharedCourses\(\)\)/)
   const sharedCard = readCalendar('SharedCalendarCourseList')
@@ -124,7 +136,7 @@ test('day, week and month expose a separate read-only calendar surface on both l
     const source = readCalendar(view)
     assert.match(source, /@Consumer\('sharedSchedules'\) sharedSchedules: SharedScheduleStore/)
     assert.match(source, /isSampleMode\(\) \? \[\] : this\.sharedCalendar\.coursesOn/)
-    assert.match(source, /new CalendarTimelineDay\(day, this\.coursesOn\(day\), this\.holidayItemsOn\(day\), this\.sharedCoursesOn\(day\)\)/)
+    assert.match(source, /new CalendarTimelineDay\(day, this\.coursesOn\(day\), this\.holidayItemsOn\(day\), this\.sharedCoursesOn\(day\),\s*this\.model\.personalActivitiesOn\(day\)\)/)
     assert.ok(source.includes(`calendar.${layout}.month-shared.`))
     assert.match(source, /SharedCalendarCourseList\(\{ entries: this\.sharedCoursesOn/)
     assert.match(source, /ForEach\(this\.coursesOn\(day\)[\s\S]*?CourseRemovalButton\(\{ course: course, date: day \}\)/)

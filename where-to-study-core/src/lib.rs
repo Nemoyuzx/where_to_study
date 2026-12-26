@@ -24,6 +24,7 @@ pub mod error;
 pub mod holidays;
 #[path = "../../src-tauri/src/models.rs"]
 pub mod models;
+pub mod personal_activities;
 pub mod public_queries;
 #[path = "../../src-tauri/src/schedule.rs"]
 pub mod schedule;

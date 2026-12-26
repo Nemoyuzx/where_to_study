@@ -8,12 +8,14 @@ import { ExpandedTeachingCalendarView } from './calendar/ExpandedTeachingCalenda
 import { TeachingCalendarSession } from './calendar/TeachingCalendarSession';
 import { CalendarMode, CalendarModeInfo } from './calendar/CalendarLogic';
 import { CalendarViewportPreloadController } from './calendar/CalendarViewportPreloadController';
-import { DateParts } from '../common/StrictDates';
+import { DateParts, StrictDates } from '../common/StrictDates';
 import { AppTheme } from '../common/AppTheme';
 import { CalendarSelectionKind, CalendarSelectionPayload } from '../common/CalendarCourseSelection';
 import { ScheduleSharingLocalization } from '../common/ScheduleSharingLocalization';
 import { QMPlusSession } from './QMPlusSession';
 import { scheduleSharingTitle } from './ScheduleSharingView';
+import { PersonalActivity } from '../common/PersonalActivity';
+import { PersonalActivityEditor } from './calendar/PersonalActivityEditor';
 
 @ComponentV2
 export struct CalendarSectionView {
@@ -27,11 +29,48 @@ export struct CalendarSectionView {
   @Event onShare: (selection: CalendarSelectionPayload | null) => void = () => {};
   @Event onOpenCourse: (source: string, id: string) => boolean = () => false;
   @Param session: TeachingCalendarSession = new TeachingCalendarSession();
+  @Local activityEditorVisible: boolean = false;
+  @Local editingActivity: PersonalActivity | null = null;
+  @Local activityEditorDate: DateParts = StrictDates.todayParts();
   private viewportPreloader: CalendarViewportPreloadController =
     new CalendarViewportPreloadController();
 
   aboutToAppear(): void {
     this.prewarmViewport();
+    this.loadActivities();
+  }
+
+  @Monitor('model.runtimeMode')
+  onRuntimeModeChange(): void {
+    if (this.model.isSampleMode()) {
+      this.activityEditorVisible = false;
+    } else {
+      this.loadActivities();
+    }
+  }
+
+  private loadActivities(): void {
+    if (this.model.isSampleMode()) { return; }
+    void this.model.personalActivityStore.load().catch((): void => {
+      if (this.model.isSampleMode()) { return; }
+      this.getUIContext().getPromptAction().showToast({ message: this.model.text('活动加载失败') });
+    });
+  }
+
+  private openActivityEditor(activity: PersonalActivity | null): void {
+    if (this.model.isSampleMode()) { return; }
+    this.editingActivity = activity;
+    this.activityEditorDate = this.session.selectedDate;
+    this.activityEditorVisible = true;
+  }
+
+  @Builder
+  activityEditor() {
+    PersonalActivityEditor({
+      activity: this.editingActivity,
+      date: this.activityEditorDate,
+      onClose: (): void => { this.activityEditorVisible = false; }
+    })
   }
 
   @Monitor('session.selectedDate', 'session.modeRawValue')
@@ -97,10 +136,21 @@ export struct CalendarSectionView {
               if (selection !== null) { this.onShare(selection); }
             })
         } else {
-          if (this.model.schedule !== null && this.model.schedule.courses.length > 0) {
-            Text(this.selectionText('长按课程可多选分享', 'Long-press a class to select several'))
+          if (this.containerWidth >= 460 && ((this.model.schedule?.courses.length ?? 0) > 0 ||
+            this.model.personalActivitiesOn(this.session.selectedDate).length > 0)) {
+            Text(this.model.text('长按日程可多选分享'))
               .fontSize(11).fontColor(AppTheme.secondaryText()).layoutWeight(1).maxLines(2)
           } else { Blank() }
+          if (!this.model.isSampleMode()) {
+            Button('＋ ' + this.model.text('添加活动'))
+              .type(ButtonType.Normal).stateEffect(true).borderRadius(11)
+              .fontSize(13).fontWeight(FontWeight.Medium).fontColor(AppTheme.onPrimary())
+              .backgroundColor(AppTheme.primaryFill())
+              .padding({ left: 12, right: 12, top: 4, bottom: 4 })
+              .constraintSize({ minHeight: 36, maxWidth: '50%' }).labelStyle({ maxLines: 2 })
+              .accessibilityText(this.model.text('添加活动'))
+              .id('calendar.activity.add').onClick(() => this.openActivityEditor(null))
+          }
           Button(scheduleSharingTitle(this.model.resolvedLanguage()))
             .fontSize(13).fontWeight(FontWeight.Medium).fontColor(AppTheme.primary()).backgroundColor(AppTheme.surfaceVariant())
             .type(ButtonType.Normal).stateEffect(true).borderRadius(11)
@@ -113,18 +163,28 @@ export struct CalendarSectionView {
       }
       .width('100%')
       .justifyContent(FlexAlign.End)
-      .padding({ left: 16, right: 16, top: 3, bottom: 3 })
+      .padding({ left: 16, right: 16, top: this.compactLandscape ? 6 : 10, bottom: 6 })
       Column() {
-    if (!this.compactLandscape && AdaptiveLayoutPolicy.useExpandedCalendar(this.containerWidth)) {
-      ExpandedTeachingCalendarView({ session: this.session, qmPlusSession: this.qmPlusSession, onOpenCourse: this.onOpenCourse })
-    } else {
-      MobileTeachingCalendarView({ session: this.session, qmPlusSession: this.qmPlusSession,
-        hasPhoneNavigation: this.hasPhoneNavigation,
-        phoneNavigationGlobalTop: this.phoneNavigationGlobalTop,
-        phoneNavigationGlobalBottom: this.phoneNavigationGlobalBottom,
-        onOpenCourse: this.onOpenCourse })
-    }
+        if (!this.compactLandscape && AdaptiveLayoutPolicy.useExpandedCalendar(this.containerWidth)) {
+          ExpandedTeachingCalendarView({ session: this.session, qmPlusSession: this.qmPlusSession,
+            onOpenCourse: this.onOpenCourse,
+            onEditActivity: (activity: PersonalActivity): void => this.openActivityEditor(activity) })
+        } else {
+          MobileTeachingCalendarView({ session: this.session, qmPlusSession: this.qmPlusSession,
+            hasPhoneNavigation: this.hasPhoneNavigation,
+            phoneNavigationGlobalTop: this.phoneNavigationGlobalTop,
+            phoneNavigationGlobalBottom: this.phoneNavigationGlobalBottom,
+            onOpenCourse: this.onOpenCourse,
+            onEditActivity: (activity: PersonalActivity): void => this.openActivityEditor(activity) })
+        }
       }.width('100%').layoutWeight(1)
     }.width('100%').height('100%')
+      .bindSheet(this.activityEditorVisible, this.activityEditor(), {
+        height: SheetSize.LARGE,
+        keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
+        title: { title: this.model.text(this.editingActivity === null ? '添加活动' : '编辑活动') },
+        backgroundColor: AppTheme.background(),
+        onDisappear: (): void => { this.activityEditorVisible = false; }
+      })
   }
 }

@@ -838,6 +838,7 @@ class MainActivity : Activity() {
                 currentLayoutSpec?.contentWidthDp ?: currentWindowWidthDp(),
                 teachingCalendarSessionState,
                 currentLayoutSpec?.usesBottomNavigation == true,
+                activitySession.personalActivities,
                 activitySession.sharedTimetables.snapshot(),
             ).build()
             Destination.QUERY -> FrameLayout(this).apply {
@@ -1674,6 +1675,7 @@ class MainActivity : Activity() {
             clearItem("后台刷新状态") { DailyClassroomRetryStore(this).clear() }
             clearItem("个人课表") { scheduleRepository.clearLocalDataCoordinated() }
             clearItem(timetableShareText("他人课表", "Shared timetables")) { activitySession.sharedTimetables.clear() }
+            clearItem(uiText("个人活动")) { activitySession.personalActivities.clear() }
             clearItem("空教室缓存") { classroomRepository.clearLocalDataCoordinated() }
             clearItem("节假日缓存") {
                 if (activitySession.holidayDelegate.isInitialized()) {

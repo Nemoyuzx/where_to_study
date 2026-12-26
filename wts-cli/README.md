@@ -2,7 +2,7 @@
 
 纯命令行版的北邮课表、成绩、考试、作业、空教室与校园信息查询工具，支持在 macOS 和 Linux 终端运行，与桌面版共享 Rust 核心逻辑。
 
-本文介绍 **0.4.3** 的 CLI，包含免登录空教室、校园服务时间、指定日期空教室、`cloud-catalogue`、`qmplus`、`custom-calendar` 和 WTS1 课表分享。
+**0.4.4 开发版** 新增[个人活动](#个人活动)。**0.4.3** 的 CLI 包含免登录空教室、校园服务时间、指定日期空教室、`cloud-catalogue`、`qmplus`、`custom-calendar` 和 WTS1 课表分享。
 
 ## 功能
 
@@ -172,6 +172,20 @@ where-to-study-cli course-deletions
 ```
 
 删除单次课程和隐藏本学期整门课程二选一。删除会要求交互确认，脚本明确传入 `--yes` 时才跳过确认。课表每次查询后重新应用删除记录。整门课程按源课程 ID 匹配，旧数据缺 ID 时按课程名和教师匹配。单次删除额外限定北京日期和节次。操作只影响本客户端的课表显示，学校选课、作业和已导出的系统日历事件保持原样。
+
+### 个人活动
+
+0.4.4 起可离线管理活动。省略开始和结束时间即为全天，指定时间时须使用同一天的北京时间。以下示例中的 `ID` 请换成列表中的活动编号。
+
+```sh
+where-to-study-cli activity add --title '读书会' --date 2026-12-26 --start 14:00 --end 15:00 --location '图书馆'
+where-to-study-cli activity list --date 2026-12-26 --json
+where-to-study-cli activity show ID
+where-to-study-cli activity edit ID --date 2026-12-27 --all-day
+where-to-study-cli activity delete ID
+```
+
+`edit` 只更新指定字段。可用 `--notes` 添加备注，传入空字符串可清空地点或备注。终端命令可能留在 shell 历史中，私密内容建议在 TUI 里填写。CLI 与 TUI 共用本机活动文件，独立于图形版。删除单条或用 `activity clear` 清空时需要确认，非交互脚本可显式传入 `--yes`。
 
 ### 自定义日程
 

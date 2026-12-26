@@ -2,6 +2,7 @@
 // TeachingCalendarLogic / CalendarTimelineLogic / CalendarTimelineDay。
 import { mediaquery } from '@kit.ArkUI';
 import { Course, HolidayItem, SlotMetadata } from '../../common/Models';
+import { PersonalActivity, PersonalActivityValidation } from '../../common/PersonalActivity';
 import { StrictDates, DateParts } from '../../common/StrictDates';
 import { AppLanguage, AppLanguageInfo, AppLocalization } from '../../common/AppLocalization';
 import { SharedCalendarBlock, SharedCalendarCourse, SharedCalendarProjection } from './SharedCalendarProjection';
@@ -130,6 +131,23 @@ export class CalendarPageTransitionQueue {
   }
 }
 
+export class CalendarTimelineActivity {
+  readonly activity: PersonalActivity;
+  readonly startMinute: number;
+  readonly endMinute: number;
+  readonly visualEndMinute: number;
+  readonly track: number;
+
+  constructor(activity: PersonalActivity, startMinute: number, endMinute: number, track: number) {
+    this.activity = activity;
+    this.startMinute = startMinute;
+    this.endMinute = endMinute;
+    // Reserve enough time for the minimum tappable card height.
+    this.visualEndMinute = Math.max(endMinute, startMinute + 20);
+    this.track = track;
+  }
+}
+
 export class CalendarTimelineDay {
   readonly date: DateParts;
   readonly courses: Course[];
@@ -137,14 +155,38 @@ export class CalendarTimelineDay {
   readonly sharedCourses: SharedCalendarCourse[];
   readonly sharedBlocks: SharedCalendarBlock[];
   readonly hasSharedConflict: boolean;
+  readonly timedActivities: CalendarTimelineActivity[];
+  readonly activityTracks: number;
+  readonly activityLaneNeeded: boolean;
 
-  constructor(date: DateParts, courses: Course[], holidays: HolidayItem[], shared: SharedCalendarCourse[] = []) {
+  constructor(date: DateParts, courses: Course[], holidays: HolidayItem[], shared: SharedCalendarCourse[] = [],
+    activities: PersonalActivity[] = []) {
     this.date = date;
     this.courses = courses;
     this.holidays = holidays;
     this.sharedCourses = shared;
     this.sharedBlocks = SharedCalendarProjection.blocks(shared, courses);
     this.hasSharedConflict = this.sharedBlocks.some((block: SharedCalendarBlock) => block.conflictsWithPersonal);
+    const tracks: number[] = [];
+    this.timedActivities = [];
+    const ordered: PersonalActivity[] = activities.filter((item: PersonalActivity): boolean => !item.allDay)
+      .sort((left: PersonalActivity, right: PersonalActivity): number => left.start.localeCompare(right.start));
+    for (const activity of ordered) {
+      const start: number | null = PersonalActivityValidation.minute(activity.start);
+      const end: number | null = PersonalActivityValidation.minute(activity.end);
+      if (start === null || end === null || end <= start) { continue; }
+      let track: number = tracks.findIndex((until: number): boolean => until <= start);
+      if (track < 0) { track = tracks.length; }
+      const placement: CalendarTimelineActivity = new CalendarTimelineActivity(activity, start, end, track);
+      tracks[track] = placement.visualEndMinute;
+      this.timedActivities.push(placement);
+    }
+    this.activityTracks = tracks.length;
+    this.activityLaneNeeded = this.timedActivities.some((activity: CalendarTimelineActivity): boolean =>
+      this.sharedBlocks.some((block: SharedCalendarBlock): boolean =>
+        block.startMinute < activity.visualEndMinute && block.endMinute > activity.startMinute) ||
+      this.courses.some((course: Course): boolean =>
+        SharedCalendarProjection.hasCourseVisualOverlap(course, activity.startMinute, activity.visualEndMinute)));
   }
 }
 

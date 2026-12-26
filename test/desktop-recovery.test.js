@@ -37,6 +37,8 @@ test('local clear distinguishes a pending WebView restart from failures before a
       },
       startupSettingsToState(){return {}},metadata:{},DEFAULT_SETTINGS:{},setQueryCampusId:noop,
       clearAccountScopedViewState(){state.cleared=true},window:{localStorage:{removeItem(){state.removed=true}}},
+      setActivityEditor:noop,setSavedActivity:noop,clearActivities:async()=>{state.activitiesCleared=true},
+      setActivityLibrary:library=>assert.equal(library.records.length,0),
       FAVORITE_DEADLINES_STORAGE_KEY:'fixture',setFavoriteDeadlines:noop,setSharingOpen:noop,setSharedDetail:noop,setSharedLibrary:noop,writeShared:items=>assert.equal(items.length,0),colorTheme:{clear(){state.reset=true}},
       setCustomDeadlinesByDate:noop,setCustomDeadlinesErrorByDate:noop,setCustomDeadlinesLoadingDate:noop,
       setMinSeats:noop,setSettingsSaved:noop,setClearConfirmationOpen:noop,t:text=>text,
@@ -47,6 +49,7 @@ test('local clear distinguishes a pending WebView restart from failures before a
     if(success) await work
     else await assert.rejects(work,/failure/)
     assert.equal(state.classroomsRetired,true)
+    assert.equal(Boolean(state.activitiesCleared),success)
     assert.equal(env.savedCredentialState.current.hasSavedPassword,outcome==='before')
     assert.deepEqual([state.cleared,state.removed,state.reset],[outcome!=='before',success,success])
     assert.deepEqual([state.updatesPaused,state.updateDataCleared],[false,success])

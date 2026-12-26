@@ -1064,4 +1064,26 @@
     <string name="ui_generated_08e7ece9c1eb53">"A verificação é feita uma vez por dia e consulta apenas informações públicas da versão."</string>
     <string name="ui_generated_837bc957672116">"Versão atual"</string>
     <string name="ui_generated_a50b22b799e1b6">"Consulte na loja de aplicativos qual versão está disponível para instalação."</string>
+    <string name="ui_generated_24630028ecc508">"Evento pessoal"</string>
+    <string name="ui_generated_e3b653d2d129f0">"Os eventos pessoais também serão excluídos."</string>
+    <string name="ui_generated_04627c2bc960ad">"Salvo apenas neste dispositivo"</string>
+    <string name="ui_generated_a3030bf8f16dc6">"Salvar"</string>
+    <string name="ui_generated_09f09b3184da4f">"Excluir este evento?"</string>
+    <string name="ui_generated_693497b4805573">"Excluir evento"</string>
+    <string name="ui_generated_6a9906c79f26c0">"Horário de início"</string>
+    <string name="ui_generated_6a355d587e1443">"Ver evento"</string>
+    <string name="ui_generated_2a0d209192cf40">"Não foi possível salvar o evento"</string>
+    <string name="ui_generated_7a7cf48fcf9683">"O conteúdo do evento é longo demais"</string>
+    <string name="ui_generated_2652a220f31052">"Não foi possível excluir o evento"</string>
+    <string name="ui_generated_d74d2f99116eae">"Não foi possível carregar os eventos"</string>
+    <string name="ui_generated_30db88b23b2e8b">"Nome do evento"</string>
+    <string name="ui_generated_80c4b7229412b1">"Adicionar evento"</string>
+    <string name="ui_generated_f5027644994328">"Horário de término"</string>
+    <string name="ui_generated_b170db95cc4fca">"O horário de término deve ser posterior ao de início"</string>
+    <string name="ui_generated_6364984be45bb0">"Editar evento"</string>
+    <string name="ui_generated_4eecff395c07a6">"Verifique o horário do evento"</string>
+    <string name="ui_generated_88fb2fce716cfe">"Digite o nome do evento"</string>
+    <string name="ui_generated_557489e6538a04">"Selecione uma data válida"</string>
+    <string name="ui_generated_c88ceefa69f00e">"Selecionar vários eventos"</string>
+    <string name="ui_generated_ba0ff3d41932ea">"Toque e segure um evento para selecionar e compartilhar vários"</string>
 </resources>

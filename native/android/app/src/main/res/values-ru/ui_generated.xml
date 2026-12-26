@@ -1064,4 +1064,26 @@
     <string name="ui_generated_08e7ece9c1eb53">"Автоматическая проверка выполняется раз в день и запрашивает только общедоступные сведения о версии."</string>
     <string name="ui_generated_837bc957672116">"Текущая версия"</string>
     <string name="ui_generated_a50b22b799e1b6">"Версия, доступная для установки, указана в магазине приложений."</string>
+    <string name="ui_generated_24630028ecc508">"Личное событие"</string>
+    <string name="ui_generated_e3b653d2d129f0">"Личные события также будут удалены."</string>
+    <string name="ui_generated_04627c2bc960ad">"Хранится только на этом устройстве"</string>
+    <string name="ui_generated_a3030bf8f16dc6">"Сохранить"</string>
+    <string name="ui_generated_09f09b3184da4f">"Удалить это событие?"</string>
+    <string name="ui_generated_693497b4805573">"Удалить событие"</string>
+    <string name="ui_generated_6a9906c79f26c0">"Время начала"</string>
+    <string name="ui_generated_6a355d587e1443">"Посмотреть событие"</string>
+    <string name="ui_generated_2a0d209192cf40">"Не удалось сохранить событие"</string>
+    <string name="ui_generated_7a7cf48fcf9683">"Слишком длинный текст события"</string>
+    <string name="ui_generated_2652a220f31052">"Не удалось удалить событие"</string>
+    <string name="ui_generated_d74d2f99116eae">"Не удалось загрузить события"</string>
+    <string name="ui_generated_30db88b23b2e8b">"Название события"</string>
+    <string name="ui_generated_80c4b7229412b1">"Добавить событие"</string>
+    <string name="ui_generated_f5027644994328">"Время окончания"</string>
+    <string name="ui_generated_b170db95cc4fca">"Время окончания должно быть позже времени начала"</string>
+    <string name="ui_generated_6364984be45bb0">"Изменить событие"</string>
+    <string name="ui_generated_4eecff395c07a6">"Проверьте время события"</string>
+    <string name="ui_generated_88fb2fce716cfe">"Введите название события"</string>
+    <string name="ui_generated_557489e6538a04">"Выберите допустимую дату"</string>
+    <string name="ui_generated_c88ceefa69f00e">"Выбрать несколько событий"</string>
+    <string name="ui_generated_ba0ff3d41932ea">"Нажмите и удерживайте событие, чтобы выбрать несколько событий и поделиться ими"</string>
 </resources>

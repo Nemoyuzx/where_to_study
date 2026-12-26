@@ -11,6 +11,7 @@ enum CalendarAllDayEventKind: String, Equatable, Sendable {
     case summerCamp
     case hackathon
     case customDeadline
+    case personalActivity
 }
 
 struct CalendarAllDayEvent: Identifiable, Equatable, Sendable {
@@ -23,6 +24,7 @@ struct CalendarAllDayEvent: Identifiable, Equatable, Sendable {
     let courseSelection: CourseCatalogSelection?
     let assignmentItem: AssignmentDeadlineItem?
     let pendingSubmission: Bool
+    let personalActivity: PersonalActivity?
 
     var hasPendingSubmission: Bool {
         kind == .assignment && (pendingSubmission || assignmentItem.map {
@@ -39,7 +41,8 @@ struct CalendarAllDayEvent: Identifiable, Equatable, Sendable {
         deadlineItem: PublicDeadlineItem? = nil,
         courseSelection: CourseCatalogSelection? = nil,
         assignmentItem: AssignmentDeadlineItem? = nil,
-        pendingSubmission: Bool = false
+        pendingSubmission: Bool = false,
+        personalActivity: PersonalActivity? = nil
     ) {
         self.id = id
         self.title = title
@@ -50,6 +53,7 @@ struct CalendarAllDayEvent: Identifiable, Equatable, Sendable {
         self.courseSelection = courseSelection
         self.assignmentItem = assignmentItem
         self.pendingSubmission = pendingSubmission
+        self.personalActivity = personalActivity
     }
 }
 
@@ -143,7 +147,7 @@ enum CalendarDeadlinePresentation {
         case .conference: AppTheme.conferenceDeadline
         case .summerCamp: AppTheme.summerCampDeadline
         case .hackathon: AppTheme.hackathonDeadline
-        case .customDeadline: AppTheme.customDeadline
+        case .customDeadline, .personalActivity: AppTheme.customDeadline
         }
     }
 
@@ -159,6 +163,7 @@ enum CalendarDeadlinePresentation {
         case .summerCamp: "夏令营/预推免 DDL"
         case .hackathon: "黑客松 DDL"
         case .customDeadline: "自定义日程"
+        case .personalActivity: "个人活动"
         }
     }
 }
@@ -171,26 +176,35 @@ struct CalendarTimelineDay: Identifiable {
     let deadlineMoments: [CalendarDeadlineMoment]
     let coursePlacements: [CalendarCoursePlacement]
     let courseTrackCount: Int
+    let activityPlacements: [CalendarActivityPlacement]
 
     init(
         date: Date,
         courses: [Course],
         holidays: [HolidayItem],
-        allDayEvents: [CalendarAllDayEvent]? = nil
+        allDayEvents: [CalendarAllDayEvent]? = nil,
+        activities: [PersonalActivity] = []
     ) {
         self.date = date
         self.courses = courses
         self.holidays = holidays
         let placements = CalendarTimelineLogic.placeCourses(courses)
         coursePlacements = placements
-        courseTrackCount = max(placements.map(\.track).max().map { $0 + 1 } ?? 1, 1)
-        self.allDayEvents = (allDayEvents ?? holidays.map { holiday in
+        activityPlacements = CalendarTimelineLogic.placePersonalActivities(activities, alongside: placements)
+        let usedTracks = placements.map(\.track) + activityPlacements.map(\.track)
+        courseTrackCount = (usedTracks.max() ?? 0) + 1
+        let personalEvents = activities.filter(\.isAllDay).map { activity in
+            CalendarAllDayEvent(id: activity.id.uuidString, title: activity.title,
+                                kind: .personalActivity, personalActivity: activity)
+        }
+        let existingEvents = allDayEvents ?? holidays.map { holiday in
             CalendarAllDayEvent(
                 id: "holiday-\(holiday.id)",
                 title: "\(holiday.type == "holiday" ? "休" : "班") \(holiday.name)",
                 kind: holiday.type == "holiday" ? .holiday : .workday
             )
-        }) + courses.filter { $0.isExam && $0.minuteInterval == nil }.map {
+        }
+        self.allDayEvents = personalEvents + existingEvents + courses.filter { $0.isExam && $0.minuteInterval == nil }.map {
             CalendarAllDayEvent(id: $0.id, title: $0.name, time: "考试 · 无时间", kind: .exam)
         }
         deadlineMoments = CalendarDeadlineMomentLogic.moments(on: date, events: self.allDayEvents)
@@ -201,6 +215,7 @@ struct CalendarTimelineDay: Identifiable {
     init(copying day: CalendarTimelineDay, allDayEvents: [CalendarAllDayEvent], deadlineMoments: [CalendarDeadlineMoment]? = nil) {
         date = day.date; courses = day.courses; holidays = day.holidays
         coursePlacements = day.coursePlacements; courseTrackCount = day.courseTrackCount
+        activityPlacements = day.activityPlacements
         self.allDayEvents = allDayEvents
         self.deadlineMoments = deadlineMoments ?? CalendarDeadlineMomentLogic.moments(on: day.date, events: allDayEvents)
     }
@@ -213,6 +228,14 @@ struct CalendarCoursePlacement: Identifiable, Equatable, Sendable {
     var id: String { "\(course.id)|\(track)" }
 }
 
+struct CalendarActivityPlacement: Identifiable, Equatable, Sendable {
+    let activity: PersonalActivity
+    let interval: Range<Int>
+    let track: Int
+
+    var id: UUID { activity.id }
+}
+
 enum CalendarTimelineLogic {
     struct AllDayHeaderLayout: Equatable {
         let visibleEventCount: Int
@@ -222,6 +245,9 @@ enum CalendarTimelineLogic {
 
     static let startMinute = 8 * 60
     static let endMinute = 22 * 60
+    static let regularHourHeight: CGFloat = 64
+    static let activityMinimumHeight: CGFloat = 16
+    static let compactCourseMinimumHeight: CGFloat = 38
 
     static func allDayHeaderLayout(
         eventCount: Int,
@@ -312,14 +338,44 @@ enum CalendarTimelineLogic {
         }
     }
 
+    static func placePersonalActivities(
+        _ activities: [PersonalActivity], alongside courses: [CalendarCoursePlacement]
+    ) -> [CalendarActivityPlacement] {
+        var occupied: [[Range<Int>]] = []
+        for placement in courses {
+            guard let interval = placement.course.minuteInterval else { continue }
+            while occupied.count <= placement.track { occupied.append([]) }
+            let minimumCourseSpan = Int(ceil((compactCourseMinimumHeight + 4) * 60 / regularHourHeight))
+            occupied[placement.track].append(interval.lowerBound..<max(interval.upperBound, interval.lowerBound + minimumCourseSpan))
+        }
+        let minimumActivitySpan = Int(ceil((activityMinimumHeight + 4) * 60 / regularHourHeight))
+        return activities.compactMap { activity in
+            guard let interval = activity.minuteInterval else { return nil }
+            // Short blocks have a minimum tappable height. Reserve space for
+            // the bottom-edge shift and for the normal position in a wider week.
+            let earliestAxisEnd = max(endMinute, (interval.upperBound + 59) / 60 * 60)
+            let start = min(interval.lowerBound, earliestAxisEnd - minimumActivitySpan)
+            let end = max(interval.upperBound, interval.lowerBound + minimumActivitySpan)
+            let displayInterval = start..<end
+            let track = occupied.firstIndex { intervals in
+                !intervals.contains { $0.overlaps(displayInterval) }
+            } ?? occupied.count
+            if track == occupied.count { occupied.append([]) }
+            occupied[track].append(displayInterval)
+            return CalendarActivityPlacement(activity: activity, interval: interval, track: track)
+        }
+    }
+
     static func courseMetadata(_ course: Course) -> String {
         [course.room, course.teacher.isEmpty ? "" : "教师：\(course.teacher)"]
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
     }
 
-    static func bounds(for courses: [Course], deadlineMinutes: [Int] = []) -> ClosedRange<Int> {
-        let intervals = courses.compactMap(\.minuteInterval)
+    static func bounds(
+        for courses: [Course], deadlineMinutes: [Int] = [], activityIntervals: [Range<Int>] = []
+    ) -> ClosedRange<Int> {
+        let intervals = courses.compactMap(\.minuteInterval) + activityIntervals
         let points = deadlineMinutes.filter { (0 ..< 1440).contains($0) }
         let start = min(startMinute, min(intervals.map(\.lowerBound).min() ?? startMinute,
                                        points.min() ?? startMinute) / 60 * 60)
@@ -341,6 +397,7 @@ struct CalendarTimelineView: View {
     var onSelectAllDayOverflow: ((Date) -> Void)?
     var onSelectDeadline: ((Date, CalendarAllDayEvent) -> Void)?
     var onSelectDeadlineOverflow: ((Date, [CalendarAllDayEvent]) -> Void)?
+    var onSelectActivity: ((PersonalActivity) -> Void)?
 
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -353,10 +410,12 @@ struct CalendarTimelineView: View {
     private let baseHeaderHeight: CGFloat = 72
     private let allDayRowHeight: CGFloat = 22
     private let maximumVisibleAllDayRows = 3
-    private let hourHeight: CGFloat = 64
+    private let hourHeight = CalendarTimelineLogic.regularHourHeight
 
     private var bounds: ClosedRange<Int> {
-        CalendarTimelineLogic.bounds(for: days.flatMap(\.courses), deadlineMinutes: days.flatMap { $0.deadlineMoments.map(\.minute) })
+        CalendarTimelineLogic.bounds(for: days.flatMap(\.courses),
+            deadlineMinutes: days.flatMap { $0.deadlineMoments.map(\.minute) },
+            activityIntervals: days.flatMap { $0.activityPlacements.map(\.interval) })
     }
     private var hourMinutes: [Int] { Array(stride(from: bounds.lowerBound, through: bounds.upperBound, by: 60)) }
     private var timelineHeight: CGFloat { hourHeight * CGFloat(bounds.upperBound - bounds.lowerBound) / 60 }
@@ -469,6 +528,7 @@ struct CalendarTimelineView: View {
             allDayHeaderRows(dayWidth: dayWidth)
             #endif
             courseBlocks(dayWidth: dayWidth)
+            activityBlocks(dayWidth: dayWidth)
             deadlineMarkers(dayWidth: dayWidth)
             TimelineView(.periodic(from: .now, by: 60)) { timeline in
                 ZStack(alignment: .topLeading) {
@@ -762,6 +822,7 @@ struct CalendarTimelineView: View {
         if let occurrence {
             Button {
                 if model.toggleCalendarShareOccurrence(occurrence) { return }
+                if let activity = event.personalActivity { onSelectActivity?(activity); return }
                 if event.kind != .assignment, let destination = event.destinationURL ?? event.deadlineItem?.officialURL { openURL(destination) }
                 else { onSelectAllDayEvent?(date, event) }
             } label: { allDayHeaderEventLabel(event) }
@@ -799,7 +860,7 @@ struct CalendarTimelineView: View {
                 .lineLimit(1)
         }
         .font(.system(size: 9, weight: .semibold))
-        .foregroundStyle(allDayTint(event.kind))
+        .foregroundStyle(event.kind == .personalActivity ? theme.text : allDayTint(event.kind))
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, minHeight: allDayRowHeight, alignment: .leading)
         .background(allDayTint(event.kind).opacity(0.10))
@@ -843,6 +904,22 @@ struct CalendarTimelineView: View {
             previous = center
         }
         return positions
+    }
+
+    private func activityBlocks(dayWidth: CGFloat) -> some View {
+        ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
+            ForEach(day.activityPlacements) { placement in
+                let trackWidth = dayWidth / CGFloat(day.courseTrackCount)
+                let width = max(trackWidth - 6, 1)
+                let height = max(CalendarTimelineLogic.activityMinimumHeight, yPosition(minute: placement.interval.upperBound) - yPosition(minute: placement.interval.lowerBound) - 4)
+                let top = min(yPosition(minute: placement.interval.lowerBound) + 2, headerHeight + timelineHeight - height)
+                PersonalActivityTimelineBlock(activity: placement.activity, width: width, height: height, compact: days.count > 1) {
+                    onSelectActivity?(placement.activity)
+                }
+                .position(x: CGFloat(index) * dayWidth + (CGFloat(placement.track) + 0.5) * trackWidth,
+                          y: top + height / 2)
+            }
+        }
     }
 
     private func courseBlocks(dayWidth: CGFloat) -> some View {

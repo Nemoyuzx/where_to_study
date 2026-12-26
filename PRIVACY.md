@@ -2,7 +2,7 @@
 
 生效日期 / Effective date: 2026-10-05
 
-0.4.4 版本更新说明 / Updated for 0.4.4: 2026-12-25
+0.4.4 版本更新说明 / Updated for 0.4.4: 2026-12-26
 
 Where To Study 是用于查看北京邮电大学个人课表、空教室及相关学习信息的独立非官方客户端，不由北京邮电大学运营，也不代表学校官方立场。
 
@@ -37,6 +37,10 @@ Schedules, classroom results, campus, term, and feature preferences are cached o
 课程删除仅是本地课表编辑：可删除某日的一次课程，或本学期整门课程的排课。应用保留原始课表并另存按账号和学期隔离的删除记录，刷新时重新应用，用户可在设置中恢复。这些记录会影响本机课程显示、空闲节次、受支持的小组件与课程提醒，不修改学校选课、学校作业或先前独立导出的系统日历事件；清除本地数据会一并删除记录。图形客户端使用现有应用私有存储，终端客户端沿用其受文件权限保护的本地存储。
 
 Course deletion is a local timetable edit: remove one dated occurrence or all meetings of a course in the current semester. The original timetable is retained, with separate account- and semester-scoped deletion records re-applied after refresh and restorable in Settings. Edits affect local course displays, free periods, supported widgets and reminders; they do not alter university enrollment, assignments, or previously exported system-calendar events. Clearing local data removes these records. Graphical clients use app-private storage; terminal clients retain their permission-protected local-file storage.
+
+手动添加的个人活动包含名称、日期、可选起止时间、地点和备注，保存在本机，独立于教务账号。切换账号、刷新课表或换学期后仍可查看。可逐项删除，图形客户端也可通过「清除本地数据」一并删除。CLI 与 TUI 共用当前系统用户的活动文件，可用 `activity clear` 清除。应用不会把活动记录上传到学校或项目服务器。切换日历日期时，已启用的黄历等服务仍会按各自设置查询所选日期。
+
+Manually added events contain a name, date and optional times, location and notes. They stay on the device independently of your school account and remain visible across account changes, timetable refreshes and terms. Delete individual events or clear the app’s local data. The CLI and TUI share an event file for the current system user. Use `activity clear` to clear it. The app does not upload event records to the school or project servers. Enabled services such as the almanac can still query the selected date as you navigate the calendar.
 
 ## 节假日数据 / Holiday data
 
@@ -114,9 +118,9 @@ The app writes to the system calendar or schedules local notifications, includin
 
 ## 课表分享 / Schedule sharing
 
-课表码只含所选普通课程的课程名、教师、地点、学期起始日期、周次和节次。选择考试、作业截止或自定义日程时，生成的文字清单只保留日期、时间、类型和标题。文本与二维码为明文，发送前请核对内容。仅在你主动粘贴或导入时读取分享内容。预览确认后，好友课表独立保存在本机，可单独删除，也会随清除本地数据一起移除。分享时不附带学号、凭据、原始课程 ID、成绩、考号、座号或作业提交状态。分享内容不经过项目服务器。复制后，剪贴板和系统分享目标按其自身设置处理副本。删除本机记录无法撤回已发送的副本。
+课表码只含所选普通课程的课程名、教师、地点、学期起始日期、周次和节次。选择考试、作业截止、个人活动或自定义日程时，文字清单只保留日期、时间、类型和标题，不含个人活动的地点和备注。文本与二维码为明文，发送前请核对内容。仅在你主动粘贴或导入时读取分享内容。预览确认后，好友课表独立保存在本机，可单独删除，也会随清除本地数据一起移除。分享时不附带学号、凭据、原始课程 ID、成绩、考号、座号或作业提交状态。分享内容不经过项目服务器。复制后，剪贴板和系统分享目标按其自身设置处理副本。删除本机记录无法撤回已发送的副本。
 
-Schedule codes contain only selected classes, including names, teachers, locations, term start, weeks and periods. Selections including exams, assignment deadlines or custom events generate a plain text list of dates, times, types and titles only. Text and QR codes are readable by recipients. Check the contents before sending. Shared data is read only when you paste or import it. After you confirm the preview, the schedule is stored separately on this device. Delete it individually or clear local data to remove it. Account IDs, credentials, source course IDs, grades, exam and seat numbers, and submission status are excluded. The project server does not handle these transfers. The system clipboard and chosen sharing destination handle copies under their own settings. Removing a local record cannot recall a sent copy.
+Schedule codes contain only selected classes, including names, teachers, locations, term start, weeks and periods. Selections including exams, assignment deadlines, personal events or custom events generate a plain text list of dates, times, types and titles only. Personal event locations and notes are omitted. Text and QR codes are readable by recipients. Check the contents before sending. Shared data is read only when you paste or import it. After you confirm the preview, the schedule is stored separately on this device. Delete it individually or clear local data to remove it. Account IDs, credentials, source course IDs, grades, exam and seat numbers, and submission status are excluded. The project server does not handle these transfers. The system clipboard and chosen sharing destination handle copies under their own settings. Removing a local record cannot recall a sent copy.
 
 ## 版本检查 / Update checks
 

@@ -4,6 +4,7 @@ mod campus;
 mod commands;
 mod credentials;
 mod output;
+mod personal_activities;
 mod sharing;
 
 #[derive(Parser)]
@@ -23,6 +24,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// 管理本机的个人活动（无需登录）
+    Activity {
+        #[command(subcommand)]
+        command: personal_activities::ActivityCommands,
+    },
     /// 查询教学云当前课程和课程作业
     CloudCatalogue {
         #[arg(long)]
@@ -261,6 +267,7 @@ enum Commands {
 async fn main() {
     let cli = Cli::parse();
     let result = match cli.command {
+        Commands::Activity { command } => personal_activities::run(command),
         Commands::Share { command } => sharing::run(command),
         Commands::Login {
             account,

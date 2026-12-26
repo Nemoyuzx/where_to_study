@@ -331,8 +331,9 @@ struct SettingsView: View {
     }
 
     private var additionalLocalDataClearNotice: String {
-        AppLocalization.string("自定义日程设置、收藏与已导入的好友课表也会删除。", language: model.appLanguage,
+        let existingNotice = AppLocalization.string("自定义日程设置、收藏与已导入的好友课表也会删除。", language: model.appLanguage,
                                englishFallback: "Custom calendar settings, favorites, and imported friend schedules will also be deleted.")
+        return existingNotice + " " + model.localized("个人活动也会删除。")
     }
 
     @ViewBuilder

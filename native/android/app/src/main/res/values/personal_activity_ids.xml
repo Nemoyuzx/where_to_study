@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="calendar_add_personal_activity" />
+    <item type="id" name="personal_activity_title" />
+    <item type="id" name="personal_activity_date" />
+    <item type="id" name="personal_activity_all_day" />
+    <item type="id" name="personal_activity_start" />
+    <item type="id" name="personal_activity_end" />
+    <item type="id" name="personal_activity_location" />
+    <item type="id" name="personal_activity_notes" />
+    <item type="id" name="personal_activity_error" />
+</resources>

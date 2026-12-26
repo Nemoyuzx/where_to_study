@@ -30,6 +30,7 @@ data class TimelineDay(
     val courses: List<Course>,
     val holidays: List<HolidayItem>,
     val deadlines: List<TimelineDeadline> = emptyList(),
+    val personalActivities: List<PersonalActivity> = emptyList(),
 )
 
 enum class CalendarTimelineGridLayer {
@@ -45,6 +46,7 @@ object CalendarTimelineLogic {
     const val courseSlotLineAlpha = 0.44f
     const val courseAccentWidthDp = 3
     const val courseMinimumHeightDp = 38
+    const val activityMinimumHeightDp = 28
 
     fun minuteOfDay(value: String): Int? {
         val parts = value.split(':')
@@ -88,12 +90,17 @@ object CalendarTimelineLogic {
     fun totalHeightDp(compact: Boolean, showDayHeader: Boolean): Int =
         (if (showDayHeader) 72 else 0) + hourHeightDp(compact) * 14 + 2
 
-    fun hourBounds(courses: List<Course>, deadlineMinutes: List<Int> = emptyList()): IntRange {
+    fun hourBounds(
+        courses: List<Course>,
+        deadlineMinutes: List<Int> = emptyList(),
+        activityMinutes: List<Int> = emptyList(),
+    ): IntRange {
         val intervals = courses.mapNotNull(AcademicScheduleLogic::interval)
+        val otherMinutes = deadlineMinutes + activityMinutes
         return minOf(8, (intervals.minOfOrNull { it.first } ?: startMinute) / 60,
-            (deadlineMinutes.minOrNull() ?: startMinute) / 60)..
+            (otherMinutes.minOrNull() ?: startMinute) / 60)..
             maxOf(22, ((intervals.maxOfOrNull { it.second } ?: endMinute) + 59) / 60,
-                ((deadlineMinutes.maxOrNull() ?: endMinute) + 59) / 60)
+                ((otherMinutes.maxOrNull() ?: endMinute) + 59) / 60)
     }
 
     fun courseSlotBoundaryMinutes(): List<Int> = AppMetadata.slots
@@ -141,6 +148,9 @@ class CalendarTimelineView(
     private val onDeadlinesLongPressed: ((Calendar, List<TimelineDeadline>) -> Boolean)? = null,
     private val isCourseShareSelected: ((Calendar, Course) -> Boolean)? = null,
     private val isDeadlineShareSelected: ((TimelineDeadline) -> Boolean)? = null,
+    private val onActivitySelected: ((PersonalActivity) -> Unit)? = null,
+    private val onActivityLongPressed: ((PersonalActivity) -> Boolean)? = null,
+    private val isActivityShareSelected: ((PersonalActivity) -> Boolean)? = null,
 ) : LinearLayout(context) {
     init {
         layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -159,9 +169,12 @@ class CalendarTimelineView(
     private fun populate(days: List<TimelineDay>) {
 
         val deadlines = days.flatMap(TimelineDay::deadlines)
-        val hours = CalendarTimelineLogic.hourBounds(days.flatMap(TimelineDay::courses), deadlines.map { it.minute })
+        val activityMinutes = activityMinutes(days)
+        val hours = CalendarTimelineLogic.hourBounds(days.flatMap(TimelineDay::courses), deadlines.map { it.minute }, activityMinutes)
         val totalHeight = context.dp(CalendarTimelineLogic.totalHeightDp(compact, showDayHeader) +
-            (hours.last - hours.first - 14) * CalendarTimelineLogic.hourHeightDp(compact) + if (deadlines.isEmpty()) 0 else 24)
+            (hours.last - hours.first - 14) * CalendarTimelineLogic.hourHeightDp(compact) +
+            (if (deadlines.isEmpty()) 0 else 24) +
+            (if (activityMinutes.isEmpty()) 0 else CalendarTimelineLogic.activityMinimumHeightDp))
         val showCourseSlots = !compact || days.size == 1
         val showCourseSlotsInAxis = showCourseSlots && !compact
         addView(
@@ -192,6 +205,9 @@ class CalendarTimelineView(
             onDeadlinesLongPressed = onDeadlinesLongPressed,
             isCourseShareSelected = isCourseShareSelected,
             isDeadlineShareSelected = isDeadlineShareSelected,
+            onActivitySelected = onActivitySelected,
+            onActivityLongPressed = onActivityLongPressed,
+            isActivityShareSelected = isActivityShareSelected,
             compact = compact,
             showDayHeader = showDayHeader,
             showCourseSlots = true,
@@ -220,6 +236,9 @@ class CalendarTimelineView(
     }
 }
 
+private fun activityMinutes(days: List<TimelineDay>): List<Int> =
+    days.flatMap { day -> day.personalActivities.flatMap { listOfNotNull(it.startMinute, it.endMinute) } }
+
 private enum class TimelineLayer {
     AXIS,
     DAYS,
@@ -238,6 +257,9 @@ private class CalendarTimelineCanvas(
     private val onDeadlinesLongPressed: ((Calendar, List<TimelineDeadline>) -> Boolean)? = null,
     private val isCourseShareSelected: ((Calendar, Course) -> Boolean)? = null,
     private val isDeadlineShareSelected: ((TimelineDeadline) -> Boolean)? = null,
+    private val onActivitySelected: ((PersonalActivity) -> Unit)? = null,
+    private val onActivityLongPressed: ((PersonalActivity) -> Boolean)? = null,
+    private val isActivityShareSelected: ((PersonalActivity) -> Boolean)? = null,
     private val compact: Boolean,
     private val showDayHeader: Boolean,
     private val showCourseSlots: Boolean,
@@ -278,10 +300,13 @@ private class CalendarTimelineCanvas(
     private val headerHeight = dp(if (showDayHeader) 72 else 0).toFloat()
     private val hourHeight = dp(CalendarTimelineLogic.hourHeightDp(compact)).toFloat()
     private val deadlineMinutes = days.flatMap(TimelineDay::deadlines).map { it.minute }
+    private val activityMinutes = activityMinutes(days)
     private val pointInset = if (deadlineMinutes.isEmpty()) 0f else dp(12).toFloat()
-    private val hourBounds = CalendarTimelineLogic.hourBounds(days.flatMap(TimelineDay::courses), deadlineMinutes)
+    private val hourBounds = CalendarTimelineLogic.hourBounds(days.flatMap(TimelineDay::courses), deadlineMinutes, activityMinutes)
     private val timelineHeight = hourHeight * (hourBounds.last - hourBounds.first)
-    private val totalHeight = headerHeight + timelineHeight + pointInset * 2 + dp(2)
+    private val activityInset = if (activityMinutes.isEmpty()) 0 else dp(CalendarTimelineLogic.activityMinimumHeightDp)
+    private val totalHeight = headerHeight + timelineHeight + pointInset * 2 + dp(2) + activityInset
+    private val placementsByDay by lazy { days.map(::placeBlocks) }
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private var touchDownX = 0f
     private var touchDownY = 0f
@@ -290,11 +315,14 @@ private class CalendarTimelineCanvas(
     private val longPress = Runnable {
         if (!touchMoved) {
             val deadlines = deadlineAt(touchDownX, touchDownY)
-            val course = if (deadlines == null) courseAt(touchDownX, touchDownY) else null
+            val hit = if (deadlines == null) blockAt(touchDownX, touchDownY) else null
             longPressConsumed = when {
                 deadlines != null -> onDeadlinesLongPressed?.invoke(deadlines.first.date.clone() as Calendar, deadlines.second) == true
-                course != null -> onCourseLongPressed?.invoke(course.date.clone() as Calendar, course.course) == true
-                else -> false
+                else -> when (val block = hit?.block) {
+                    is CourseBlock -> onCourseLongPressed?.invoke(hit.date.clone() as Calendar, block.course) == true
+                    is ActivityBlock -> onActivityLongPressed?.invoke(block.item) == true
+                    null -> false
+                }
             }
         }
     }
@@ -312,7 +340,7 @@ private class CalendarTimelineCanvas(
     init {
         isFocusable = true
         isClickable = layer == TimelineLayer.DAYS &&
-            (onDaySelected != null || onCourseSelected != null || onDeadlinesSelected != null)
+            (onDaySelected != null || onCourseSelected != null || onDeadlinesSelected != null || onActivitySelected != null)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         contentDescription = if (layer == TimelineLayer.AXIS) {
             buildAxisContentDescription()
@@ -385,7 +413,7 @@ private class CalendarTimelineCanvas(
                 touchDownY = event.y
                 touchMoved = false
                 longPressConsumed = false
-                if (onCourseLongPressed != null || onDeadlinesLongPressed != null) {
+                if (onCourseLongPressed != null || onDeadlinesLongPressed != null || onActivityLongPressed != null) {
                     removeCallbacks(longPress)
                     postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
                 }
@@ -407,12 +435,12 @@ private class CalendarTimelineCanvas(
                         performClick()
                         return true
                     }
-                    val courseHit = courseAt(event.x, event.y)
-                    if (courseHit != null) {
-                        onCourseSelected?.invoke(
-                            courseHit.date.clone() as Calendar,
-                            courseHit.course,
-                        )
+                    val hit = blockAt(event.x, event.y)
+                    if (hit != null) {
+                        when (val block = hit.block) {
+                            is CourseBlock -> onCourseSelected?.invoke(hit.date.clone() as Calendar, block.course)
+                            is ActivityBlock -> onActivitySelected?.invoke(block.item)
+                        }
                         performClick()
                     } else if (showDayHeader && event.y <= headerHeight && onDaySelected != null) {
                         val dayWidth = width.toFloat() / days.size
@@ -527,7 +555,7 @@ private class CalendarTimelineCanvas(
         if (compact && days.size == 1 && showCourseSlots) {
             drawCompactCourseSlotLabels(canvas)
         }
-        drawCourseBlocks(canvas, dayWidth)
+        drawTimedBlocks(canvas, dayWidth)
         drawDeadlinePoints(canvas, dayWidth)
         drawCurrentTimeLine(canvas, dayWidth)
     }
@@ -654,24 +682,24 @@ private class CalendarTimelineCanvas(
         }
     }
 
-    private fun drawCourseBlocks(canvas: Canvas, dayWidth: Float) {
+    private fun drawTimedBlocks(canvas: Canvas, dayWidth: Float) {
         days.forEachIndexed { dayIndex, day ->
-            val dayLeft = dayWidth * dayIndex
-            val placements = placeCourses(day.courses)
+            val placements = placementsByDay[dayIndex]
             val tracks = placements.maxOfOrNull { it.track + 1 } ?: 1
             placements.forEach { placement ->
-                val start = AcademicScheduleLogic.start(placement.course)
-                    ?.let(CalendarTimelineLogic::minuteOfDay) ?: return@forEach
-                val end = AcademicScheduleLogic.end(placement.course)
-                    ?.let(CalendarTimelineLogic::minuteOfDay) ?: return@forEach
-                val top = yForMinute(start) + dp(2)
-                val bottom = max(top + dp(CalendarTimelineLogic.courseMinimumHeightDp), yForMinute(end) - dp(2))
-                val trackWidth = dayWidth / tracks
-                val outerInset = dp(if (days.size == 1) 3 else 1)
+                val blockBounds = blockBounds(placement, dayIndex, dayWidth, tracks)
+                if (blockBounds.width() <= 0) return@forEach
+                val block = placement.block
+                if (block is ActivityBlock) {
+                    drawActivityBlock(canvas, block.item, blockBounds)
+                    return@forEach
+                }
+                val course = (block as CourseBlock).course
                 val contentInset = dp(if (days.size == 1) 6 else 5)
-                val left = dayLeft + trackWidth * placement.track + outerInset
-                val right = left + trackWidth - outerInset * 2
-                val blockBounds = RectF(left, top, right, bottom)
+                val left = blockBounds.left
+                val right = blockBounds.right
+                val top = blockBounds.top
+                val bottom = blockBounds.bottom
                 val cornerRadius = dp(6).toFloat()
                 fillPaint.color = Palette.primaryFill
                 canvas.drawRoundRect(blockBounds, cornerRadius, cornerRadius, fillPaint)
@@ -703,15 +731,15 @@ private class CalendarTimelineCanvas(
                 val availableWidth = right - left - leadingContentInset - contentInset
                 if (singleDay) {
                     canvas.drawText(
-                        ellipsize(placement.course.name, availableWidth, boldPaint),
+                        ellipsize(course.name, availableWidth, boldPaint),
                         left + leadingContentInset,
                         top + dp(17),
                         boldPaint,
                     )
                     if (blockHeight >= dp(42)) {
                         canvas.drawText(
-                            ellipsize(listOfNotNull(if (placement.course.eventKind == "exam") context.uiText("考试") else null,
-                                placement.course.timeRange).joinToString(" · "), availableWidth, textPaint),
+                            ellipsize(listOfNotNull(if (course.eventKind == "exam") context.uiText("考试") else null,
+                                course.timeRange).joinToString(" · "), availableWidth, textPaint),
                             left + leadingContentInset,
                             top + dp(33),
                             textPaint,
@@ -719,15 +747,15 @@ private class CalendarTimelineCanvas(
                     }
                     if (blockHeight >= dp(60)) {
                         canvas.drawText(
-                            ellipsize(placement.course.room, availableWidth, textPaint),
+                            ellipsize(course.room, availableWidth, textPaint),
                             left + leadingContentInset,
                             top + dp(49),
                             textPaint,
                         )
                     }
-                    if (blockHeight >= dp(76) && placement.course.teacher.isNotEmpty()) {
+                    if (blockHeight >= dp(76) && course.teacher.isNotEmpty()) {
                         canvas.drawText(
-                            ellipsize(placement.course.teacher, availableWidth, textPaint),
+                            ellipsize(course.teacher, availableWidth, textPaint),
                             left + leadingContentInset,
                             top + dp(65),
                             textPaint,
@@ -746,17 +774,17 @@ private class CalendarTimelineCanvas(
                             }
                         }
                     }
-                    drawLines(placement.course.name, boldPaint, 3)
-                    drawLines(listOfNotNull(if (placement.course.eventKind == "exam") context.uiText("考试") else null,
-                        placement.course.timeRange).joinToString(" · "), textPaint, 2)
+                    drawLines(course.name, boldPaint, 3)
+                    drawLines(listOfNotNull(if (course.eventKind == "exam") context.uiText("考试") else null,
+                        course.timeRange).joinToString(" · "), textPaint, 2)
                     textPaint.textSize = sp(10f)
                     drawLines(
-                        placement.course.room.ifEmpty { context.uiText("地点未标注") },
+                        course.room.ifEmpty { context.uiText("地点未标注") },
                         textPaint,
                         3,
                     )
                     drawLines(
-                        placement.course.teacher.takeIf(String::isNotEmpty)
+                        course.teacher.takeIf(String::isNotEmpty)
                             ?.let { context.uiText("教师：") + it }
                             ?: context.uiText("教师未标注"),
                         textPaint,
@@ -764,11 +792,45 @@ private class CalendarTimelineCanvas(
                     )
                 }
                 canvas.restore()
-                if (isCourseShareSelected?.invoke(day.date, placement.course) == true) {
+                if (isCourseShareSelected?.invoke(day.date, course) == true) {
                     drawShareOutline(canvas, blockBounds, cornerRadius)
                 }
             }
         }
+    }
+
+    private fun drawActivityBlock(canvas: Canvas, item: PersonalActivity, bounds: RectF) {
+        val radius = dp(6).toFloat()
+        val accent = Palette.conferenceDeadline
+        val selected = isActivityShareSelected?.invoke(item) == true
+        fillPaint.color = if (selected) Palette.selectionSurface else blend(accent, Palette.surface, 0.15f)
+        canvas.drawRoundRect(bounds, radius, radius, fillPaint)
+        slotLabelStrokePaint.color = if (selected) Palette.primary else accent
+        canvas.drawRoundRect(bounds, radius, radius, slotLabelStrokePaint)
+        slotLabelStrokePaint.color = Palette.border
+        val inset = dp(if (days.size == 1) 8 else 3)
+        val availableWidth = bounds.width() - inset * 2
+        if (availableWidth <= dp(5)) return
+
+        canvas.save()
+        canvas.clipRect(bounds)
+        boldPaint.color = Palette.text
+        boldPaint.textAlign = Paint.Align.LEFT
+        boldPaint.textSize = sp(if (days.size == 1) 12f else 9.5f)
+        val line = if (days.size == 1) 14 else 11
+        val maximum = ((bounds.height() - dp(4)) / dp(line)).toInt().coerceIn(1, 2)
+        val titleLines = wrapText(item.title, availableWidth, boldPaint, maximum)
+        titleLines.forEachIndexed { index, title ->
+            canvas.drawText(title, bounds.left + inset, bounds.top + dp(line * (index + 1)), boldPaint)
+        }
+        if (bounds.height() >= dp(line * (titleLines.size + 1) + 3)) {
+            textPaint.color = Palette.muted
+            textPaint.textAlign = Paint.Align.LEFT
+            textPaint.textSize = sp(if (days.size == 1) 11f else 8.5f)
+            canvas.drawText(ellipsize(item.timeRange.orEmpty(), availableWidth, textPaint),
+                bounds.left + inset, bounds.top + dp(line * (titleLines.size + 1)), textPaint)
+        }
+        canvas.restore()
     }
 
     private fun drawDeadlinePoints(canvas: Canvas, dayWidth: Float) {
@@ -833,30 +895,24 @@ private class CalendarTimelineCanvas(
         return day to group
     }
 
-    private fun courseAt(x: Float, y: Float): CourseHit? {
-        if (y < headerHeight) return null
-        val dayWidth = width.toFloat() / days.size.coerceAtLeast(1)
-        days.forEachIndexed { dayIndex, day ->
-            val dayLeft = dayWidth * dayIndex
-            val placements = placeCourses(day.courses)
-            val tracks = placements.maxOfOrNull { it.track + 1 } ?: 1
-            placements.forEach placementLoop@{ placement ->
-                val start = AcademicScheduleLogic.start(placement.course)
-                    ?.let(CalendarTimelineLogic::minuteOfDay) ?: return@placementLoop
-                val end = AcademicScheduleLogic.end(placement.course)
-                    ?.let(CalendarTimelineLogic::minuteOfDay) ?: return@placementLoop
-                val top = yForMinute(start) + dp(2)
-                val bottom = max(top + dp(CalendarTimelineLogic.courseMinimumHeightDp), yForMinute(end) - dp(2))
-                val trackWidth = dayWidth / tracks
-                val outerInset = dp(if (days.size == 1) 3 else 1)
-                val left = dayLeft + trackWidth * placement.track + outerInset
-                val right = left + trackWidth - outerInset * 2
-                if (x in left..right && y in top..bottom) {
-                    return CourseHit(day.date, placement.course)
-                }
-            }
-        }
-        return null
+    private fun blockAt(x: Float, y: Float): BlockHit? {
+        if (y < headerHeight || x < 0 || width == 0 || days.isEmpty()) return null
+        val dayWidth = width.toFloat() / days.size
+        val dayIndex = (x / dayWidth).toInt().takeIf { it in days.indices } ?: return null
+        val placements = placementsByDay[dayIndex]
+        val tracks = placements.maxOfOrNull { it.track + 1 } ?: return null
+        val match = placements.firstOrNull { blockBounds(it, dayIndex, dayWidth, tracks).contains(x, y) } ?: return null
+        return BlockHit(days[dayIndex].date, match.block)
+    }
+
+    private fun blockBounds(placement: BlockPlacement, dayIndex: Int, dayWidth: Float, tracks: Int): RectF {
+        val block = placement.block
+        val top = yForMinute(block.start) + dp(2)
+        val bottom = max(top + dp(block.minimumHeight), yForMinute(block.end) - dp(2))
+        val trackWidth = dayWidth / tracks
+        val outerInset = dp(if (days.size == 1) 3 else 1)
+        val left = dayIndex * dayWidth + placement.track * trackWidth + outerInset
+        return RectF(left, top, left + trackWidth - outerInset * 2, bottom)
     }
 
     private fun drawCurrentTimeLine(canvas: Canvas, dayWidth: Float) {
@@ -920,11 +976,12 @@ private class CalendarTimelineCanvas(
         val lines = mutableListOf<String>()
         var start = 0
         while (start < text.length && lines.size < maximumLines) {
-            var end = start + 1
+            var end = text.offsetByCodePoints(start, 1)
             var fittingEnd = end
-            while (end <= text.length && paint.measureText(text, start, end) <= maxWidth) {
+            while (paint.measureText(text, start, end) <= maxWidth) {
                 fittingEnd = end
-                end += 1
+                if (end == text.length) break
+                end = text.offsetByCodePoints(end, 1)
             }
             if (lines.size == maximumLines - 1 && fittingEnd < text.length) {
                 lines += ellipsize(text.substring(start), maxWidth, paint)
@@ -960,18 +1017,29 @@ private class CalendarTimelineCanvas(
             day.deadlines.joinToString("，") { (if (isDeadlineShareSelected?.invoke(it) == true) context.uiText("已选择") + " · " else "") +
                 "%02d:%02d".format(Locale.ROOT, it.minute / 60, it.minute % 60) + " ${it.title}" +
                 if (it.clearlyPending) " · " + context.uiText("未提交") else "" },
-            if (day.deadlines.isNotEmpty()) context.uiText("（北京时间）") else "",
+            day.personalActivities.joinToString("，") {
+                val selected = if (isActivityShareSelected?.invoke(it) == true) context.uiText("已选择") + " · " else ""
+                "$selected${it.timeRange} ${it.title}"
+            },
+            if (day.deadlines.isNotEmpty() || day.personalActivities.isNotEmpty()) context.uiText("（北京时间）") else "",
         ).filter(String::isNotEmpty).joinToString(if (AppLocale.isEnglish(context)) ", " else "，")
     }
 
-    private fun placeCourses(courses: List<Course>): List<CoursePlacement> {
+    private fun placeBlocks(day: TimelineDay): List<BlockPlacement> {
+        val blocks: List<TimelineBlock> = day.courses.mapNotNull { course ->
+            AcademicScheduleLogic.interval(course)?.let { CourseBlock(course, it.first, it.second) }
+        } + day.personalActivities.mapNotNull { item ->
+            val start = item.startMinute ?: return@mapNotNull null
+            val end = item.endMinute ?: return@mapNotNull null
+            ActivityBlock(item, start, end)
+        }
         val trackEnds = mutableListOf<Int>()
-        return courses.filter { AcademicScheduleLogic.interval(it) != null }
-            .sortedWith(compareBy<Course> { AcademicScheduleLogic.interval(it)!!.first }.thenBy { it.name }).map { course ->
-            val interval = AcademicScheduleLogic.interval(course)!!
-            val track = trackEnds.indexOfFirst { it <= interval.first }.takeIf { it >= 0 } ?: trackEnds.size
-            if (track == trackEnds.size) trackEnds += interval.second else trackEnds[track] = interval.second
-            CoursePlacement(course, track)
+        return blocks.sortedWith(compareBy<TimelineBlock> { it.start }.thenBy { it.title }).map { block ->
+            val track = trackEnds.indexOfFirst { it <= block.start }.takeIf { it >= 0 } ?: trackEnds.size
+            val visualEnd = block.start + kotlin.math.ceil(dp(block.minimumHeight) * 60.0 / hourHeight).toInt()
+            val end = if (day.personalActivities.isEmpty()) block.end else max(block.end, visualEnd)
+            if (track == trackEnds.size) trackEnds += end else trackEnds[track] = end
+            BlockPlacement(block, track)
         }
     }
 
@@ -989,7 +1057,9 @@ private class CalendarTimelineCanvas(
         if (paint.measureText(value) <= maxWidth) return value
         val suffix = "…"
         var end = value.length
-        while (end > 0 && paint.measureText(value.substring(0, end) + suffix) > maxWidth) end -= 1
+        while (end > 0 && paint.measureText(value.substring(0, end) + suffix) > maxWidth) {
+            end = value.offsetByCodePoints(end, -1)
+        }
         return value.substring(0, end) + suffix
     }
 
@@ -1007,9 +1077,20 @@ private class CalendarTimelineCanvas(
         resources.displayMetrics,
     )
 
-    private data class CoursePlacement(val course: Course, val track: Int)
-    private data class CourseHit(val date: Calendar, val course: Course)
-
-    private companion object {
+    private sealed interface TimelineBlock {
+        val title: String
+        val start: Int
+        val end: Int
+        val minimumHeight: Int
     }
+    private data class CourseBlock(val course: Course, override val start: Int, override val end: Int) : TimelineBlock {
+        override val title get() = course.name
+        override val minimumHeight = CalendarTimelineLogic.courseMinimumHeightDp
+    }
+    private data class ActivityBlock(val item: PersonalActivity, override val start: Int, override val end: Int) : TimelineBlock {
+        override val title get() = item.title
+        override val minimumHeight = CalendarTimelineLogic.activityMinimumHeightDp
+    }
+    private data class BlockPlacement(val block: TimelineBlock, val track: Int)
+    private data class BlockHit(val date: Calendar, val block: TimelineBlock)
 }

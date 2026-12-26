@@ -3,6 +3,8 @@
 // 日/周（时间线 + 日期条）、月（可展开网格 + 日程卡）、年（12 个月迷你网格 +
 // 详情卡片）四种视图，支持左右滑动翻页与月视图上下滑动展开/收起。
 import { AppModel } from '../../model/AppModel';
+import { PersonalActivity } from '../../common/PersonalActivity';
+import { PersonalActivityList } from './PersonalActivityList';
 import { CalendarCourseSelection, CalendarSelectionEntry, CalendarSelectionKind } from '../../common/CalendarCourseSelection';
 import { QMPlusSession } from '../QMPlusSession';
 import { CalendarCourseworkItem, CalendarCourseworkProjection, CalendarDeadlineMoments } from './CalendarCourseworkProjection';
@@ -77,6 +79,7 @@ export struct MobileTeachingCalendarView {
   @Param hasPhoneNavigation: boolean = false;
   @Param phoneNavigationGlobalTop: number = -1;
   @Param phoneNavigationGlobalBottom: number = -1;
+  @Event onEditActivity: (activity: PersonalActivity) => void = () => {};
   @Event onOpenCourse: (source: string, id: string) => boolean = () => false;
   @Local presentedDay: DateParts | null = null;
   @Local presentedDayOpacity: number = 0;
@@ -144,7 +147,7 @@ export struct MobileTeachingCalendarView {
   private presentedDayMountTimer: number = -1;
   private presentedDayMotionGeneration: number = 0;
 
-  @Monitor('model.schedule', 'model.holidaysByYear', 'model.assignmentDeadlinesByDate',
+  @Monitor('model.schedule', 'model.personalActivityStore.revision', 'model.holidaysByYear', 'model.assignmentDeadlinesByDate',
     'model.publicDeadlinesByDate', 'model.favoriteDeadlines', 'model.runtimeMode', 'qmPlusSession.snapshot', 'model.qmplusEnabled',
     'model.competitionDeadlinesEnabled', 'model.conferenceDeadlinesEnabled',
     'model.schoolContestNoticesEnabled', 'model.summerCampDeadlinesEnabled',
@@ -1199,6 +1202,7 @@ export struct MobileTeachingCalendarView {
                   this.navigateTo(day);
                 }
               },
+              onEditActivity: this.onEditActivity,
               onOpenCoursework: (item: CalendarCourseworkItem, day: DateParts): void => {
                 if (!interactive) { return; }
                 if (item.courseID === null || !this.onOpenCourse(item.source, item.courseID)) {
@@ -1267,7 +1271,8 @@ export struct MobileTeachingCalendarView {
       this.weekDates(renderDate) : [renderDate];
     const result: CalendarTimelineDay[] = [];
     for (const day of days) {
-      result.push(new CalendarTimelineDay(day, this.coursesOn(day), this.holidayItemsOn(day), this.sharedCoursesOn(day)));
+      result.push(new CalendarTimelineDay(day, this.coursesOn(day), this.holidayItemsOn(day), this.sharedCoursesOn(day),
+        this.model.personalActivitiesOn(day)));
     }
     return result;
   }
@@ -1405,7 +1410,7 @@ export struct MobileTeachingCalendarView {
             .gesture(GestureGroup(GestureMode.Exclusive,
               LongPressGesture({ repeat: false }).onAction(() => { if (interactive) { this.selectAllDay(renderDate, item, true); } }),
               TapGesture().onAction(() => { if (interactive) { this.activateCoursework(renderDate, item, CalendarMode.day); } })))
-        }, (item: CalendarAllDayItem) => 'selected-all-day-item.' + item.id + AppTheme.colorKey())
+        }, (item: CalendarAllDayItem) => 'selected-all-day-item.' + item.id + '.' + item.title + AppTheme.colorKey())
         if (this.allDayItemsOn(renderDate).length > 3) {
           Text('+' + (this.allDayItemsOn(renderDate).length - 3).toString())
             .fontSize(10.5).fontWeight(FontWeight.Bold).fontColor(AppTheme.primary())
@@ -1497,7 +1502,7 @@ export struct MobileTeachingCalendarView {
               .gesture(GestureGroup(GestureMode.Exclusive,
                 LongPressGesture({ repeat: false }).onAction(() => { if (interactive) { this.selectAllDay(day, item, true); } }),
                 TapGesture().onAction(() => { if (interactive) { this.activateCoursework(day, item, CalendarMode.week); } })))
-          }, (item: CalendarAllDayItem) => item.id + AppTheme.colorKey())
+          }, (item: CalendarAllDayItem) => item.id + '.' + item.title + AppTheme.colorKey())
           if (MobileCalendarTimelineLayout.expandedHiddenAllDayEventCount(this.allDayItemsOn(day).length) > 0) {
             Text('+' + MobileCalendarTimelineLayout.expandedHiddenAllDayEventCount(this.allDayItemsOn(day).length).toString())
               .fontSize(CalendarTypography.fontSize(9.5, this.isPc)).fontColor(AppTheme.secondaryText()).width('100%').height(26)
@@ -1523,6 +1528,11 @@ export struct MobileTeachingCalendarView {
 
   private allDayItemsOn(day: DateParts): CalendarAllDayItem[] {
     const result: CalendarAllDayItem[] = [];
+    for (const activity of this.model.personalActivitiesOn(day)) {
+      if (!activity.allDay) { continue; }
+      result.push(new CalendarAllDayItem('personal-activity.' + activity.id, activity.title,
+        AppTheme.selectionText(), AppTheme.selection(), -1, null, null, activity));
+    }
     for (const course of this.coursesOn(day)) {
       if (course.eventKind === 'exam' && !ScheduleLogic.hasTime(course)) {
         result.push(new CalendarAllDayItem(course.id,
@@ -1578,6 +1588,9 @@ export struct MobileTeachingCalendarView {
   }
 
   private allDaySelection(day: DateParts, item: CalendarAllDayItem): CalendarSelectionEntry | null {
+    if (item.activity !== null) {
+      return CalendarCourseSelection.fromActivity(item.activity, this.model.text('全天'));
+    }
     if (item.coursework !== null) {
       return CalendarCourseSelection.fromDeadline(item.coursework.kind === 'quiz' ? CalendarSelectionKind.quiz :
         CalendarSelectionKind.assignment, item.coursework.key, item.coursework.title, item.coursework.deadline, day);
@@ -1605,6 +1618,11 @@ export struct MobileTeachingCalendarView {
 
   private activateCoursework(day: DateParts, item: CalendarAllDayItem, mode: CalendarMode): void {
     if (this.selectAllDay(day, item, false)) { return; }
+    if (item.activity !== null) {
+      this.allDayDialogDay = null;
+      this.onEditActivity(item.activity);
+      return;
+    }
     if (item.coursework !== null && item.coursework.courseID !== null) {
       if (this.onOpenCourse(item.coursework.source, item.coursework.courseID)) { this.allDayDialogDay = null; return; }
     }
@@ -1674,6 +1692,11 @@ export struct MobileTeachingCalendarView {
               ForEach([this.renderedMonthDate(renderDate, interactive)], (day: DateParts) => {
                 Column({ space: 10 }) {
                   this.daySummaryCard(day, true, interactive)
+                  PersonalActivityList({ activities: this.model.personalActivitiesOn(day),
+                    selection: this.session.courseSelection, schedule: this.model.schedule,
+                    label: this.model.text('个人活动'), allDayLabel: this.model.text('全天'),
+                    interactive: interactive, onEdit: this.onEditActivity })
+                    .padding({ left: 14, right: 14 })
                   if (this.sharedCoursesOn(day).length > 0) {
                     SharedCalendarCourseList({ entries: this.sharedCoursesOn(day), language: this.model.resolvedLanguage() })
                       .padding({ left: 14, right: 14, bottom: 6 })
@@ -1997,10 +2020,11 @@ export struct MobileTeachingCalendarView {
     if (holiday !== null) {
       result += holiday.type === 'holiday' ? '休' : '班';
     }
-    if (holiday !== null && this.coursesOn(day).length > 0) {
+    if (holiday !== null && this.coursesOn(day).length + this.model.personalActivitiesOn(day).length > 0) {
       result += '  ';
     }
-    for (let index: number = 0; index < Math.min(this.coursesOn(day).length, 3); index++) {
+    for (let index: number = 0; index < Math.min(this.coursesOn(day).length +
+      this.model.personalActivitiesOn(day).length, 3); index++) {
       result += '•';
     }
     return result;
@@ -2085,6 +2109,10 @@ export struct MobileTeachingCalendarView {
       return data.monthEvents as MonthEvent[];
     }
     const result: MonthEvent[] = [];
+    for (const activity of this.model.personalActivitiesOn(day)) {
+      result.push(new MonthEvent('personal-activity.' + activity.id, activity.title, false, false,
+        AppTheme.selectionText(), AppTheme.selection()));
+    }
     for (const item of data.holidays) {
       result.push(new MonthEvent(
         'holiday-' + item.id(), this.model.text(item.type === 'holiday' ? '休' : '班') +
@@ -2183,7 +2211,8 @@ export struct MobileTeachingCalendarView {
 
   private markerCount(day: DateParts): number {
     const data: CalendarDayData = this.dayDataOn(day);
-    return data.courses.length + data.assignments.length + data.deadlines.length;
+    return data.courses.length + data.assignments.length + data.deadlines.length +
+      this.model.personalActivitiesOn(day).length;
   }
 
   // ---------- 年视图 ----------
@@ -2543,9 +2572,11 @@ export struct MobileTeachingCalendarView {
                   LongPressGesture({ repeat: false }).onAction(() => this.selectAllDay(this.allDayDialogDay as DateParts, item, true)),
                   TapGesture().onAction(() => {
                     if (this.selectAllDay(this.allDayDialogDay as DateParts, item, false)) { return; }
-                    if (item.coursework !== null) { this.activateCoursework(this.allDayDialogDay as DateParts, item, mode); }
+                    if (item.coursework !== null || item.activity !== null) {
+                      this.activateCoursework(this.allDayDialogDay as DateParts, item, mode);
+                    }
                   })))
-              }, (item: CalendarAllDayItem) => 'all-day-dialog.' + mode + '.' + item.id + AppTheme.colorKey())
+              }, (item: CalendarAllDayItem) => 'all-day-dialog.' + mode + '.' + item.id + '.' + item.title + AppTheme.colorKey())
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)
@@ -2601,6 +2632,12 @@ export struct MobileTeachingCalendarView {
         Scroll() {
           Column({ space: 10 }) {
             this.daySummaryCard(this.presentedDay as DateParts, false)
+            PersonalActivityList({ activities: this.model.personalActivitiesOn(this.presentedDay as DateParts),
+              selection: this.session.courseSelection, schedule: this.model.schedule, label: this.model.text('个人活动'),
+              allDayLabel: this.model.text('全天'), onEdit: (activity: PersonalActivity): void => {
+                this.dismissYearDay();
+                this.onEditActivity(activity);
+              } })
             CalendarDailyInfoCards({ day: this.presentedDay as DateParts, courseSelection: this.session.courseSelection,
               qmPlusSession: this.qmPlusSession })
             Text(this.model.text('跳转到'))
@@ -2929,9 +2966,11 @@ class CalendarAllDayItem {
   readonly sortOrder: number;
   readonly deadlineItem: PublicDeadlineItem | null;
   readonly coursework: CalendarCourseworkItem | null;
+  readonly activity: PersonalActivity | null;
 
   constructor(id: string, title: string, tint: ResourceColor, fill: ResourceColor,
-    sortOrder: number, deadlineItem: PublicDeadlineItem | null = null, coursework: CalendarCourseworkItem | null = null) {
+    sortOrder: number, deadlineItem: PublicDeadlineItem | null = null, coursework: CalendarCourseworkItem | null = null,
+    activity: PersonalActivity | null = null) {
     this.id = id;
     this.title = title;
     this.tint = tint;
@@ -2939,6 +2978,7 @@ class CalendarAllDayItem {
     this.sortOrder = sortOrder;
     this.deadlineItem = deadlineItem;
     this.coursework = coursework;
+    this.activity = activity;
   }
 }
 

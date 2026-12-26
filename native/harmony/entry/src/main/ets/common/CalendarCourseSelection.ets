@@ -2,9 +2,10 @@ import { Course, ScheduleSnapshot } from './Models';
 import { ScheduleLogic } from './ScheduleLogic';
 import { ScheduleShareCodec, ScheduleShareCourse, ScheduleShareDocument } from './ScheduleShare';
 import { DateParts, StrictDates } from './StrictDates';
+import { PersonalActivity } from './PersonalActivity';
 
 export enum CalendarSelectionKind {
-  course = 'course', exam = 'exam', assignment = 'assignment', quiz = 'quiz', custom = 'custom'
+  course = 'course', exam = 'exam', assignment = 'assignment', quiz = 'quiz', custom = 'custom', activity = 'activity'
 }
 
 export class CalendarSelectionEntry {
@@ -88,6 +89,11 @@ export class CalendarCourseSelection {
     return new CalendarSelectionEntry(JSON.stringify([kind, dateText, id, local ?? deadline]), kind, title, dateText, time);
   }
 
+  static fromActivity(activity: PersonalActivity, allDay: string): CalendarSelectionEntry {
+    return new CalendarSelectionEntry('personal-activity.' + activity.id, CalendarSelectionKind.activity,
+      activity.title, activity.date, activity.timeLabel(allDay));
+  }
+
   private static clock(minute: number): string {
     return Math.floor(minute / 60).toString().padStart(2, '0') + ':' + (minute % 60).toString().padStart(2, '0');
   }
@@ -137,7 +143,8 @@ export class CalendarCourseSelection {
       (left: CalendarSelectionEntry, right: CalendarSelectionEntry): number =>
         left.date.localeCompare(right.date) || left.time.localeCompare(right.time));
     const lines: string[] = ordered.map((entry: CalendarSelectionEntry): string =>
-      entry.date + ' ' + (entry.time || noTime) + ' · ' + kindLabel(entry.kind) + ' · ' +
+      entry.date + ' ' + (entry.time || noTime) + ' · ' +
+        (entry.kind === CalendarSelectionKind.activity ? '' : kindLabel(entry.kind) + ' · ') +
         entry.title.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')
           .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '')
           .replace(/(?:[a-z][a-z0-9+.-]*:\/\/|www\.|mailto:|tel:)\S+/gi, '').trim());

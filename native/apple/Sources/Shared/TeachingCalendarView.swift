@@ -49,7 +49,7 @@ enum TeachingCalendarNavigationMotion {
 final class TeachingCalendarSessionState: ObservableObject {
     init() {
         #if DEBUG
-        if AppLaunchConfiguration.isUITesting || AppLaunchConfiguration.isReviewDemo {
+        if AppLaunchConfiguration.isUITesting || AppLaunchConfiguration.isUITestingLive || AppLaunchConfiguration.isReviewDemo {
             if let raw = ProcessInfo.processInfo.environment["WHERE_TO_STUDY_UI_CALENDAR_DATE"],
                let date = StrictContractDateParser.date(from: raw) { selectedDate = date }
             if let raw = ProcessInfo.processInfo.environment["WHERE_TO_STUDY_UI_CALENDAR_MODE"],
@@ -285,6 +285,7 @@ private enum CalendarAgendaItemKind {
     case summerCamp
     case hackathon
     case customDeadline
+    case personalActivity
 }
 
 private struct CalendarAgendaDisplayItem: Identifiable {
@@ -297,6 +298,7 @@ private struct CalendarAgendaDisplayItem: Identifiable {
     let deadlineItem: PublicDeadlineItem?
     let courseSelection: CourseCatalogSelection?
     let assignmentItem: AssignmentDeadlineItem?
+    let personalActivity: PersonalActivity?
 
     init(
         id: String,
@@ -307,7 +309,8 @@ private struct CalendarAgendaDisplayItem: Identifiable {
         destinationURL: URL? = nil,
         deadlineItem: PublicDeadlineItem? = nil,
         courseSelection: CourseCatalogSelection? = nil,
-        assignmentItem: AssignmentDeadlineItem? = nil
+        assignmentItem: AssignmentDeadlineItem? = nil,
+        personalActivity: PersonalActivity? = nil
     ) {
         self.id = id
         self.title = title
@@ -318,6 +321,7 @@ private struct CalendarAgendaDisplayItem: Identifiable {
         self.deadlineItem = deadlineItem
         self.courseSelection = courseSelection
         self.assignmentItem = assignmentItem
+        self.personalActivity = personalActivity
     }
 }
 
@@ -354,6 +358,7 @@ fileprivate struct CalendarMonthDaySnapshot: Identifiable {
     let month: Int
     let accessibilityLabel: String
     let courses: [Course]
+    let personalActivities: [PersonalActivity]
     let holidays: [HolidayItem]
     let assignments: [AssignmentDeadlineItem]
     let schoolNotices: [PublicDeadlineItem]
@@ -529,6 +534,7 @@ private struct DesktopMonthEvent: Identifiable {
         case summerCamp
         case hackathon
         case customDeadline
+        case personalActivity
     }
 
     let id: String
@@ -536,19 +542,22 @@ private struct DesktopMonthEvent: Identifiable {
     let time: String?
     let kind: Kind
     let deadlineItem: PublicDeadlineItem?
+    let personalActivity: PersonalActivity?
 
     init(
         id: String,
         title: String,
         time: String?,
         kind: Kind,
-        deadlineItem: PublicDeadlineItem? = nil
+        deadlineItem: PublicDeadlineItem? = nil,
+        personalActivity: PersonalActivity? = nil
     ) {
         self.id = id
         self.title = title
         self.time = time
         self.kind = kind
         self.deadlineItem = deadlineItem
+        self.personalActivity = personalActivity
     }
 }
 #endif
@@ -1100,8 +1109,8 @@ enum TeachingCalendarLogic {
 }
 
 struct TeachingCalendarView: View {
-    @State private var showingScheduleSharing = false
-    @State private var sharingSelectedOccurrences = false
+    @State private var sharePresentation: CalendarSharePresentation?
+    @State private var activityPresentation: PersonalActivityPresentation?
     @Environment(\.appTheme) private var theme
     @Environment(\.openURL) private var openURL
     @EnvironmentObject private var model: AppModel
@@ -1157,6 +1166,7 @@ struct TeachingCalendarView: View {
             #if os(macOS)
             VStack(alignment: .leading, spacing: 16) {
                 titleBar
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("layout.calendar.expanded")
                 calendarPanelContent
             }
@@ -1166,6 +1176,7 @@ struct TeachingCalendarView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     titleBar
+                        .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("layout.calendar.expanded")
 
                     Surface {
@@ -1191,12 +1202,16 @@ struct TeachingCalendarView: View {
             }
         }
         .background(theme.background)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.calendar")
         .coordinateSpace(name: Self.calendarCoordinateSpace)
         .onChange(of: model.qmplusEnabled) { _ in presentedTimelineAgenda = nil }
         .onChange(of: model.calendarDataOwnerRevision) { _ in presentedTimelineAgenda = nil }
         .onChange(of: model.calendarShareOwnerRevision) { _ in model.cancelCalendarShareSelection() }
-        .sheet(isPresented: $showingScheduleSharing) { ScheduleSharingView(sharesSelectedOccurrences: sharingSelectedOccurrences) }
+        .sheet(item: $activityPresentation) { PersonalActivitySheet($0) }
+        .sheet(item: $sharePresentation) { presentation in
+            ScheduleSharingView(sharesSelectedOccurrences: presentation == .selected)
+        }
         .onChange(of: mode) { _ in
             dismissYearPopover()
             presentedTimelineAgenda = nil
@@ -1269,9 +1284,14 @@ struct TeachingCalendarView: View {
         #endif
     }
 
+    private func openPersonalActivity(_ activity: PersonalActivity) {
+        presentedTimelineAgenda = nil
+        dismissYearPopover()
+        activityPresentation = .view(activity)
+    }
+
     private func openScheduleSharing(selected: Bool) {
-        sharingSelectedOccurrences = selected
-        showingScheduleSharing = true
+        sharePresentation = selected ? .selected : .schedule
     }
 
     @ViewBuilder
@@ -1431,6 +1451,7 @@ struct TeachingCalendarView: View {
                 .disabled(model.schedule == nil || model.isRefreshingSchedule || model.isImportingCalendar)
             }
             HStack(spacing: 8) {
+                AddPersonalActivityButton { activityPresentation = .add(selectedDate) }
                 Button { openScheduleSharing(selected: model.calendarShareSelection.isActive) } label: {
                     Label(ScheduleSharingCopy.text(model.appLanguage, "课表分享", "Schedule sharing"), systemImage: "square.and.arrow.up")
                 }
@@ -1493,7 +1514,8 @@ struct TeachingCalendarView: View {
                 },
                 onSelectDeadlineOverflow: { date, events in
                     presentedTimelineAgenda = CalendarAgendaSelection(date: date, events: events.map(calendarAgendaDisplayItem))
-                }
+                },
+                onSelectActivity: openPersonalActivity
             )
             .environment(\.layoutDirection, .leftToRight)
         }
@@ -1548,7 +1570,8 @@ struct TeachingCalendarView: View {
                 onSelectDeadlineOverflow: { date, events in
                     selectedDate = date
                     presentedTimelineAgenda = CalendarAgendaSelection(date: date, events: events.map(calendarAgendaDisplayItem))
-                }
+                },
+                onSelectActivity: openPersonalActivity
             )
             .environment(\.layoutDirection, .leftToRight)
         }
@@ -1842,7 +1865,7 @@ struct TeachingCalendarView: View {
             }
         }
         .font(.system(size: 9, weight: .semibold))
-        .foregroundStyle(usesCustomBrandTint ? theme.text : tint)
+        .foregroundStyle(usesCustomBrandTint || event.kind == .personalActivity ? theme.text : tint)
         .padding(.horizontal, 5)
         .frame(maxWidth: .infinity, minHeight: 15, maxHeight: 15, alignment: .leading)
         .background(tint.opacity(0.15))
@@ -1850,6 +1873,7 @@ struct TeachingCalendarView: View {
         .contentShape(Rectangle())
         .onTapGesture {
             if let occurrence, model.toggleCalendarShareOccurrence(occurrence) { return }
+            if let activity = event.personalActivity { openPersonalActivity(activity); return }
             if let date { selectMonthDay(date) }
         }
         .modifier(CalendarShareItemModifier(occurrence: occurrence))
@@ -1900,7 +1924,13 @@ struct TeachingCalendarView: View {
                 kind: course.isExam ? .exam : .course
             )
         }
+        let activityEvents = snapshot.personalActivities.map { activity in
+            DesktopMonthEvent(id: "\(dateKey)|activity|\(activity.id.uuidString)", title: activity.title,
+                              time: activity.timeRange ?? model.localized("全天"), kind: .personalActivity,
+                              personalActivity: activity)
+        }
         return holidayEvents
+            + activityEvents
             + assignmentEvents
             + schoolNoticeEvents
             + publicDeadlineEvents
@@ -1931,6 +1961,8 @@ struct TeachingCalendarView: View {
             return AppTheme.hackathonDeadline
         case .customDeadline:
             return AppTheme.customDeadline
+        case .personalActivity:
+            return theme.accentText
         }
     }
 
@@ -1938,6 +1970,7 @@ struct TeachingCalendarView: View {
         switch kind {
         case .exam: "pencil.and.list.clipboard"
         case .course: "book.closed.fill"
+        case .personalActivity: "calendar"
         case .holiday: "star.fill"
         case .workday: "briefcase.fill"
         case .assignment: "doc.text.fill"
@@ -1970,7 +2003,11 @@ struct TeachingCalendarView: View {
         let assignments = snapshot.assignments
         let schoolNotices = snapshot.schoolNotices
         let publicDeadlines = snapshot.publicDeadlines
-        let deadlineEvents: [CalendarMonthDeadlineEvent] = assignments.map { item in
+        let activityEvents = snapshot.personalActivities.map { activity in
+            CalendarMonthDeadlineEvent(id: activity.id.uuidString, title: activity.title, categoryKey: "个人活动",
+                                       agendaKind: .personalActivity, tint: theme.accentText)
+        }
+        let deadlineEvents: [CalendarMonthDeadlineEvent] = activityEvents + assignments.map { item in
             CalendarMonthDeadlineEvent(
                 id: "assignment-\(item.teachingCloudDisplayID.eventID)",
                 title: item.title,
@@ -2040,7 +2077,8 @@ struct TeachingCalendarView: View {
                             Text(event.title)
                                 .font(.system(size: 9, weight: .semibold))
                                 .lineLimit(1)
-                                .foregroundStyle(isSelected ? theme.onPrimary : event.tint)
+                                .foregroundStyle(isSelected ? theme.onPrimary :
+                                    event.agendaKind == .personalActivity ? theme.text : event.tint)
                                 .frame(maxWidth: .infinity, minHeight: 13, alignment: .leading)
                         }
                         if deadlineEvents.count > 3 {
@@ -2749,6 +2787,9 @@ struct TeachingCalendarView: View {
         let dayCourses = courses(on: day)
         return VStack(alignment: .leading, spacing: 8) {
             Text(fullDateFormatter.string(from: day)).font(.headline)
+            ForEach(model.personalActivities(on: day)) { activity in
+                PersonalActivityRow(activity: activity) { openPersonalActivity(activity) }
+            }
             if dayCourses.isEmpty {
                 Text("暂无课程").foregroundStyle(theme.secondaryText)
             } else {
@@ -3225,6 +3266,7 @@ struct TeachingCalendarView: View {
         case .summerCamp: .summerCamp
         case .hackathon: .hackathon
         case .customDeadline: .customDeadline
+        case .personalActivity: .personalActivity
         }
         return CalendarAgendaDisplayItem(
             id: event.id,
@@ -3235,7 +3277,8 @@ struct TeachingCalendarView: View {
             destinationURL: event.destinationURL,
             deadlineItem: event.deadlineItem,
             courseSelection: event.courseSelection,
-            assignmentItem: event.assignmentItem
+            assignmentItem: event.assignmentItem,
+            personalActivity: event.personalActivity
         )
     }
 
@@ -3291,6 +3334,9 @@ struct TeachingCalendarView: View {
         case .customDeadline:
             kind = .customDeadline
             categoryKey = event.deadlineItem?.kind.title ?? "自定义日程"
+        case .personalActivity:
+            kind = .personalActivity
+            categoryKey = "个人活动"
         }
         return CalendarAgendaDisplayItem(
             id: event.id,
@@ -3298,7 +3344,8 @@ struct TeachingCalendarView: View {
             time: event.time,
             categoryKey: categoryKey,
             kind: kind,
-            deadlineItem: event.deadlineItem
+            deadlineItem: event.deadlineItem,
+            personalActivity: event.personalActivity
         )
     }
     #endif
@@ -3315,11 +3362,14 @@ struct TeachingCalendarView: View {
         case .summerCamp: AppTheme.summerCampDeadline
         case .hackathon: AppTheme.hackathonDeadline
         case .customDeadline: AppTheme.customDeadline
+        case .personalActivity: theme.accentText
         }
     }
 
     private func calendarAgendaOccurrence(_ event: CalendarAgendaDisplayItem, on date: Date) -> CalendarShareOccurrence? {
         switch event.kind {
+        case .personalActivity:
+            return event.personalActivity.flatMap { model.calendarShareOccurrence($0) }
         case .course:
             guard let course = courses(on: date).first(where: { event.id == $0.id || event.id.hasSuffix("|course|\($0.id)") }) else { return nil }
             return model.calendarShareOccurrence(course, on: date)
@@ -3350,6 +3400,7 @@ struct TeachingCalendarView: View {
             if let occurrence {
                 Button {
                     if model.toggleCalendarShareOccurrence(occurrence) { return }
+                    if let activity = event.personalActivity { openPersonalActivity(activity); return }
                     if event.kind == .assignment,
                        presentCourseDeadline(selection: event.courseSelection, assignment: event.assignmentItem) { dismiss() }
                     else if let url = event.destinationURL ?? event.deadlineItem?.officialURL { openURL(url) }
@@ -3518,7 +3569,10 @@ struct TeachingCalendarView: View {
     }
 
     private func timelineAllDayEvents(on date: Date) -> [CalendarAllDayEvent] {
-        allDayEvents(on: date) + CourseDeadlineCalendarProjection.qmplusEvents(on: date, snapshot: qmplus.displaySnapshot,
+        allDayEvents(on: date) + model.personalActivities(on: date).filter(\.isAllDay).map { activity in
+            CalendarAllDayEvent(id: activity.id.uuidString, title: activity.title,
+                                kind: .personalActivity, personalActivity: activity)
+        } + CourseDeadlineCalendarProjection.qmplusEvents(on: date, snapshot: qmplus.displaySnapshot,
             enabled: model.qmplusEnabled, showsOtherTerms: courseSession.showsOtherQMplusTerms)
     }
 
@@ -3545,7 +3599,8 @@ struct TeachingCalendarView: View {
             date: date,
             courses: courses(on: date),
             holidays: holidayItems(on: date),
-            allDayEvents: allDayEvents(on: date)
+            allDayEvents: allDayEvents(on: date),
+            activities: model.personalActivities(on: date)
         )
     }
 
@@ -3662,6 +3717,7 @@ struct TeachingCalendarView: View {
 
         return days.map { day in
             let dateKey = StrictContractDateParser.string(from: day)
+            let personalActivities = model.personalActivitiesByDate[dateKey] ?? []
             let holidays = holidaysByDate[dateKey] ?? []
             let assignments = calendarDeadlines.displayAssignmentsByDate[dateKey] ?? []
             let publicItems = model.visibleDeadlineItems(
@@ -3690,9 +3746,10 @@ struct TeachingCalendarView: View {
                 accessibilityLabel: TeachingCalendarLogic.dayAccessibilityLabel(
                     formattedDate: accessibilityDateFormatter.string(from: day),
                     holidayNames: holidays.map(\.name),
-                    courseDescriptions: courses.map { "\($0.timeRange)\($0.name)" }
+                    courseDescriptions: courses.map { "\($0.timeRange)\($0.name)" } + personalActivities.map(\.title)
                 ),
                 courses: courses,
+                personalActivities: personalActivities,
                 holidays: holidays,
                 assignments: assignments,
                 schoolNotices: schoolNotices,

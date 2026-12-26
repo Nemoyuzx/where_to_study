@@ -148,7 +148,7 @@ export struct RootView {
 
   @Monitor('model.schedule', 'model.runtimeMode', 'model.account', 'model.termStartDate',
     'model.isRefreshingSchedule', 'model.assignmentNoticeEpoch', 'qmPlusSession.assignmentNoticeEpoch',
-    'model.calendarDailyInfoRevision', 'model.customDeadlinesURL', 'model.customDeadlinesEnabled', 'model.qmplusEnabled')
+    'model.calendarDailyInfoRevision', 'model.personalActivityStore.revision', 'model.customDeadlinesURL', 'model.customDeadlinesEnabled', 'model.qmplusEnabled')
   onCalendarSelectionSourceChanged(): void {
     this.calendarSession.courseSelection.clear();
     if (this.sharingSelection !== null) { this.closeScheduleSharing(); }
@@ -1117,7 +1117,9 @@ export struct RootView {
     if (section === AppSection.planner) {
       PlannerView()
     } else if (section === AppSection.calendar) {
-      CalendarSectionView({ containerWidth: this.containerWidth, qmPlusSession: this.qmPlusSession,
+      CalendarSectionView({ session: this.calendarSession, onShare: (selection: CalendarSelectionPayload | null): void => {
+        this.openScheduleSharing(selection);
+      }, containerWidth: this.containerWidth, qmPlusSession: this.qmPlusSession,
         onOpenCourse: (source: string, id: string): boolean => this.openCalendarCourse(source, id) })
         .direction(Direction.Ltr)
     } else if (section === AppSection.courses) {

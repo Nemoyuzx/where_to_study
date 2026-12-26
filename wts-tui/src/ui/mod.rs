@@ -39,6 +39,10 @@ pub fn draw(frame: &mut Frame, app: &mut App, theme: &Theme) {
             area,
         );
     }
+    if let Some(panel) = &app.personal_activity_panel {
+        panel.draw(frame, area, app, theme);
+        return;
+    }
     if let Some(mut panel) = app.sharing_panel.take() {
         panel.draw(frame, app, theme);
         app.sharing_panel = Some(panel);

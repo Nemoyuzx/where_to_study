@@ -115,7 +115,11 @@ struct AppTheme: Equatable, Sendable {
     }
 
     func deadlineTint(for kind: CalendarAllDayEventKind) -> Color {
-        kind == .workday ? primary : CalendarDeadlinePresentation.tint(for: kind)
+        switch kind {
+        case .workday: primary
+        case .personalActivity: accentText
+        default: CalendarDeadlinePresentation.tint(for: kind)
+        }
     }
 
     var background: Color { surfaceColor(\.background, fallback: Self.background) }

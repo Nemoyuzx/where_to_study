@@ -7,6 +7,7 @@ mod course_manager;
 mod custom_calendar;
 mod daily_panel;
 mod file_credentials;
+mod personal_activities;
 mod sharing;
 mod theme;
 mod ui;
@@ -205,6 +206,7 @@ fn main() -> io::Result<()> {
         Err(error) => app.set_error(error.message),
     }
 
+    personal_activities::reload(&mut app);
     let (tx, rx) = mpsc::channel::<Message>();
     ensure_holidays(&mut app, &tx, today_in_app_tz().year());
     refresh_events(&mut app, &tx, false);
@@ -470,6 +472,9 @@ fn current_theme(app: &App) -> Theme {
 }
 
 fn handle_paste(app: &mut App, text: &str, tx: &mpsc::Sender<Message>) -> bool {
+    if let Some(panel) = &mut app.personal_activity_panel {
+        return panel.paste(text);
+    }
     if let Some(panel) = &mut app.sharing_panel {
         panel.paste(text);
         return true;
@@ -497,6 +502,12 @@ fn handle_paste(app: &mut App, text: &str, tx: &mpsc::Sender<Message>) -> bool {
 }
 
 fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool {
+    if let Some(mut panel) = app.personal_activity_panel.take() {
+        if panel.key(app, key) {
+            app.personal_activity_panel = Some(panel);
+        }
+        return false;
+    }
     if let Some(panel) = &mut app.daily_panel {
         if !panel.key(key) {
             app.daily_panel = None;
@@ -592,6 +603,33 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
     }
 
     match key.code {
+        KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down
+            if app.selected_tab_index == 3 && key.modifiers == KeyModifiers::SHIFT =>
+        {
+            let days = match key.code {
+                KeyCode::Left => -1,
+                KeyCode::Right => 1,
+                KeyCode::Up => -7,
+                _ => 7,
+            };
+            if let Some(date) = app
+                .calendar_date()
+                .checked_add_signed(chrono::Duration::days(days))
+            {
+                set_calendar_month(app, date.with_day(1).unwrap_or(date));
+                app.calendar_focus = Some(date);
+                ensure_holidays(app, tx, date.year());
+            }
+        }
+        KeyCode::Char(ch @ ('a' | 'v'))
+            if app.selected_tab_index == 3 && key.modifiers.is_empty() =>
+        {
+            personal_activities::reload(app);
+            app.personal_activity_panel = Some(personal_activities::Panel::open(
+                app.calendar_date(),
+                ch == 'a',
+            ));
+        }
         KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown
             if matches!(app.selected_tab_index, 0 | 3) =>
         {
@@ -625,8 +663,11 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
                     app.set_error(error.message);
                 }
             }
+            personal_activities::reload(app);
             app.sharing_panel = Some(if app.selected_tab_index == 1 {
                 sharing::SharingPanel::new_at(app.schedule_view.selected_date(today_in_app_tz()))
+            } else if app.calendar_focus.is_some() {
+                sharing::SharingPanel::new_at(app.calendar_date())
             } else {
                 sharing::SharingPanel::new(Some(app.calendar_month))
             });
@@ -646,13 +687,10 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
             let today = today_in_app_tz();
             let date = match app.selected_tab_index {
                 1 => app.schedule_view.selected_date(today),
-                3 if app.calendar_month.year() != today.year()
-                    || app.calendar_month.month() != today.month() =>
-                {
-                    app.calendar_month
-                }
+                3 => app.calendar_date(),
                 _ => today,
             };
+            personal_activities::reload(app);
             let slot = (app.selected_tab_index == 1).then(|| app.schedule_view.selected_slot());
             app.sharing_panel = Some(sharing::SharingPanel::choose_calendar(app, date, slot));
         }
@@ -676,6 +714,7 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
                         refresh_assignments(app, tx, false);
                     }
                     if app.selected_tab_index == 3 {
+                        personal_activities::reload(app);
                         refresh_events(app, tx, true);
                     }
                 }
@@ -725,6 +764,7 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
             2 => app.toggle_current_building(),
             3 => {
                 let today = today_in_app_tz();
+                app.calendar_focus = None;
                 app.calendar_agenda_scroll = 0;
                 let month = chrono::NaiveDate::from_ymd_opt(today.year(), today.month(), 1)
                     .unwrap_or(today);
@@ -1239,6 +1279,7 @@ fn set_calendar_month(app: &mut App, month: chrono::NaiveDate) {
     if app.calendar_month != month {
         app.custom_calendar.clear();
         app.calendar_month = month;
+        app.calendar_focus = None;
     }
     app.calendar_agenda_scroll = 0;
 }
@@ -1569,7 +1610,9 @@ fn switch_tab(app: &mut App, index: usize) {
 
 fn activate_tab(app: &mut App, index: usize, tx: &mpsc::Sender<Message>) {
     switch_tab(app, index);
-    if index == 4 {
+    if index == 3 {
+        personal_activities::reload(app);
+    } else if index == 4 {
         ensure_query_loaded(app, tx);
     }
 }
@@ -1628,6 +1671,103 @@ mod tests {
         assert!(handle_paste(&mut app, "rq\n42", &tx));
         assert_eq!(app.login_password.as_str(), "rq42");
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn calendar_activities_can_be_created_viewed_edited_and_removed_offline() {
+        use where_to_study_lib::personal_activities::PersonalActivityStore;
+
+        let mut app = App::new(false);
+        let (tx, rx) = mpsc::channel();
+        let folder = std::env::temp_dir().join(temporary_password("activities"));
+        let path = folder.join("activities.json");
+        app.personal_activity_store = Some(PersonalActivityStore::at(path.clone()));
+        switch_tab(&mut app, 3);
+        app.calendar_month = chrono::NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+        app.holiday_requests.insert(2026);
+        handle_key(
+            &mut app,
+            KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT),
+            &tx,
+        );
+        handle_key(&mut app, key(KeyCode::Char('a')), &tx);
+        assert!(handle_paste(&mut app, "读书会", &tx));
+        handle_key(&mut app, key(KeyCode::Enter), &tx);
+        let entry = &app.personal_activities[0];
+        assert_eq!(entry.fields.date, "2026-09-02");
+        assert_eq!(entry.fields.title, "读书会");
+
+        handle_key(&mut app, key(KeyCode::Esc), &tx);
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 24)).unwrap();
+        fn rendered(
+            terminal: &mut ratatui::Terminal<ratatui::backend::TestBackend>,
+            app: &mut App,
+        ) -> String {
+            terminal
+                .draw(|frame| ui::draw(frame, app, &theme::LIGHT))
+                .unwrap();
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>()
+                .replace(' ', "")
+        }
+        let calendar = rendered(&mut terminal, &mut app);
+        assert!(calendar.contains("2·个1"));
+        assert!(calendar.contains("读书会"));
+
+        handle_key(&mut app, key(KeyCode::Char('v')), &tx);
+        handle_key(&mut app, key(KeyCode::Char('e')), &tx);
+        handle_key(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+            &tx,
+        );
+        assert!(handle_paste(&mut app, "报告会", &tx));
+        for _ in 0..4 {
+            handle_key(&mut app, key(KeyCode::Tab), &tx);
+        }
+        assert!(handle_paste(&mut app, "图书馆", &tx));
+        handle_key(&mut app, key(KeyCode::Tab), &tx);
+        assert!(handle_paste(&mut app, "带书\n第二行", &tx));
+        handle_key(&mut app, key(KeyCode::Enter), &tx);
+        handle_key(&mut app, key(KeyCode::Enter), &tx);
+        let details = rendered(&mut terminal, &mut app);
+        for text in ["报告会", "图书馆", "带书", "第二行"] {
+            assert!(details.contains(text), "{details}");
+        }
+        handle_key(&mut app, key(KeyCode::Esc), &tx);
+        app.clear_account_data();
+        assert_eq!(
+            app.personal_activities,
+            PersonalActivityStore::at(path.clone()).load().unwrap()
+        );
+        handle_key(&mut app, key(KeyCode::Char('d')), &tx);
+        handle_key(&mut app, key(KeyCode::Char('n')), &tx);
+        assert_eq!(app.personal_activities.len(), 1);
+        handle_key(&mut app, key(KeyCode::Char('d')), &tx);
+        handle_key(&mut app, key(KeyCode::Char('y')), &tx);
+        assert!(app.personal_activities.is_empty());
+        assert!(!path.exists());
+
+        PersonalActivityStore::at(path.clone())
+            .add(where_to_study_lib::personal_activities::ActivityFields {
+                title: "另一日活动".into(),
+                date: "2026-09-03".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        handle_key(&mut app, key(KeyCode::Char('r')), &tx);
+        handle_key(&mut app, key(KeyCode::Char('c')), &tx);
+        handle_key(&mut app, key(KeyCode::Char('y')), &tx);
+        assert!(!path.exists());
+        assert!(app.personal_activities.is_empty());
+        assert!(rx.try_recv().is_err());
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

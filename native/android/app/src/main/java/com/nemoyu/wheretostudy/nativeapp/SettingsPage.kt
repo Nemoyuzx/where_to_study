@@ -1864,7 +1864,7 @@ class SettingsPage internal constructor(
                 AlertDialog.Builder(activity)
                     .setTitle("清除全部本地数据？")
                     .setMessage(activity.uiText("将删除保存的账号、密码、个人课表、空教室缓存、自定义日程地址、收藏和设置。此操作无法撤销。") +
-                        "\n" + activity.uiText("已导入的好友课表也会删除。"))
+                        "\n" + activity.uiText("已导入的好友课表也会删除。") + "\n" + activity.uiText("个人活动也会删除。"))
                     .setNegativeButton("取消") { _, _ -> activity.performControlHaptic() }
                     .setPositiveButton("确认清除") { _, _ ->
                         activity.performControlHaptic()

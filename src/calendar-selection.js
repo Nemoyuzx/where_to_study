@@ -11,7 +11,12 @@ function day(value) {
 // An occurrence is one date, even for a class spanning the whole semester.
 // Keys are local to this selection. Only the projected fields below may leave it.
 export function calendarItem(entry, date, termStart, slots) {
-  const {course, assignmentItem, deadlineItem} = entry
+  const {course, assignmentItem, deadlineItem, activity} = entry
+  if (activity) {
+    if (!day(date) || activity.date !== date || !activity.title?.trim()) return null
+    return {key: JSON.stringify(['activity', activity.id, date]), date, type:'个人活动',
+      title:activity.title, time:activity.start ? activity.start + '-' + activity.end : '', allDay:!activity.start}
+  }
   if (!course && !assignmentItem && deadlineItem?.source_type !== 'custom') return null
   const on = day(date)
   if (!on) return null
@@ -75,11 +80,11 @@ export function calendarShare(items, termStart, t) {
     const text = encodeShare({term_start_date:termStart, courses:selected.map(item => item.row)})
     return {text, document:decodeShare(text)}
   }
-  const lines = selected.map(({date, time, type, title}) => {
+  const lines = selected.map(({date, time, type, title, allDay}) => {
     const safe = title.replace(/[\p{Cf}]/gu, '')
       .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, ' ')
       .replace(/(?:[a-z][a-z0-9+.-]{0,30}:\/\/|www\.|mailto:|tel:)\S+/gi, '').trim()
-    return [date, time || t('无时间'), t(type), safe].filter(Boolean).join(' · ')
+    return [date, allDay ? t('全天') : time || t('无时间'), t(type), safe].filter(Boolean).join(' · ')
   })
   return {text:lines.join('\n')}
 }

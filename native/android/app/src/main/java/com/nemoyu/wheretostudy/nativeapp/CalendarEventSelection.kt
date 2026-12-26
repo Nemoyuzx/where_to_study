@@ -4,7 +4,7 @@ import java.util.Calendar
 import java.util.Locale
 
 internal enum class CalendarShareKind(val label: String) {
-    COURSE("课程"), EXAM("考试"), ASSIGNMENT("作业 DDL"), CUSTOM("自定义日程"),
+    COURSE("课程"), EXAM("考试"), ASSIGNMENT("作业 DDL"), CUSTOM("自定义日程"), PERSONAL_ACTIVITY("个人活动"),
 }
 
 internal data class CalendarShareKey(val kind: CalendarShareKind, val date: String, val identity: List<String>)
@@ -100,6 +100,10 @@ internal class CalendarEventSelection {
             item.name, stamp?.second?.let { "%02d:%02d".format(Locale.ROOT, it / 60, it % 60) })
     }
 
+    fun personalActivity(item: PersonalActivity): CalendarShareItem =
+        CalendarShareItem(CalendarShareKey(CalendarShareKind.PERSONAL_ACTIVITY, item.date, listOf(item.id)),
+            item.title, item.timeRange)
+
     fun contains(item: CalendarShareItem?): Boolean = item != null && item.key in selected
 
     fun toggle(item: CalendarShareItem) {
@@ -126,8 +130,13 @@ internal class CalendarEventSelection {
         append(localize("已选日程"))
         selected.values.sortedWith(compareBy({ it.key.date }, { it.time.orEmpty() }, { it.title })).forEach { item ->
             append("\n\n")
-            append(listOfNotNull(item.key.date, item.time ?: localize("无时间").takeIf { item.key.kind == CalendarShareKind.EXAM },
-                localize(item.key.kind.label)).joinToString(" · "))
+            val time = item.time ?: when (item.key.kind) {
+                CalendarShareKind.EXAM -> localize("无时间")
+                CalendarShareKind.PERSONAL_ACTIVITY -> localize("全天")
+                else -> null
+            }
+            val label = localize(item.key.kind.label).takeUnless { item.key.kind == CalendarShareKind.PERSONAL_ACTIVITY }
+            append(listOfNotNull(item.key.date, time, label).joinToString(" · "))
             append("\n")
             append(item.title.replace(Regex("(?i)(?:[a-z][a-z0-9+.-]*://|www\\.|mailto:|tel:)\\S+"), "")
                 .replace(Regex("[\\p{Cc}\\u2028-\\u202e\\u2066-\\u2069]+"), " ").trim())

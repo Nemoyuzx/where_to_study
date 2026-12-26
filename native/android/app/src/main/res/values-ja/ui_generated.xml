@@ -1064,4 +1064,26 @@
     <string name="ui_generated_08e7ece9c1eb53">"1日に1回自動で確認し、公開されているバージョン情報のみを取得します。"</string>
     <string name="ui_generated_837bc957672116">"現在のバージョン"</string>
     <string name="ui_generated_a50b22b799e1b6">"インストール可能なバージョンはアプリストアでご確認ください。"</string>
+    <string name="ui_generated_24630028ecc508">"個人の予定"</string>
+    <string name="ui_generated_e3b653d2d129f0">"個人の予定も削除されます。"</string>
+    <string name="ui_generated_04627c2bc960ad">"このデバイスにのみ保存"</string>
+    <string name="ui_generated_a3030bf8f16dc6">"保存"</string>
+    <string name="ui_generated_09f09b3184da4f">"この予定を削除しますか？"</string>
+    <string name="ui_generated_693497b4805573">"予定を削除"</string>
+    <string name="ui_generated_6a9906c79f26c0">"開始時刻"</string>
+    <string name="ui_generated_6a355d587e1443">"予定を表示"</string>
+    <string name="ui_generated_2a0d209192cf40">"予定を保存できませんでした"</string>
+    <string name="ui_generated_7a7cf48fcf9683">"予定の内容が長すぎます"</string>
+    <string name="ui_generated_2652a220f31052">"予定を削除できませんでした"</string>
+    <string name="ui_generated_d74d2f99116eae">"予定を読み込めませんでした"</string>
+    <string name="ui_generated_30db88b23b2e8b">"予定の名前"</string>
+    <string name="ui_generated_80c4b7229412b1">"予定を追加"</string>
+    <string name="ui_generated_f5027644994328">"終了時刻"</string>
+    <string name="ui_generated_b170db95cc4fca">"終了時刻は開始時刻より後にしてください"</string>
+    <string name="ui_generated_6364984be45bb0">"予定を編集"</string>
+    <string name="ui_generated_4eecff395c07a6">"予定の時刻を確認してください"</string>
+    <string name="ui_generated_88fb2fce716cfe">"予定の名前を入力してください"</string>
+    <string name="ui_generated_557489e6538a04">"有効な日付を選択してください"</string>
+    <string name="ui_generated_c88ceefa69f00e">"予定を複数選択"</string>
+    <string name="ui_generated_ba0ff3d41932ea">"予定を長押しすると、複数選択して共有できます"</string>
 </resources>

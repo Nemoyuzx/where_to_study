@@ -46,6 +46,7 @@ import scheduleShareTest from './ScheduleShare.test';
 import scheduleShareCompactTest from './ScheduleShareCompact.test';
 import todayClassroomClientTest from './TodayClassroomClient.test';
 import releaseUpdateTest from './ReleaseUpdate.test';
+import personalActivityTest from './PersonalActivity.test';
 
 export default function testsuite() {
   strictDatesTest();
@@ -95,4 +96,5 @@ export default function testsuite() {
   scheduleShareCompactTest();
   todayClassroomClientTest();
   releaseUpdateTest();
+  personalActivityTest();
 }

@@ -261,6 +261,9 @@ final class AppModel: ObservableObject {
     }
     @Published private(set) var courseDeletions: [CourseDeletion] = []
     @Published private(set) var receivedSchedules: [ReceivedSchedule] = []
+    @Published private(set) var personalActivitiesByDate: [String: [PersonalActivity]] = [:]
+    @Published private(set) var personalActivityLoadFailed = false
+    private var personalActivityRevision = 0
     @Published private(set) var calendarShareSelection = CalendarShareSelection()
     private var calendarShareSuppressedTap: (id: CalendarShareOccurrence.ID, token: UUID)?
     private var receivedScheduleRevision = 0
@@ -314,6 +317,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var runtimeMode: AppRuntimeMode
     private let credentialStore: any CredentialStoring
     private let scheduleStore: any ScheduleStoring
+    private let personalActivityStore: PersonalActivityStore?
     private let courseDeletionStore: any CourseDeletionStoring
     private var rawSchedule: ScheduleSnapshot?
     private var courseDeletionRevision = 0
@@ -342,7 +346,9 @@ final class AppModel: ObservableObject {
     private var localDataGeneration = 0
     // Presentation tasks must discard frozen account data at the same boundary
     // as disk/network work, even when the selected date has not changed.
-    var calendarDataOwnerRevision: Int { localDataGeneration + courseDeletionRevision + assignmentCredentialRevision + receivedScheduleRevision }
+    var calendarDataOwnerRevision: Int {
+        localDataGeneration + courseDeletionRevision + assignmentCredentialRevision + receivedScheduleRevision + personalActivityRevision
+    }
     var calendarShareOwnerRevision: Int {
         localDataGeneration &+ courseDeletionRevision &+ assignmentCredentialRevision &+
             Int(truncatingIfNeeded: qmplus.credentialAuthorization.credentialRevision)
@@ -376,6 +382,7 @@ final class AppModel: ObservableObject {
         credentialStore: any CredentialStoring = AcademicCredentials.shared,
         scheduleStore: any ScheduleStoring = FileScheduleStore(),
         courseDeletionStore: any CourseDeletionStoring = FileCourseDeletionStore(),
+        personalActivityStore: PersonalActivityStore? = nil,
         scheduleClient: any ScheduleFetching = SJDScheduleClient(),
         gradeClient: any GradeFetching = SJDGradeClient(),
         classroomStore: any ClassroomStoring = FileClassroomStore(),
@@ -403,6 +410,7 @@ final class AppModel: ObservableObject {
         self.credentialStore = credentialStore
         self.scheduleStore = scheduleStore
         self.courseDeletionStore = courseDeletionStore
+        self.personalActivityStore = personalActivityStore
         self.scheduleClient = scheduleClient
         gradeStore = GradeQueryStore(client: gradeClient)
         qmplus = QMplusStore(defaults: defaults, allowsCredentialStorage: !runtimeMode.isSample
@@ -564,6 +572,7 @@ final class AppModel: ObservableObject {
         if !AppLaunchConfiguration.isXCTestRunning && !AppLaunchConfiguration.isUITesting && !runtimeMode.isSample {
             courseSync.startPlatformObservers()
         }
+        reloadPersonalActivities()
     }
 
     func refreshCoursesAndAssignmentsNow() {
@@ -757,6 +766,71 @@ final class AppModel: ObservableObject {
         visibleReceivedScheduleOverlays.flatMap { $0.courses(on: date, language: appLanguage) }
     }
 
+    var allowsPersonalActivities: Bool { !isSampleMode && personalActivityStore != nil }
+
+    func personalActivities(on date: Date) -> [PersonalActivity] {
+        personalActivitiesByDate[StrictContractDateParser.string(from: date)] ?? []
+    }
+
+    func savePersonalActivity(_ activity: PersonalActivity, editing: Bool) throws {
+        guard allowsPersonalActivities, let personalActivityStore, !personalActivityLoadFailed else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let checked = try activity.validated()
+        var activities = try personalActivityStore.load()
+        if let index = activities.firstIndex(where: { $0.id == checked.id }) {
+            guard editing else { throw CocoaError(.fileWriteFileExists) }
+            activities[index] = checked
+        } else {
+            guard !editing else { throw CocoaError(.fileNoSuchFile) }
+            activities.append(checked)
+        }
+        try personalActivityStore.save(activities)
+        assignPersonalActivities(activities)
+    }
+
+    func deletePersonalActivity(id: UUID) throws {
+        guard allowsPersonalActivities, let personalActivityStore, !personalActivityLoadFailed else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let activities = try personalActivityStore.load().filter { $0.id != id }
+        try personalActivityStore.save(activities)
+        assignPersonalActivities(activities)
+    }
+
+    func reloadPersonalActivities() {
+        guard allowsPersonalActivities, let personalActivityStore else {
+            personalActivityLoadFailed = false
+            assignPersonalActivities([])
+            return
+        }
+        do {
+            assignPersonalActivities(try personalActivityStore.load())
+            personalActivityLoadFailed = false
+        } catch {
+            assignPersonalActivities([])
+            personalActivityLoadFailed = true
+        }
+    }
+
+    private func assignPersonalActivities(_ activities: [PersonalActivity]) {
+        let byDate = Dictionary(grouping: activities, by: \.date).mapValues { items in
+            items.sorted { ($0.startTime ?? "", $0.title, $0.id.uuidString)
+                < ($1.startTime ?? "", $1.title, $1.id.uuidString) }
+        }
+        guard byDate != personalActivitiesByDate else { return }
+        cancelCalendarShareSelection()
+        personalActivityRevision &+= 1
+        personalActivitiesByDate = byDate
+    }
+
+    func calendarShareOccurrence(_ activity: PersonalActivity) -> CalendarShareOccurrence? {
+        guard personalActivitiesByDate[activity.date]?.contains(activity) == true else { return nil }
+        return .init(id: .init(kind: .personalActivity, sourceID: activity.id.uuidString, date: activity.date),
+                     ownerRevision: calendarShareOwnerRevision, title: activity.title,
+                     time: activity.timeRange ?? localized("全天"), course: nil)
+    }
+
     func isCalendarShareEligible(_ course: Course) -> Bool {
         schedule != nil && !course.isSharedSchedule
     }
@@ -784,6 +858,7 @@ final class AppModel: ObservableObject {
     }
 
     func calendarShareOccurrence(_ event: CalendarAllDayEvent, on date: Date) -> CalendarShareOccurrence? {
+        if let activity = event.personalActivity { return calendarShareOccurrence(activity) }
         if event.kind == .exam {
             guard let exam = courses(on: date).first(where: { $0.isExam && $0.id == event.id }) else { return nil }
             return calendarShareOccurrence(exam, on: date)
@@ -888,6 +963,12 @@ final class AppModel: ObservableObject {
 
     private func canShareCalendarOccurrence(_ occurrence: CalendarShareOccurrence) -> Bool {
         guard occurrence.ownerRevision == calendarShareOwnerRevision else { return false }
+        if occurrence.id.kind == .personalActivity {
+            guard let current = personalActivitiesByDate[occurrence.id.date]?.first(where: {
+                $0.id.uuidString == occurrence.id.sourceID
+            }) else { return false }
+            return calendarShareOccurrence(current) == occurrence
+        }
         guard occurrence.id.kind == .course || occurrence.id.kind == .exam else { return true }
         guard let date = StrictContractDateParser.date(from: occurrence.id.date),
               let current = courses(on: date).first(where: { $0.id == occurrence.id.sourceID }),
@@ -1064,6 +1145,7 @@ final class AppModel: ObservableObject {
         dailyClassroomRefreshTask?.cancel()
         dailyClassroomRefreshTask = nil
         runtimeMode = .sample(review: true)
+        reloadPersonalActivities()
         qmplusEnabled = false
         qmplus.setFeatureEnabled(false)
         qmplus.suspend()
@@ -1109,6 +1191,7 @@ final class AppModel: ObservableObject {
         #endif
         invalidatePendingOperations()
         runtimeMode = .live
+        reloadPersonalActivities()
         colorTheme = ColorThemeConfiguration.load(defaults: defaults)
         qmplusEnabled = Self.loadQMplusEnabled(defaults: defaults)
         qmplus.setFeatureEnabled(qmplusEnabled)
@@ -1667,6 +1750,13 @@ final class AppModel: ObservableObject {
         preClassNotificationStatusMessage = ""
         cancelDailyCourseNotifications(includingDelivered: true)
         var failures = [String]()
+        do {
+            try personalActivityStore?.clear()
+            assignPersonalActivities([])
+            personalActivityLoadFailed = false
+        } catch {
+            failures.append(localized("个人活动"))
+        }
         if qmplus.credentialAuthorization.removalNeedsAttention { failures.append(localized("QMplus 登录信息")) }
 
         do {
