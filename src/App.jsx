@@ -4556,7 +4556,6 @@ function App() {
                               className="time-all-day-cell"
                               style={{ gridColumn: dayIndex + 3, gridRow: 2 }}
                               data-selected={dateString === calendarDate}
-                              data-today={dateString === todayDate}
                               role="button"
                               tabIndex={0}
                               aria-label={formatUiCourseDate(dateString, uiLanguage)}
@@ -4662,7 +4661,7 @@ function App() {
                       return (
                         <div
                           key={`lane-${dateString}`}
-                          className={`time-day-lane ${dateString === calendarDate ? 'selected' : ''} ${dateString === todayDate ? 'today' : ''}`}
+                          className={`time-day-lane ${dateString === calendarDate ? 'selected' : ''}`}
                           style={{ gridColumn: dayIndex + 3, gridRow: visibleAllDayItems ? 3 : 2 }}
                           role="button"
                           tabIndex={0}
@@ -4720,7 +4719,9 @@ function App() {
                                   }}
                                 >
                                   <strong><CourseName course={course} t={t} /></strong>
-                                  <span className="course-block-time">{bounds.start}-{bounds.end}</span>
+                                  <span className="course-block-time">
+                                    <span>{bounds.start}-</span><span>{bounds.end}</span>
+                                  </span>
                                   <small className="course-block-place">
                                     <span>{course.room || t('地点未标注')}</span>
                                     {course.event_kind !== 'exam' ? <span>{course.teacher || t('教师未标注')}</span> : null}

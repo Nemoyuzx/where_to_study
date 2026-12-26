@@ -2425,7 +2425,7 @@ internal class TeachingCalendarPage(
         text = label
         textSize = if (label.length == 1) 23f else 13f
         gravity = Gravity.CENTER
-        setThemeTextColor { if (label == "今天") Palette.muted else Palette.text }
+        setThemeTextColor { if (label == "今天") Palette.primaryText else Palette.text }
         setTypeface(typeface, if (label == "今天") Typeface.BOLD else Typeface.NORMAL)
         isClickable = true
         isFocusable = true
@@ -2529,31 +2529,19 @@ internal class TeachingCalendarPage(
                     includeFontPadding = false
                     setPadding(0, activity.dp(2), 0, activity.dp(2))
                     setThemeTextColor { when {
-                        selected -> if (isToday) Palette.text else Palette.onPrimary
+                        selected -> Palette.onPrimary
                         holidays.any { it.type == "holiday" } -> Palette.holiday
                         else -> Palette.text
                     } }
                     setTypeface(typeface, if (selected || isToday) Typeface.BOLD else Typeface.NORMAL)
                     background = themedRoundedBackground(
-                        activity,
-                        {
-                            if (selected) {
-                                CalendarTimelineLogic.selectedFillColor(
-                                    selectedIsToday = isToday,
-                                    neutralColor = Palette.surfaceVariant,
-                                    selectedDateColor = Palette.selectedDate,
-                                )
-                            } else {
-                                Color.TRANSPARENT
-                            }
-                        },
-                        { when {
-                            isToday && !selected -> Palette.muted
-                            selected && !isToday -> Palette.selectedDateOutline
+                        activity, { if (selected) Palette.selectedDate else Color.TRANSPARENT }, { when {
+                            isToday -> Palette.nowIndicator
+                            selected -> Palette.selectedDateOutline
                             else -> Color.TRANSPARENT
                         } },
                         radius = 10,
-                        borderWidthDp = if (isToday && !selected) 2f else 1f,
+                        borderWidthDp = if (isToday) 2f else 1f,
                     )
                     isClickable = true
                     isFocusable = true
@@ -2684,7 +2672,7 @@ internal class TeachingCalendarPage(
             text = label
             textSize = if (label.length == 1) 24f else 14f
             gravity = Gravity.CENTER
-            setThemeTextColor { if (label == "今天") Palette.muted else Palette.text }
+            setThemeTextColor { Palette.text }
             background = themedRoundedBackground(activity, { Palette.surface }, { Palette.border }, radius = 6)
             isClickable = true
             isFocusable = true
@@ -3137,15 +3125,14 @@ internal class TeachingCalendarPage(
             val showsTodayBadge = today && supplementaryKinds.isNotEmpty()
             setTypeface(typeface, if (selected || today) Typeface.BOLD else Typeface.NORMAL)
             setThemeTextColor { when {
-                showsTodayBadge -> Palette.surface
-                selected && today -> Palette.text
+                showsTodayBadge -> Palette.onPrimary
                 selected -> Palette.onPrimary
                 !inMonth -> Palette.outOfMonth
                 holidays.any { it.type == "holiday" } -> Palette.holiday
                 else -> Palette.text
             } }
             background = if (showsTodayBadge) {
-                themedRoundedBackground(activity, { Palette.text }, radius = 999)
+                themedRoundedBackground(activity, { Palette.nowIndicator }, radius = 999)
             } else {
                 null
             }
@@ -3425,39 +3412,14 @@ internal class TeachingCalendarPage(
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         setPadding(activity.dp(3), 0, activity.dp(3), 0)
-        val selectedToday = selected && sameDay(selectedDate, Calendar.getInstance(shanghai))
         fun accent() = monthEntryAccent(entry.kind)
         fun fill(): Int {
-            val result = if (selected) {
-                blend(
-                    accent(),
-                    CalendarTimelineLogic.selectedFillColor(
-                        selectedIsToday = selectedToday,
-                        neutralColor = Palette.surfaceVariant,
-                        selectedDateColor = Palette.selectedDate,
-                    ),
-                    0.52f,
-                )
-            } else {
-                blend(accent(), Palette.surface, 0.14f)
-            }
-            return if (selected && !selectedToday && Palette.selection.preset != "default") {
-                ColorThemeLogic.fill(result)
-            } else {
-                result
-            }
+            val result = if (selected) blend(accent(), Palette.selectedDate, 0.52f)
+                else blend(accent(), Palette.surface, 0.14f)
+            return if (selected && Palette.selection.preset != "default") ColorThemeLogic.fill(result) else result
         }
-        fun selectedInk(): Int =
-            if (ColorThemeLogic.contrast(Palette.onPrimary, fill()) >=
-                ColorThemeLogic.contrast(Palette.text, fill())
-            ) {
-                Palette.onPrimary
-            } else {
-                Palette.text
-            }
         setThemeTextColor {
             when {
-                selectedToday -> selectedInk()
                 selected -> Palette.onPrimary
                 Palette.selection.preset != "default" &&
                     entry.kind in listOf(MonthCalendarEntryKind.COURSE, MonthCalendarEntryKind.OVERFLOW) ->
@@ -4733,7 +4695,7 @@ internal class TeachingCalendarPage(
         supplementaryKinds: List<DeadlineVisualKind> = emptyList(),
     ): Drawable {
         fun fill() = when {
-            selected -> if (today) Palette.surfaceVariant else Palette.selectedDate
+            selected -> Palette.selectedDate
             muted -> Color.TRANSPARENT
             courseCount <= 0 -> Color.TRANSPARENT
             else -> blend(
@@ -4750,7 +4712,7 @@ internal class TeachingCalendarPage(
             assignmentColor = Palette.assignment,
             schoolNoticeColor = Palette.schoolNotice,
             publicDeadlineColor = Palette.publicDeadline,
-            todayColor = Palette.muted,
+            todayColor = Palette.nowIndicator,
             conferenceDeadlineColor = Palette.conferenceDeadline,
             summerCampDeadlineColor = Palette.summerCampDeadline,
             hackathonDeadlineColor = Palette.hackathonDeadline,
@@ -4775,7 +4737,7 @@ internal class TeachingCalendarPage(
                 assignmentColor = Palette.assignment,
                 schoolNoticeColor = Palette.schoolNotice,
                 publicDeadlineColor = Palette.publicDeadline,
-                todayColor = Palette.muted,
+                todayColor = Palette.nowIndicator,
                 conferenceDeadlineColor = Palette.conferenceDeadline,
                 summerCampDeadlineColor = Palette.summerCampDeadline,
                 hackathonDeadlineColor = Palette.hackathonDeadline,

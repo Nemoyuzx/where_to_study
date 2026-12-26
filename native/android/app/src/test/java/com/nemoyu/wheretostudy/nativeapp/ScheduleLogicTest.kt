@@ -520,12 +520,47 @@ class ScheduleLogicTest {
     }
 
     @Test
-    fun selectedTodayUsesNeutralColorWhileOtherSelectedDaysUseThemeAccent() {
-        val neutral = 0xFF3A3A3C.toInt()
-        val selected = 0xFF2563EB.toInt()
+    fun timelineTimeRangeWrapsAfterHyphenAtMostTwice() {
+        val measure: (String) -> Float = { it.length.toFloat() }
 
-        assertEquals(neutral, CalendarTimelineLogic.selectedFillColor(true, neutral, selected))
-        assertEquals(selected, CalendarTimelineLogic.selectedFillColor(false, neutral, selected))
+        assertEquals(
+            listOf("09:00-", "12:00"),
+            CalendarTimelineLogic.timeRangeLines(
+                timeRange = "09:00-12:00",
+                prefix = "",
+                availableWidth = 7f,
+                measure = measure,
+            ),
+        )
+        // The exam prefix is kept while the first line still ends with the hyphen.
+        assertEquals(
+            listOf("考试 · 09:00-", "12:00"),
+            CalendarTimelineLogic.timeRangeLines("09:00-12:00", "考试 · ", 11f, measure),
+        )
+        // If the prefix would push the start time off the first line, it is dropped so
+        // the time range itself can still split across two lines.
+        assertEquals(
+            listOf("09:00-", "12:00"),
+            CalendarTimelineLogic.timeRangeLines("09:00-12:00", "考试 · ", 10f, measure),
+        )
+        // Fitting labels stay on one line and unknown ranges are never ellipsized.
+        assertEquals(
+            listOf("09:00-12:00"),
+            CalendarTimelineLogic.timeRangeLines("09:00-12:00", "", 11f, measure),
+        )
+        assertEquals(
+            listOf("无时间"),
+            CalendarTimelineLogic.timeRangeLines("无时间", "", 1f, measure),
+        )
+        assertEquals(
+            emptyList<String>(),
+            CalendarTimelineLogic.timeRangeLines("", "", 11f, measure),
+        )
+        // A second range separator cannot produce a third line.
+        assertEquals(
+            listOf("09:00-", "12:00-13:00"),
+            CalendarTimelineLogic.timeRangeLines("09:00-12:00-13:00", "", 7f, measure),
+        )
     }
 
     @Test

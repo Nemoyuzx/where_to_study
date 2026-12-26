@@ -457,7 +457,7 @@ struct MobileTeachingCalendarView: View {
                     navigate(to: .now)
                 }
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(theme.secondaryText)
+                    .foregroundStyle(theme.primary)
                     .accessibilityIdentifier("calendar.mobile.today")
 
                 Button { moveDate(-1) } label: {
@@ -617,26 +617,14 @@ struct MobileTeachingCalendarView: View {
                 }
                 .frame(height: 8)
             }
-            .foregroundStyle(
-                selected
-                    ? (today ? theme.text : theme.onPrimary)
-                    : dateStripForeground(holiday: holiday)
-            )
+            .foregroundStyle(selected ? theme.onPrimary : dateStripForeground(holiday: holiday))
             .frame(maxWidth: .infinity, minHeight: 56)
-            .background(
-                selected
-                    ? (today ? theme.surfaceVariant : theme.selectedDate)
-                    : Color.clear
-            )
+            .background(selected ? theme.selectedDate : Color.clear)
             .overlay {
                 RoundedRectangle(cornerRadius: 10)
-                    .stroke(
-                        today && !selected ? theme.secondaryText
-                            : selected && !today && theme.configuration.preset != .default
-                                ? theme.selectedDateOutline
-                                : Color.clear,
-                        lineWidth: 2
-                    )
+                    .stroke(today ? AppTheme.danger
+                            : selected && theme.configuration.preset != .default ? theme.selectedDateOutline : Color.clear,
+                            lineWidth: 2)
             }
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .contentShape(Rectangle())

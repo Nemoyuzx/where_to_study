@@ -1,11 +1,3 @@
-:root {
-  /* Current-day marks stay neutral; non-today selections keep the theme's selected-date token. */
-  --calendar-today-fill: var(--surface-muted);
-  --calendar-today-lane: color-mix(in srgb, var(--text-secondary) 10%, transparent);
-  --calendar-today-ring: var(--text-secondary);
-  --calendar-today-ink: var(--text-primary);
-}
-
 .app-shell {
   background: var(--app-canvas, var(--app-background));
   color: var(--text-primary);
@@ -6456,10 +6448,6 @@ input:disabled {
   }
 
   @container (max-width: 48px) {
-    .week-calendar .time-course-block .course-block-time {
-      display: none;
-    }
-
     .week-calendar .time-course-block strong,
     .week-calendar .time-course-block strong .course-name-with-badge > span {
       font-size: 11px;
@@ -6876,8 +6864,7 @@ input:disabled {
 .time-course-block[data-calendar-pick="selected"] strong { padding-inline-end: 18px; }
 .calendar-pick-list small { display: block; margin-bottom: 2px; }
 
-/* Calendar polish: no left accent bars, neutral current-day state and a
-   three-line course title. All current-time indicators keep --current-time. */
+/* Calendar polish: no left accent bars and three-line course titles. */
 .calendar-agenda-list article[class],
 .calendar-agenda-list a[class],
 .popover-supplement-list article[class],
@@ -6951,98 +6938,6 @@ input:disabled {
   color: var(--other-deadline-text);
 }
 
-/* Week/day view: today is neutral in the date header, lane and all-day cell. */
-.time-day-head.today {
-  box-shadow: inset 0 -3px 0 var(--calendar-today-ring);
-}
-
-.time-day-head.today.selected {
-  background: var(--calendar-today-fill);
-  color: var(--calendar-today-ink);
-}
-
-.time-day-head.today.selected span,
-.time-day-head.today.selected strong,
-.time-day-head.today.selected small {
-  color: var(--calendar-today-ink);
-}
-
-.time-day-lane.today.selected {
-  background: var(--calendar-today-lane);
-}
-
-.time-all-day-cell[data-today='true'][data-selected='true'] {
-  background: var(--calendar-today-lane);
-}
-
-/* Month view: neutral today ring, selection and date number. */
-.month-cell.today {
-  box-shadow: inset 0 0 0 2px var(--calendar-today-ring);
-}
-
-.month-cell.today.selected,
-.month-cell.today.selected.has-holiday,
-.month-cell.today.selected.has-workday {
-  background: var(--calendar-today-fill);
-  box-shadow: none;
-}
-
-.month-cell.today.selected:hover {
-  background: var(--calendar-today-fill);
-}
-
-.month-cell.today .month-cell-date-button,
-.month-cell.today.selected .month-cell-date-button {
-  color: var(--calendar-today-ink);
-}
-
-.month-cell.today[class*='deadline-border-'] .month-cell-date-button {
-  background: var(--calendar-today-fill);
-  color: var(--calendar-today-ink);
-}
-
-.month-cell.today.selected[class*='deadline-border-'] .month-cell-date-button {
-  background: transparent;
-  color: var(--calendar-today-ink);
-}
-
-.desktop-month-view .month-cell.today.selected {
-  background: var(--calendar-today-fill);
-  box-shadow: none;
-}
-
-.desktop-month-view .month-cell.today {
-  box-shadow: none;
-}
-
-.desktop-month-view .month-cell.today .month-cell-date-button {
-  background: var(--calendar-today-fill);
-  color: var(--calendar-today-ink);
-  box-shadow: none;
-}
-
-.desktop-month-view .month-cell.today.selected .month-cell-date-button {
-  background: transparent;
-  color: var(--calendar-today-ink);
-  box-shadow: none;
-}
-
-/* Year mini-months: neutral today ring / selected cell / deadline badge. */
-.mini-month-grid button.today {
-  box-shadow: inset 0 0 0 2px var(--calendar-today-ring);
-}
-
-.mini-month-grid button.today.selected {
-  background: var(--calendar-today-fill);
-  color: var(--calendar-today-ink);
-  box-shadow: none;
-}
-
-.mini-month-grid button.today[class*='deadline-border-'] > span {
-  background: var(--calendar-today-fill);
-  color: var(--calendar-today-ink);
-}
-
 /* Course titles wrap like the phone view: at most three lines, then ellipsis. */
 .time-course-block strong {
   display: block;
@@ -7074,4 +6969,27 @@ input:disabled {
 
 .time-course-block .course-exam-badge {
   margin-inline-end: 5px;
+}
+
+/* Keep the time range readable in narrow columns: at most two lines, with the
+   break between the start and end tokens, never ellipsized or hidden. */
+.time-course-block > .course-block-time {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.time-course-block > .course-block-time > span {
+  color: inherit;
+  display: block;
+  flex: 0 0 auto;
+  font-size: inherit;
+  line-height: inherit;
+  overflow-wrap: normal;
+  white-space: nowrap;
+  word-break: normal;
 }

@@ -1656,14 +1656,11 @@ class MainNavigationSmokeTest {
                     }
                     val selectedDates = (0 until strip.childCount)
                         .map { index -> strip.getChildAt(index) as TextView }
-                        .filter { date ->
-                            gradientFillColor(date) == Palette.selectedDate ||
-                                gradientFillColor(date) == Palette.surfaceVariant
-                        }
+                        .filter { date -> gradientFillColor(date) == Palette.selectedDate }
                     assertEquals("Exactly one compact date must be selected", 1, selectedDates.size)
                     assertEquals(
-                        "Today's compact selection must use the neutral current-day token",
-                        Palette.surfaceVariant,
+                        "Compact day/week selection must use the independent selected-date token",
+                        Palette.selectedDate,
                         gradientFillColor(selectedDates.single()),
                     )
                     val summary = activity.findViewById<LinearLayout>(

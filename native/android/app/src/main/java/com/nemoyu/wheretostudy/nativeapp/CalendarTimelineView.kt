@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.TypedValue
@@ -65,17 +66,6 @@ object CalendarTimelineLogic {
         threshold: Int = 12,
     ): Boolean = abs(hourMinute - currentMinute) <= threshold
 
-    /**
-     * The selected date normally uses the theme's selected-date accent. When today is
-     * selected, the neutral token keeps the calendar page from introducing a second
-     * highlight color for the current day.
-     */
-    fun selectedFillColor(
-        selectedIsToday: Boolean,
-        neutralColor: Int,
-        selectedDateColor: Int,
-    ): Int = if (selectedIsToday) neutralColor else selectedDateColor
-
     fun dayColumnBounds(
         dayIndex: Int,
         dayWidth: Float,
@@ -84,6 +74,40 @@ object CalendarTimelineLogic {
         val left = dayWidth * dayIndex.coerceAtLeast(0)
         return left to min(left + dayWidth, contentWidth)
     }
+
+    /**
+     * Lines for a course time label. The label is kept on one line when it fits.
+     * Otherwise it breaks after the range separator so the first line ends with the
+     * hyphen and the second line holds the end time. The optional exam prefix is
+     * kept when it still leaves the start time on the first line; if the prefix is
+     * what makes that line overflow, it is dropped so the time range itself can use
+     * both lines. The result never has more than two lines and is never ellipsized:
+     * a line that still overflows is clipped by the caller.
+     */
+    fun timeRangeLines(
+        timeRange: String,
+        prefix: String,
+        availableWidth: Float,
+        measure: (String) -> Float,
+    ): List<String> {
+        val range = timeRange.trim()
+        if (range.isEmpty()) return emptyList()
+        val prefixed = if (prefix.isEmpty()) range else prefix + range
+        if (availableWidth <= 0f || measure(prefixed) <= availableWidth) return listOf(prefixed)
+        val separator = range.indexOfFirst { it in timeRangeSeparators }
+        if (separator !in 1 until range.lastIndex) return listOf(prefixed)
+        val first = range.substring(0, separator + 1).trimEnd()
+        val second = range.substring(separator + 1).trimStart()
+        if (second.isEmpty()) return listOf(prefixed)
+        val prefixedFirst = prefix + first
+        return if (prefix.isNotEmpty() && measure(prefixedFirst) <= availableWidth) {
+            listOf(prefixedFirst, second)
+        } else {
+            listOf(first, second)
+        }
+    }
+
+    private val timeRangeSeparators = charArrayOf('-', '–', '—', '−', '~', '～', '－')
 
     fun axisWidthDp(compact: Boolean, showCourseSlots: Boolean = true): Int {
         if (compact) return 56
@@ -585,13 +609,8 @@ private class CalendarTimelineCanvas(
                 CalendarTimelineGridLayer.SELECTED_DATE_BACKGROUND -> if (days.size > 1) {
                     val selectedIndex = days.indexOfFirst { sameDay(it.date, selectedDate) }
                     if (selectedIndex >= 0) {
-                        val todayIndex = days.indexOfFirst { sameDay(it.date, Calendar.getInstance(shanghai)) }
                         fillPaint.color = blend(
-                            CalendarTimelineLogic.selectedFillColor(
-                                selectedIsToday = selectedIndex == todayIndex,
-                                neutralColor = Palette.muted,
-                                selectedDateColor = Palette.selectedDate,
-                            ),
+                            Palette.selectedDate,
                             Palette.surface,
                             CalendarTimelineLogic.selectedColumnOpacity,
                         )
@@ -619,31 +638,24 @@ private class CalendarTimelineCanvas(
 
         if (showDayHeader) {
             val formatter = SimpleDateFormat("M/d E", Locale.CHINA).apply { timeZone = shanghai }
-            val now = Calendar.getInstance(shanghai)
             days.forEachIndexed { index, day ->
                 val left = dayWidth * index
                 val right = left + dayWidth
                 val selected = sameDay(day.date, selectedDate)
-                val today = sameDay(day.date, now)
-                val selectedToday = selected && today
                 fillPaint.color = CalendarTimelineLogic.dayHeaderBackgroundColor(
                     selected = selected,
-                    selectedDateColor = CalendarTimelineLogic.selectedFillColor(
-                        selectedIsToday = selectedToday,
-                        neutralColor = Palette.surfaceVariant,
-                        selectedDateColor = Palette.selectedDate,
-                    ),
+                    selectedDateColor = Palette.selectedDate,
                     surfaceColor = Palette.surface,
                 )
                 canvas.drawRect(left, 0f, right, headerHeight, fillPaint)
-                linePaint.color = if (selected && !selectedToday && Palette.selection.preset != "default")
+                linePaint.color = if (selected && Palette.selection.preset != "default")
                     Palette.selectedDateOutline else Palette.border
                 canvas.drawLine(left, 0f, left, headerHeight, linePaint)
                 canvas.drawLine(right, 0f, right, headerHeight, linePaint)
                 canvas.drawLine(left, headerHeight, right, headerHeight, linePaint)
                 boldPaint.color = CalendarTimelineLogic.dayHeaderTextColor(
                     selected = selected,
-                    onPrimaryColor = if (selectedToday) Palette.text else Palette.onPrimary,
+                    onPrimaryColor = Palette.onPrimary,
                     defaultColor = Palette.text,
                 )
                 boldPaint.textAlign = Paint.Align.CENTER
@@ -657,7 +669,7 @@ private class CalendarTimelineCanvas(
                 )
 
                 textPaint.color = if (selected) {
-                    if (selectedToday) Palette.text else Palette.onPrimary
+                    Palette.onPrimary
                 } else if (day.courses.isEmpty()) {
                     Palette.muted
                 } else {
@@ -675,8 +687,8 @@ private class CalendarTimelineCanvas(
                     dp(49).toFloat(),
                     textPaint,
                 )
-                if (today) {
-                    fillPaint.color = Palette.muted
+                if (sameDay(day.date, Calendar.getInstance(shanghai))) {
+                    fillPaint.color = Palette.nowIndicator
                     canvas.drawRect(left + dp(6), headerHeight - dp(3), right - dp(6), headerHeight, fillPaint)
                 }
             }
@@ -705,6 +717,10 @@ private class CalendarTimelineCanvas(
                 fillPaint.color = Palette.primaryFill
                 canvas.drawRoundRect(blockBounds, cornerRadius, cornerRadius, fillPaint)
 
+                canvas.save()
+                canvas.clipPath(Path().apply {
+                    addRoundRect(blockBounds, cornerRadius, cornerRadius, Path.Direction.CW)
+                })
                 boldPaint.color = Palette.onPrimary
                 boldPaint.textAlign = Paint.Align.LEFT
                 val singleDay = days.size == 1
@@ -725,26 +741,25 @@ private class CalendarTimelineCanvas(
                         }
                     }
                 }
-                fun drawSingleLine(value: String, paint: Paint, lineStep: Float) {
-                    if (value.isEmpty() || baseline > maximumBaseline) return
-                    canvas.drawText(
-                        ellipsize(value, availableWidth, paint),
-                        left + leadingContentInset,
-                        baseline,
-                        paint,
-                    )
-                    baseline += lineStep
-                }
                 // Titles wrap to at most three lines; any remainder ends in an ellipsis.
                 drawWrapped(placement.course.name, boldPaint, 3, boldPaint.textSize * 1.15f)
-                drawSingleLine(
-                    listOfNotNull(
-                        if (placement.course.eventKind == "exam") context.uiText("考试") else null,
-                        placement.course.timeRange,
-                    ).joinToString(" · "),
-                    textPaint,
-                    if (singleDay) dp(16).toFloat() else max(dp(11).toFloat(), textPaint.textSize * 1.2f),
-                )
+                // Time ranges use up to two lines, split after the range separator.
+                // They are never ellipsized or suppressed; the block clip handles any
+                // remaining overflow instead of allowing a third line or overlap.
+                val timeStep = if (singleDay) {
+                    dp(16).toFloat()
+                } else {
+                    max(dp(11).toFloat(), textPaint.textSize * 1.2f)
+                }
+                CalendarTimelineLogic.timeRangeLines(
+                    timeRange = placement.course.timeRange,
+                    prefix = if (placement.course.eventKind == "exam") context.uiText("考试") + " · " else "",
+                    availableWidth = availableWidth,
+                    measure = { value -> textPaint.measureText(value) },
+                ).forEach { line ->
+                    canvas.drawText(line, left + leadingContentInset, baseline, textPaint)
+                    baseline += timeStep
+                }
                 textPaint.textSize = sp(10f)
                 val placeStep = if (singleDay) {
                     dp(16).toFloat()
@@ -774,6 +789,7 @@ private class CalendarTimelineCanvas(
                         placeStep,
                     )
                 }
+                canvas.restore()
                 if (isCourseShareSelected?.invoke(day.date, placement.course) == true) {
                     drawShareOutline(canvas, blockBounds, cornerRadius)
                 }

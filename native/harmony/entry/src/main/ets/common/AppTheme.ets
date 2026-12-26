@@ -45,23 +45,6 @@ export class AppTheme {
         ColorThemes.fill(ColorThemes.seeds(AppTheme.state.selection).selectedDate).substring(1);
   }
 
-  // 日历的“今天”选中态使用中性灰；其他日期仍使用主题的选中日期色。
-  static calendarSelectedFill(today: boolean): ResourceColor {
-    return today ? AppTheme.surfaceVariant() : AppTheme.selectedDate();
-  }
-
-  static calendarSelectedSurface(today: boolean): ResourceColor {
-    return today ? AppTheme.surfaceVariant() : AppTheme.selectedDateSurface();
-  }
-
-  static calendarSelectedStrong(today: boolean): ResourceColor {
-    return today ? AppTheme.surface() : AppTheme.selectedDateStrong();
-  }
-
-  static calendarSelectedText(today: boolean): ResourceColor {
-    return today ? AppTheme.text() : AppTheme.onPrimary();
-  }
-
   // 黑色自定义选中色在深色背景中仍须有清晰轮廓；不改用户请求的填色。
   static selectedDateOutline(): ResourceColor {
     return AppTheme.state.selection.preset === 'default' ? AppTheme.selectedDateStrong() :

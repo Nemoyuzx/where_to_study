@@ -203,7 +203,6 @@ final class MobileMonthDayControl: UIControl {
     private(set) lazy var summary = MobileMonthDayAccessibilityElement(accessibilityContainer: self)
     private var day: MobileMonthDaySnapshot?
     private var dayIsSelected = false
-    private var dayIsToday = false
     private var inMonth = false
     private var active = false
     private var language = AppLanguage.system
@@ -254,12 +253,10 @@ final class MobileMonthDayControl: UIControl {
         let isInMonth = day.dateKey.hasPrefix(grid.monthKey)
         guard self.day != day || dayIsSelected != isSelected || inMonth != isInMonth
                 || language != grid.language || maximumRows != grid.maximumEventRows
-                || dayIsToday != (day.dateKey == grid.todayKey)
                 || todayDot.isHidden != (day.dateKey != grid.todayKey)
         else { return }
         self.day = day
         dayIsSelected = isSelected
-        dayIsToday = day.dateKey == grid.todayKey
         inMonth = isInMonth
         language = grid.language
         maximumRows = grid.maximumEventRows
@@ -300,7 +297,7 @@ final class MobileMonthDayControl: UIControl {
         holidayLabel.text = day.holiday.map { AppLocalization.string($0.type == "holiday" ? "休" : "班", language: language) }
         holidayLabel.isHidden = day.holiday == nil
         for (index, dot) in dots.enumerated() { dot.isHidden = index >= min(day.courses.count, 3) }
-        todayDot.isHidden = !dayIsToday
+        todayDot.isHidden = day.dateKey != grid.todayKey
         summary.accessibilityLabel = day.accessibilityLabel
         summary.accessibilityValue = day.deadlineKinds.map(\.rawValue).joined(separator: ",")
         summary.accessibilityTraits = dayIsSelected ? [.selected] : []
@@ -353,36 +350,30 @@ final class MobileMonthDayControl: UIControl {
         guard let day else { return }
         needsTextDisplay = true
         func color(_ value: Color) -> UIColor { UIColor(value).resolvedColor(with: traitCollection) }
-        let selectedToday = dayIsSelected && dayIsToday
-        let selectedInk = selectedToday ? theme.text : AppTheme.onPrimary
-        let foreground: UIColor = dayIsSelected ? color(selectedInk)
+        let foreground: UIColor = dayIsSelected ? color(AppTheme.onPrimary)
             : !inMonth ? color(theme.secondaryText).withAlphaComponent(0.45)
             : day.holiday.map { color($0.type == "holiday" ? AppTheme.danger : theme.primary) } ?? color(theme.text)
-        backgroundColor = dayIsSelected
-            ? color(selectedToday ? theme.surfaceVariant : theme.selectedDate)
+        backgroundColor = dayIsSelected ? color(theme.selectedDate)
             : day.courses.isEmpty ? .clear : color(theme.primary).withAlphaComponent(CGFloat(theme.courseOpacity(min(0.08 + Double(day.courses.count) * 0.08, 0.36))))
         numberButton.titleLabel?.font = .systemFont(ofSize: dateFontPointSize, weight: dayIsSelected ? .bold : .medium)
         numberButton.setTitleColor(foreground, for: .normal)
         holidayLabel.textColor = foreground
         dots.forEach { $0.backgroundColor = foreground }
-        todayDot.backgroundColor = color(theme.secondaryText)
+        todayDot.backgroundColor = color(AppTheme.danger)
         let eventBackground = dayIsSelected ? UIColor.black.withAlphaComponent(0.18) : color(theme.surface).withAlphaComponent(0.78)
         overflowButton.backgroundColor = eventBackground
-        overflowButton.setTitleColor(
-            color(dayIsSelected ? selectedInk : theme.secondaryText),
-            for: .normal
-        )
+        overflowButton.setTitleColor(color(dayIsSelected ? AppTheme.onPrimary : theme.secondaryText), for: .normal)
         for index in 0..<visibleEventCount {
             // Course colors are presentation state, so cached event snapshots
             // remain reusable when the user changes their theme.
             let event = day.events[index]
             let eventTint = event.categoryKey == "课程详情" || event.categoryKey == "调休工作日" ? theme.primary : event.tint
-            let tint = color(dayIsSelected ? selectedInk : eventTint)
+            let tint = color(dayIsSelected ? AppTheme.onPrimary : eventTint)
             eventLabels[index].textColor = tint
             eventLabels[index].backgroundColor = eventBackground
             eventLabels[index].layer.borderColor = tint.withAlphaComponent(0.55).cgColor
         }
-        let showsSelectionOutline = dayIsSelected && !selectedToday && theme.configuration.preset != .default
+        let showsSelectionOutline = dayIsSelected && theme.configuration.preset != .default
         outerBorder.isHidden = day.deadlineKinds.isEmpty && !showsSelectionOutline
         innerBorder.isHidden = day.deadlineKinds.count < 2
         if let first = day.deadlineKinds.first {

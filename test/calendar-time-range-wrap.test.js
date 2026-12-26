@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+
+const appSource = read('src/App.jsx')
+const appCss = read('src/App.css')
+const appleTimeline = read('native/apple/Sources/Shared/CalendarTimelineView.swift')
+const appleMobileTimeline = read('native/apple/Sources/Shared/MobileCalendarTimelineView.swift')
+const harmonyTimeline = read('native/harmony/entry/src/main/ets/view/calendar/MobileCalendarTimelineView.ets')
+const androidTimeline = read('native/android/app/src/main/java/com/nemoyu/wheretostudy/nativeapp/CalendarTimelineView.kt')
+
+test('web course time ranges break between start and end without ellipsis or hiding', () => {
+  assert.match(
+    appSource,
+    /<span className="course-block-time">\s*<span>\{bounds\.start\}-<\/span><span>\{bounds\.end\}<\/span>\s*<\/span>/,
+  )
+  assert.match(
+    appCss,
+    /\.time-course-block > \.course-block-time\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*wrap;[^}]*text-overflow:\s*clip;/s,
+  )
+  assert.match(
+    appCss,
+    /\.time-course-block > \.course-block-time > span\s*\{[^}]*white-space:\s*nowrap;/s,
+  )
+  assert.doesNotMatch(appCss, /\.course-block-time\s*\{\s*display:\s*none;/s)
+})
+
+test('Apple timeline time ranges allow two lines and offer a break after the separator', () => {
+  for (const source of [appleTimeline, appleMobileTimeline]) {
+    assert.match(
+      source,
+      /Text\(CalendarTimelineLogic\.timeRangeWithBreakOpportunities\(placement\.course\.timeRange\)\)\s*\.font\([^\n]*\)\s*\.lineLimit\(2\)\s*\.fixedSize\(horizontal: false, vertical: true\)/,
+    )
+  }
+  assert.match(
+    appleTimeline,
+    /static func timeRangeWithBreakOpportunities\(_ value: String\) -> String \{\s*value\.replacingOccurrences\(of: "-", with: "-\\u\{200B\}"\)/,
+  )
+})
+
+test('Harmony timeline time ranges allow two lines with clipping instead of ellipsis', () => {
+  const timeRanges = harmonyTimeline.match(
+    /Text\(this\.timeRangeText\(placement\.course\)\)[\s\S]*?\.maxLines\(2\)\s*\.textOverflow\(\{ overflow: TextOverflow\.Clip \}\)/g,
+  ) || []
+  assert.equal(timeRanges.length, 3)
+  assert.match(harmonyTimeline, /private timeRangeText\(course: Course\): string \{[\s\S]*?replace\('-', '-\\u200B'\)/)
+})
+
+test('Android timeline time ranges use the two-line time range helper', () => {
+  assert.match(androidTimeline, /fun timeRangeLines\(/)
+  assert.match(
+    androidTimeline,
+    /CalendarTimelineLogic\.timeRangeLines\(\s*timeRange = placement\.course\.timeRange,\s*prefix = [\s\S]*?\)\.forEach \{ line ->/,
+  )
+  assert.match(androidTimeline, /canvas\.clipPath\(/)
+})

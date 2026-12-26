@@ -171,30 +171,27 @@ export struct ExpandedCalendarTimelineDayHeaderView {
           Text(MobileCalendarTimelineLayout.expandedDayHeaderTitle(day.date, this.model.resolvedLanguage()))
             .fontSize(10)
             .fontWeight(FontWeight.Bold)
-            .fontColor(day.date.equals(this.selectedDate) ?
-              AppTheme.calendarSelectedText(day.date.equals(StrictDates.todayParts())) : AppTheme.text())
+            .fontColor(day.date.equals(this.selectedDate) ? AppTheme.onPrimary() : AppTheme.text())
             .maxLines(1)
           Text(day.courses.length === 0 && this.sharedCountOn(day.date) > 0 ?
             SharedCalendarProjection.noPersonalClasses(this.model.resolvedLanguage()) :
             this.model.text(day.courses.length === 0 ? '无课' : day.courses.length.toString() + ' 门课'))
             .fontSize(10)
-            .fontColor(day.date.equals(this.selectedDate) ?
-              AppTheme.calendarSelectedText(day.date.equals(StrictDates.todayParts())) :
+            .fontColor(day.date.equals(this.selectedDate) ? AppTheme.onPrimary() :
               (day.courses.length > 0 ? AppTheme.primary() : AppTheme.secondaryText()))
             .maxLines(1)
           if (this.sharedCountOn(day.date) > 0) {
             Text(SharedCalendarProjection.countLabel(this.sharedCountOn(day.date),
               this.model.resolvedLanguage()))
               .fontSize(10)
-              .fontColor(day.date.equals(this.selectedDate) ?
-                AppTheme.calendarSelectedText(day.date.equals(StrictDates.todayParts())) : AppTheme.secondaryText())
+              .fontColor(day.date.equals(this.selectedDate) ? AppTheme.onPrimary() : AppTheme.secondaryText())
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           }
           if (day.date.equals(StrictDates.todayParts())) {
             Column()
               .width('calc(100% - 12vp)')
               .height(3)
-              .backgroundColor(AppTheme.secondaryText())
+              .backgroundColor(AppTheme.nowIndicator())
               .position({ x: 6, y: MobileCalendarTimelineLayout.expandedHeaderHeight - 3 })
           }
         }
@@ -204,7 +201,7 @@ export struct ExpandedCalendarTimelineDayHeaderView {
         .justifyContent(FlexAlign.Center)
         .border({ width: { left: 1, bottom: 1 }, color: AppTheme.border() })
         .backgroundColor(day.date.equals(this.selectedDate) ?
-          AppTheme.calendarSelectedFill(day.date.equals(StrictDates.todayParts())) : AppTheme.background())
+          AppTheme.selectedDate() : AppTheme.background())
         .id('calendar.expanded.day-header.' + index.toString())
         .onClick(() => {
           this.onSelectDay(day.date);
@@ -572,8 +569,7 @@ export struct MobileCalendarTimelineView {
                 Column()
                   .width(this.dayWidthValue())
                   .height(this.bodyHeight())
-                  .backgroundColor(AppTheme.calendarSelectedSurface(
-                    day.date.equals(StrictDates.todayParts())))
+                  .backgroundColor(AppTheme.selectedDateSurface())
                   .hitTestBehavior(HitTestMode.None)
                   .position({ x: index * this.dayWidthValue(), y: 0 })
               }
@@ -900,11 +896,11 @@ export struct MobileCalendarTimelineView {
         .maxLines(3)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
       if (this.blockHeight(placement.course) >= 38) {
-        Text(placement.course.timeRange)
+        Text(this.timeRangeText(placement.course))
           .fontSize(CalendarTypography.fontSize(this.showsWeekColumns ? 8 : 9, this.isPc))
           .fontColor(AppTheme.onPrimary())
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Clip })
       }
       if (this.blockHeight(placement.course) >= 42 &&
         this.courseMetadataOf(placement.course).length > 0) {
@@ -949,11 +945,11 @@ export struct MobileCalendarTimelineView {
         .maxLines(3)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
       if (this.blockHeight(placement.course) >= 38) {
-        Text(placement.course.timeRange)
+        Text(this.timeRangeText(placement.course))
           .fontSize(10)
           .fontColor(AppTheme.onPrimary())
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Clip })
       }
       if (this.blockHeight(placement.course) >= 60) {
         Text(placement.course.room)
@@ -1005,11 +1001,11 @@ export struct MobileCalendarTimelineView {
         .maxLines(3)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
       if (this.blockHeight(placement.course) >= 38) {
-        Text(placement.course.timeRange)
+        Text(this.timeRangeText(placement.course))
           .fontSize(CalendarTypography.fontSize(8, this.isPc))
           .fontColor(AppTheme.onPrimary())
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Clip })
       }
       if (this.blockHeight(placement.course) >= 48) {
         Text(placement.course.room.length === 0 ? this.model.text('地点未标注') :
@@ -1079,6 +1075,11 @@ export struct MobileCalendarTimelineView {
 
   private courseMetadataOf(course: Course): string {
     return CalendarTimelineLogic.courseMetadata(course);
+  }
+
+  private timeRangeText(course: Course): string {
+    // 正常宽度保持单行；空间不足时优先在连字符后断成两行。
+    return course.timeRange.replace('-', '-\u200B');
   }
 
   private blockTrackCount(dayIndex: number): number {

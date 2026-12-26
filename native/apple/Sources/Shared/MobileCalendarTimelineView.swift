@@ -255,9 +255,8 @@ struct MobileCalendarTimelineView: View {
     private func selectedColumn(dayWidth: CGFloat) -> some View {
         if showsWeekColumns,
            let index = days.firstIndex(where: { calendar.isDate($0.date, inSameDayAs: selectedDate) }) {
-            let selectedIsToday = calendar.isDate(selectedDate, inSameDayAs: .now)
             Rectangle()
-                .fill((selectedIsToday ? theme.secondaryText : theme.selectedDate).opacity(0.10))
+                .fill(theme.selectedDate.opacity(0.10))
                 .frame(width: dayWidth, height: timelineHeight)
                 .offset(x: CGFloat(index) * dayWidth)
                 .allowsHitTesting(false)
@@ -366,10 +365,10 @@ struct MobileCalendarTimelineView: View {
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
                 if height >= 38 {
-                    Text(placement.course.timeRange)
+                    Text(CalendarTimelineLogic.timeRangeWithBreakOpportunities(placement.course.timeRange))
                         .font(.system(size: showsWeekColumns ? 8 : 10, design: .monospaced))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if showsWeekColumns, height >= 48 {
                     Text(placement.course.room.isEmpty ? "地点未标注" : placement.course.room)

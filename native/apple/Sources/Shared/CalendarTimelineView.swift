@@ -318,6 +318,13 @@ enum CalendarTimelineLogic {
             .joined(separator: " · ")
     }
 
+    /// Lets a narrow course block prefer "09:00-" / "12:00" over breaking
+    /// somewhere inside either time while leaving the normal single-line case
+    /// unchanged.
+    static func timeRangeWithBreakOpportunities(_ value: String) -> String {
+        value.replacingOccurrences(of: "-", with: "-\u{200B}")
+    }
+
     static func bounds(for courses: [Course], deadlineMinutes: [Int] = []) -> ClosedRange<Int> {
         let intervals = courses.compactMap(\.minuteInterval)
         let points = deadlineMinutes.filter { (0 ..< 1440).contains($0) }
@@ -526,9 +533,8 @@ struct CalendarTimelineView: View {
         if let index = days.firstIndex(where: {
             calendar.isDate($0.date, inSameDayAs: selectedDate)
         }) {
-            let selectedIsToday = calendar.isDate(selectedDate, inSameDayAs: .now)
             Rectangle()
-                .fill((selectedIsToday ? theme.secondaryText : theme.selectedDate).opacity(0.10))
+                .fill(theme.selectedDate.opacity(0.10))
                 .frame(width: dayWidth, height: totalHeight)
                 .offset(x: CGFloat(index) * dayWidth)
                 .allowsHitTesting(false)
@@ -678,35 +684,31 @@ struct CalendarTimelineView: View {
         ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
             let isSelected = calendar.isDate(day.date, inSameDayAs: selectedDate)
             let isToday = calendar.isDate(day.date, inSameDayAs: now)
-            let selectedToday = isSelected && isToday
             Button {
                 onSelectDay?(day.date)
             } label: {
                 VStack(spacing: 5) {
                     Text(dayHeaderFormatter.string(from: day.date))
                         .font(.caption.bold())
-                        .foregroundStyle(isSelected ? (selectedToday ? theme.text : theme.onPrimary) : theme.text)
+                        .foregroundStyle(isSelected ? theme.onPrimary : theme.text)
                     Text(headerDetail(for: day))
                         .font(.system(size: 10))
-                        .foregroundStyle(selectedToday ? theme.text
-                            : isSelected ? theme.onPrimary : headerDetailColor(for: day))
+                        .foregroundStyle(isSelected ? theme.onPrimary : headerDetailColor(for: day))
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                 }
                 .padding(.horizontal, 4)
                 .frame(width: dayWidth, height: baseHeaderHeight)
-                .background(isSelected
-                    ? (selectedToday ? theme.surfaceVariant : theme.selectedDate)
-                    : Color.clear)
+                .background(isSelected ? theme.selectedDate : Color.clear)
                 .overlay {
-                    if isSelected && !selectedToday && theme.configuration.preset != .default {
+                    if isSelected && theme.configuration.preset != .default {
                         Rectangle().strokeBorder(theme.selectedDateOutline, lineWidth: 1)
                     }
                 }
                 .contentShape(Rectangle())
                 .overlay(alignment: .bottom) {
                     if isToday {
-                        Rectangle().fill(theme.secondaryText).frame(height: 3).padding(.horizontal, 6)
+                        Rectangle().fill(Self.nowRed).frame(height: 3).padding(.horizontal, 6)
                     }
                 }
             }
@@ -896,10 +898,10 @@ struct CalendarTimelineView: View {
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
             if blockHeight >= 38 {
-                Text(placement.course.timeRange)
+                Text(CalendarTimelineLogic.timeRangeWithBreakOpportunities(placement.course.timeRange))
                     .font(.system(size: isSingleDay ? 9 : 8, design: .monospaced))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if blockHeight >= 42, !metadata.isEmpty {
                 Text(metadata)

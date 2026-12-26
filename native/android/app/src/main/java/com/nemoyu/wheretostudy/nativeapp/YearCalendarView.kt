@@ -289,14 +289,9 @@ class YearCalendarView(
     private fun drawDay(canvas: Canvas, rect: RectF, day: YearCalendarDay) {
         val selected = selectedDate?.let { sameDay(it, day.date) } == true
         val today = sameDay(day.date, Calendar.getInstance(shanghai))
-        val selectedToday = selected && today
         val borderKinds = YearCalendarLogic.borderKinds(day.supplementaryKinds)
         val dayFill = when {
-            selected -> CalendarTimelineLogic.selectedFillColor(
-                selectedIsToday = selectedToday,
-                neutralColor = Palette.surfaceVariant,
-                selectedDateColor = Palette.selectedDate,
-            )
+            selected -> Palette.selectedDate
             day.courseCount <= 0 -> Palette.background
             else -> blend(
                 foreground = Palette.primary,
@@ -322,9 +317,9 @@ class YearCalendarView(
                 canvas.drawRoundRect(innerRect, dp(3).toFloat(), dp(3).toFloat(), borderPaint)
             }
         } else {
-            val customSelected = selected && !selectedToday && Palette.selection.preset != "default"
+            val customSelected = selected && Palette.selection.preset != "default"
             borderPaint.color = when {
-                today -> Palette.muted
+                today -> Palette.nowIndicator
                 customSelected -> Palette.selectedDateOutline
                 else -> Palette.border
             }
@@ -338,7 +333,7 @@ class YearCalendarView(
             canvas.drawRoundRect(rect, dp(4).toFloat(), dp(4).toFloat(), borderPaint)
         }
         if (today && borderKinds.isNotEmpty()) {
-            fillPaint.color = Palette.muted
+            fillPaint.color = Palette.nowIndicator
             canvas.drawCircle(
                 rect.right - resources.displayMetrics.density * 3.4f,
                 rect.top + resources.displayMetrics.density * 3.4f,
@@ -349,11 +344,7 @@ class YearCalendarView(
 
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.color = YearCalendarLogic.dayNumberColor(
-            selected && !selectedToday,
-            Palette.selection.preset != "default",
-            Palette.text,
-            Palette.onPrimary,
-            dayFill,
+            selected, Palette.selection.preset != "default", Palette.text, Palette.onPrimary, dayFill,
         )
         textPaint.textSize = sp(8f)
         textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)

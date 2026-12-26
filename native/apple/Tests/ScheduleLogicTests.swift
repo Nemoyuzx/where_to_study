@@ -856,6 +856,17 @@ final class ScheduleLogicTests: XCTestCase {
         )
     }
 
+    func testTimelineTimeRangeOffersBreakAfterTheSeparator() {
+        XCTAssertEqual(
+            CalendarTimelineLogic.timeRangeWithBreakOpportunities("09:00-12:00"),
+            "09:00-\u{200B}12:00"
+        )
+        XCTAssertEqual(
+            CalendarTimelineLogic.timeRangeWithBreakOpportunities("全天"),
+            "全天"
+        )
+    }
+
     func testTimelineAllDayHeadersReserveTheLastRowForOverflow() {
         XCTAssertEqual(
             CalendarTimelineLogic.allDayHeaderLayout(eventCount: 2),

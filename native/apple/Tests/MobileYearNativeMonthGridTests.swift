@@ -45,7 +45,7 @@ final class MobileYearNativeMonthGridTests: XCTestCase {
             XCTAssertEqual(view.completedDisplayCount, count + 1, "Unchanged themes keep the cached image")
             let rect = try XCTUnwrap(view.dayRect(at: 0))
             assertPixel(draw(view, size: view.bounds.size), at: CGPoint(x: rect.minX + 6, y: rect.minY + 6),
-                        matches: AppTheme(configuration: theme).surfaceVariant, traits: view.traitCollection)
+                        matches: AppTheme(configuration: theme).selectedDate, traits: view.traitCollection)
             XCTAssertEqual(view.dayAccessibilityElements.map(ObjectIdentifier.init), identities)
             XCTAssertEqual(view.dayAccessibilityElements.map(\.accessibilityFrameInContainerSpace), frames)
             XCTAssertTrue(view.selectDay(at: 0))
@@ -245,10 +245,10 @@ final class MobileYearNativeMonthGridTests: XCTestCase {
             let traits = UITraitCollection(userInterfaceStyle: style)
             let image = draw(view, size: view.bounds.size)
             let first = try XCTUnwrap(view.dayRect(at: 0))
-            assertPixel(image, at: CGPoint(x: first.minX + 6, y: first.minY + 6), matches: AppTheme().surfaceVariant, traits: traits)
+            assertPixel(image, at: CGPoint(x: first.minX + 6, y: first.minY + 6), matches: AppTheme.selectedDate, traits: traits)
             assertPixel(image, at: CGPoint(x: first.midX, y: first.minY + 0.25), matches: AppTheme.assignment, traits: traits)
             assertPixel(image, at: CGPoint(x: first.midX, y: first.minY + 2), matches: AppTheme.conferenceDeadline, traits: traits)
-            assertPixel(image, at: CGPoint(x: first.maxX - 4, y: first.minY + 4), matches: AppTheme.secondaryText, traits: traits)
+            assertPixel(image, at: CGPoint(x: first.maxX - 4, y: first.minY + 4), matches: AppTheme.danger, traits: traits)
             let third = try XCTUnwrap(view.dayRect(at: 2))
             assertPixel(
                 image, at: CGPoint(x: third.minX + 6, y: third.minY + 6),

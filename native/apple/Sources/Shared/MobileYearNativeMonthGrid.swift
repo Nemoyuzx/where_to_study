@@ -252,7 +252,7 @@ final class MobileYearMonthGridUIView: UIView {
     private func resolvedPaletteSignature() -> [UInt32] {
         let colors: [Color] = [
             theme.primary, theme.selectedDate, theme.selectedDateOutline, theme.text, AppTheme.onPrimary,
-            theme.surfaceVariant, theme.secondaryText, theme.border, AppTheme.danger,
+            theme.secondaryText, theme.border, AppTheme.danger,
             AppTheme.assignment, AppTheme.schoolNotice, AppTheme.competitionDeadline,
             AppTheme.conferenceDeadline, AppTheme.summerCampDeadline,
             AppTheme.hackathonDeadline, AppTheme.customDeadline,
@@ -312,7 +312,7 @@ final class MobileYearMonthGridUIView: UIView {
         let selectedText = color(AppTheme.onPrimary)
         let secondaryText = color(theme.secondaryText)
         let border = color(theme.border)
-        let today = color(theme.secondaryText)
+        let today = color(AppTheme.danger)
         let width = (bounds.width - 6 * Self.columnSpacing) / 7
         for (index, label) in weekdayLabels.enumerated() {
             let frame = CGRect(
@@ -324,26 +324,21 @@ final class MobileYearMonthGridUIView: UIView {
         for (index, day) in content.month.days.enumerated() {
             guard let frame = dayRect(at: index), frame.intersects(rect) else { continue }
             let selected = day.dateKey == content.selectedDateKey
-            let selectedToday = selected && day.dateKey == content.todayKey
             let outline = UIBezierPath(roundedRect: frame, cornerRadius: 4).cgPath
             context.saveGState()
             context.addPath(outline)
             context.clip()
-            let fill = selected
-                ? (selectedToday ? color(theme.surfaceVariant) : selectedFill)
-                : primary.withAlphaComponent(
-                    CGFloat(theme.courseOpacity(TeachingCalendarLogic.yearCourseOpacity(courseCount: day.courseCount)))
-                )
+            let fill = selected ? selectedFill : primary.withAlphaComponent(
+                CGFloat(theme.courseOpacity(TeachingCalendarLogic.yearCourseOpacity(courseCount: day.courseCount)))
+            )
             context.setFillColor(fill.cgColor)
             context.fill(frame)
-            let showsSelectionOutline = selected && !selectedToday && theme.configuration.preset != .default
-            drawText(day.dayNumberText, in: frame,
-                     color: selected ? (selectedToday ? text : selectedText) : text,
-                     bold: showsSelectionOutline)
+            let showsSelectionOutline = selected && theme.configuration.preset != .default
+            drawText(day.dayNumberText, in: frame, color: selected ? selectedText : text, bold: showsSelectionOutline)
             context.addPath(outline)
             context.setStrokeColor(day.deadlineKinds.first.map { color(theme.deadlineTint(for: $0)) }?.cgColor
-                ?? (selectedToday ? secondaryText : showsSelectionOutline ? selectionOutline : border).cgColor)
-            context.setLineWidth(day.deadlineKinds.isEmpty && !showsSelectionOutline && !selectedToday ? 0.5 : 1.5)
+                ?? (showsSelectionOutline ? selectionOutline : border).cgColor)
+            context.setLineWidth(day.deadlineKinds.isEmpty && !showsSelectionOutline ? 0.5 : 1.5)
             context.strokePath()
             let innerFrame = frame.insetBy(dx: 2, dy: 2)
             if day.deadlineKinds.count > 1, innerFrame.width > 0, innerFrame.height > 0 {
