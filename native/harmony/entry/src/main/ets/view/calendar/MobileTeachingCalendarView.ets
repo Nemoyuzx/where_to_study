@@ -999,7 +999,7 @@ export struct MobileTeachingCalendarView {
       }, (day: DateParts) => 'strip.' + StrictDates.formatDateParts(day))
     }
     .width('100%')
-    .padding({ left: 0, right: 0 })
+    .padding({ left: 0, right: MobileCalendarTimelineLayout.compactEndInset })
     .gesture(
       PanGesture({ fingers: 1, direction: PanDirection.Horizontal, distance: 18 })
         .onActionEnd((event: GestureEvent) => {
@@ -1332,11 +1332,6 @@ export struct MobileTeachingCalendarView {
       } else {
         ForEach(this.coursesOn(renderDate), (course: Course, index: number) => {
           Row({ space: 8 }) {
-            Column()
-              .width(3)
-              .height(30)
-              .borderRadius(1.5)
-              .backgroundColor(AppTheme.primaryFill())
             Column({ space: 1 }) {
               Text((this.session.courseSelection.isSelected(course, renderDate) ? '✓ ' : '') + course.name)
                 .fontSize(12)
@@ -1480,6 +1475,7 @@ export struct MobileTeachingCalendarView {
     .width('100%')
     .height(26)
     .alignItems(VerticalAlign.Center)
+    .padding({ left: 0, right: MobileCalendarTimelineLayout.compactEndInset })
     .backgroundColor(AppTheme.surface())
     .id('calendar.mobile.week-all-day-compact')
   }
@@ -1515,6 +1511,7 @@ export struct MobileTeachingCalendarView {
     .width('100%')
     .alignItems(VerticalAlign.Top)
     .constraintSize({ minHeight: 40 })
+    .padding({ left: 0, right: MobileCalendarTimelineLayout.compactEndInset })
     .backgroundColor(AppTheme.surface())
   }
 
@@ -2762,11 +2759,6 @@ export struct MobileTeachingCalendarView {
       } else {
         ForEach(this.coursesOn(day), (course: Course, index: number) => {
           Row({ space: 10 }) {
-            Column()
-              .width(4)
-              .height(38)
-              .borderRadius(2)
-              .backgroundColor(AppTheme.primaryFill())
             Column({ space: 2 }) {
               Text((this.session.courseSelection.isSelected(course, day) ? '✓ ' : '') + course.name)
                 .fontSize(14)

@@ -4878,7 +4878,9 @@ function App() {
                                 title={label} aria-label={label} {...pickProps({activity}, dateString)}
                                 onClick={event => { event.stopPropagation(); openActivity(activity) }}>
                                 <strong>{activity.title}</strong>
-                                <span className="course-block-time">{activity.start}–{activity.end}</span>
+                                <span className="course-block-time">
+                                  <span>{activity.start}–</span><span>{activity.end}</span>
+                                </span>
                                 {activity.location && <small className="course-block-place">{activity.location}</small>}
                               </button>
                             })}
@@ -4907,7 +4909,9 @@ function App() {
                                   }}
                                 >
                                   <strong><CourseName course={course} t={t} /></strong>
-                                  <span className="course-block-time">{bounds.start}-{bounds.end}</span>
+                                  <span className="course-block-time">
+                                    <span>{bounds.start}-</span><span>{bounds.end}</span>
+                                  </span>
                                   <small className="course-block-place">
                                     <span>{course.room || t('地点未标注')}</span>
                                     {course.event_kind !== 'exam' ? <span>{course.teacher || t('教师未标注')}</span> : null}

@@ -21,6 +21,9 @@ export class MobileCalendarTimelineLayout {
   static readonly endMinute: number = 22 * 60;
   static readonly hourHeight: number = 72;
   static readonly axisWidth: number = 48;
+  // 移动端时间轴右侧留白；线与日期列都在此之前结束，和日期条保持同一列宽。
+  static readonly compactEndInset: number = 16;
+  static readonly compactAxisLineStub: number = 6;
   static readonly columnSelectionLayerZ: number = 1;
   static readonly courseBlockLayerZ: number = 3;
   static readonly activityMinimumHeight: number = 20;
@@ -105,6 +108,10 @@ export class MobileCalendarTimelineLayout {
   // 否则强制最小列宽会把星期日裁出右边界。
   static fittedDayWidth(viewportWidth: number, dayCount: number): number {
     return Math.max(viewportWidth, 1) / Math.max(dayCount, 1);
+  }
+
+  static courseTitleLineLimit(height: number, lineHeight: number, reservedHeight: number): number {
+    return Math.max(1, Math.min(3, Math.floor((height - reservedHeight) / lineHeight)));
   }
 
   static expandedAllDayRowCount(maximumEventCount: number): number {
@@ -497,8 +504,11 @@ export struct MobileCalendarTimelineView {
           Divider()
             .strokeWidth(this.expanded ? 1 : 0.5)
             .color(AppTheme.border())
-            .width(this.axisWidth())
-            .position({ x: 0, y: this.yPos(hour * 60) })
+            .width(this.expanded ? this.axisWidth() : MobileCalendarTimelineLayout.compactAxisLineStub)
+            .position({
+              x: this.expanded ? 0 : this.hourAxisWidth() - MobileCalendarTimelineLayout.compactAxisLineStub,
+              y: this.yPos(hour * 60)
+            })
         }, (hour: number) => 'axis-hour-line.' + hour.toString())
         if (this.expanded) {
           ForEach(CalendarTimelineLogic.nonHourlyCourseBoundaryMinutes(), (minute: number) => {
@@ -519,15 +529,27 @@ export struct MobileCalendarTimelineView {
         Column() {
           ForEach(this.hours(), (hour: number) => {
             if (!this.hourLabelObscured(hour)) {
-              Text(CalendarFormatters.hourLabel(hour))
-                .fontSize(CalendarTypography.fontSize(this.expanded ? 10 : 9, this.isPc))
-                .fontColor(AppTheme.secondaryText())
+              if (this.expanded) {
+                Text(CalendarFormatters.hourLabel(hour))
+                  .fontSize(CalendarTypography.fontSize(10, this.isPc))
+                  .fontColor(AppTheme.secondaryText())
+                  .width(this.hourAxisWidth() - 8)
+                  .textAlign(TextAlign.Center)
+                  .position({
+                    x: 0,
+                    y: this.yPos(hour * 60) + this.adjustedHourLabelY(hour)
+                  })
+              } else {
+                // 移动端把整点标签放进左侧留白，并垂直居中在对应的整点线上。
+                Stack({ alignContent: Alignment.Center }) {
+                  Text(CalendarFormatters.hourLabel(hour))
+                    .fontSize(CalendarTypography.fontSize(9, this.isPc))
+                    .fontColor(AppTheme.secondaryText())
+                }
                 .width(this.hourAxisWidth() - 8)
-                .textAlign(TextAlign.Center)
-                .position({
-                  x: 0,
-                  y: this.yPos(hour * 60) + this.adjustedHourLabelY(hour)
-                })
+                .height(18)
+                .position({ x: 0, y: this.compactHourLabelTop(hour) })
+              }
             }
           }, (hour: number) => 'hour-label.' + hour.toString())
           if (this.isNowVisible()) {
@@ -726,7 +748,8 @@ export struct MobileCalendarTimelineView {
       onDisappear: (): void => { this.sharedDetailsVisible = false; this.sharedDetailsEntries = []; }
     })
     .onAreaChange((oldArea: Area, newArea: Area) => {
-      this.viewportWidth = Math.max(Number(newArea.width) - this.axisWidth(), 1);
+      this.viewportWidth = Math.max(Number(newArea.width) - this.axisWidth() -
+        (this.expanded ? 0 : MobileCalendarTimelineLayout.compactEndInset), 1);
     })
     .onVisibleAreaChange([0.0, 1.0], (isVisible: boolean, currentRatio: number): void => {
       this.viewVisible = isVisible;
@@ -914,7 +937,7 @@ export struct MobileCalendarTimelineView {
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       if (this.sharedBlockAreaWidth(dayIndex, block) >= 26 && block.entries.length === 1) {
         Text(block.entries[0].course.name)
-          .fontSize(10).fontColor(AppTheme.text()).maxLines(2)
+          .fontSize(10).fontColor(AppTheme.text()).maxLines(3)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
     }
@@ -981,19 +1004,26 @@ export struct MobileCalendarTimelineView {
   @Builder
   courseBlockForExpanded(dayIndex: number, placement: CoursePlacement) {
     Column({ space: 1 }) {
-      if (placement.course.eventKind === 'exam') {
+      if (this.showsCourseExamBadge(placement.course)) {
         Text(this.model.text('考试')).fontSize(CalendarTypography.fontSize(9, this.isPc)).fontWeight(FontWeight.Bold).fontColor(AppTheme.onPrimary())
+          .lineHeight(this.courseTitleLineHeight())
       }
-      Text((this.occurrenceSelected(dayIndex, placement.course) ? '✓ ' : '') + placement.course.name)
+      Text(this.courseTitle(dayIndex, placement.course))
         .fontSize(CalendarTypography.fontSize(this.showsWeekColumns ? 9 : 11, this.isPc))
         .fontWeight(FontWeight.Medium)
         .fontColor(AppTheme.onPrimary())
-        .maxLines(1)
-      if (this.blockHeight(placement.course) >= 38) {
-        Text(placement.course.timeRange)
+        .lineHeight(this.courseTitleLineHeight())
+        .maxLines(this.courseTitleLines(placement.course, this.showsWeekColumns ? 4 : 5, 1))
+        .displayPriority(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      if (placement.course.timeRange.length > 0) {
+        Text(this.timeRangeText(placement.course))
           .fontSize(CalendarTypography.fontSize(this.showsWeekColumns ? 8 : 9, this.isPc))
           .fontColor(AppTheme.onPrimary())
-          .maxLines(1)
+          .lineHeight(this.courseTimeLineHeight())
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Clip })
+          .displayPriority(3)
       }
       if (this.blockHeight(placement.course) >= 42 &&
         this.courseMetadataOf(placement.course).length > 0) {
@@ -1001,15 +1031,19 @@ export struct MobileCalendarTimelineView {
           .fontSize(CalendarTypography.fontSize(this.showsWeekColumns ? 8 : 9, this.isPc))
           .fontColor(AppTheme.onPrimary())
           .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
     }
     .alignItems(HorizontalAlign.Start)
-    .padding(this.showsWeekColumns ? 4 : 5)
+    .padding({ left: this.showsWeekColumns ? 4 : 5, right: this.showsWeekColumns ? 4 : 5,
+      top: this.courseVerticalPadding(placement.course, this.showsWeekColumns ? 4 : 5),
+      bottom: this.courseVerticalPadding(placement.course, this.showsWeekColumns ? 4 : 5) })
     .width(this.blockExpandedWidth(dayIndex))
     .height(this.blockHeight(placement.course))
     .borderRadius(5)
     .border({ radius: 5, width: this.occurrenceSelected(dayIndex, placement.course) ? 2 : 0, color: AppTheme.onPrimary() })
     .backgroundColor(this.occurrenceSelected(dayIndex, placement.course) ? AppTheme.selectedDateStrong() : AppTheme.primaryFill())
+    .clip(true)
     .zIndex(MobileCalendarTimelineLayout.courseBlockLayerZ)
     .hitTestBehavior(HitTestMode.Block)
     .position({ x: this.blockExpandedX(dayIndex, placement), y: this.blockTop(placement.course) })
@@ -1026,41 +1060,53 @@ export struct MobileCalendarTimelineView {
   @Builder
   courseBlockForDay(dayIndex: number, placement: CoursePlacement) {
     Column({ space: 2 }) {
-      if (placement.course.eventKind === 'exam') {
+      if (this.showsCourseExamBadge(placement.course)) {
         Text(this.model.text('考试')).fontSize(10).fontWeight(FontWeight.Bold).fontColor(AppTheme.onPrimary())
+          .lineHeight(this.courseTitleLineHeight())
       }
-      Text((this.occurrenceSelected(dayIndex, placement.course) ? '✓ ' : '') + placement.course.name)
+      Text(this.courseTitle(dayIndex, placement.course))
         .fontSize(12)
         .fontWeight(FontWeight.Medium)
         .fontColor(AppTheme.onPrimary())
-        .maxLines(1)
-      if (this.blockHeight(placement.course) >= 38) {
-        Text(placement.course.timeRange)
+        .lineHeight(this.courseTitleLineHeight())
+        .maxLines(this.courseTitleLines(placement.course, 6, 2))
+        .displayPriority(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      if (placement.course.timeRange.length > 0) {
+        Text(this.timeRangeText(placement.course))
           .fontSize(10)
           .fontColor(AppTheme.onPrimary())
-          .maxLines(1)
+          .lineHeight(this.courseTimeLineHeight())
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Clip })
+          .displayPriority(3)
       }
       if (this.blockHeight(placement.course) >= 60) {
         Text(placement.course.room)
           .fontSize(10)
           .fontColor(AppTheme.onPrimary())
           .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       if (this.blockHeight(placement.course) >= 76 && placement.course.teacher.length > 0) {
         Text(placement.course.teacher)
           .fontSize(10)
           .fontColor(AppTheme.onPrimary())
           .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
     }
     .alignItems(HorizontalAlign.Start)
-    .padding(6)
+    .padding({ left: 6, right: 6,
+      top: this.courseVerticalPadding(placement.course, 6),
+      bottom: this.courseVerticalPadding(placement.course, 6) })
     .width(this.blockDayWidth(dayIndex, placement))
     .height(this.blockHeight(placement.course))
     .borderRadius(6)
-    .border({ radius: 6, width: this.occurrenceSelected(dayIndex, placement.course) ? 2 : { left: 3 },
-      color: this.occurrenceSelected(dayIndex, placement.course) ? AppTheme.onPrimary() : AppTheme.accent() })
+    .border({ radius: 6, width: this.occurrenceSelected(dayIndex, placement.course) ? 2 : 0,
+      color: AppTheme.onPrimary() })
     .backgroundColor(this.occurrenceSelected(dayIndex, placement.course) ? AppTheme.selectedDateStrong() : AppTheme.primaryFill())
+    .clip(true)
     .zIndex(MobileCalendarTimelineLayout.courseBlockLayerZ)
     .hitTestBehavior(HitTestMode.Block)
     .position({ x: this.blockDayX(dayIndex, placement), y: this.blockTop(placement.course) })
@@ -1077,19 +1123,26 @@ export struct MobileCalendarTimelineView {
   @Builder
   courseBlockForWeek(dayIndex: number, placement: CoursePlacement) {
     Column({ space: 1 }) {
-      if (placement.course.eventKind === 'exam') {
+      if (this.showsCourseExamBadge(placement.course)) {
         Text(this.model.text('考试')).fontSize(CalendarTypography.fontSize(9, this.isPc)).fontWeight(FontWeight.Bold).fontColor(AppTheme.onPrimary())
+          .lineHeight(this.courseTitleLineHeight())
       }
-      Text((this.occurrenceSelected(dayIndex, placement.course) ? '✓ ' : '') + placement.course.name)
+      Text(this.courseTitle(dayIndex, placement.course))
         .fontSize(10)
         .fontWeight(FontWeight.Medium)
         .fontColor(AppTheme.onPrimary())
-        .maxLines(3)
-      if (this.blockHeight(placement.course) >= 38) {
-        Text(placement.course.timeRange)
+        .lineHeight(this.courseTitleLineHeight())
+        .maxLines(this.courseTitleLines(placement.course, 5, 1))
+        .displayPriority(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      if (placement.course.timeRange.length > 0) {
+        Text(this.timeRangeText(placement.course))
           .fontSize(CalendarTypography.fontSize(8, this.isPc))
           .fontColor(AppTheme.onPrimary())
+          .lineHeight(this.courseTimeLineHeight())
           .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Clip })
+          .displayPriority(3)
       }
       if (this.blockHeight(placement.course) >= 48) {
         Text(placement.course.room.length === 0 ? this.model.text('地点未标注') :
@@ -1097,27 +1150,33 @@ export struct MobileCalendarTimelineView {
           .fontSize(10)
           .fontColor(AppTheme.onPrimary())
           .maxLines(3)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(placement.course.teacher.length === 0 ? this.model.text('教师未标注') :
           this.model.text('教师：') + placement.course.teacher)
           .fontSize(10)
           .fontColor(AppTheme.onPrimary())
           .maxLines(3)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
       } else if (this.blockHeight(placement.course) >= 44 &&
         this.courseMetadataOf(placement.course).length > 0) {
         Text(this.courseMetadataOf(placement.course))
           .fontSize(10)
           .fontColor(AppTheme.onPrimary())
           .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
     }
     .alignItems(HorizontalAlign.Start)
-    .padding(5)
+    .padding({ left: 5, right: 5,
+      top: this.courseVerticalPadding(placement.course, 5),
+      bottom: this.courseVerticalPadding(placement.course, 5) })
     .width(this.blockWeekWidth(dayIndex, placement))
     .height(this.blockHeight(placement.course))
     .borderRadius(6)
-    .border({ radius: 6, width: this.occurrenceSelected(dayIndex, placement.course) ? 2 : { left: 3 },
-      color: this.occurrenceSelected(dayIndex, placement.course) ? AppTheme.onPrimary() : AppTheme.accent() })
+    .border({ radius: 6, width: this.occurrenceSelected(dayIndex, placement.course) ? 2 : 0,
+      color: AppTheme.onPrimary() })
     .backgroundColor(this.occurrenceSelected(dayIndex, placement.course) ? AppTheme.selectedDateStrong() : AppTheme.primaryFill())
+    .clip(true)
     .zIndex(MobileCalendarTimelineLayout.courseBlockLayerZ)
     .hitTestBehavior(HitTestMode.Block)
     .position({
@@ -1155,6 +1214,47 @@ export struct MobileCalendarTimelineView {
 
   private courseMetadataOf(course: Course): string {
     return CalendarTimelineLogic.courseMetadata(course);
+  }
+
+  private showsCourseExamBadge(course: Course): boolean {
+    return course.eventKind === 'exam' && this.blockHeight(course) >= 64;
+  }
+
+  private courseTitle(dayIndex: number, course: Course): string {
+    const selected: string = this.occurrenceSelected(dayIndex, course) ? '✓ ' : '';
+    const exam: string = course.eventKind === 'exam' && !this.showsCourseExamBadge(course) ?
+      this.model.text('考试') + ' · ' : '';
+    return selected + exam + course.name;
+  }
+
+  private courseTitleLineHeight(): number {
+    const fontSize: number = this.expanded ? (this.showsWeekColumns ? 9 : 11) : (this.showsWeekColumns ? 10 : 12);
+    return CalendarTypography.fontSize(fontSize, this.isPc) + 2;
+  }
+
+  private courseTimeLineHeight(): number {
+    const fontSize: number = this.showsWeekColumns ? 8 : (this.expanded ? 9 : 10);
+    return CalendarTypography.fontSize(fontSize, this.isPc) + 2;
+  }
+
+  private courseVerticalPadding(course: Course, regularPadding: number): number {
+    return this.blockHeight(course) < 54 ? 2 : regularPadding;
+  }
+
+  private courseTitleLines(course: Course, padding: number, rowGap: number): number {
+    const ui = this.getUIContext();
+    const titleHeight: number = ui.px2vp(ui.fp2px(this.courseTitleLineHeight()));
+    const timeHeight: number = ui.px2vp(ui.fp2px(this.courseTimeLineHeight()));
+    const timeSpace: number = course.timeRange.length > 0 ? 2 * timeHeight + rowGap : 0;
+    const badgeSpace: number = this.showsCourseExamBadge(course) ? titleHeight + rowGap : 0;
+    // Give the time interval room to wrap before using extra rows for the title.
+    const reserved: number = 2 * this.courseVerticalPadding(course, padding) + timeSpace + badgeSpace;
+    return MobileCalendarTimelineLayout.courseTitleLineLimit(this.blockHeight(course), titleHeight, reserved);
+  }
+
+  private timeRangeText(course: Course): string {
+    // 正常宽度保持单行；空间不足时优先在连字符后断成两行。
+    return course.timeRange.replace('-', '-\u200B');
   }
 
   private blockTrackCount(dayIndex: number): number {
@@ -1276,6 +1376,12 @@ export struct MobileCalendarTimelineView {
       return -8;
     }
     return 0;
+  }
+
+  private compactHourLabelTop(hour: number): number {
+    const labelHeight: number = 18;
+    const rawTop: number = this.yPos(hour * 60) - labelHeight / 2;
+    return Math.min(Math.max(rawTop, 0), Math.max(this.bodyHeight() - labelHeight, 0));
   }
 
   private hourLabelObscured(hour: number): boolean {

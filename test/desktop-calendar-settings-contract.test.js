@@ -28,6 +28,37 @@ test('desktop teaching calendar uses the shared high-contrast selected-date blue
   assert.match(appSource, /className="time-all-day-cell"[\s\S]*data-selected=\{dateString === calendarDate\}/)
 })
 
+test('desktop week course titles wrap to three lines and use an ellipsis', () => {
+  assert.match(
+    appCss,
+    /\.time-course-block strong \.course-name-with-badge\s*\{[^}]*-webkit-line-clamp:\s*3;/s,
+  )
+  assert.match(
+    appCss,
+    /\.time-course-block strong \.course-name-with-badge > span\s*\{[^}]*white-space:\s*normal;/s,
+  )
+  assert.match(
+    appCss,
+    /\.time-course-block > span,\s*\.time-course-block > small\s*\{[^}]*white-space:\s*nowrap;/s,
+  )
+})
+
+test('desktop week time ranges wrap at the hyphen into at most two lines without an ellipsis', () => {
+  assert.match(
+    appSource,
+    /<span className="course-block-time">\s*<span>\{bounds\.start\}-\<\/span><span>\{bounds\.end\}<\/span>\s*<\/span>/,
+  )
+  assert.match(
+    appCss,
+    /\.time-course-block > \.course-block-time\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*wrap;[^}]*text-overflow:\s*clip;/s,
+  )
+  assert.match(
+    appCss,
+    /\.time-course-block > \.course-block-time > span\s*\{[^}]*white-space:\s*nowrap;/s,
+  )
+  assert.doesNotMatch(appCss, /\.course-block-time\s*\{\s*display:\s*none;/s)
+})
+
 test('today and deadline priority indicators remain visible on selected dates', () => {
   assert.match(
     appCss,

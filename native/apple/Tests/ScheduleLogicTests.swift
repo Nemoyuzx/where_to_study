@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 #if os(iOS)
 import UIKit
@@ -856,6 +857,40 @@ final class ScheduleLogicTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testTimelineShortCourseCardsShowBothTimesWithLongTitles() throws {
+        for height: CGFloat in [34, 38] {
+            for examLabel in [nil, "Exam"] {
+                let original = try renderTimelineCourseLabels(timeRange: "09:00-09:40", examLabel: examLabel, height: height)
+                let newStart = try renderTimelineCourseLabels(timeRange: "08:15-09:40", examLabel: examLabel, height: height)
+                let newEnd = try renderTimelineCourseLabels(timeRange: "09:00-10:30", examLabel: examLabel, height: height)
+                XCTAssertNotEqual(original, newStart, "The start time should be visible at \(height) pt")
+                XCTAssertNotEqual(original, newEnd, "The end time should be visible at \(height) pt")
+            }
+        }
+    }
+
+    @MainActor
+    private func renderTimelineCourseLabels(timeRange: String, examLabel: String?, height: CGFloat) throws -> Data {
+        let view = CalendarCourseBlockLabels(
+            title: "Very long course title",
+            timeRange: timeRange,
+            examLabel: examLabel,
+            titleSize: 10,
+            timeSize: 8,
+            spacing: 1
+        )
+        .foregroundStyle(.white)
+        .padding(height == 34 ? 4 : 5)
+        .frame(width: 44, height: height, alignment: .topLeading)
+        .background(.blue)
+        .clipped()
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        let data = try XCTUnwrap(renderer.cgImage?.dataProvider?.data)
+        return data as Data
+    }
+
     func testTimelineAllDayHeadersReserveTheLastRowForOverflow() {
         XCTAssertEqual(
             CalendarTimelineLogic.allDayHeaderLayout(eventCount: 2),
@@ -1020,7 +1055,7 @@ final class ScheduleLogicTests: XCTestCase {
                 dayCount: 1,
                 showsWeekColumns: false
             ),
-            334
+            318
         )
         XCTAssertEqual(
             MobileCalendarTimelineLayout.contentWidth(
@@ -1028,7 +1063,7 @@ final class ScheduleLogicTests: XCTestCase {
                 dayCount: 7,
                 showsWeekColumns: true
             ),
-            334
+            318
         )
         XCTAssertEqual(MobileCalendarTimelineLayout.yPosition(minute: 8 * 60), 0)
         XCTAssertEqual(MobileCalendarTimelineLayout.yPosition(minute: 15 * 60), 504)
