@@ -1725,5 +1725,9 @@
   "多选日程": "Pilih beberapa acara",
   "长按日程可多选分享": "Tekan dan tahan acara untuk memilih dan berkongsi beberapa acara",
   "每节下课时间": "Masa tamat setiap sesi kelas",
-  "第 {period} 节": "Waktu kelas {period}"
+  "第 {period} 节": "Waktu kelas {period}",
+  "课间": "Rehat",
+  "课间 · %1$s 继续": "Rehat · Sambung pada %1$s",
+  "课间 · %@ 继续": "Rehat · Sambung pada %@",
+  "课间 · {time} 继续": "Rehat · Sambung pada {time}"
 }

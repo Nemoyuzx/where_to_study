@@ -1725,5 +1725,9 @@
   "多选日程": "Birden fazla etkinlik seç",
   "长按日程可多选分享": "Birden fazla etkinliği seçip paylaşmak için bir etkinliğe basılı tutun",
   "每节下课时间": "Her ders saatinin bitişi",
-  "第 {period} 节": "Ders saati {period}"
+  "第 {period} 节": "Ders saati {period}",
+  "课间": "Ara",
+  "课间 · %1$s 继续": "Ara · Devam saati %1$s",
+  "课间 · %@ 继续": "Ara · Devam saati %@",
+  "课间 · {time} 继续": "Ara · Devam saati {time}"
 }

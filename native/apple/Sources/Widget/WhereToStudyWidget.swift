@@ -3,6 +3,7 @@ import WidgetKit
 
 private struct TodayCourseEntry: TimelineEntry {
     let date: Date
+    let hasSchedule: Bool
     let courses: [TodayCourseWidgetData.Course]
     let tomorrowCourses: [TodayCourseWidgetData.Course]
     let preferences: TodayCourseWidgetData.Preferences
@@ -14,7 +15,8 @@ private struct TodayCourseEntry: TimelineEntry {
 private struct TodayCourseProvider: TimelineProvider {
     func placeholder(in _: Context) -> TodayCourseEntry {
         TodayCourseEntry(
-            date: .now,
+            date: TodayCourseWidgetData.previewDate(),
+            hasSchedule: true,
             courses: TodayCourseWidgetData.previewTodayCourses(),
             tomorrowCourses: TodayCourseWidgetData.previewTomorrowCourses(),
             preferences: .default,
@@ -45,6 +47,7 @@ private struct TodayCourseProvider: TimelineProvider {
     ) -> TodayCourseEntry {
         TodayCourseEntry(
             date: date,
+            hasSchedule: archive != nil,
             courses: TodayCourseWidgetData.courses(on: date, archive: archive),
             tomorrowCourses: TodayCourseWidgetData.tomorrowCourses(after: date, archive: archive),
             preferences: TodayCourseWidgetData.loadPreferences(),
@@ -68,6 +71,7 @@ private struct TodayCourseWidgetView: View {
             weekNumber: entry.weekNumber,
             family: family,
             usesWidgetContainer: true,
+            hasSchedule: entry.hasSchedule,
             language: entry.language,
             colorTheme: entry.colorTheme
         )

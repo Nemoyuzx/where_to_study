@@ -13,9 +13,9 @@ export default class TodayCourseWidgetAbility extends FormExtensionAbility {
   private dimensions: Map<string, number> = new Map<string, number>();
   private themeDarkMode: boolean | null = null;
   private themedBinding(archive: WidgetArchive | null,
-    preferences: WidgetCoursePreferences, dimension: number): Record<string, Object> {
+    preferences: WidgetCoursePreferences, dimension: number, nowEpochMs: number): Record<string, Object> {
     return WidgetSync.themeBinding(TodayCourseWidgetData.bindingAtEpoch(archive, preferences,
-      dimension), WidgetSync.loadThemeSync(this.context.filesDir),
+      dimension, nowEpochMs), WidgetSync.loadThemeSync(this.context.filesDir),
       this.themeDarkMode ?? this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
   }
 
@@ -45,18 +45,24 @@ export default class TodayCourseWidgetAbility extends FormExtensionAbility {
     }
     // 同步读取归档生成初始绑定（等价于 iOS TimelineProvider 的 entry）。
     const archive: WidgetArchive | null = WidgetSync.loadArchiveFromFilesSync(this.context.filesDir);
+    const now: number = Date.now();
     const dimension: Object | undefined = want.parameters?.['ohos.extra.param.key.form_dimension'];
     const dimensionValue: number = Number(dimension);
     if (typeof formId === 'string') {
       this.dimensions.set(formId, Number.isFinite(dimensionValue) ? dimensionValue :
         formInfo.FormDimension.Dimension_2_2);
-      // onAddForm 返回前实例可能尚未注册；初次更新由配置中的30分钟周期触发。
-      // 后续在 onUpdateForm 成功提交数据后设置下一次刷新。
+      // If this temporary card is not registered yet, the periodic refresh will retry.
+      this.scheduleNextRefresh(formId, archive, now);
     }
     const preferences: WidgetCoursePreferences =
       archive?.preferences ?? this.defaultPreferences();
     return formBindingData.createFormBindingData(
-      this.themedBinding(archive, preferences, dimensionValue));
+      this.themedBinding(archive, preferences, dimensionValue, now));
+  }
+
+  onCastToNormalForm(formId: string): void {
+    this.activeFormIDs.add(formId);
+    this.refreshFormAsync(formId, true);
   }
 
   onUpdateForm(formId: string, wantParams?: Record<string, Object>): void {
@@ -84,13 +90,14 @@ export default class TodayCourseWidgetAbility extends FormExtensionAbility {
         TodayCourseWidgetData.archiveFilePath(filesDir));
       const preferences: WidgetCoursePreferences =
         archive?.preferences ?? this.defaultPreferences();
+      const now: number = Date.now();
       const data: formBindingData.FormBindingData =
         formBindingData.createFormBindingData(
-          this.themedBinding(archive, preferences, dimensionValue));
+          this.themedBinding(archive, preferences, dimensionValue, now));
       if (hasFormId) {
         try {
           await formProvider.updateForm(formId, data);
-          this.scheduleNextRefresh(formId);
+          this.scheduleNextRefresh(formId, archive, now);
         } catch (e) {
           // 更新失败保留上次内容。
         }
@@ -101,10 +108,11 @@ export default class TodayCourseWidgetAbility extends FormExtensionAbility {
     });
   }
 
-  private scheduleNextRefresh(formId: string): void {
-    // 下次刷新可能压过周期刷新，因此白天也不能预约到30分钟之外。
+  private scheduleNextRefresh(formId: string, archive: WidgetArchive | null, now: number): void {
+    const next: number | null = TodayCourseWidgetData.nextRefreshMinutes(now, archive);
+    if (next === null) { return; }
     try {
-      formProvider.setFormNextRefreshTime(formId, TodayCourseWidgetData.nextRefreshMinutes())
+      formProvider.setFormNextRefreshTime(formId, next)
         .catch((error: BusinessError) => {
           hilog.warn(0x0000, 'TodayCourseWidget', '下次刷新安排失败: %{public}d', error.code);
         });

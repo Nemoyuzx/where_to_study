@@ -115,6 +115,11 @@
                 <TextView
                     android:id="@+id/widget_course_details_1"
                     style="@style/WidgetCourseDetails" />
+
+                <TextView
+                    android:id="@+id/widget_course_period_ends_1"
+                    style="@style/WidgetCourseDetails"
+                    android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
 
@@ -136,6 +141,11 @@
                 <TextView
                     android:id="@+id/widget_course_details_2"
                     style="@style/WidgetCourseDetails" />
+
+                <TextView
+                    android:id="@+id/widget_course_period_ends_2"
+                    style="@style/WidgetCourseDetails"
+                    android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
 
@@ -157,6 +167,11 @@
                 <TextView
                     android:id="@+id/widget_course_details_3"
                     style="@style/WidgetCourseDetails" />
+
+                <TextView
+                    android:id="@+id/widget_course_period_ends_3"
+                    style="@style/WidgetCourseDetails"
+                    android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
 
@@ -178,6 +193,11 @@
                 <TextView
                     android:id="@+id/widget_course_details_4"
                     style="@style/WidgetCourseDetails" />
+
+                <TextView
+                    android:id="@+id/widget_course_period_ends_4"
+                    style="@style/WidgetCourseDetails"
+                    android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
 
@@ -199,6 +219,11 @@
                 <TextView
                     android:id="@+id/widget_course_details_5"
                     style="@style/WidgetCourseDetails" />
+
+                <TextView
+                    android:id="@+id/widget_course_period_ends_5"
+                    style="@style/WidgetCourseDetails"
+                    android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
 
@@ -220,6 +245,11 @@
                 <TextView
                     android:id="@+id/widget_course_details_6"
                     style="@style/WidgetCourseDetails" />
+
+                <TextView
+                    android:id="@+id/widget_course_period_ends_6"
+                    style="@style/WidgetCourseDetails"
+                    android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
 

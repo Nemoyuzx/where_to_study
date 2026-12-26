@@ -2,6 +2,7 @@
 // 与 Android TodayCourseWidgetLogicTest / Apple TodayCourseWidgetDataTests 对齐。
 import { describe, it, expect } from '@ohos/hypium';
 import { DateParts } from '../main/ets/common/StrictDates';
+import { Course, ScheduleSnapshot } from '../main/ets/common/Models';
 import {
   TodayCourseWidgetData, WidgetArchive, WidgetArchiveCourse,
   WidgetCoursePreferences, CoursePhase
@@ -27,21 +28,30 @@ function archive(): WidgetArchive {
 
 export default function todayCourseWidgetDataTest() {
   describe('TodayCourseWidgetDataTest', () => {
-    it('next_refresh_keeps_daytime_updates_and_stays_within_daily_quota', 0, () => {
-      const midnight: number = Date.UTC(2026, 8, 8, 16);
-      expect(TodayCourseWidgetData.nextRefreshMinutes(midnight)).assertEqual(30);
+    it('refresh_plans_school_boundaries_and_leaves_quota_for_periodic_fallback', 0, () => {
+      const midnight: number = Date.UTC(2026, 2, 1, 16);
+      expect(TodayCourseWidgetData.nextRefreshMinutes(midnight)).assertNull();
       expect(TodayCourseWidgetData.nextRefreshMinutes(midnight - 7 * 60000)).assertEqual(7);
       expect(TodayCourseWidgetData.nextRefreshMinutes(midnight - 1)).assertEqual(5);
-      for (const initialMinute of [0, 1, 4, 15, 29]) {
+      const fullDay = new WidgetArchive('2026-03-02', 'fixture', [
+        course('all', '全天连堂', '', '08:00-20:55', 1, [1], 0, '1-14节'),
+        new WidgetArchiveCourse('exam', '考试', '', '', '考试', '21:12-21:43', 1, [1], [], -1, 'exam')
+      ]);
+      expect(TodayCourseWidgetData.nextRefreshMinutes(midnight + (8 * 60 + 33) * 60000, fullDay)).assertEqual(12);
+      expect(TodayCourseWidgetData.nextRefreshMinutes(midnight + (8 * 60 + 44) * 60000, fullDay)).assertEqual(5);
+      expect(TodayCourseWidgetData.nextRefreshMinutes(midnight + (8 * 60 + 45) * 60000, fullDay)).assertEqual(5);
+      for (const initialMinute of [0, 1, 4, 15, 29, 89]) {
         let now: number = midnight + initialMinute * 60000;
-        let updates: number = 0;
+        let requested: number = 0;
         while (now < midnight + 86400000) {
-          const minutes: number = TodayCourseWidgetData.nextRefreshMinutes(now);
-          expect(minutes >= 5 && minutes <= 30).assertTrue();
-          now += minutes * 60000;
-          updates++;
+          const minutes: number | null = TodayCourseWidgetData.nextRefreshMinutes(now, fullDay);
+          if (minutes !== null) {
+            expect(minutes >= 5 && minutes <= TodayCourseWidgetData.periodicRefreshMinutes).assertTrue();
+            requested++;
+          }
+          now += (minutes ?? TodayCourseWidgetData.periodicRefreshMinutes) * 60000;
         }
-        expect(updates <= 49).assertTrue();
+        expect(requested + 16 <= 50).assertTrue();
       }
     });
     it('courses_on_filters_by_weekday_and_week', 0, () => {
@@ -67,6 +77,77 @@ export default function todayCourseWidgetDataTest() {
         .assertEqual(CoursePhase.finished);
     });
 
+    it('old_and_new_archives_switch_status_at_actual_beijing_period_boundaries', 0, () => {
+      const modern = TodayCourseWidgetData.scheduleToArchive(new ScheduleSnapshot('test', '2026-03-02', 'fixture', [
+        new Course('math', '高等数学', '', '', '', [1], [], 1, 0, 1, '1-2节', '08:00-09:35')
+      ]));
+      for (const source of [archive(), modern]) {
+        const expected: string[] = ['进行中 · 08:45 下课', '课间 · 08:50 继续',
+          '课间 · 08:50 继续', '进行中 · 09:35 下课', '进行中 · 09:35 下课'];
+        const minutes: number[] = [44, 45, 49, 50, 94];
+        for (let i: number = 0; i < minutes.length; i++) {
+          const instant: number = Date.UTC(2026, 2, 2, 0, minutes[i]);
+          const data = TodayCourseWidgetData.bindingAtEpoch(source, new WidgetCoursePreferences(), 4, instant);
+          expect(data['statusText']).assertEqual(expected[i]);
+          expect(data['course1Highlighted']).assertEqual(true);
+          expect(String(data['course1Details']).startsWith('08:00-09:35')).assertTrue();
+          expect(data['course1PeriodEnds']).assertEqual('每节下课时间 · 08:45 · 09:35');
+        }
+      }
+      const after = TodayCourseWidgetData.bindingAtEpoch(modern, new WidgetCoursePreferences(), 4,
+        Date.UTC(2026, 2, 2, 1, 35));
+      expect(after['statusText']).assertEqual('今日课程已结束');
+    });
+
+    it('period_breaks_use_real_lunch_gap_and_yield_to_overlapping_instruction', 0, () => {
+      const lunch = course('lunch', '午间课程', '', '11:30–13:45', 1, [1], 4, '5-6节');
+      const other = course('other', '重叠课程', '', '12:25-12:55', 1, [1], 4);
+      const minute: number = 12 * 60 + 45;
+      expect(TodayCourseWidgetData.statusSummary([lunch], minute)).assertEqual('课间 · 13:00 继续');
+      expect(TodayCourseWidgetData.highlightedCourse([lunch, other], minute)?.id).assertEqual('other');
+      expect(TodayCourseWidgetData.statusSummary([lunch, other], minute)).assertEqual('进行中 · 12:55 下课');
+    });
+
+    it('exam_single_and_unverified_archive_times_never_invent_breaks', 0, () => {
+      const exam = new WidgetArchiveCourse('exam', '考试', '', '', '考试', '08:00-09:35', 1, [1], [], 0, 'exam', 1);
+      const single = course('single', '单节', '', '08:00-08:45', 1, [1], 0, '1节');
+      const unknown = course('unknown', '未排时课程', '', ':00-09:35', 1, [1], 0);
+      const mismatch = new WidgetArchiveCourse('legacy', '旧数据', '', '', '1-2节', '08:00-09:35', 1, [1], [], 0,
+        '', 2);
+      const date = new DateParts(2026, 3, 2);
+      expect(TodayCourseWidgetData.coursePhase(exam, date, 8 * 60 + 45)).assertEqual(CoursePhase.inProgress);
+      expect(TodayCourseWidgetData.coursePhase(single, date, 8 * 60 + 45)).assertEqual(CoursePhase.finished);
+      expect(TodayCourseWidgetData.coursePhase(unknown, date, 8 * 60 + 45)).assertEqual(CoursePhase.timePending);
+      expect(TodayCourseWidgetData.coursePhase(mismatch, date, 8 * 60 + 45)).assertEqual(CoursePhase.inProgress);
+      expect(TodayCourseWidgetData.statusSummary([unknown], 14 * 60)).assertEqual('');
+      expect(TodayCourseWidgetData.binding(new WidgetArchive('2026-03-02', 'fixture', [single]),
+        new WidgetCoursePreferences(), date, 8 * 60 + 30, 4)['course1PeriodEnds']).assertEqual('');
+    });
+
+    it('visible_rows_keep_current_break_and_next_courses_after_the_daily_limit', 0, () => {
+      const source = new WidgetArchive('2026-03-02', 'fixture', [
+        course('early', '早课', '', '08:00-08:45', 1, [1], 0),
+        course('late', '连堂课程', '', '10:40-12:15', 1, [1], 3),
+        course('tomorrow', '明天的课程', '', '08:00-09:35', 2, [1], 0)
+      ]);
+      const date = new DateParts(2026, 3, 2);
+      const prefs = new WidgetCoursePreferences(true, true, 1);
+      for (const minute of [10 * 60, 11 * 60, 11 * 60 + 25]) {
+        const data = TodayCourseWidgetData.binding(source, prefs, date, minute, 2);
+        expect(String(data['course1Name']).includes('连堂课程')).assertTrue();
+        expect(data['course1Highlighted']).assertEqual(true);
+        expect(data['course1PeriodEnds']).assertEqual('');
+        expect(data['todayCountText']).assertEqual('2 门');
+        expect(data['moreHint']).assertEqual('今日另有 1 门课程');
+        expect(data['tomorrowShownCount']).assertEqual(0);
+      }
+      const wide = TodayCourseWidgetData.binding(source, new WidgetCoursePreferences(true, true, 3), date, 11 * 60 + 25, 4);
+      expect(wide['course1Name']).assertEqual('早课');
+      expect(wide['course2Name']).assertEqual('课间 · 连堂课程');
+      expect(wide['course3Name']).assertEqual('明天的课程');
+      expect(wide['course3Highlighted']).assertEqual(false);
+    });
+
     it('binding_produces_context_status_and_highlighted_rows', 0, () => {
       const today: DateParts = new DateParts(2026, 3, 2);
       const data: Record<string, Object> = TodayCourseWidgetData.binding(
@@ -74,12 +155,12 @@ export default function todayCourseWidgetDataTest() {
       expect(data['todayTitle']).assertEqual('今日课程');
       expect(data['todayCountText']).assertEqual('2 门');
       expect(String(data['dateContext'])).assertEqual('3月2日 · 周一 · 第1周');
-      expect(String(data['statusText'])).assertEqual('进行中 · 09:35 下课');
+      expect(String(data['statusText'])).assertEqual('进行中 · 08:45 下课');
       // 高等数学（08:00-09:35）正在进行中 -> 高亮 + 前缀
       expect(String(data['course1Name'])).assertEqual('进行中 · 高等数学');
       expect(data['course1Highlighted']).assertEqual(true);
-      // 大学英语（10:10）下一节 -> 前缀
-      expect(String(data['course2Name'])).assertEqual('下一节 · 大学英语');
+      expect(String(data['course2Name'])).assertEqual('大学英语');
+      expect(data['course2Highlighted']).assertEqual(false);
       expect(String(data['course2Details'])).assertEqual('10:10-11:45 · 3-4节 · 教二-202 · 测试教师');
       expect(String(data['course3Name'])).assertEqual('物理实验');
       expect(data['course3Highlighted']).assertEqual(false);
@@ -90,8 +171,7 @@ export default function todayCourseWidgetDataTest() {
       const today: DateParts = new DateParts(2026, 3, 9); // 第 2 周周一：3 门课
       const data: Record<string, Object> = TodayCourseWidgetData.binding(
         archive(), new WidgetCoursePreferences(true, true, 2), today, 9 * 60);
-      // 9:00 时大学英语（10:10）为下一节 -> 前缀
-      expect(String(data['course2Name'])).assertEqual('下一节 · 大学英语');
+      expect(String(data['course2Name'])).assertEqual('大学英语');
       expect(String(data['course3Name'])).assertEqual('');
       expect(String(data['moreHint'])).assertEqual('今日另有 1 门课程');
     });
@@ -101,6 +181,7 @@ export default function todayCourseWidgetDataTest() {
         null, new WidgetCoursePreferences(), new DateParts(2026, 3, 2), 9 * 60);
       expect(String(data['emptyGlyph'])).assertEqual('↻');
       expect(String(data['emptyText'])).assertEqual('打开应用获取个人课表');
+      expect(data['statusText']).assertEqual('');
       expect(String(data['course1Name'])).assertEqual('');
       expect(String(data['todayCountText'])).assertEqual('');
     });
@@ -128,7 +209,7 @@ export default function todayCourseWidgetDataTest() {
         new DateParts(2026, 3, 2), 8 * 60 + 30);
       expect(String(data['todayTitle'])).assertEqual('今日課程');
       expect(String(data['dateContext'])).assertEqual('3/2 · 週一 · 第1週');
-      expect(String(data['statusText'])).assertEqual('進行中 · 09:35 下課');
+      expect(String(data['statusText'])).assertEqual('進行中 · 08:45 下課');
       expect(String(data['course1Name'])).assertEqual('進行中 · 高等数学');
       expect(String(data['course3Group'])).assertEqual('明日 · 3/3 · 第1週');
     });
@@ -137,6 +218,32 @@ export default function todayCourseWidgetDataTest() {
       const preview: WidgetArchive = TodayCourseWidgetData.previewArchive();
       expect(preview.courses.length).assertEqual(6);
       expect(preview.courses[0].name).assertEqual('高等数学');
+    });
+
+    it('only_one_row_has_a_phase_prefix_and_nonhighlighted_exams_keep_the_exam_label', 0, () => {
+      const archive = new WidgetArchive('2026-03-02', 'fixture', [
+        course('course', '早课', '', '08:00-09:35', 1, [1], 0),
+        course('later', '晚课', '', '15:40-16:25', 1, [1], 8),
+        new WidgetArchiveCourse('test', '笔试', '', '', '考试', '10:00-11:00', 1, [1], [], 2, 'exam')
+      ]);
+      const data = TodayCourseWidgetData.binding(archive, new WidgetCoursePreferences(),
+        new DateParts(2026, 3, 2), 8 * 60 + 46, 4);
+      expect(data['course1Name']).assertEqual('课间 · 早课');
+      expect(data['course2Name']).assertEqual('考试 · 笔试');
+      expect(data['course3Name']).assertEqual('晚课');
+      expect(data['course1Highlighted']).assertEqual(true);
+      expect(data['course2Highlighted']).assertEqual(false);
+      expect(data['course3Highlighted']).assertEqual(false);
+    });
+
+    it('settings_preview_uses_the_same_fixed_sample_break_for_small_and_large_cards', 0, () => {
+      const now: number = Date.UTC(2026, 2, 2, 9, 0);
+      for (const dimension of [2, 3, 4]) {
+        const data = TodayCourseWidgetData.previewBinding(new WidgetCoursePreferences(), dimension, now);
+        expect(data['statusText']).assertEqual('课间 · 08:50 继续');
+        expect(data['course1Name']).assertEqual('课间 · 高等数学');
+        expect(data['course1PeriodEnds']).assertEqual(dimension === 4 ? '每节下课时间 · 08:45 · 09:35' : '');
+      }
     });
 
     it('small_dimensions_are_equal_height_and_never_displace_today', 0, () => {

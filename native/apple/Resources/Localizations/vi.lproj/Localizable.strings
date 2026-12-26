@@ -346,6 +346,7 @@
 "打开主窗口" = "Mở cửa sổ chính";
 "打开作业列表" = "Mở danh sách bài tập";
 "打开官方课程页面" = "Mở trang môn học chính thức";
+"打开应用获取个人课表" = "Mở ứng dụng để tải thời khóa biểu cá nhân";
 "打开教学云平台" = "Mở nền tảng học tập";
 "打开本课详情与已同步活动" = "Mở chi tiết môn học và hoạt động đã đồng bộ";
 "打开班车与重要事件查询" = "Mở tra cứu xe buýt trường và sự kiện quan trọng";
@@ -773,6 +774,8 @@
 "课表中没有可导入的课程日期" = "Thời khóa biểu không có ngày học để nhập";
 "课表分享" = "Chia sẻ thời khóa biểu";
 "课表操作" = "Thao tác thời khóa biểu";
+"课间" = "Giờ nghỉ";
+"课间 · %@ 继续" = "Giờ nghỉ · Học tiếp lúc %@";
 "调休工作日" = "Ngày làm bù";
 "账号已更改，获取课表后将重新安排摘要" = "Tài khoản đã thay đổi; tóm tắt sẽ được lên lịch lại sau khi tải thời khóa biểu";
 "账号已更改，获取课表后将重新安排课前提醒" = "Tài khoản đã thay đổi; lời nhắc trước giờ học sẽ được lên lịch lại sau khi tải thời khóa biểu";

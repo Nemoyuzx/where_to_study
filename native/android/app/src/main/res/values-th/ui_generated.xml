@@ -882,6 +882,8 @@
     <string name="ui_generated_ff89a1a38ca3a7">"ราก JSON ของกำหนดการที่กำหนดเองต้องเป็นออบเจ็กต์"</string>
     <string name="ui_generated_ff93bd2c081d35">"เปิดรายการงานของแพลตฟอร์มการเรียนในเบราว์เซอร์"</string>
     <string name="calendar_share_selected_count">"เลือกแล้ว {count} รายการ"</string>
+    <string name="widget_break">"พักระหว่างคาบ"</string>
+    <string name="widget_break_resume_format">"พักระหว่างคาบ · เรียนต่อ %1$s"</string>
     <string name="ui_generated_f3827d8daa152f">"ข้ามคาบที่จบแล้ว"</string>
     <string name="ui_generated_aa1259dcc001cc">"คาดการณ์"</string>
     <string name="ui_generated_db1e8167606d54">"ข้อมูลจริง"</string>

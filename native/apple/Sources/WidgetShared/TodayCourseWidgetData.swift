@@ -130,6 +130,7 @@ enum TodayCourseWidgetData {
         var startTime: String? = nil
         var endTime: String? = nil
         var isExam: Bool { eventKind == "exam" }
+        var isLesson: Bool { eventKind == nil || eventKind == "course" || eventKind == "shared-course" }
 
         init(
             id: String,
@@ -162,11 +163,37 @@ enum TodayCourseWidgetData {
             self.startTime = startTime
             self.endTime = endTime
         }
+
+        init(_ course: ScheduleCourse) {
+            self.init(id: course.id, name: course.name, teacher: course.teacher, room: course.room,
+                      timeRange: course.timeRange, sectionText: course.sectionText, weekday: course.weekday,
+                      weekNumbers: course.weekNumbers, startSlot: course.startSlot, endSlot: course.endSlot,
+                      eventKind: course.eventKind, eventDate: course.eventDate,
+                      startTime: course.startTime, endTime: course.endTime)
+        }
+
+        fileprivate var scheduleCourse: ScheduleCourse {
+            ScheduleCourse(id: id, name: name, teacher: teacher ?? "", room: room,
+                           weekText: "", weekNumbers: weekNumbers, examWeekNumbers: [], weekday: weekday,
+                           startSlot: startSlot, endSlot: endSlot ?? inferredEndSlot ?? startSlot,
+                           sectionText: sectionText ?? "", timeRange: timeRange,
+                           eventKind: eventKind, eventDate: eventDate, startTime: startTime, endTime: endTime)
+        }
+
+        private var inferredEndSlot: Int? {
+            // Older archives omitted endSlot. Infer it only when both saved clocks match the bell schedule.
+            let slots = SlotMetadata.defaults
+            guard isLesson, slots.indices.contains(startSlot), let range = TodayCourseWidgetData.storedInterval(timeRange),
+                  AcademicTime.minute(slots[startSlot].start) == range.lowerBound
+            else { return nil }
+            return slots[startSlot...].first { AcademicTime.minute($0.end) == range.upperBound }?.index
+        }
     }
 
     enum CoursePhase: Equatable, Sendable {
         case upcoming
         case inProgress
+        case intermission
         case finished
 
         var badgeText: String {
@@ -177,29 +204,22 @@ enum TodayCourseWidgetData {
             switch self {
             case .upcoming: language.text(chinese: "下一节", english: "Next")
             case .inProgress: language.text(chinese: "进行中", english: "Now")
+            case .intermission: language.text(chinese: "课间", english: "Break")
             case .finished: language.text(chinese: "已结束", english: "Finished")
             }
         }
+    }
+
+    private struct CourseStatus {
+        let phase: CoursePhase
+        let minute: Int?
     }
 
     static func save(schedule: ScheduleSnapshot) throws {
         let archive = Archive(
             termStartDate: schedule.termStartDate,
             fetchedAt: schedule.fetchedAt,
-            courses: schedule.courses.map {
-                Course(
-                    id: $0.id,
-                    name: $0.name,
-                    teacher: $0.teacher,
-                    room: $0.room,
-                    timeRange: $0.timeRange,
-                    sectionText: $0.sectionText,
-                    weekday: $0.weekday,
-                    weekNumbers: $0.weekNumbers,
-                    startSlot: $0.startSlot,
-                    endSlot: $0.endSlot
-                )
-            },
+            courses: schedule.courses.map(Course.init),
             examSchedule: schedule.examSchedule
         )
         let data = try JSONEncoder().encode(archive)
@@ -295,18 +315,10 @@ enum TodayCourseWidgetData {
             .sorted { lhs, rhs in
                 lhs.startSlot == rhs.startSlot ? lhs.name < rhs.name : lhs.startSlot < rhs.startSlot
             }
-        let resolved = AcademicTime.effectiveCourses(on: date, courses: matching.map {
-            ScheduleCourse(id: $0.id, name: $0.name, teacher: $0.teacher ?? "", room: $0.room,
-                           weekText: "", weekNumbers: $0.weekNumbers, examWeekNumbers: [], weekday: $0.weekday,
-                           startSlot: $0.startSlot, endSlot: $0.endSlot ?? $0.startSlot,
-                           sectionText: $0.sectionText ?? "", timeRange: $0.timeRange)
-        }, exams: archive.examSchedule, calendar: calendar)
-        return resolved.map {
-            Course(id: $0.id, name: $0.name, teacher: $0.teacher, room: $0.room, timeRange: $0.timeRange,
-                   sectionText: $0.sectionText, weekday: $0.weekday, weekNumbers: $0.weekNumbers,
-                   startSlot: $0.startSlot, endSlot: $0.endSlot, eventKind: $0.eventKind,
-                   eventDate: $0.eventDate, startTime: $0.startTime, endTime: $0.endTime)
-        }
+        let resolved = AcademicTime.effectiveCourses(on: date, courses: matching.map(\.scheduleCourse),
+                                                    exams: archive.examSchedule, calendar: calendar)
+        let saved = Dictionary(matching.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return resolved.map { $0.isExam ? Course($0) : (saved[$0.id] ?? Course($0)) }
     }
 
     static func weekNumber(
@@ -351,6 +363,11 @@ enum TodayCourseWidgetData {
 
     static func previewTomorrowCourses() -> [Course] {
         Array(previewCourses().dropFirst(2).prefix(3))
+    }
+
+    static func previewDate(on date: Date = .now, calendar: Calendar = .shanghai) -> Date {
+        // Use the example lesson's first break, regardless of when the gallery is opened.
+        calendar.date(bySettingHour: 8, minute: 46, second: 0, of: date) ?? date
     }
 
     static func dayContext(
@@ -404,12 +421,7 @@ enum TodayCourseWidgetData {
         at date: Date,
         calendar: Calendar = .shanghai
     ) -> CoursePhase? {
-        guard let range = minuteRange(for: course) else { return nil }
-        let minute = calendar.component(.hour, from: date) * 60
-            + calendar.component(.minute, from: date)
-        if minute < range.lowerBound { return .upcoming }
-        if minute <= range.upperBound { return .inProgress }
-        return .finished
+        courseStatus(course, at: minuteOfDay(date, calendar: calendar))?.phase
     }
 
     static func highlightedCourseID(
@@ -417,8 +429,15 @@ enum TodayCourseWidgetData {
         at date: Date,
         calendar: Calendar = .shanghai
     ) -> String? {
-        courses.first { coursePhase($0, at: date, calendar: calendar) == .inProgress }?.id
-            ?? courses.first { coursePhase($0, at: date, calendar: calendar) == .upcoming }?.id
+        highlightedCourse(in: courses, at: minuteOfDay(date, calendar: calendar))?.course.id
+    }
+
+    static func visibleTodayCourses(_ courses: [Course], limit: Int, highlightedID: String?) -> [Course] {
+        let visible = Array(courses.prefix(max(0, limit)))
+        guard !visible.isEmpty, let highlightedID,
+              !visible.contains(where: { $0.id == highlightedID }),
+              let highlighted = courses.first(where: { $0.id == highlightedID }) else { return visible }
+        return Array(visible.dropLast()) + [highlighted]
     }
 
     static func statusSummary(
@@ -428,26 +447,43 @@ enum TodayCourseWidgetData {
         calendar: Calendar = .shanghai
     ) -> String {
         guard !courses.isEmpty else { return emptyMessage(language: language) }
-        if courses.allSatisfy({ $0.isExam && minuteRange(for: $0) == nil }) {
+        if let highlighted = highlightedCourse(in: courses, at: minuteOfDay(date, calendar: calendar)),
+           let minute = highlighted.status.minute {
+            switch highlighted.status.phase {
+            case .inProgress:
+                return language.format(chinese: "进行中 · %@ 下课", english: "Now · ends %@", clock(minute))
+            case .intermission:
+                return language.format(chinese: "课间 · %@ 继续", english: "Break · resumes %@", clock(minute))
+            case .upcoming:
+                return language.format(chinese: "下一节 · %@", english: "Next · %@", clock(minute))
+            case .finished:
+                break
+            }
+        }
+        let untimed = courses.filter { teachingIntervals(for: $0).isEmpty }
+        if untimed.count == courses.count, untimed.allSatisfy(\.isExam) {
             return language.text(chinese: "考试 · 无时间", english: "Exam · No time")
         }
-        if let course = courses.first(where: {
-            coursePhase($0, at: date, calendar: calendar) == .inProgress
-        }) {
-            let end = timeParts(course.timeRange)?.end ?? ""
-            return end.isEmpty
-                ? language.text(chinese: "课程进行中", english: "Class in progress")
-                : language.format(chinese: "进行中 · %@ 下课", english: "Now · ends %@", end)
-        }
-        if let course = courses.first(where: {
-            coursePhase($0, at: date, calendar: calendar) == .upcoming
-        }) {
-            let start = timeParts(course.timeRange)?.start ?? ""
-            return start.isEmpty
-                ? language.text(chinese: "还有待上课程", english: "Classes remaining")
-                : language.format(chinese: "下一节 · %@", english: "Next · %@", start)
+        if !untimed.isEmpty {
+            return language.text(chinese: "无时间", english: "No time")
         }
         return language.text(chinese: "今日课程已结束", english: "Today's classes are finished")
+    }
+
+    static func periodEndTimes(for course: Course) -> [String] {
+        standardPeriods(for: course.scheduleCourse).map(\.slot.end)
+    }
+
+    static func timeRangeText(for course: Course, language: Language) -> String {
+        if course.isExam, teachingIntervals(for: course).isEmpty {
+            return language.text(chinese: "无时间", english: "No time")
+        }
+        if storedInterval(course.timeRange) != nil { return course.timeRange }
+        let intervals = teachingIntervals(for: course)
+        if let first = intervals.first, let last = intervals.last {
+            return "\(clock(first.lowerBound))–\(clock(last.upperBound))"
+        }
+        return language.text(chinese: "无时间", english: "No time")
     }
 
     static func timelineDates(
@@ -458,8 +494,7 @@ enum TodayCourseWidgetData {
         let midnight = nextMidnight(after: date, calendar: calendar)
         var dates = [date, midnight]
         for course in courses(on: date, archive: archive, calendar: calendar) {
-            guard let range = minuteRange(for: course) else { continue }
-            for minute in [range.lowerBound, range.upperBound + 1] {
+            for minute in teachingIntervals(for: course).flatMap({ [$0.lowerBound, $0.upperBound] }) {
                 var components = calendar.dateComponents([.year, .month, .day], from: date)
                 components.hour = minute / 60
                 components.minute = minute % 60
@@ -554,25 +589,78 @@ enum TodayCourseWidgetData {
             ?? date.addingTimeInterval(24 * 60 * 60)
     }
 
-    private static func minuteRange(for course: Course) -> ClosedRange<Int>? {
-        if course.isExam {
-            guard let startText = course.startTime, let endText = course.endTime,
-                  let start = AcademicTime.minute(startText), let end = AcademicTime.minute(endText), start < end
-            else { return nil }
-            return start ... (end - 1)
+    private static func highlightedCourse(in courses: [Course], at minute: Int) -> (course: Course, status: CourseStatus)? {
+        var intermission: (Course, CourseStatus)?
+        var upcoming: (Course, CourseStatus)?
+        for course in courses {
+            guard let status = courseStatus(course, at: minute) else { continue }
+            switch status.phase {
+            case .inProgress: return (course, status)
+            case .intermission: if intermission == nil { intermission = (course, status) }
+            case .upcoming: if upcoming == nil { upcoming = (course, status) }
+            case .finished: break
+            }
         }
-        guard let parts = timeParts(course.timeRange) else { return nil }
-        guard let start = minutes(parts.start), let end = minutes(parts.end), end >= start else {
-            return nil
+        return intermission ?? upcoming
+    }
+
+    private static func courseStatus(_ course: Course, at minute: Int) -> CourseStatus? {
+        let intervals = teachingIntervals(for: course)
+        guard let first = intervals.first else { return nil }
+        if minute < first.lowerBound {
+            return CourseStatus(phase: .upcoming, minute: first.lowerBound)
         }
-        return start ... end
+        for interval in intervals {
+            if minute < interval.lowerBound {
+                return CourseStatus(phase: .intermission, minute: interval.lowerBound)
+            }
+            if interval.contains(minute) {
+                return CourseStatus(phase: .inProgress, minute: interval.upperBound)
+            }
+        }
+        return CourseStatus(phase: .finished, minute: nil)
+    }
+
+    private static func teachingIntervals(for course: Course) -> [Range<Int>] {
+        let scheduled = course.scheduleCourse
+        if course.isExam { return scheduled.minuteInterval.map { [$0] } ?? [] }
+        guard course.isLesson else { return [] }
+        let periods = standardPeriods(for: scheduled).compactMap { period -> Range<Int>? in
+            guard let start = AcademicTime.minute(period.slot.start), start < period.minute else { return nil }
+            return start ..< period.minute
+        }
+        if !periods.isEmpty { return periods }
+        if let stored = storedInterval(course.timeRange) { return [stored] }
+        guard course.endSlot != nil, let interval = scheduled.minuteInterval else { return [] }
+        return [interval]
+    }
+
+    private static func standardPeriods(for course: ScheduleCourse) -> [CoursePeriodEnd] {
+        // If a saved clock range is nonstandard, it does not establish any intermediate bell times.
+        if let stored = storedInterval(course.timeRange), stored != course.minuteInterval { return [] }
+        return course.periodEnds
+    }
+
+    private static func minuteOfDay(_ date: Date, calendar: Calendar) -> Int {
+        calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
+    }
+
+    private static func clock(_ minute: Int) -> String {
+        String(format: "%02d:%02d", minute / 60, minute % 60)
+    }
+
+    private static func storedInterval(_ value: String) -> Range<Int>? {
+        guard let parts = timeParts(value), let start = minutes(parts.start), let end = minutes(parts.end),
+              start < end else { return nil }
+        return start ..< end
     }
 
     private static func timeParts(_ value: String) -> (start: String, end: String)? {
         let normalized = value
             .replacingOccurrences(of: "–", with: "-")
             .replacingOccurrences(of: "—", with: "-")
-        let parts = normalized.split(separator: "-", maxSplits: 1).map(String.init)
+        let parts = normalized.split(separator: "-", maxSplits: 1)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         guard parts.count == 2 else { return nil }
         return (parts[0], parts[1])
     }

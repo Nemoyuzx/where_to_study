@@ -1725,5 +1725,9 @@
   "多选日程": "Selecionar vários eventos",
   "长按日程可多选分享": "Toque e segure um evento para selecionar e compartilhar vários",
   "每节下课时间": "Horários de término de cada período",
-  "第 {period} 节": "Período {period}"
+  "第 {period} 节": "Período {period}",
+  "课间": "Intervalo",
+  "课间 · %1$s 继续": "Intervalo · Retoma às %1$s",
+  "课间 · %@ 继续": "Intervalo · Retoma às %@",
+  "课间 · {time} 继续": "Intervalo · Retoma às {time}"
 }

@@ -8,6 +8,80 @@ import org.junit.Test
 
 class TodayCourseWidgetLogicTest {
     @Test
+    fun consecutiveCourseUsesHalfOpenSchoolPeriodsAndSchedulesEveryBoundary() {
+        val double = course("double", "连堂", 0, "08:00-09:35").copy(endSlot = 1)
+        val fixture = schedule().copy(courses = listOf(double))
+        val examples = listOf(
+            Triple(millis(2026, 3, 2, 7, 59), "下一节 · 08:00", millis(2026, 3, 2, 8, 0)),
+            Triple(millis(2026, 3, 2, 8, 44), "进行中 · 08:45 下课", millis(2026, 3, 2, 8, 45)),
+            Triple(millis(2026, 3, 2, 8, 45), "课间 · 08:50 继续", millis(2026, 3, 2, 8, 50)),
+            Triple(millis(2026, 3, 2, 8, 49), "课间 · 08:50 继续", millis(2026, 3, 2, 8, 50)),
+            Triple(millis(2026, 3, 2, 8, 50), "进行中 · 09:35 下课", millis(2026, 3, 2, 9, 35)),
+            Triple(millis(2026, 3, 2, 9, 34), "进行中 · 09:35 下课", millis(2026, 3, 2, 9, 35)),
+            Triple(millis(2026, 3, 2, 9, 35), "今日课程已结束", millis(2026, 3, 3, 0, 0)),
+        )
+        examples.forEach { (now, status, next) ->
+            val content = TodayCourseWidgetLogic.content(fixture, now + 15_000)
+            assertEquals(status, content.statusText)
+            assertEquals(next, content.nextRefreshAt)
+            assertEquals("08:00-09:35", content.courses.single().timeRange)
+        }
+        assertEquals(listOf("08:45", "09:35"), TodayCourseWidgetLogic.periodEndTimes(double))
+        val demo = TodayCourseWidgetLogic.previewContent()
+        assertEquals("课间 · 08:50 继续", demo.statusText)
+    }
+
+    @Test
+    fun lunchGapIsABreakAndAnActualOverlappingClassWins() {
+        val lunch = course("lunch", "跨午休", 4, "11:30-13:45").copy(endSlot = 5)
+        val other = course("other", "午间课程", 5, "12:30-12:55")
+        val fixture = schedule().copy(courses = listOf(lunch, other))
+        assertEquals("课间 · 13:00 继续", TodayCourseWidgetLogic.content(fixture, millis(2026, 3, 2, 12, 15)).statusText)
+        val conflict = TodayCourseWidgetLogic.content(fixture, millis(2026, 3, 2, 12, 40))
+        assertEquals("进行中 · 12:55 下课", conflict.statusText)
+        assertEquals(other.id, conflict.highlightedCourseID)
+        assertEquals(listOf(other.id), TodayCourseWidgetLogic.displayRows(conflict, 1).map { it.course.id })
+        assertEquals("进行中 · 13:45 下课", TodayCourseWidgetLogic.content(fixture, millis(2026, 3, 2, 13, 0)).statusText)
+    }
+
+    @Test
+    fun compactWidgetKeepsAnActiveBreakOrUpcomingCourseVisibleAfterEarlierCoursesFinish() {
+        val early = course("first", "首节", 0, "08:00-08:45")
+        val late = course("late", "后续连堂", 2, "09:50-11:25").copy(endSlot = 3)
+        val tomorrow = late.copy(weekday = 2)
+        val fixture = schedule().copy(courses = listOf(early, late, tomorrow))
+        listOf(9 to 36, 10 to 0, 10 to 36).forEach { (hour, minute) ->
+            val content = TodayCourseWidgetLogic.content(fixture, millis(2026, 3, 2, hour, minute))
+            val row = TodayCourseWidgetLogic.displayRows(content, 1).single()
+            assertEquals(late.id, row.course.id)
+            assertEquals(2, content.courses.size)
+            assertTrue(!row.isTomorrow)
+        }
+        val breakState = TodayCourseWidgetLogic.content(fixture, millis(2026, 3, 2, 10, 36))
+        val rows = TodayCourseWidgetLogic.displayRows(breakState, 3)
+        assertEquals("课间 · 后续连堂", TodayCourseWidgetLogic.title(rows[1], breakState))
+        assertEquals("明日 · 后续连堂", TodayCourseWidgetLogic.title(rows[2], breakState))
+    }
+
+    @Test
+    fun examSingleUnknownAndConflictingMetadataDoNotInventABreak() {
+        val exam = course("exam", "考试", 0, "08:10–09:10").copy(endSlot = 1, eventKind = "exam",
+            eventDate = "2026-03-02", startTime = "08:10", endTime = "09:10")
+        val custom = course("custom", "时段不一致", 0, "08:10-09:10").copy(endSlot = 1)
+        val single = course("single", "单节", 0, "08:00-08:45")
+        val unknown = course("unknown", "时间未知", 0, "待定").copy(endSlot = 1)
+        listOf(exam, custom).forEach { assertTrue(TodayCourseWidgetLogic.periodEndTimes(it).isEmpty()) }
+        val customContent = TodayCourseWidgetLogic.content(schedule().copy(courses = listOf(custom)), millis(2026, 3, 2, 8, 47))
+        assertEquals("进行中 · 09:10 下课", customContent.statusText)
+        val singleContent = TodayCourseWidgetLogic.content(schedule().copy(courses = listOf(single)), millis(2026, 3, 2, 8, 45))
+        assertEquals("今日课程已结束", singleContent.statusText)
+        val unknownContent = TodayCourseWidgetLogic.content(schedule().copy(courses = listOf(unknown)), millis(2026, 3, 2, 8, 45))
+        assertEquals("", unknownContent.statusText)
+        assertEquals(null, unknownContent.highlightedCourseID)
+        assertEquals(millis(2026, 3, 3, 0, 0), unknownContent.nextRefreshAt)
+    }
+
+    @Test
     fun spareRowsUseTomorrowWithoutDisplacingTodayOrExceedingPreference() {
         val tomorrow = course("tomorrow", "明日课程", 0, "08:00-09:35").copy(weekday = 2)
         val content = TodayCourseWidgetLogic.content(schedule().copy(courses = schedule().courses + tomorrow), mondayMorning)
@@ -85,7 +159,8 @@ class TodayCourseWidgetLogicTest {
         val content = TodayCourseWidgetLogic.content(null, mondayMorning)
 
         assertTrue(content.courses.isEmpty())
-        assertEquals("今日无课", content.emptyMessage)
+        assertEquals("尚未获取个人课表", content.emptyMessage)
+        assertEquals("", content.statusText)
     }
 
     @Test
@@ -94,6 +169,7 @@ class TodayCourseWidgetLogicTest {
 
         assertTrue(content.courses.isEmpty())
         assertEquals("今日无课", content.emptyMessage)
+        assertEquals("今天可以自由安排", content.statusText)
     }
 
     @Test

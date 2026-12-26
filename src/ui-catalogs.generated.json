@@ -1726,7 +1726,11 @@
     "多选日程": "多选日程",
     "长按日程可多选分享": "长按日程可多选分享",
     "每节下课时间": "每节下课时间",
-    "第 {period} 节": "第 {period} 节"
+    "第 {period} 节": "第 {period} 节",
+    "课间": "课间",
+    "课间 · %1$s 继续": "课间 · %1$s 继续",
+    "课间 · %@ 继续": "课间 · %@ 继续",
+    "课间 · {time} 继续": "课间 · {time} 继续"
   },
   "en": {
     "排除已过节次": "Skip past periods",
@@ -3455,7 +3459,11 @@
     "多选日程": "Select multiple events",
     "长按日程可多选分享": "Press and hold an event to select and share multiple events",
     "每节下课时间": "Period end times",
-    "第 {period} 节": "Period {period}"
+    "第 {period} 节": "Period {period}",
+    "课间": "Break",
+    "课间 · %1$s 继续": "Break · resumes %1$s",
+    "课间 · %@ 继续": "Break · resumes %@",
+    "课间 · {time} 继续": "Break · resumes {time}"
   },
   "zh-Hant": {
     "排除已过节次": "排除已過節次",
@@ -5184,7 +5192,11 @@
     "多选日程": "多選行程",
     "长按日程可多选分享": "長按行程即可多選並分享",
     "每节下课时间": "每節下課時間",
-    "第 {period} 节": "第 {period} 節"
+    "第 {period} 节": "第 {period} 節",
+    "课间": "課間",
+    "课间 · %1$s 继续": "課間 · %1$s 繼續",
+    "课间 · %@ 继续": "課間 · %@ 繼續",
+    "课间 · {time} 继续": "課間 · {time} 繼續"
   },
   "ja": {
     "排除已过节次": "終了した時限を除く",
@@ -6913,7 +6925,11 @@
     "多选日程": "予定を複数選択",
     "长按日程可多选分享": "予定を長押しすると、複数選択して共有できます",
     "每节下课时间": "各時限の終了時刻",
-    "第 {period} 节": "{period}時限"
+    "第 {period} 节": "{period}時限",
+    "课间": "休憩",
+    "课间 · %1$s 继续": "休憩 · %1$s 再開",
+    "课间 · %@ 继续": "休憩 · %@ 再開",
+    "课间 · {time} 继续": "休憩 · {time} 再開"
   },
   "es": {
     "排除已过节次": "Omitir clases pasadas",
@@ -8642,7 +8658,11 @@
     "多选日程": "Seleccionar varios eventos",
     "长按日程可多选分享": "Mantén pulsado un evento para seleccionar y compartir varios",
     "每节下课时间": "Hora de fin de cada periodo",
-    "第 {period} 节": "Franja {period}"
+    "第 {period} 节": "Franja {period}",
+    "课间": "Pausa",
+    "课间 · %1$s 继续": "Pausa · Continúa a las %1$s",
+    "课间 · %@ 继续": "Pausa · Continúa a las %@",
+    "课间 · {time} 继续": "Pausa · Continúa a las {time}"
   },
   "pt": {
     "排除已过节次": "Ignorar aulas passadas",
@@ -10371,7 +10391,11 @@
     "多选日程": "Selecionar vários eventos",
     "长按日程可多选分享": "Toque e segure um evento para selecionar e compartilhar vários",
     "每节下课时间": "Horários de término de cada período",
-    "第 {period} 节": "Período {period}"
+    "第 {period} 节": "Período {period}",
+    "课间": "Intervalo",
+    "课间 · %1$s 继续": "Intervalo · Retoma às %1$s",
+    "课间 · %@ 继续": "Intervalo · Retoma às %@",
+    "课间 · {time} 继续": "Intervalo · Retoma às {time}"
   },
   "ar": {
     "排除已过节次": "تخطّي الحصص المنتهية",
@@ -12100,7 +12124,11 @@
     "多选日程": "تحديد عدة فعاليات",
     "长按日程可多选分享": "اضغط مطولًا على فعالية لتحديد عدة فعاليات ومشاركتها",
     "每节下课时间": "أوقات انتهاء الحصص",
-    "第 {period} 节": "الحصة {period}"
+    "第 {period} 节": "الحصة {period}",
+    "课间": "استراحة",
+    "课间 · %1$s 继续": "استراحة · تُستأنف الحصة الساعة %1$s",
+    "课间 · %@ 继续": "استراحة · تُستأنف الحصة الساعة %@",
+    "课间 · {time} 继续": "استراحة · تُستأنف الحصة الساعة {time}"
   },
   "ru": {
     "排除已过节次": "Пропустить прошедшие пары",
@@ -13829,7 +13857,11 @@
     "多选日程": "Выбрать несколько событий",
     "长按日程可多选分享": "Нажмите и удерживайте событие, чтобы выбрать несколько событий и поделиться ими",
     "每节下课时间": "Время окончания каждого периода",
-    "第 {period} 节": "Период {period}"
+    "第 {period} 节": "Период {period}",
+    "课间": "Перемена",
+    "课间 · %1$s 继续": "Перемена · Продолжение в %1$s",
+    "课间 · %@ 继续": "Перемена · Продолжение в %@",
+    "课间 · {time} 继续": "Перемена · Продолжение в {time}"
   },
   "tr": {
     "排除已过节次": "Geçmiş dersleri atla",
@@ -15558,7 +15590,11 @@
     "多选日程": "Birden fazla etkinlik seç",
     "长按日程可多选分享": "Birden fazla etkinliği seçip paylaşmak için bir etkinliğe basılı tutun",
     "每节下课时间": "Her ders saatinin bitişi",
-    "第 {period} 节": "Ders saati {period}"
+    "第 {period} 节": "Ders saati {period}",
+    "课间": "Ara",
+    "课间 · %1$s 继续": "Ara · Devam saati %1$s",
+    "课间 · %@ 继续": "Ara · Devam saati %@",
+    "课间 · {time} 继续": "Ara · Devam saati {time}"
   },
   "th": {
     "排除已过节次": "ข้ามคาบที่จบแล้ว",
@@ -17287,7 +17323,11 @@
     "多选日程": "เลือกหลายกิจกรรม",
     "长按日程可多选分享": "กดกิจกรรมค้างไว้เพื่อเลือกและแชร์หลายกิจกรรม",
     "每节下课时间": "เวลาสิ้นสุดของแต่ละคาบ",
-    "第 {period} 节": "คาบที่ {period}"
+    "第 {period} 节": "คาบที่ {period}",
+    "课间": "พักระหว่างคาบ",
+    "课间 · %1$s 继续": "พักระหว่างคาบ · เรียนต่อ %1$s",
+    "课间 · %@ 继续": "พักระหว่างคาบ · เรียนต่อ %@",
+    "课间 · {time} 继续": "พักระหว่างคาบ · เรียนต่อ {time}"
   },
   "ms": {
     "排除已过节次": "Langkau waktu yang lalu",
@@ -19016,7 +19056,11 @@
     "多选日程": "Pilih beberapa acara",
     "长按日程可多选分享": "Tekan dan tahan acara untuk memilih dan berkongsi beberapa acara",
     "每节下课时间": "Masa tamat setiap sesi kelas",
-    "第 {period} 节": "Waktu kelas {period}"
+    "第 {period} 节": "Waktu kelas {period}",
+    "课间": "Rehat",
+    "课间 · %1$s 继续": "Rehat · Sambung pada %1$s",
+    "课间 · %@ 继续": "Rehat · Sambung pada %@",
+    "课间 · {time} 继续": "Rehat · Sambung pada {time}"
   },
   "vi": {
     "排除已过节次": "Bỏ qua tiết đã kết thúc",
@@ -20745,7 +20789,11 @@
     "多选日程": "Chọn nhiều sự kiện",
     "长按日程可多选分享": "Nhấn giữ một sự kiện để chọn và chia sẻ nhiều sự kiện",
     "每节下课时间": "Giờ kết thúc từng tiết",
-    "第 {period} 节": "Tiết {period}"
+    "第 {period} 节": "Tiết {period}",
+    "课间": "Giờ nghỉ",
+    "课间 · %1$s 继续": "Giờ nghỉ · Học tiếp lúc %1$s",
+    "课间 · %@ 继续": "Giờ nghỉ · Học tiếp lúc %@",
+    "课间 · {time} 继续": "Giờ nghỉ · Học tiếp lúc {time}"
   },
   "id": {
     "排除已过节次": "Lewati jam yang telah usai",
@@ -22474,6 +22522,10 @@
     "多选日程": "Pilih beberapa acara",
     "长按日程可多选分享": "Sentuh dan tahan acara untuk memilih dan membagikan beberapa acara",
     "每节下课时间": "Waktu selesai tiap jam kuliah",
-    "第 {period} 节": "Jam kuliah {period}"
+    "第 {period} 节": "Jam kuliah {period}",
+    "课间": "Jeda",
+    "课间 · %1$s 继续": "Jeda · Lanjut pukul %1$s",
+    "课间 · %@ 继续": "Jeda · Lanjut pukul %@",
+    "课间 · {time} 继续": "Jeda · Lanjut pukul {time}"
   }
 }

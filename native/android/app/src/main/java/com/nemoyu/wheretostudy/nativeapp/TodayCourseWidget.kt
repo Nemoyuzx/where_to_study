@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicLong
 enum class WidgetCoursePhase {
     UPCOMING,
     IN_PROGRESS,
+    BREAK,
     FINISHED,
 }
 
@@ -55,9 +56,12 @@ data class TodayCourseWidgetContent(
     val highlightedCourseID: String?,
     val highlightedCoursePhase: WidgetCoursePhase?,
     val tomorrowCourses: List<Course> = emptyList(),
+    val nextRefreshAt: Long = 0L,
+    val highlightedBoundaryTime: String? = null,
+    val hasSchedule: Boolean = true,
 ) {
     val emptyMessage: String
-        get() = "今日无课"
+        get() = if (hasSchedule) "今日无课" else "尚未获取个人课表"
 
     val contextText: String
         get() = listOf(dateContext, statusText)
@@ -75,19 +79,35 @@ object TodayCourseWidgetLogic {
         val target = Calendar.getInstance(shanghai).apply { timeInMillis = nowMillis }
         val courses = ScheduleLogic.courses(schedule, target)
         val week = ScheduleLogic.weekNumber(schedule, target)
-        val highlighted = highlightedCourse(courses, target)
+        val currentMinute = target.get(Calendar.HOUR_OF_DAY) * 60 + target.get(Calendar.MINUTE)
+        val timings = courses.mapNotNull(::timing)
+        val states = timings.map { it.stateAt(currentMinute) }
+        val highlighted = states.firstOrNull { it.phase == WidgetCoursePhase.IN_PROGRESS }
+            ?: states.firstOrNull { it.phase == WidgetCoursePhase.BREAK }
+            ?: states.firstOrNull { it.phase == WidgetCoursePhase.UPCOMING }
+        val nextBoundary = timings.asSequence().flatMap { it.windows.asSequence() }
+            .flatMap { sequenceOf(it.startMinute, it.endMinute) }.filter { it > currentMinute }.minOrNull()
         val tomorrow = (target.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
         return TodayCourseWidgetContent(
             courses = courses,
             dateContext = dateContext(target, week),
-            statusText = statusText(courses, target),
-            highlightedCourseID = highlighted?.first?.id,
-            highlightedCoursePhase = highlighted?.second,
+            statusText = when {
+                highlighted != null -> highlighted.statusText
+                schedule == null -> ""
+                courses.isEmpty() -> "今天可以自由安排"
+                timings.size == courses.size -> "今日课程已结束"
+                else -> ""
+            },
+            highlightedCourseID = highlighted?.courseID,
+            highlightedCoursePhase = highlighted?.phase,
             tomorrowCourses = ScheduleLogic.courses(schedule, tomorrow),
+            nextRefreshAt = nextBoundary?.let { minute -> atMinute(target, minute) } ?: nextMidnightAt(nowMillis),
+            highlightedBoundaryTime = highlighted?.boundaryTime,
+            hasSchedule = schedule != null,
         )
     }
 
-    fun previewContent(nowMillis: Long = System.currentTimeMillis()): TodayCourseWidgetContent {
+    fun previewContent(nowMillis: Long = atMinute(Calendar.getInstance(shanghai), 8 * 60 + 47)): TodayCourseWidgetContent {
         val target = Calendar.getInstance(shanghai).apply { timeInMillis = nowMillis }
         val weekday = ((target.get(Calendar.DAY_OF_WEEK) + 5) % 7) + 1
         val termStart = (target.clone() as Calendar).apply {
@@ -192,13 +212,18 @@ object TodayCourseWidgetLogic {
     fun title(course: Course, content: TodayCourseWidgetContent): String = when {
         course.id != content.highlightedCourseID -> course.name
         content.highlightedCoursePhase == WidgetCoursePhase.IN_PROGRESS -> "进行中 · ${course.name}"
+        content.highlightedCoursePhase == WidgetCoursePhase.BREAK -> "课间 · ${course.name}"
         content.highlightedCoursePhase == WidgetCoursePhase.UPCOMING -> "下一节 · ${course.name}"
         else -> course.name
     }
 
     fun displayRows(content: TodayCourseWidgetContent, capacity: Int, courseLimit: Int = 6): List<WidgetDisplayRow> {
         val limit = minOf(capacity.coerceIn(1, 6), courseLimit.coerceIn(1, 6))
-        val today = content.courses.take(limit).map { WidgetDisplayRow(it) }
+        val highlightedIndex = content.courses.indexOfFirst { it.id == content.highlightedCourseID }
+        val visibleToday = if (highlightedIndex >= limit) {
+            content.courses.take(limit - 1) + content.courses[highlightedIndex]
+        } else content.courses.take(limit)
+        val today = visibleToday.map { WidgetDisplayRow(it) }
         return today + content.tomorrowCourses.take(limit - today.size).map { WidgetDisplayRow(it, isTomorrow = true) }
     }
 
@@ -208,8 +233,12 @@ object TodayCourseWidgetLogic {
     fun nextMidnightAt(nowMillis: Long): Long = Calendar.getInstance(shanghai).run {
         timeInMillis = nowMillis
         add(Calendar.DAY_OF_MONTH, 1)
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
+        atMinute(this, 0)
+    }
+
+    private fun atMinute(date: Calendar, minute: Int): Long = (date.clone() as Calendar).run {
+        set(Calendar.HOUR_OF_DAY, minute / 60)
+        set(Calendar.MINUTE, minute % 60)
         set(Calendar.SECOND, 0)
         set(Calendar.MILLISECOND, 0)
         timeInMillis
@@ -233,63 +262,57 @@ object TodayCourseWidgetLogic {
         return values.joinToString(" · ")
     }
 
-    private fun statusText(courses: List<Course>, target: Calendar): String {
-        if (courses.isEmpty()) return "今天可以自由安排"
-        val current = courses.firstOrNull { phase(it, target) == WidgetCoursePhase.IN_PROGRESS }
-        if (current != null) {
-            val end = timeParts(current.timeRange)?.second.orEmpty()
-            return if (end.isEmpty()) "课程进行中" else "进行中 · $end 下课"
-        }
-        val upcoming = courses.firstOrNull { phase(it, target) == WidgetCoursePhase.UPCOMING }
-        if (upcoming != null) {
-            val start = timeParts(upcoming.timeRange)?.first.orEmpty()
-            return if (start.isEmpty()) "还有待上课程" else "下一节 · $start"
-        }
-        if (courses.any { it.eventKind == "exam" && AcademicScheduleLogic.interval(it) == null }) return ""
-        return "今日课程已结束"
-    }
+    internal fun periodEndTimes(course: Course): List<String> = timing(course)?.windows.orEmpty()
+        .takeIf { it.size > 1 }.orEmpty().map(CourseWindow::endLabel)
 
-    private fun highlightedCourse(
-        courses: List<Course>,
-        target: Calendar,
-    ): Pair<Course, WidgetCoursePhase>? {
-        courses.firstOrNull { phase(it, target) == WidgetCoursePhase.IN_PROGRESS }?.let {
-            return it to WidgetCoursePhase.IN_PROGRESS
-        }
-        courses.firstOrNull { phase(it, target) == WidgetCoursePhase.UPCOMING }?.let {
-            return it to WidgetCoursePhase.UPCOMING
-        }
-        return null
-    }
+    private data class CourseWindow(val startLabel: String, val endLabel: String, val startMinute: Int, val endMinute: Int)
 
-    private fun phase(course: Course, target: Calendar): WidgetCoursePhase? {
-        val range = minuteRange(course) ?: return null
-        val minute = target.get(Calendar.HOUR_OF_DAY) * 60 + target.get(Calendar.MINUTE)
-        return when {
-            minute < range.first -> WidgetCoursePhase.UPCOMING
-            minute < range.last -> WidgetCoursePhase.IN_PROGRESS
-            else -> WidgetCoursePhase.FINISHED
+    private data class CourseState(val courseID: String, val phase: WidgetCoursePhase, val boundaryTime: String?) {
+        val statusText: String get() = when (phase) {
+            WidgetCoursePhase.IN_PROGRESS -> "进行中 · $boundaryTime 下课"
+            WidgetCoursePhase.BREAK -> "课间 · $boundaryTime 继续"
+            WidgetCoursePhase.UPCOMING -> "下一节 · $boundaryTime"
+            WidgetCoursePhase.FINISHED -> ""
         }
     }
 
-    private fun minuteRange(course: Course): IntRange? {
-        if (course.eventKind == "exam") return AcademicScheduleLogic.interval(course)?.let { it.first..it.second }
-        val parts = timeParts(course.timeRange) ?: return null
-        val start = minutes(parts.first) ?: return null
-        val end = minutes(parts.second) ?: return null
-        return if (end >= start) start..end else null
+    private data class CourseTiming(val courseID: String, val windows: List<CourseWindow>) {
+        fun stateAt(minute: Int): CourseState {
+            val next = windows.firstOrNull { minute < it.endMinute }
+                ?: return CourseState(courseID, WidgetCoursePhase.FINISHED, null)
+            return when {
+                minute >= next.startMinute -> CourseState(courseID, WidgetCoursePhase.IN_PROGRESS, next.endLabel)
+                next == windows.first() -> CourseState(courseID, WidgetCoursePhase.UPCOMING, next.startLabel)
+                else -> CourseState(courseID, WidgetCoursePhase.BREAK, next.startLabel)
+            }
+        }
     }
 
-    private fun timeParts(value: String): Pair<String, String>? {
-        val normalized = value.replace('–', '-').replace('—', '-')
-        val parts = normalized.split('-', limit = 2)
-        return parts.takeIf { it.size == 2 }?.let { it[0] to it[1] }
+    private val timeRangeSeparator = Regex("[-–—−－~～至]")
+    private val timePattern = Regex("\\d{1,2}:\\d{2}")
+
+    private fun courseWindow(start: String?, end: String?): CourseWindow? {
+        val startLabel = start?.trim()?.takeIf { timePattern.matches(it) }?.padStart(5, '0') ?: return null
+        val endLabel = end?.trim()?.takeIf { timePattern.matches(it) }?.padStart(5, '0') ?: return null
+        val startMinute = AcademicScheduleLogic.minute(startLabel) ?: return null
+        val endMinute = AcademicScheduleLogic.minute(endLabel) ?: return null
+        return CourseWindow(startLabel, endLabel, startMinute, endMinute).takeIf { startMinute < endMinute }
     }
 
-    private fun minutes(value: String): Int? {
-        val parts = value.split(':', limit = 2).mapNotNull(String::toIntOrNull)
-        if (parts.size != 2 || parts[0] !in 0..23 || parts[1] !in 0..59) return null
-        return parts[0] * 60 + parts[1]
+    private fun timing(course: Course): CourseTiming? {
+        val overall = if (course.eventKind == "exam") {
+            courseWindow(AcademicScheduleLogic.start(course), AcademicScheduleLogic.end(course))
+        } else {
+            val parts = course.timeRange.split(timeRangeSeparator, limit = 2)
+            courseWindow(parts.firstOrNull(), parts.getOrNull(1))
+        } ?: return null
+        val slots = AcademicScheduleLogic.multiPeriodCourseSlots(course)
+        val periods = slots.mapNotNull { courseWindow(it.start, it.end) }
+        val timedPeriods = periods.takeIf { windows ->
+            windows.isNotEmpty() && windows.size == slots.size &&
+                windows.first().startMinute == overall.startMinute && windows.last().endMinute == overall.endMinute
+        }
+        return CourseTiming(course.id, timedPeriods ?: listOf(overall))
     }
 
     private fun previewCourse(
@@ -318,25 +341,52 @@ object TodayCourseWidgetLogic {
     )
 }
 
+internal fun widgetStatus(context: Context, content: TodayCourseWidgetContent): String {
+    val time = content.highlightedBoundaryTime ?: return UiText.widgetContext(context, content.statusText)
+    return when (content.highlightedCoursePhase) {
+        WidgetCoursePhase.IN_PROGRESS -> context.getString(R.string.ui_format_ending, time)
+        WidgetCoursePhase.BREAK -> context.getString(R.string.widget_break_resume_format, time)
+        else -> UiText.widgetContext(context, content.statusText)
+    }
+}
+
+internal fun widgetPeriodEnds(context: Context, course: Course): String? {
+    val ends = TodayCourseWidgetLogic.periodEndTimes(course)
+    return ends.takeIf { it.isNotEmpty() }?.joinToString(" · ", prefix = context.uiText("每节下课时间") + "  ")
+}
+
+private fun widgetLocalizedContext(context: Context, content: TodayCourseWidgetContent): String =
+    listOf(UiText.widgetContext(context, content.dateContext), widgetStatus(context, content))
+        .filter(String::isNotBlank).joinToString(" · ")
+
+private fun widgetTitle(context: Context, row: WidgetDisplayRow, content: TodayCourseWidgetContent, inlineSummary: String? = null): String {
+    val highlighted = !row.isTomorrow && row.course.id == content.highlightedCourseID
+    if (highlighted && inlineSummary != null) return inlineSummary
+    return if (highlighted && content.highlightedCoursePhase == WidgetCoursePhase.BREAK) {
+        "${context.getString(R.string.widget_break)} · ${row.course.name}"
+    } else UiText.widgetCourseTitle(context, TodayCourseWidgetLogic.title(row, content))
+}
+
 private data class WidgetRowIDs(
     val container: Int,
     val name: Int,
     val details: Int,
+    val periodEnds: Int,
 )
 
 private val widgetRowIDs = listOf(
-    WidgetRowIDs(R.id.widget_course_1, R.id.widget_course_name_1, R.id.widget_course_details_1),
-    WidgetRowIDs(R.id.widget_course_2, R.id.widget_course_name_2, R.id.widget_course_details_2),
-    WidgetRowIDs(R.id.widget_course_3, R.id.widget_course_name_3, R.id.widget_course_details_3),
-    WidgetRowIDs(R.id.widget_course_4, R.id.widget_course_name_4, R.id.widget_course_details_4),
-    WidgetRowIDs(R.id.widget_course_5, R.id.widget_course_name_5, R.id.widget_course_details_5),
-    WidgetRowIDs(R.id.widget_course_6, R.id.widget_course_name_6, R.id.widget_course_details_6),
+    WidgetRowIDs(R.id.widget_course_1, R.id.widget_course_name_1, R.id.widget_course_details_1, R.id.widget_course_period_ends_1),
+    WidgetRowIDs(R.id.widget_course_2, R.id.widget_course_name_2, R.id.widget_course_details_2, R.id.widget_course_period_ends_2),
+    WidgetRowIDs(R.id.widget_course_3, R.id.widget_course_name_3, R.id.widget_course_details_3, R.id.widget_course_period_ends_3),
+    WidgetRowIDs(R.id.widget_course_4, R.id.widget_course_name_4, R.id.widget_course_details_4, R.id.widget_course_period_ends_4),
+    WidgetRowIDs(R.id.widget_course_5, R.id.widget_course_name_5, R.id.widget_course_details_5, R.id.widget_course_period_ends_5),
+    WidgetRowIDs(R.id.widget_course_6, R.id.widget_course_name_6, R.id.widget_course_details_6, R.id.widget_course_period_ends_6),
 )
 
 private val widgetThemeTextIDs = listOf(R.id.widget_theme_title) + widgetRowIDs.map { it.name }
 private val widgetThemeMutedIDs = listOf(
     R.id.widget_course_count, R.id.widget_day_context, R.id.widget_empty_text, R.id.widget_more_courses,
-) + widgetRowIDs.map { it.details }
+) + widgetRowIDs.flatMap { listOf(it.details, it.periodEnds) }
 
 private fun widgetCountText(context: Context, content: TodayCourseWidgetContent, rows: List<WidgetDisplayRow>): String =
     if (rows.any { it.isTomorrow }) context.getString(
@@ -367,7 +417,7 @@ object TodayCourseWidgetPreviewBinder {
         // MainActivity uses a typography adjustment; widget previews must use the launcher's scale.
         listOf(R.id.widget_theme_title to 14f, R.id.widget_course_count to 11f,
             R.id.widget_day_context to 10f, R.id.widget_more_courses to 10f,
-            R.id.widget_empty_text to 13f).plus(widgetRowIDs.flatMap { listOf(it.name to 13f, it.details to 10f) })
+            R.id.widget_empty_text to 13f).plus(widgetRowIDs.flatMap { listOf(it.name to 13f, it.details to 10f, it.periodEnds to 10f) })
             .forEach { (id, sp) -> root.findViewById<TextView>(id).setTextSize(TypedValue.COMPLEX_UNIT_PX,
                 TodayCourseWidgetLayout.textPixels(systemContext, sp)) }
         root.bindTheme("widgetColors") {
@@ -380,8 +430,9 @@ object TodayCourseWidgetPreviewBinder {
             widgetThemeMutedIDs.forEach { id -> root.findViewById<TextView>(id).setTextColor(colors.muted) }
         }
         val rows = TodayCourseWidgetLogic.displayRows(content, spec.capacity, rowLimit)
+        root.findViewById<TextView>(R.id.widget_theme_title).text = spec.headerText
         countView.text = widgetCountText(context, content, rows)
-        dateView.text = UiText.widgetContext(context, content.contextText)
+        dateView.text = spec.dayText
         root.findViewById<TextView>(R.id.widget_empty_text).text = context.uiText(content.emptyMessage)
         root.findViewById<View>(R.id.widget_empty_state).visibility =
             if (rows.isEmpty()) View.VISIBLE else View.GONE
@@ -393,10 +444,15 @@ object TodayCourseWidgetPreviewBinder {
             val course = row?.course
             root.findViewById<View>(ids.container).visibility =
                 if (course == null) View.GONE else View.VISIBLE
+            val periodEnds = spec.periodEnds[index]
+            root.findViewById<TextView>(ids.periodEnds).apply {
+                visibility = if (periodEnds == null) View.GONE else View.VISIBLE
+                text = periodEnds.orEmpty()
+            }
             if (course != null) {
                 root.findViewById<View>(ids.details).visibility = if (spec.showsDetails) View.VISIBLE else View.GONE
                 root.findViewById<TextView>(ids.name).text =
-                    UiText.widgetCourseTitle(context, TodayCourseWidgetLogic.title(row, content))
+                    widgetTitle(context, row, content, spec.inlineSummary)
                 root.findViewById<TextView>(ids.details).text = TodayCourseWidgetLogic.details(
                     course,
                     showsLocation,
@@ -415,9 +471,10 @@ object TodayCourseWidgetPreviewBinder {
         }
         root.contentDescription = context.getString(
             R.string.widget_preview_accessibility_format,
-            UiText.widgetContext(context, content.contextText) + "; " + rows.joinToString("; ") {
-                UiText.widgetCourseTitle(context, TodayCourseWidgetLogic.title(it, content)) + ", " +
-                    TodayCourseWidgetLogic.details(it.course, showsLocation, showsTeacher)
+            widgetLocalizedContext(context, content) + "; " + rows.joinToString("; ") {
+                widgetTitle(context, it, content) + ", " +
+                    TodayCourseWidgetLogic.details(it.course, showsLocation, showsTeacher) +
+                    (widgetPeriodEnds(context, it.course)?.let { times -> ", $times" } ?: "")
             } + if (hiddenCount > 0) "; " + context.getString(R.string.widget_more_courses_format, hiddenCount) else "",
             rows.size,
         )
@@ -450,16 +507,20 @@ class TodayCourseWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onDisabled(context: Context) {
-        context.getSystemService(AlarmManager::class.java).cancel(midnightPendingIntent(context))
+        synchronized(updateRevision) {
+            updateRevision.incrementAndGet()
+            context.getSystemService(AlarmManager::class.java).cancel(refreshPendingIntent(context))
+        }
     }
 
     companion object {
-        private const val MIDNIGHT_REFRESH = "com.nemoyu.wheretostudy.nativeapp.WIDGET_MIDNIGHT_REFRESH"
+        // Keep the original identity so this one-shot alarm replaces a pending midnight refresh after an upgrade.
+        private const val SCHEDULED_REFRESH = "com.nemoyu.wheretostudy.nativeapp.WIDGET_MIDNIGHT_REFRESH"
         private val updateRevision = AtomicLong()
         private val widgetUpdateActions = setOf(AppWidgetManager.ACTION_APPWIDGET_UPDATE,
             AppWidgetManager.ACTION_APPWIDGET_OPTIONS_CHANGED, AppWidgetManager.ACTION_APPWIDGET_RESTORED)
         private val refreshActions = setOf(
-            MIDNIGHT_REFRESH,
+            SCHEDULED_REFRESH,
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_DATE_CHANGED,
             Intent.ACTION_TIME_CHANGED,
@@ -483,14 +544,19 @@ class TodayCourseWidgetProvider : AppWidgetProvider() {
             if (!isActive()) return false
             val revision = updateRevision.incrementAndGet()
             if (widgetIDs.isEmpty()) {
-                context.getSystemService(AlarmManager::class.java).cancel(midnightPendingIntent(context))
+                synchronized(updateRevision) {
+                    if (updateRevision.get() == revision) {
+                        context.getSystemService(AlarmManager::class.java).cancel(refreshPendingIntent(context))
+                    }
+                }
                 return true
             }
             val generation = LocalDataCoordinator.snapshot()
             val preferences = AppPreferences(context)
             // One read/decode per broadcast, shared by every widget and every size variant.
+            val now = System.currentTimeMillis()
             val content = runCatching { LocalDataCoordinator.withCurrent(generation) {
-                TodayCourseWidgetLogic.content(loadUsableSchedule(context), System.currentTimeMillis())
+                TodayCourseWidgetLogic.content(loadUsableSchedule(context), now)
             } }.getOrNull() ?: return false
             widgetIDs.forEach { widgetID ->
                 if (!isActive() || updateRevision.get() != revision || !LocalDataCoordinator.isCurrent(generation)) return false
@@ -501,23 +567,36 @@ class TodayCourseWidgetProvider : AppWidgetProvider() {
                     if (runCatching { LocalDataCoordinator.withCurrent(generation) { manager.updateAppWidget(widgetID, views) } }.isFailure) return false
                 }
             }
-            if (isActive() && LocalDataCoordinator.isCurrent(generation)) scheduleMidnightRefresh(context)
+            synchronized(updateRevision) {
+                if (!isActive() || updateRevision.get() != revision || !LocalDataCoordinator.isCurrent(generation)) return false
+                scheduleRefresh(context, manager, content.nextRefreshAt, now)
+            }
             return isActive() && updateRevision.get() == revision && LocalDataCoordinator.isCurrent(generation)
         }
 
-        private fun midnightPendingIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        private fun refreshPendingIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
             context, 0,
-            Intent(context, TodayCourseWidgetProvider::class.java).setAction(MIDNIGHT_REFRESH),
+            Intent(context, TodayCourseWidgetProvider::class.java).setAction(SCHEDULED_REFRESH),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        private fun scheduleMidnightRefresh(context: Context) {
-            val manager = AppWidgetManager.getInstance(context)
+        private fun scheduleRefresh(context: Context, manager: AppWidgetManager, triggerAt: Long, now: Long) {
             if (manager.getAppWidgetIds(ComponentName(context, TodayCourseWidgetProvider::class.java)).isEmpty()) return
-            // Inexact, local-only refresh also handles devices whose system date is not Beijing's date.
-            context.getSystemService(AlarmManager::class.java).set(
-                AlarmManager.RTC, TodayCourseWidgetLogic.nextMidnightAt(System.currentTimeMillis()), midnightPendingIntent(context),
-            )
+            val alarm = context.getSystemService(AlarmManager::class.java)
+            val pending = refreshPendingIntent(context)
+            // A visible class transition benefits from precise timing when access already exists.
+            // RTC does not wake a sleeping device. The midnight rollover can be batched.
+            if (triggerAt < TodayCourseWidgetLogic.nextMidnightAt(now) &&
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarm.canScheduleExactAlarms())
+            ) {
+                try {
+                    alarm.setExact(AlarmManager.RTC, triggerAt, pending)
+                    return
+                } catch (_: SecurityException) {
+                    // Access can change between the check and the request.
+                }
+            }
+            alarm.set(AlarmManager.RTC, triggerAt, pending)
         }
 
         private fun widgetViews(
@@ -559,7 +638,7 @@ class TodayCourseWidgetProvider : AppWidgetProvider() {
             views.setViewPadding(R.id.widget_root, padding, padding, padding, padding)
             views.setViewVisibility(R.id.widget_day_context, if (spec.showsDate) View.VISIBLE else View.GONE)
             views.setViewVisibility(R.id.widget_course_count, if (spec.showsCount) View.VISIBLE else View.GONE)
-            views.setTextViewText(R.id.widget_theme_title, localizedContext.getString(R.string.widget_today_course_title))
+            views.setTextViewText(R.id.widget_theme_title, spec.headerText)
             val colors = widgetThemeColors(context)
             val legacyTheme = ColorThemePreferences(context).load().preset == "default"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -583,7 +662,7 @@ class TodayCourseWidgetProvider : AppWidgetProvider() {
             )
             views.setTextViewText(
                 R.id.widget_day_context,
-                UiText.widgetContext(localizedContext, content.contextText),
+                spec.dayText,
             )
             views.setViewVisibility(
                 R.id.widget_empty_state,
@@ -602,14 +681,14 @@ class TodayCourseWidgetProvider : AppWidgetProvider() {
                 val row = rows.getOrNull(index)
                 val course = row?.course
                 views.setViewVisibility(ids.container, if (course == null) View.GONE else View.VISIBLE)
+                val periodEnds = spec.periodEnds[index]
+                views.setViewVisibility(ids.periodEnds, if (periodEnds == null) View.GONE else View.VISIBLE)
+                views.setTextViewText(ids.periodEnds, periodEnds.orEmpty())
                 if (course != null) {
                     views.setViewVisibility(ids.details, if (spec.showsDetails) View.VISIBLE else View.GONE)
                     views.setTextViewText(
                         ids.name,
-                        UiText.widgetCourseTitle(
-                            localizedContext,
-                            TodayCourseWidgetLogic.title(row, content),
-                        ),
+                        widgetTitle(localizedContext, row, content, spec.inlineSummary),
                     )
                     views.setTextViewText(
                         ids.details,
@@ -634,9 +713,10 @@ class TodayCourseWidgetProvider : AppWidgetProvider() {
                     localizedContext.getString(R.string.widget_more_courses_format, hiddenCount),
                 )
             }
-            views.setContentDescription(R.id.widget_root, UiText.widgetContext(localizedContext, content.contextText) + "; " +
-                rows.joinToString("; ") { UiText.widgetCourseTitle(localizedContext, TodayCourseWidgetLogic.title(it, content)) + ", " +
-                    TodayCourseWidgetLogic.details(it.course, preferences.widgetShowsLocation, preferences.widgetShowsTeacher) } +
+            views.setContentDescription(R.id.widget_root, widgetLocalizedContext(localizedContext, content) + "; " +
+                rows.joinToString("; ") { widgetTitle(localizedContext, it, content) + ", " +
+                    TodayCourseWidgetLogic.details(it.course, preferences.widgetShowsLocation, preferences.widgetShowsTeacher) +
+                    (widgetPeriodEnds(localizedContext, it.course)?.let { times -> ", $times" } ?: "") } +
                     if (hiddenCount > 0) "; " + localizedContext.getString(R.string.widget_more_courses_format, hiddenCount) else "")
             return views
         }

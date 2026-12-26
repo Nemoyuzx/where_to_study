@@ -14,7 +14,7 @@
       "isDynamic": true,
       "isDefault": true,
       "updateEnabled": true,
-      "updateDuration": 1,
+      "updateDuration": 3,
       "defaultDimension": "2*2",
       "supportDimensions": [
         "2*2",

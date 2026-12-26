@@ -15,9 +15,7 @@ import { SettingsSession } from './SettingsSession';
 import { QMPlusSession } from './QMPlusSession';
 import { ColorThemeSettingsCard } from './ColorThemeSettingsCard';
 import { DisclosureClip } from './SharedComponents';
-import {
-  TodayCourseWidgetData, WidgetCoursePreferences, WidgetArchive, CoursePhase
-} from '../widget/TodayCourseWidgetData';
+import { TodayCourseWidgetData, WidgetCoursePreferences } from '../widget/TodayCourseWidgetData';
 import { AppLanguage, AppLanguageInfo } from '../common/AppLocalization';
 import { DailyCourseNotificationSettings, PreClassNotificationSettings } from '../notify/DailyCoursePlanning';
 import { PublicDeadlineItem, PublicDeadlineKindInfo,
@@ -1122,9 +1120,7 @@ export struct SettingsView {
   @Builder
   widgetPreview() {
     Column() {
-      this.widgetPreviewRow(
-        this.previewString('todayTitle'), this.previewString('todayCountText'),
-        this.previewString('dateContext'), this.previewString('statusText'))
+      this.widgetPreviewRow()
     }
     .padding(12)
     .margin({ top: 8 })
@@ -1137,7 +1133,8 @@ export struct SettingsView {
     .clip(true)
   }
 
-  private previewData(): Record<string, Object> {
+  @Computed
+  get widgetPreviewData(): Record<string, Object> {
     const prefs: WidgetCoursePreferences = new WidgetCoursePreferences(
       this.model.widgetShowsLocation, this.model.widgetShowsTeacher,
       this.model.widgetCourseLimit, this.model.resolvedLanguage());
@@ -1145,24 +1142,24 @@ export struct SettingsView {
   }
 
   private previewString(key: string): string {
-    return String(this.previewData()[key] ?? '');
+    return String(this.widgetPreviewData[key] ?? '');
   }
 
   private previewBoolean(key: string): boolean {
-    return this.previewData()[key] === true;
+    return this.widgetPreviewData[key] === true;
   }
 
   @Builder
-  widgetPreviewRow(title: string, count: string, context: string, status: string) {
+  widgetPreviewRow() {
     Row() {
-      Text(title)
+      Text(this.previewString('todayTitle'))
         .fontSize(16)
         .fontWeight(FontWeight.Bold)
         .fontColor(AppTheme.text())
         .layoutWeight(1)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-      Text(count)
+      Text(this.previewString('todayCountText'))
         .fontSize(12)
         .fontWeight(FontWeight.Medium)
         .fontColor(AppTheme.secondaryText())
@@ -1170,14 +1167,26 @@ export struct SettingsView {
     .width('100%')
     .height(26)
     .alignItems(VerticalAlign.Center)
-    Text(context.length > 0 && status.length > 0 ? context + ' · ' + status : context)
-      .fontSize(11)
+    Text(this.previewString('dateContext'))
+      .fontSize(this.session.previewDimension === 4 ? 11 : 10)
       .fontColor(AppTheme.secondaryText())
       .maxLines(1)
       .textOverflow({ overflow: TextOverflow.Ellipsis })
       .width('100%')
-      .margin({ top: 3 })
-    Blank().height(4)
+      .height(this.session.previewDimension === 4 ? 15 : 12)
+    if (this.previewString('statusText').length > 0) {
+      Text(this.previewString('statusText'))
+        .fontSize(11)
+        .minFontSize(9)
+        .maxFontSize(11)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(AppTheme.text())
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+        .height(this.session.previewDimension === 4 ? 16 : 14)
+    }
+    Blank().height(this.session.previewDimension === 4 ? 4 : 2)
     Column({ space: 0 }) {
       ForEach([1, 2, 3, 4, 5, 6], (index: number) => {
         if (this.previewString('course' + index.toString() + 'Name').length > 0) {
@@ -1186,14 +1195,12 @@ export struct SettingsView {
               .fontSize(11)
               .fontWeight(FontWeight.Bold)
               .fontColor(AppTheme.secondaryText())
-              .height(18)
+              .height(this.session.previewDimension === 4 ? 18 : 16)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .width('100%')
           }
-          this.widgetPreviewRowItem(this.previewString('course' + index.toString() + 'Name'),
-            this.previewString('course' + index.toString() + 'Details'),
-            this.previewBoolean('course' + index.toString() + 'Highlighted'))
+          this.widgetPreviewRowItem('course' + index.toString())
         }
       }, (index: number) => index.toString())
       if (this.previewString('moreHint').length > 0) {
@@ -1210,34 +1217,43 @@ export struct SettingsView {
   }
 
   @Builder
-  widgetPreviewRowItem(name: string, details: string, highlighted: boolean) {
+  widgetPreviewRowItem(key: string) {
     Row() {
       Column()
         .width(3)
-        .height(30)
+        .height(this.session.previewDimension === 4 ? 30 : 26)
         .borderRadius(1.5)
-        .backgroundColor(highlighted ? AppTheme.primaryFill() : AppTheme.accent())
+        .backgroundColor(this.previewBoolean(key + 'Highlighted') ? AppTheme.primaryFill() : AppTheme.accent())
       Column({ space: 1 }) {
-        Text(name)
+        Text(this.previewString(key + 'Name'))
           .fontSize(14)
           .fontWeight(FontWeight.Bold)
           .fontColor(AppTheme.text())
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
-        Text(details)
+        Text(this.previewString(key + 'Details'))
           .fontSize(11)
           .fontColor(AppTheme.secondaryText())
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
+        if (this.previewString(key + 'PeriodEnds').length > 0) {
+          Text(this.previewString(key + 'PeriodEnds'))
+            .fontSize(10)
+            .fontColor(AppTheme.secondaryText())
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+        }
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
       .margin({ left: 8 })
     }
     .width('100%')
-    .height(34)
+    .height(this.session.previewDimension !== 4 ? 30 :
+      this.previewString(key + 'PeriodEnds').length > 0 ? 48 : 34)
     .alignItems(VerticalAlign.Center)
   }
 

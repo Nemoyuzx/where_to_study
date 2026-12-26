@@ -1142,7 +1142,7 @@ struct SettingsView: View {
                 .background(ThemeSegmentedSurface())
                 .labelsHidden()
                 TodayCourseWidgetCard(
-                    date: .now,
+                    date: TodayCourseWidgetData.previewDate(),
                     courses: TodayCourseWidgetData.previewTodayCourses(),
                     tomorrowCourses: TodayCourseWidgetData.previewTomorrowCourses(),
                     preferences: TodayCourseWidgetData.Preferences(

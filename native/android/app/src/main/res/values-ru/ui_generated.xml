@@ -882,6 +882,8 @@
     <string name="ui_generated_ff89a1a38ca3a7">"Корень пользовательского календаря должен быть объектом."</string>
     <string name="ui_generated_ff93bd2c081d35">"Открыть список заданий Teaching Cloud Platform в браузере."</string>
     <string name="calendar_share_selected_count">"Выбрано: {count}"</string>
+    <string name="widget_break">"Перемена"</string>
+    <string name="widget_break_resume_format">"Перемена · Продолжение в %1$s"</string>
     <string name="ui_generated_f3827d8daa152f">"Пропустить прошедшие пары"</string>
     <string name="ui_generated_aa1259dcc001cc">"Прогноз"</string>
     <string name="ui_generated_db1e8167606d54">"Фактические данные"</string>

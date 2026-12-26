@@ -346,6 +346,7 @@
 "打开主窗口" = "Abrir ventana principal";
 "打开作业列表" = "Abrir lista de tareas";
 "打开官方课程页面" = "Abrir página oficial del curso";
+"打开应用获取个人课表" = "Abre la aplicación para consultar tu horario";
 "打开教学云平台" = "Abrir la plataforma docente en la nube";
 "打开本课详情与已同步活动" = "Abrir detalles del curso y actividades sincronizadas";
 "打开班车与重要事件查询" = "Abrir búsqueda de transporte y eventos";
@@ -773,6 +774,8 @@
 "课表中没有可导入的课程日期" = "No hay fechas de clases para importar";
 "课表分享" = "Compartir horario";
 "课表操作" = "Acciones del horario";
+"课间" = "Pausa";
+"课间 · %@ 继续" = "Pausa · Continúa a las %@";
 "调休工作日" = "Día laborable compensatorio";
 "账号已更改，获取课表后将重新安排摘要" = "La cuenta cambió; los resúmenes se reprogramarán después de obtener el horario";
 "账号已更改，获取课表后将重新安排课前提醒" = "La cuenta cambió; los recordatorios se reprogramarán después de obtener el horario";

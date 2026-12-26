@@ -175,7 +175,7 @@ export class WidgetSync {
     const rawCourses: Object[] = Array.isArray(raw['courses']) ? raw['courses'] as Object[] : [];
     const courses: WidgetArchiveCourse[] = [];
     for (const item of rawCourses) {
-      if (typeof item !== 'object') {
+      if (item === null || typeof item !== 'object') {
         continue;
       }
       const record: Record<string, Object> = item as Record<string, Object>;
@@ -189,10 +189,12 @@ export class WidgetSync {
         WidgetSync.asNumber(record['weekday']),
         WidgetSync.numberArray(record['week_numbers']),
         WidgetSync.numberArray(record['exam_week_numbers']),
-        WidgetSync.asNumber(record['start_slot']), WidgetSync.asString(record['event_kind'])
+        typeof record['start_slot'] === 'number' ? record['start_slot'] as number : -1,
+        WidgetSync.asString(record['event_kind']),
+        typeof record['end_slot'] === 'number' ? record['end_slot'] as number : null
       ));
     }
-    const preferences: WidgetCoursePreferences = typeof raw['preferences'] === 'object' ?
+    const preferences: WidgetCoursePreferences = raw['preferences'] !== null && typeof raw['preferences'] === 'object' ?
       WidgetCoursePreferences.fromJson(raw['preferences'] as Record<string, Object>) :
       new WidgetCoursePreferences();
     const schedule: ScheduleSnapshot | null = typeof raw['schedule'] === 'object' && raw['schedule'] !== null ?
@@ -238,6 +240,7 @@ export class WidgetSync {
       item['week_numbers'] = course.weekNumbers;
       item['exam_week_numbers'] = course.examWeekNumbers;
       item['start_slot'] = course.startSlot;
+      if (course.endSlot !== null) { item['end_slot'] = course.endSlot; }
       if (course.eventKind.length > 0) { item['event_kind'] = course.eventKind; }
       courses.push(item);
     }

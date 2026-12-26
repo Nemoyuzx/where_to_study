@@ -705,7 +705,9 @@ export class AppLocalizationCatalog {
     "多选日程": "多選行程",
     "长按日程可多选分享": "長按行程即可多選並分享",
     "每节下课时间": "每節下課時間",
-    "第 {period} 节": "第 {period} 節"
+    "第 {period} 节": "第 {period} 節",
+    "课间": "課間",
+    "课间 · {time} 继续": "課間 · {time} 繼續"
   },
   "ja": {
     "空教室暂时无法获取，请稍后重试。": "空き教室の情報を一時的に取得できません。しばらくしてからもう一度お試しください。",
@@ -1411,7 +1413,9 @@ export class AppLocalizationCatalog {
     "多选日程": "予定を複数選択",
     "长按日程可多选分享": "予定を長押しすると、複数選択して共有できます",
     "每节下课时间": "各時限の終了時刻",
-    "第 {period} 节": "{period}時限"
+    "第 {period} 节": "{period}時限",
+    "课间": "休憩",
+    "课间 · {time} 继续": "休憩 · {time} 再開"
   },
   "es": {
     "空教室暂时无法获取，请稍后重试。": "La disponibilidad de las aulas no se puede consultar por el momento. Inténtalo de nuevo en unos instantes.",
@@ -2117,7 +2121,9 @@ export class AppLocalizationCatalog {
     "多选日程": "Seleccionar varios eventos",
     "长按日程可多选分享": "Mantén pulsado un evento para seleccionar y compartir varios",
     "每节下课时间": "Hora de fin de cada periodo",
-    "第 {period} 节": "Franja {period}"
+    "第 {period} 节": "Franja {period}",
+    "课间": "Pausa",
+    "课间 · {time} 继续": "Pausa · Continúa a las {time}"
   },
   "pt": {
     "空教室暂时无法获取，请稍后重试。": "Não foi possível consultar as salas livres no momento. Tente novamente em instantes.",
@@ -2823,7 +2829,9 @@ export class AppLocalizationCatalog {
     "多选日程": "Selecionar vários eventos",
     "长按日程可多选分享": "Toque e segure um evento para selecionar e compartilhar vários",
     "每节下课时间": "Horários de término de cada período",
-    "第 {period} 节": "Período {period}"
+    "第 {period} 节": "Período {period}",
+    "课间": "Intervalo",
+    "课间 · {time} 继续": "Intervalo · Retoma às {time}"
   },
   "ar": {
     "空教室暂时无法获取，请稍后重试。": "يتعذر عرض القاعات الشاغرة مؤقتًا. حاول مرة أخرى بعد قليل.",
@@ -3529,7 +3537,9 @@ export class AppLocalizationCatalog {
     "多选日程": "تحديد عدة فعاليات",
     "长按日程可多选分享": "اضغط مطولًا على فعالية لتحديد عدة فعاليات ومشاركتها",
     "每节下课时间": "أوقات انتهاء الحصص",
-    "第 {period} 节": "الحصة {period}"
+    "第 {period} 节": "الحصة {period}",
+    "课间": "استراحة",
+    "课间 · {time} 继续": "استراحة · تُستأنف الحصة الساعة {time}"
   },
   "ru": {
     "空教室暂时无法获取，请稍后重试。": "Сведения о свободных аудиториях временно недоступны. Повторите попытку чуть позже.",
@@ -4235,7 +4245,9 @@ export class AppLocalizationCatalog {
     "多选日程": "Выбрать несколько событий",
     "长按日程可多选分享": "Нажмите и удерживайте событие, чтобы выбрать несколько событий и поделиться ими",
     "每节下课时间": "Время окончания каждого периода",
-    "第 {period} 节": "Период {period}"
+    "第 {period} 节": "Период {period}",
+    "课间": "Перемена",
+    "课间 · {time} 继续": "Перемена · Продолжение в {time}"
   },
   "tr": {
     "空教室暂时无法获取，请稍后重试。": "Boş derslik bilgileri geçici olarak alınamıyor. Lütfen biraz sonra tekrar deneyin.",
@@ -4941,7 +4953,9 @@ export class AppLocalizationCatalog {
     "多选日程": "Birden fazla etkinlik seç",
     "长按日程可多选分享": "Birden fazla etkinliği seçip paylaşmak için bir etkinliğe basılı tutun",
     "每节下课时间": "Her ders saatinin bitişi",
-    "第 {period} 节": "Ders saati {period}"
+    "第 {period} 节": "Ders saati {period}",
+    "课间": "Ara",
+    "课间 · {time} 继续": "Ara · Devam saati {time}"
   },
   "th": {
     "空教室暂时无法获取，请稍后重试。": "ไม่สามารถเรียกดูข้อมูลห้องเรียนว่างได้ชั่วคราว โปรดลองอีกครั้งในอีกสักครู่",
@@ -5647,7 +5661,9 @@ export class AppLocalizationCatalog {
     "多选日程": "เลือกหลายกิจกรรม",
     "长按日程可多选分享": "กดกิจกรรมค้างไว้เพื่อเลือกและแชร์หลายกิจกรรม",
     "每节下课时间": "เวลาสิ้นสุดของแต่ละคาบ",
-    "第 {period} 节": "คาบที่ {period}"
+    "第 {period} 节": "คาบที่ {period}",
+    "课间": "พักระหว่างคาบ",
+    "课间 · {time} 继续": "พักระหว่างคาบ · เรียนต่อ {time}"
   },
   "ms": {
     "空教室暂时无法获取，请稍后重试。": "Maklumat bilik kuliah kosong tidak dapat diperoleh buat sementara waktu. Sila cuba lagi sebentar lagi.",
@@ -6353,7 +6369,9 @@ export class AppLocalizationCatalog {
     "多选日程": "Pilih beberapa acara",
     "长按日程可多选分享": "Tekan dan tahan acara untuk memilih dan berkongsi beberapa acara",
     "每节下课时间": "Masa tamat setiap sesi kelas",
-    "第 {period} 节": "Waktu kelas {period}"
+    "第 {period} 节": "Waktu kelas {period}",
+    "课间": "Rehat",
+    "课间 · {time} 继续": "Rehat · Sambung pada {time}"
   },
   "vi": {
     "空教室暂时无法获取，请稍后重试。": "Tạm thời không thể lấy thông tin phòng học trống. Vui lòng thử lại sau ít phút.",
@@ -7059,7 +7077,9 @@ export class AppLocalizationCatalog {
     "多选日程": "Chọn nhiều sự kiện",
     "长按日程可多选分享": "Nhấn giữ một sự kiện để chọn và chia sẻ nhiều sự kiện",
     "每节下课时间": "Giờ kết thúc từng tiết",
-    "第 {period} 节": "Tiết {period}"
+    "第 {period} 节": "Tiết {period}",
+    "课间": "Giờ nghỉ",
+    "课间 · {time} 继续": "Giờ nghỉ · Học tiếp lúc {time}"
   },
   "id": {
     "空教室暂时无法获取，请稍后重试。": "Informasi ruang kelas kosong untuk sementara tidak dapat diambil. Silakan coba lagi sebentar lagi.",
@@ -7765,7 +7785,9 @@ export class AppLocalizationCatalog {
     "多选日程": "Pilih beberapa acara",
     "长按日程可多选分享": "Sentuh dan tahan acara untuk memilih dan membagikan beberapa acara",
     "每节下课时间": "Waktu selesai tiap jam kuliah",
-    "第 {period} 节": "Jam kuliah {period}"
+    "第 {period} 节": "Jam kuliah {period}",
+    "课间": "Jeda",
+    "课间 · {time} 继续": "Jeda · Lanjut pukul {time}"
   }
 };
   static text(source: string, language: string): string | undefined {

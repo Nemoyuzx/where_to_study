@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { build } from 'esbuild'
+import { FALLBACK_SLOTS, coursePeriodEnds, parseTimeMinutes } from '../src/planner-domain.js'
+
+// Run the actual card data layer against the calendar's bell schedule. The
+// host supplies the system language only; no platform clock or network is used.
+const ets = new URL('../native/harmony/entry/src/main/ets/', import.meta.url)
+const { outputFiles: [module] } = await build({
+  stdin: {
+    contents: `
+      export { TodayCourseWidgetData, WidgetArchive, WidgetArchiveCourse, WidgetCoursePreferences } from './widget/TodayCourseWidgetData.ets'
+      export { SlotMetadata, Course, ScheduleSnapshot } from './common/Models.ets'
+    `,
+    resolveDir: fileURLToPath(ets),
+  },
+  bundle: true, format: 'esm', platform: 'node', write: false,
+  resolveExtensions: ['.ets', '.js'], loader: {'.ets': 'ts'},
+  plugins: [{name: 'widget-locale', setup(builder) {
+    builder.onResolve({filter: /^@kit\.LocalizationKit$/}, request => ({path: request.path, namespace: 'test'}))
+    builder.onLoad({filter: /.*/, namespace: 'test'}, () => ({
+      contents: "export const i18n = {System: {getSystemLanguage: () => 'zh-Hans'}}",
+    }))
+  }}],
+})
+const { TodayCourseWidgetData: widget, SlotMetadata, WidgetArchive, WidgetArchiveCourse,
+  WidgetCoursePreferences, Course, ScheduleSnapshot } =
+  await import(`data:text/javascript;base64,${Buffer.from(module.contents).toString('base64')}`)
+
+const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
+const beijingMonday = Date.parse('2026-03-02T00:00:00+08:00')
+const timeAt = clock => beijingMonday + parseTimeMinutes(clock) * 60000
+const slots = FALLBACK_SLOTS
+const course = (id, first, last, day = 1) => new Course(id, id, 'Teacher', 'Room', '', [1], [], day, first, last,
+  `${first + 1}-${last + 1}节`, slots[first].start + '-' + slots[last].end)
+const archive = courses => widget.scheduleToArchive(new ScheduleSnapshot('term', '2026-03-02', '2026-03-01T09:00:00Z', courses))
+const prefs = new WidgetCoursePreferences(false, false, 1, 'zh-Hans')
+
+test('widget platforms and the calendar agree on the actual fourteen periods', () => {
+  const android = read('native/android/app/src/main/java/com/nemoyu/wheretostudy/nativeapp/AppModels.kt')
+  const apple = read('native/apple/Sources/Shared/Models.swift')
+  const asSlots = rows => [...rows].map(([,index,label,start,end]) => ({index:Number(index),label,start,end}))
+  assert.equal(slots.length, 14)
+  assert.deepEqual(asSlots(android.matchAll(/SlotMetadata\(\s*(\d+),\s*"(\d+)",\s*"([\d:]+)",\s*"([\d:]+)"\)/g)),slots)
+  assert.deepEqual(asSlots(apple.matchAll(/\.init\(index: (\d+), label: "(\d+)", start: "([\d:]+)", end: "([\d:]+)"\)/g)),slots)
+  assert.deepEqual(SlotMetadata.defaults.map(slot=>({...slot})),slots)
+})
+
+test('each bell changes the current class to a break or finished, independently of device timezone', () => {
+  const all = archive([course('Class',0,13)])
+  const calendarEnds = coursePeriodEnds({start_slot:0,end_slot:13}, slots)
+  const binding = now => widget.bindingAtEpoch(all, prefs, 4, now)
+  assert.equal(binding(timeAt(slots[0].start) - 1).statusText, '下一节 · 08:00')
+  for (const [i, slot] of slots.entries()) {
+    const before = binding(timeAt(slot.end) - 1)
+    const atStart = binding(timeAt(slot.start))
+    const after = binding(timeAt(slot.end))
+    assert.equal(atStart.statusText, `进行中 · ${calendarEnds[i].end} 下课`)
+    assert.equal(before.statusText, atStart.statusText)
+    assert.equal(atStart.todayShownCount, 1)
+    assert.equal(atStart.todayCountText, '1 门')
+    assert.ok(atStart.course1Highlighted)
+    assert.doesNotMatch(before.course1Details, /Room|Teacher/)
+    if (i === slots.length - 1) {
+      assert.equal(after.statusText, '今日课程已结束')
+      assert.equal(after.course1Highlighted, false)
+    } else {
+      const next = slots[i + 1].start
+      assert.equal(after.statusText, `课间 · ${next} 继续`)
+      assert.equal(binding(timeAt(next)-1).statusText, after.statusText)
+      assert.equal(widget.nextRefreshMinutes(timeAt(slot.end), all),parseTimeMinutes(next)-parseTimeMinutes(slot.end))
+      assert.equal(after.course1Highlighted, true)
+    }
+  }
+})
+
+test('a small widget identifies the actual class, leaves tomorrow unhighlighted and keeps the full timespan', () => {
+  const courses = archive([course('Early',0,1),course('Current',2,4),course('Tomorrow',0,1,2)])
+  for (const dimension of [2,3,4]) {
+    for (const [time,status] of [['09:35','下一节 · 09:50'],['10:00','进行中 · 10:35 下课'],['10:35','课间 · 10:40 继续']]) {
+      const card = widget.bindingAtEpoch(courses,prefs,dimension,timeAt(time))
+      assert.equal(card.statusText,status)
+      assert.match(card.course1Name,/Current/)
+      assert.equal(card.course1Highlighted,true)
+      assert.match(card.course1Details,/09:50-12:15/)
+      assert.equal(card.todayShownCount,1)
+      assert.equal(card.tomorrowShownCount,0)
+    }
+  }
+  const large = widget.bindingAtEpoch(courses,new WidgetCoursePreferences(false,false,6,'zh-Hans'),4,timeAt('10:35'))
+  assert.equal(large.tomorrowShownCount,1)
+  assert.equal(large.course3Highlighted,false)
+  assert.equal(large.course3Name,'Tomorrow')
+  assert.match(large.course2PeriodEnds,/10:35.*11:25.*12:15/)
+})
+
+test('legacy ranges require real start and end matches and never subdivide exams', () => {
+  const old = (range,kind='') => new WidgetArchiveCourse('a','A','','','1-2节',range,1,[1],[],0,kind)
+  const status = row => widget.statusSummary([row],parseTimeMinutes('08:46'))
+  assert.equal(status(old('08:00–09:35')), '课间 · 08:50 继续')
+  assert.equal(status(old('08:00-09:35','exam')), '进行中 · 09:35 下课')
+  assert.equal(status(old('08:12-09:35')), '进行中 · 09:35 下课')
+  assert.equal(status(old('08:00-09:35','personal-activity')), '进行中 · 09:35 下课')
+  assert.equal(status(old('08:00-09:99')), '')
+  assert.equal(status(old('09:35-08:00')), '')
+  assert.equal(status(old('08:00-08:45')), '今日课程已结束')
+  const nextDay = new WidgetArchive('2026-03-02','2026-03-01T20:00:00Z',[old('08:00-09:35')])
+  const after = widget.bindingAtEpoch(nextDay,prefs,2,timeAt('00:00')+86400000)
+  assert.equal(after.todayShownCount,0)
+  assert.equal(after.course1Highlighted,false)
+  assert.equal(after.course1Name,'')
+})
+
+test('only the active class is marked, and clearing the archive removes all prior widget rows', () => {
+  const large = new WidgetCoursePreferences(true, true, 6, 'zh-Hans')
+  const rows = archive([course('One',0,1), course('Two',2,3), course('Three',4,5)])
+  const snapshot = widget.bindingAtEpoch(rows, large, 4, timeAt('08:46'))
+  assert.equal(snapshot.course1Name, '课间 · One')
+  assert.equal(snapshot.course2Name, 'Two')
+  assert.equal(snapshot.course3Name, 'Three')
+  assert.match(snapshot.course1Details, /Room.*Teacher/)
+  assert.match(snapshot.course1PeriodEnds, /08:45.*09:35/)
+  const following = widget.bindingAtEpoch(rows, large, 4, timeAt('09:35'))
+  assert.equal(following.course1Name, 'One')
+  assert.equal(following.course2Name, '下一节 · Two')
+  assert.equal(following.course3Name, 'Three')
+  const cleared = widget.bindingAtEpoch(null, large, 4, timeAt('09:35'))
+  assert.equal(cleared.statusText, '')
+  assert.equal(cleared.emptyText, '打开应用获取个人课表')
+  const noClasses = widget.bindingAtEpoch(archive([]), large, 4, timeAt('09:35'))
+  assert.equal(noClasses.emptyText, '今日无课')
+  assert.equal(noClasses.statusText, '今天可以自由安排')
+  assert.equal(cleared.todayShownCount, 0)
+  assert.equal(cleared.tomorrowShownCount, 0)
+  for (let row = 1; row <= 6; row++) {
+    for (const key of ['Name', 'Details', 'PeriodEnds', 'Group']) {
+      assert.equal(cleared[`course${row}${key}`], '')
+    }
+    assert.equal(cleared[`course${row}Highlighted`], false)
+  }
+})

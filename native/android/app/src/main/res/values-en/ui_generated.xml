@@ -882,6 +882,8 @@
     <string name="ui_generated_ff89a1a38ca3a7">"The custom schedule root must be an object."</string>
     <string name="ui_generated_ff93bd2c081d35">"Open the Teaching Cloud Platform assignment list in your browser."</string>
     <string name="calendar_share_selected_count">"{count} selected"</string>
+    <string name="widget_break">"Break"</string>
+    <string name="widget_break_resume_format">"Break · resumes %1$s"</string>
     <string name="ui_generated_f3827d8daa152f">"Skip past periods"</string>
     <string name="ui_generated_aa1259dcc001cc">"Estimated"</string>
     <string name="ui_generated_db1e8167606d54">"Observed"</string>

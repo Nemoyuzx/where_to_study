@@ -920,7 +920,9 @@ export class AppLocalization {
     '多选日程': 'Select multiple events',
     '长按日程可多选分享': 'Press and hold an event to select and share multiple events',
     '每节下课时间': 'Period end times',
-    '第 {period} 节': 'Period {period}'
+    '第 {period} 节': 'Period {period}',
+    '课间': 'Break',
+    '课间 · {time} 继续': 'Break · resumes {time}'
   };
 
   static text(source: string, setting: AppLanguage, systemLanguage: string): string {

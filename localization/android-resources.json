@@ -5838,5 +5838,13 @@
   "calendar_share_selected_count": {
     "key": "已选 {count} 项",
     "file": "ui_generated.xml"
+  },
+  "widget_break": {
+    "key": "课间",
+    "file": "ui_generated.xml"
+  },
+  "widget_break_resume_format": {
+    "key": "课间 · %1$s 继续",
+    "file": "ui_generated.xml"
   }
 }

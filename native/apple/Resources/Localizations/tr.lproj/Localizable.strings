@@ -346,6 +346,7 @@
 "打开主窗口" = "Ana pencereyi aç";
 "打开作业列表" = "Ödev listesini aç";
 "打开官方课程页面" = "Resmi ders sayfasını aç";
+"打开应用获取个人课表" = "Programınızı almak için uygulamayı açın";
 "打开教学云平台" = "Teaching Cloud Platform'u aç";
 "打开本课详情与已同步活动" = "Ders ayrıntılarını ve eşitlenen etkinlikleri aç";
 "打开班车与重要事件查询" = "Servis ve etkinlik aramasını aç";
@@ -773,6 +774,8 @@
 "课表中没有可导入的课程日期" = "Aktarılacak ders tarihi yok";
 "课表分享" = "Ders programını paylaş";
 "课表操作" = "Program işlemleri";
+"课间" = "Ara";
+"课间 · %@ 继续" = "Ara · Devam saati %@";
 "调休工作日" = "Telafi çalışma günü";
 "账号已更改，获取课表后将重新安排摘要" = "Hesap değişti; program alındıktan sonra özetler yeniden planlanacak";
 "账号已更改，获取课表后将重新安排课前提醒" = "Hesap değişti; program alındıktan sonra ders öncesi hatırlatmalar yeniden planlanacak";

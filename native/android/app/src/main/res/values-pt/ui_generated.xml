@@ -882,6 +882,8 @@
     <string name="ui_generated_ff89a1a38ca3a7">"A raiz da agenda personalizada deve ser um objeto."</string>
     <string name="ui_generated_ff93bd2c081d35">"Abrir no navegador a lista de tarefas da plataforma de ensino na nuvem"</string>
     <string name="calendar_share_selected_count">"Seleção: {count}"</string>
+    <string name="widget_break">"Intervalo"</string>
+    <string name="widget_break_resume_format">"Intervalo · Retoma às %1$s"</string>
     <string name="ui_generated_f3827d8daa152f">"Ignorar aulas passadas"</string>
     <string name="ui_generated_aa1259dcc001cc">"Estimativa"</string>
     <string name="ui_generated_db1e8167606d54">"Dados observados"</string>

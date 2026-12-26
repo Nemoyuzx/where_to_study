@@ -2,10 +2,25 @@
 // Android 端 TodayCourseWidget.kt（课程状态/高亮/上下文/预览增强版）。
 // 应用侧写入精简归档 widget-schedule.json（与沙箱课表同目录），
 // 卡片侧（FormExtensionAbility）从同一沙箱读取，无需跨进程通道。
-import { Course, ScheduleSnapshot } from '../common/Models';
+import { Course, ScheduleSnapshot, SlotMetadata } from '../common/Models';
+import { AcademicTime } from '../common/AcademicModels';
 import { ScheduleLogic } from '../common/ScheduleLogic';
 import { StrictDates, DateParts } from '../common/StrictDates';
 import { AppLanguage, AppLanguageInfo, AppLocalization, LocalizationValues } from '../common/AppLocalization';
+
+class WidgetCoursePeriod {
+  readonly startMinute: number;
+  readonly endMinute: number;
+  readonly startsAt: string;
+  readonly endsAt: string;
+
+  constructor(slot: SlotMetadata, startMinute: number, endMinute: number) {
+    this.startMinute = startMinute;
+    this.endMinute = endMinute;
+    this.startsAt = slot.start;
+    this.endsAt = slot.end;
+  }
+}
 
 export class WidgetArchiveCourse {
   readonly id: string;
@@ -19,10 +34,12 @@ export class WidgetArchiveCourse {
   readonly examWeekNumbers: number[];
   readonly startSlot: number;
   readonly eventKind: string;
+  readonly endSlot: number | null;
+  readonly periods: WidgetCoursePeriod[];
 
   constructor(id: string, name: string, teacher: string, room: string, sectionText: string,
     timeRange: string, weekday: number, weekNumbers: number[], examWeekNumbers: number[],
-    startSlot: number, eventKind: string = '') {
+    startSlot: number, eventKind: string = '', endSlot: number | null = null) {
     this.id = id;
     this.name = name;
     this.teacher = teacher;
@@ -34,6 +51,37 @@ export class WidgetArchiveCourse {
     this.examWeekNumbers = examWeekNumbers;
     this.startSlot = startSlot;
     this.eventKind = eventKind;
+    this.endSlot = endSlot;
+    this.periods = WidgetArchiveCourse.schoolPeriods(startSlot, endSlot, eventKind, timeRange);
+  }
+
+  private static schoolPeriods(startSlot: number, endSlot: number | null,
+    eventKind: string, timeRange: string): WidgetCoursePeriod[] {
+    const slots: SlotMetadata[] = SlotMetadata.defaults;
+    if ((eventKind.length > 0 && eventKind !== 'course') || !Number.isInteger(startSlot) ||
+      startSlot < 0 || startSlot >= slots.length ||
+      TodayCourseWidgetData.minuteOf(timeRange, true) !== AcademicTime.minute(slots[startSlot].start)) {
+      return [];
+    }
+    const endMinute: number | null = TodayCourseWidgetData.minuteOf(timeRange, false);
+    // Old archives store only start_slot. Match the recorded end to a real school period.
+    const last: number = endSlot ?? slots.findIndex((slot: SlotMetadata): boolean =>
+      AcademicTime.minute(slot.end) === endMinute);
+    if (endMinute === null || !Number.isInteger(last) || last <= startSlot || last >= slots.length ||
+      AcademicTime.minute(slots[last].end) !== endMinute) {
+      return [];
+    }
+    const result: WidgetCoursePeriod[] = [];
+    let previousEnd: number = -1;
+    for (let i: number = startSlot; i <= last; i++) {
+      const slot: SlotMetadata = slots[i];
+      const start: number | null = AcademicTime.minute(slot.start);
+      const end: number | null = AcademicTime.minute(slot.end);
+      if (slot.index !== i || start === null || end === null || start < previousEnd || end <= start) { return []; }
+      result.push(new WidgetCoursePeriod(slot, start, end));
+      previousEnd = end;
+    }
+    return result;
   }
 }
 
@@ -100,11 +148,27 @@ export enum CoursePhase {
   upcoming = 0,
   inProgress = 1,
   finished = 2,
-  timePending = 3
+  timePending = 3,
+  intermission = 4
+}
+
+class WidgetCourseState {
+  readonly phase: CoursePhase;
+  readonly time: string;
+
+  constructor(phase: CoursePhase, time: string = '') {
+    this.phase = phase;
+    this.time = time;
+  }
 }
 
 export class TodayCourseWidgetData {
   static readonly archiveFileName: string = 'widget-schedule.json';
+  // form_config.json keeps a 90-minute fallback. Each scheduled form refresh must be at least five minutes away.
+  static readonly periodicRefreshMinutes: number = 90;
+  static readonly minimumNextRefreshMinutes: number = 5;
+  private static readonly otherBoundariesPerDay: number = 2;
+  private static readonly previewMinute: number = 8 * 60 + 46;
 
   private static text(source: string, language: AppLanguage): string {
     return AppLocalization.text(source, language, language);
@@ -125,7 +189,7 @@ export class TodayCourseWidgetData {
       courses.push(new WidgetArchiveCourse(
         course.id, course.name, course.teacher, course.room, course.sectionText,
         course.timeRange, course.weekday, course.weekNumbers, course.examWeekNumbers,
-        course.startSlot));
+        course.startSlot, course.eventKind, course.endSlot));
     }
     return new WidgetArchive(schedule.termStartDate, schedule.fetchedAt, courses, preferences, schedule);
   }
@@ -138,7 +202,7 @@ export class TodayCourseWidgetData {
       return ScheduleLogic.effectiveCoursesOn(date, archive.schedule).map((course: Course) =>
         new WidgetArchiveCourse(course.id, course.name, course.teacher, course.room,
           course.sectionText, course.timeRange, course.weekday, course.weekNumbers, [],
-          course.startSlot, course.eventKind));
+          course.startSlot, course.eventKind, course.endSlot));
     }
     const termStart: DateParts | null = StrictDates.parseDateString(archive.termStartDate);
     if (termStart === null) {
@@ -161,55 +225,52 @@ export class TodayCourseWidgetData {
     return result;
   }
 
-  // 课程阶段：未来 / 进行中 / 已结束（按上海时区当前时刻判断）。
+  // minute is the current minute in Beijing on the selected day.
   static coursePhase(course: WidgetArchiveCourse, at: DateParts, minute: number): CoursePhase {
+    return TodayCourseWidgetData.courseState(course, minute).phase;
+  }
+
+  private static courseState(course: WidgetArchiveCourse, minute: number): WidgetCourseState {
     const start: number | null = TodayCourseWidgetData.minuteOf(course.timeRange, true);
     const end: number | null = TodayCourseWidgetData.minuteOf(course.timeRange, false);
-    if (start === null || end === null || end < start) {
-      return course.eventKind === 'exam' ? CoursePhase.timePending : CoursePhase.finished;
+    if (start === null || end === null || end <= start) {
+      return new WidgetCourseState(CoursePhase.timePending);
     }
     if (minute < start) {
-      return CoursePhase.upcoming;
+      return new WidgetCourseState(CoursePhase.upcoming, TodayCourseWidgetData.startTimeOf(course.timeRange));
     }
-    if (minute < end) {
-      return CoursePhase.inProgress;
+    if (minute >= end) {
+      return new WidgetCourseState(CoursePhase.finished);
     }
-    return CoursePhase.finished;
+    for (const period of course.periods) {
+      if (minute < period.startMinute) {
+        return new WidgetCourseState(CoursePhase.intermission, period.startsAt);
+      }
+      if (minute < period.endMinute) {
+        return new WidgetCourseState(CoursePhase.inProgress, period.endsAt);
+      }
+    }
+    return new WidgetCourseState(CoursePhase.inProgress, TodayCourseWidgetData.endTimeOf(course.timeRange));
   }
 
   static minuteOf(value: string, start: boolean): number | null {
-    const normalized: string = value.replace(/[–—]/g, '-');
-    const parts: string[] = normalized.split('-');
-    const target: string = start ? (parts[0] ?? '') : (parts[1] ?? '');
-    const nums: string[] = target.split(':');
-    if (nums.length !== 2) {
-      return null;
-    }
-    const h: number = Number(nums[0]);
-    const m: number = Number(nums[1]);
-    if (!Number.isFinite(h) || !Number.isFinite(m) || h < 0 || h > 23 || m < 0 || m > 59) {
-      return null;
-    }
-    return h * 60 + m;
+    const clock: string = start ? TodayCourseWidgetData.startTimeOf(value) : TodayCourseWidgetData.endTimeOf(value);
+    return /^\d{1,2}:\d{2}$/.test(clock) ? AcademicTime.minute(clock.padStart(5, '0')) : null;
   }
 
   // 高亮课程：优先进行中，其次下一节（对应 Android highlightedCourse）。
   static highlightedCourse(
     courses: WidgetArchiveCourse[], minute: number
   ): WidgetArchiveCourse | null {
+    let intermission: WidgetArchiveCourse | null = null;
+    let upcoming: WidgetArchiveCourse | null = null;
     for (const course of courses) {
-      if (TodayCourseWidgetData.coursePhase(course, StrictDates.todayParts(), minute) ===
-        CoursePhase.inProgress) {
-        return course;
-      }
+      const phase: CoursePhase = TodayCourseWidgetData.courseState(course, minute).phase;
+      if (phase === CoursePhase.inProgress) { return course; }
+      if (phase === CoursePhase.intermission && intermission === null) { intermission = course; }
+      if (phase === CoursePhase.upcoming && upcoming === null) { upcoming = course; }
     }
-    for (const course of courses) {
-      if (TodayCourseWidgetData.coursePhase(course, StrictDates.todayParts(), minute) ===
-        CoursePhase.upcoming) {
-        return course;
-      }
-    }
-    return null;
+    return intermission ?? upcoming;
   }
 
   // 日期上下文："8月21日 · 周五 · 第34周"。
@@ -252,48 +313,47 @@ export class TodayCourseWidgetData {
     if (courses.length === 0) {
       return TodayCourseWidgetData.text('今天可以自由安排', language);
     }
-    for (const course of courses) {
-      if (TodayCourseWidgetData.coursePhase(course, StrictDates.todayParts(), minute) ===
-        CoursePhase.inProgress) {
-        const end: string = TodayCourseWidgetData.endTimeOf(course.timeRange);
-        return end.length === 0 ? TodayCourseWidgetData.text('课程进行中', language) :
-          TodayCourseWidgetData.format('进行中 · {time} 下课', new LocalizationValues('time', end), language);
+    const highlighted: WidgetArchiveCourse | null = TodayCourseWidgetData.highlightedCourse(courses, minute);
+    if (highlighted !== null) {
+      const state: WidgetCourseState = TodayCourseWidgetData.courseState(highlighted, minute);
+      const time: LocalizationValues = new LocalizationValues('time', state.time);
+      if (state.phase === CoursePhase.inProgress) {
+        return TodayCourseWidgetData.format('进行中 · {time} 下课', time, language);
       }
-    }
-    for (const course of courses) {
-      if (TodayCourseWidgetData.coursePhase(course, StrictDates.todayParts(), minute) ===
-        CoursePhase.upcoming) {
-        const start: string = TodayCourseWidgetData.startTimeOf(course.timeRange);
-        return start.length === 0 ? TodayCourseWidgetData.text('还有待上课程', language) :
-          TodayCourseWidgetData.format('下一节 · {time}', new LocalizationValues('time', start), language);
+      if (state.phase === CoursePhase.intermission) {
+        return TodayCourseWidgetData.format('课间 · {time} 继续', time, language);
       }
+      return TodayCourseWidgetData.format('下一节 · {time}', time, language);
     }
-    if (courses.some((course: WidgetArchiveCourse) => course.eventKind === 'exam' &&
-      TodayCourseWidgetData.minuteOf(course.timeRange, true) === null)) {
+    if (courses.some((course: WidgetArchiveCourse) =>
+      TodayCourseWidgetData.courseState(course, minute).phase === CoursePhase.timePending)) {
       return '';
     }
     return TodayCourseWidgetData.text('今日课程已结束', language);
   }
 
   static startTimeOf(value: string): string {
-    const parts: string[] = value.split('-');
-    return parts.length > 0 ? (parts[0] ?? '').trim() : '';
+    const parts: string[] = value.split(/[-–—]/);
+    return parts.length === 2 ? parts[0].trim() : '';
   }
 
   static endTimeOf(value: string): string {
-    const parts: string[] = value.split('-');
-    return parts.length > 1 ? (parts[1] ?? '').trim() : '';
+    const parts: string[] = value.split(/[-–—]/);
+    return parts.length === 2 ? parts[1].trim() : '';
   }
 
-  // 课程标题：高亮时加前缀（进行中 · X / 下一节 · X）。
-  static courseTitle(course: WidgetArchiveCourse, minute: number,
-    language: AppLanguage = AppLanguage.simplifiedChinese): string {
+  // Only the highlighted row receives a live phase prefix.
+  private static courseTitle(course: WidgetArchiveCourse, minute: number,
+    language: AppLanguage, highlighted: boolean): string {
     const name: string = (course.eventKind === 'exam' ? TodayCourseWidgetData.text('考试', language) + ' · ' : '') +
       course.name;
-    const phase: CoursePhase = TodayCourseWidgetData.coursePhase(
-      course, StrictDates.todayParts(), minute);
+    if (!highlighted) { return name; }
+    const phase: CoursePhase = TodayCourseWidgetData.courseState(course, minute).phase;
     if (phase === CoursePhase.inProgress) {
       return TodayCourseWidgetData.text('进行中', language) + ' · ' + name;
+    }
+    if (phase === CoursePhase.intermission) {
+      return TodayCourseWidgetData.text('课间', language) + ' · ' + name;
     }
     if (phase === CoursePhase.upcoming) {
       return TodayCourseWidgetData.text('下一节', language) + ' · ' + name;
@@ -305,7 +365,7 @@ export class TodayCourseWidgetData {
   static courseDetails(course: WidgetArchiveCourse, prefs: WidgetCoursePreferences): string {
     const language: AppLanguage = AppLanguageInfo.normalize(prefs.language);
     const parts: string[] = [];
-    if (course.eventKind === 'exam' && TodayCourseWidgetData.coursePhase(course, StrictDates.todayParts(), 0) ===
+    if (course.eventKind === 'exam' && TodayCourseWidgetData.courseState(course, 0).phase ===
       CoursePhase.timePending) {
       parts.push(TodayCourseWidgetData.text('无时间', language));
     } else if (course.timeRange.length > 0) {
@@ -343,9 +403,46 @@ export class TodayCourseWidgetData {
     return Math.ceil((86400000 - ((shifted % 86400000 + 86400000) % 86400000)) / 60000);
   }
 
-  static nextRefreshMinutes(nowEpochMs: number = Date.now()): number {
-    // 常规每天48次，跨日额外对齐最多1次，低于系统每日50次的定时刷新配额。
-    return Math.max(5, Math.min(30, TodayCourseWidgetData.minutesUntilBeijingMidnight(nowEpochMs)));
+  static nextRefreshMinutes(nowEpochMs: number = Date.now(), archive: WidgetArchive | null = null): number | null {
+    const shifted: Date = new Date(nowEpochMs + 8 * 3600000);
+    const date: DateParts = new DateParts(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, shifted.getUTCDate());
+    const elapsedMinutes: number = shifted.getUTCHours() * 60 + shifted.getUTCMinutes() +
+      shifted.getUTCSeconds() / 60 + shifted.getUTCMilliseconds() / 60000;
+    const schoolBoundaries: Set<number> = new Set<number>();
+    for (const slot of SlotMetadata.defaults) {
+      const start: number | null = AcademicTime.minute(slot.start);
+      const end: number | null = AcademicTime.minute(slot.end);
+      if (start !== null) { schoolBoundaries.add(start); }
+      if (end !== null) { schoolBoundaries.add(end); }
+    }
+
+    const candidates: Set<number> = new Set<number>();
+    const otherBoundaries: Set<number> = new Set<number>();
+    for (const course of TodayCourseWidgetData.coursesOn(date, archive)) {
+      const start: number | null = TodayCourseWidgetData.minuteOf(course.timeRange, true);
+      const end: number | null = TodayCourseWidgetData.minuteOf(course.timeRange, false);
+      if (start === null || end === null || start >= end) { continue; }
+      for (const minute of [start, end]) {
+        if (schoolBoundaries.has(minute)) { candidates.add(minute); }
+        else { otherBoundaries.add(minute); }
+      }
+      for (const period of course.periods) {
+        candidates.add(period.startMinute);
+        candidates.add(period.endMinute);
+      }
+    }
+    // The 16 fallback ticks, 28 school boundaries, midnight and a few non-school
+    // boundaries share the system quota. Keep school transitions even on exam days.
+    const other: number[] = Array.from(otherBoundaries).sort((left: number, right: number) => left - right);
+    for (const minute of other.slice(0, TodayCourseWidgetData.otherBoundariesPerDay)) { candidates.add(minute); }
+    candidates.add(24 * 60);
+    let next: number = Number.POSITIVE_INFINITY;
+    for (const minute of candidates) {
+      if (minute > elapsedMinutes && minute < next) { next = minute; }
+    }
+    const delay: number = Math.ceil(next - elapsedMinutes);
+    return delay <= TodayCourseWidgetData.periodicRefreshMinutes ?
+      Math.max(TodayCourseWidgetData.minimumNextRefreshMinutes, delay) : null;
   }
 
   // 今日优先；明日只补剩余容量，课程数量限制同时约束两日总行数。
@@ -366,15 +463,33 @@ export class TodayCourseWidgetData {
       tomorrow, StrictDates.parseDateString(archive.termStartDate) ?? tomorrow);
     const highlighted: WidgetArchiveCourse | null = TodayCourseWidgetData.highlightedCourse(
       todayCourses, minute);
+    const visibleToday: WidgetArchiveCourse[] = todayCourses.slice(0, shownToday);
+    if (highlighted !== null && shownToday > 0 && !visibleToday.includes(highlighted)) {
+      visibleToday[shownToday - 1] = highlighted;
+    }
+    const visible: WidgetArchiveCourse[] = visibleToday.concat(tomorrowCourses.slice(0, shownTomorrow));
+    const periodLines: Set<WidgetArchiveCourse> = new Set<WidgetArchiveCourse>();
+    if (dimension === 4) {
+      // Use only spare row space for period details, preserving the six-course capacity.
+      const budget: number = WidgetCoursePreferences.maximumLimit - visible.length;
+      if (budget > 0 && highlighted !== null && highlighted.periods.length > 1) {
+        periodLines.add(highlighted);
+      }
+      for (const course of visible) {
+        if (periodLines.size >= budget) { break; }
+        if (course.periods.length > 1) { periodLines.add(course); }
+      }
+    }
     const language: AppLanguage = AppLanguageInfo.normalize(prefs.language);
     const english: boolean = language === AppLanguage.english;
     const out: Record<string, Object> = {};
+    out['compact'] = dimension !== 4;
     out['todayTitle'] = TodayCourseWidgetData.text('今日课程', language);
     out['todayCountText'] = todayCourses.length === 0 ? '' : language === AppLanguage.simplifiedChinese ?
       todayCourses.length.toString() + ' 门' : TodayCourseWidgetData.format('{count} 门',
         new LocalizationValues('count', todayCourses.length.toString()), language);
     out['dateContext'] = TodayCourseWidgetData.dayContext(today, week, language);
-    out['statusText'] = TodayCourseWidgetData.statusSummary(todayCourses, minute, language);
+    out['statusText'] = archive === null ? '' : TodayCourseWidgetData.statusSummary(todayCourses, minute, language);
     out['tomorrowTitle'] = shownTomorrow > 0 ? TodayCourseWidgetData.text('明日', language) + ' · ' +
       tomorrow.month.toString() + '/' + tomorrow.day.toString() +
       (tomorrowWeek === null ? '' : english ? ' · W' + tomorrowWeek.toString() :
@@ -386,20 +501,22 @@ export class TodayCourseWidgetData {
     out['tomorrowShownCount'] = shownTomorrow;
     for (let i = 0; i < 6; i++) {
       const isTomorrow: boolean = i >= shownToday;
-      const course: WidgetArchiveCourse | undefined = isTomorrow ?
-        tomorrowCourses[i - shownToday] : todayCourses[i];
+      const course: WidgetArchiveCourse | undefined = visible[i];
       const key: string = (i + 1).toString();
       out['course' + key + 'Group'] = i === shownToday && shownTomorrow > 0 ? out['tomorrowTitle'] : '';
       if (course === undefined || i >= shownToday + shownTomorrow) {
         out['course' + key + 'Name'] = '';
         out['course' + key + 'Details'] = '';
+        out['course' + key + 'PeriodEnds'] = '';
         out['course' + key + 'Highlighted'] = false;
       } else {
-        out['course' + key + 'Name'] = isTomorrow ?
-          (course.eventKind === 'exam' ? TodayCourseWidgetData.text('考试', language) + ' · ' : '') + course.name :
-          TodayCourseWidgetData.courseTitle(course, minute, language);
+        const isHighlighted: boolean = !isTomorrow && course === highlighted;
+        out['course' + key + 'Name'] = TodayCourseWidgetData.courseTitle(course, minute, language, isHighlighted);
         out['course' + key + 'Details'] = TodayCourseWidgetData.courseDetails(course, prefs);
-        out['course' + key + 'Highlighted'] = !isTomorrow && course.id === (highlighted?.id ?? '');
+        out['course' + key + 'PeriodEnds'] = periodLines.has(course) ?
+          TodayCourseWidgetData.text('每节下课时间', language) + ' · ' +
+          course.periods.map((period: WidgetCoursePeriod): string => period.endsAt).join(' · ') : '';
+        out['course' + key + 'Highlighted'] = isHighlighted;
       }
     }
     out['moreHint'] = todayCourses.length > shownToday ?
@@ -428,8 +545,9 @@ export class TodayCourseWidgetData {
     const shifted: Date = new Date(nowEpochMs + 8 * 3600000);
     const today: DateParts = new DateParts(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1,
       shifted.getUTCDate());
-    return TodayCourseWidgetData.bindingAtEpoch(TodayCourseWidgetData.previewArchive(today), prefs,
-      dimension, nowEpochMs);
+    // The preview uses the sample break state at 08:46, independent of the current wall clock.
+    return TodayCourseWidgetData.binding(TodayCourseWidgetData.previewArchive(today), prefs,
+      today, TodayCourseWidgetData.previewMinute, dimension);
   }
 
   // 设置页样式预览用示例归档（对应 Android previewContent / Apple previewArchive）。
@@ -451,7 +569,7 @@ export class TodayCourseWidgetData {
       const day: DateParts = i === 0 ? today : tomorrow;
       courses.push(new WidgetArchiveCourse(
         'preview-' + i.toString(), item[0], item[1], item[2], item[3], item[4],
-        StrictDates.weekdayMonday1(day), [ScheduleLogic.weekNumber(day, termStart)], [], item[5]));
+        StrictDates.weekdayMonday1(day), [ScheduleLogic.weekNumber(day, termStart)], [], item[5], '', item[6]));
     }
     return new WidgetArchive(StrictDates.formatDateParts(termStart),
       'widget-preview', courses);
