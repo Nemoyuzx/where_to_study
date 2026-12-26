@@ -856,6 +856,17 @@ final class ScheduleLogicTests: XCTestCase {
         )
     }
 
+    func testTimelineTimeRangeOffersBreakAfterTheSeparator() {
+        XCTAssertEqual(
+            CalendarTimelineLogic.timeRangeWithBreakOpportunities("09:00-12:00"),
+            "09:00-\u{200B}12:00"
+        )
+        XCTAssertEqual(
+            CalendarTimelineLogic.timeRangeWithBreakOpportunities("全天"),
+            "全天"
+        )
+    }
+
     func testTimelineAllDayHeadersReserveTheLastRowForOverflow() {
         XCTAssertEqual(
             CalendarTimelineLogic.allDayHeaderLayout(eventCount: 2),
@@ -1020,7 +1031,7 @@ final class ScheduleLogicTests: XCTestCase {
                 dayCount: 1,
                 showsWeekColumns: false
             ),
-            334
+            318
         )
         XCTAssertEqual(
             MobileCalendarTimelineLayout.contentWidth(
@@ -1028,7 +1039,7 @@ final class ScheduleLogicTests: XCTestCase {
                 dayCount: 7,
                 showsWeekColumns: true
             ),
-            334
+            318
         )
         XCTAssertEqual(MobileCalendarTimelineLayout.yPosition(minute: 8 * 60), 0)
         XCTAssertEqual(MobileCalendarTimelineLayout.yPosition(minute: 15 * 60), 504)

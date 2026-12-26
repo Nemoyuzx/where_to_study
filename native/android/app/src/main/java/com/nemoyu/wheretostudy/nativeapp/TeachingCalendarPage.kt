@@ -2475,6 +2475,12 @@ internal class TeachingCalendarPage(
             id = R.id.calendar_date_strip
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             orientation = LinearLayout.HORIZONTAL
+            setPadding(
+                0,
+                0,
+                activity.dp(CalendarTimelineLogic.timelineEndInsetDp),
+                0,
+            )
             val today = Calendar.getInstance(shanghai)
             val leadingWidth = if (selectedMode == Mode.WEEK) {
                 CalendarTimelineLogic.axisWidthDp(compact = true, showCourseSlots = false)
@@ -4389,11 +4395,6 @@ internal class TeachingCalendarPage(
                 course.teacher,
             ).filter(String::isNotEmpty).joinToString("，")
             setPadding(0, activity.dp(4), 0, activity.dp(4))
-            addView(View(activity).apply {
-                background = themedRoundedBackground(activity, { Palette.primary }, radius = 2)
-            }, LinearLayout.LayoutParams(activity.dp(4), activity.dp(38)).apply {
-                marginEnd = activity.dp(10)
-            })
             addView(LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(TextView(activity).apply {
@@ -4439,11 +4440,6 @@ internal class TeachingCalendarPage(
         card.addView(LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP
-            addView(View(activity).apply {
-                background = themedRoundedBackground(activity, { Palette.accent }, radius = 2)
-            }, LinearLayout.LayoutParams(activity.dp(4), activity.dp(44)).apply {
-                marginEnd = activity.dp(12)
-            })
             addView(LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(TextView(activity).apply {

@@ -514,8 +514,53 @@ class ScheduleLogicTest {
         assertEquals(1_010, CalendarTimelineLogic.totalHeightDp(compact = true, showDayHeader = false))
         assertEquals(1_026, CalendarTimelineLogic.totalHeightDp(compact = false, showDayHeader = true))
         assertEquals(0.10f, CalendarTimelineLogic.selectedColumnOpacity, 0.0001f)
-        assertEquals(3, CalendarTimelineLogic.courseAccentWidthDp)
+        assertEquals(16, CalendarTimelineLogic.timelineEndInsetDp)
+        assertEquals(42, CalendarTimelineLogic.hourLineStartDp)
         assertEquals(38, CalendarTimelineLogic.courseMinimumHeightDp)
+    }
+
+    @Test
+    fun timelineTimeRangeWrapsAfterHyphenAtMostTwice() {
+        val measure: (String) -> Float = { it.length.toFloat() }
+
+        assertEquals(
+            listOf("09:00-", "12:00"),
+            CalendarTimelineLogic.timeRangeLines(
+                timeRange = "09:00-12:00",
+                prefix = "",
+                availableWidth = 7f,
+                measure = measure,
+            ),
+        )
+        // The exam prefix is kept while the first line still ends with the hyphen.
+        assertEquals(
+            listOf("考试 · 09:00-", "12:00"),
+            CalendarTimelineLogic.timeRangeLines("09:00-12:00", "考试 · ", 11f, measure),
+        )
+        // If the prefix would push the start time off the first line, it is dropped so
+        // the time range itself can still split across two lines.
+        assertEquals(
+            listOf("09:00-", "12:00"),
+            CalendarTimelineLogic.timeRangeLines("09:00-12:00", "考试 · ", 10f, measure),
+        )
+        // Fitting labels stay on one line and unknown ranges are never ellipsized.
+        assertEquals(
+            listOf("09:00-12:00"),
+            CalendarTimelineLogic.timeRangeLines("09:00-12:00", "", 11f, measure),
+        )
+        assertEquals(
+            listOf("无时间"),
+            CalendarTimelineLogic.timeRangeLines("无时间", "", 1f, measure),
+        )
+        assertEquals(
+            emptyList<String>(),
+            CalendarTimelineLogic.timeRangeLines("", "", 11f, measure),
+        )
+        // A second range separator cannot produce a third line.
+        assertEquals(
+            listOf("09:00-", "12:00-13:00"),
+            CalendarTimelineLogic.timeRangeLines("09:00-12:00-13:00", "", 7f, measure),
+        )
     }
 
     @Test

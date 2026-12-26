@@ -2532,8 +2532,8 @@ button:disabled {
   line-height: 1.15;
 }
 
-.time-course-block span,
-.time-course-block small {
+.time-course-block > span,
+.time-course-block > small {
   color: var(--on-primary-muted);
   font-size: 12px;
   line-height: 1.2;
@@ -6448,10 +6448,6 @@ input:disabled {
   }
 
   @container (max-width: 48px) {
-    .week-calendar .time-course-block .course-block-time {
-      display: none;
-    }
-
     .week-calendar .time-course-block strong,
     .week-calendar .time-course-block strong .course-name-with-badge > span {
       font-size: 11px;
@@ -6867,3 +6863,133 @@ input:disabled {
 }
 .time-course-block[data-calendar-pick="selected"] strong { padding-inline-end: 18px; }
 .calendar-pick-list small { display: block; margin-bottom: 2px; }
+
+/* Calendar polish: no left accent bars and three-line course titles. */
+.calendar-agenda-list article[class],
+.calendar-agenda-list a[class],
+.popover-supplement-list article[class],
+.popover-supplement-list a[class] {
+  border-left-width: 1px;
+  border-left-color: var(--border-subtle);
+}
+
+.month-entry.exam {
+  border-left-width: 1px;
+}
+
+.time-all-day-item.exam,
+.time-course-block.exam {
+  border-left: 0;
+}
+
+/* Keep the category colour that used to live in the agenda/popover left bar. */
+.calendar-agenda-list .course strong,
+.popover-supplement-list .course strong {
+  color: var(--primary-text);
+}
+
+.calendar-agenda-list .holiday strong,
+.popover-supplement-list .holiday strong {
+  color: var(--primary-text-strong);
+}
+
+.calendar-agenda-list .workday strong,
+.popover-supplement-list .workday strong {
+  color: var(--gold-text-muted);
+}
+
+.calendar-agenda-list .assignment strong,
+.popover-supplement-list .assignment strong {
+  color: var(--busy-text);
+}
+
+.calendar-agenda-list .school-notice strong,
+.popover-supplement-list .school-notice strong {
+  color: var(--school-notice-text);
+}
+
+.calendar-agenda-list .competition-deadline strong,
+.popover-supplement-list .competition-deadline strong {
+  color: var(--competition-deadline-text);
+}
+
+.calendar-agenda-list .conference-deadline strong,
+.popover-supplement-list .conference-deadline strong {
+  color: var(--conference-deadline-text);
+}
+
+.calendar-agenda-list .summer-camp-deadline strong,
+.popover-supplement-list .summer-camp-deadline strong {
+  color: var(--summer-camp-deadline-text);
+}
+
+.calendar-agenda-list .hackathon-deadline strong,
+.popover-supplement-list .hackathon-deadline strong {
+  color: var(--hackathon-deadline-text);
+}
+
+.calendar-agenda-list .custom-deadline strong,
+.popover-supplement-list .custom-deadline strong {
+  color: var(--custom-deadline-text);
+}
+
+.calendar-agenda-list .public-deadline strong,
+.popover-supplement-list .public-deadline strong {
+  color: var(--other-deadline-text);
+}
+
+/* Course titles wrap like the phone view: at most three lines, then ellipsis. */
+.time-course-block strong {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.time-course-block strong .course-name-with-badge {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  vertical-align: top;
+  white-space: normal;
+}
+
+.time-course-block strong .course-name-with-badge > span {
+  display: inline;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.time-course-block .course-exam-badge {
+  margin-inline-end: 5px;
+}
+
+/* Keep the time range readable in narrow columns: at most two lines, with the
+   break between the start and end tokens, never ellipsized or hidden. */
+.time-course-block > .course-block-time {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.time-course-block > .course-block-time > span {
+  color: inherit;
+  display: block;
+  flex: 0 0 auto;
+  font-size: inherit;
+  line-height: inherit;
+  overflow-wrap: normal;
+  white-space: nowrap;
+  word-break: normal;
+}

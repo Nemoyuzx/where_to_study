@@ -7,6 +7,7 @@ enum MobileCalendarTimelineLayout {
     static let endMinute = 22 * 60
     static let hourHeight: CGFloat = 72
     static let axisWidth: CGFloat = 56
+    static let trailingInset: CGFloat = 16
     static let bottomContentInset: CGFloat = 104
 
     static func contentBottomInset(isLandscape: Bool) -> CGFloat {
@@ -27,7 +28,7 @@ enum MobileCalendarTimelineLayout {
         dayCount: Int,
         showsWeekColumns: Bool
     ) -> CGFloat {
-        let viewportWidth = max(availableWidth - axisWidth, 1)
+        let viewportWidth = max(availableWidth - axisWidth - trailingInset, 1)
         return viewportWidth
     }
 
@@ -190,7 +191,7 @@ struct MobileCalendarTimelineView: View {
             showsWeekColumns: showsWeekColumns
         )
         timelineGrid(width: contentWidth)
-            .frame(width: viewportWidth, height: timelineHeight)
+            .frame(width: viewportWidth, height: timelineHeight, alignment: .topLeading)
     }
 
     private func timelineGrid(width: CGFloat) -> some View {
@@ -361,12 +362,12 @@ struct MobileCalendarTimelineView: View {
                 if placement.course.isExam { Text("考试").font(.system(size: 8, weight: .bold)) }
                 Text(placement.course.name)
                     .font(.system(size: showsWeekColumns ? 10 : 12, weight: .semibold))
-                    .lineLimit(showsWeekColumns ? 3 : 1)
+                    .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
                 if height >= 38 {
-                    Text(placement.course.timeRange)
+                    Text(CalendarTimelineLogic.timeRangeWithBreakOpportunities(placement.course.timeRange))
                         .font(.system(size: showsWeekColumns ? 8 : 10, design: .monospaced))
-                        .lineLimit(showsWeekColumns ? 2 : 1)
+                        .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if showsWeekColumns, height >= 48 {
@@ -390,9 +391,6 @@ struct MobileCalendarTimelineView: View {
             .frame(width: width, height: height, alignment: .topLeading)
             .background(theme.primaryFill)
             .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay(alignment: .leading) {
-                Rectangle().fill(theme.accent).frame(width: 3)
-            }
         }
         .buttonStyle(.plain)
         .modifier(CalendarShareItemModifier(occurrence: model.calendarShareOccurrence(placement.course, on: date), showsCheckmark: width >= 90))

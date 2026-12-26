@@ -318,6 +318,13 @@ enum CalendarTimelineLogic {
             .joined(separator: " · ")
     }
 
+    /// Lets a narrow course block prefer "09:00-" / "12:00" over breaking
+    /// somewhere inside either time while leaving the normal single-line case
+    /// unchanged.
+    static func timeRangeWithBreakOpportunities(_ value: String) -> String {
+        value.replacingOccurrences(of: "-", with: "-\u{200B}")
+    }
+
     static func bounds(for courses: [Course], deadlineMinutes: [Int] = []) -> ClosedRange<Int> {
         let intervals = courses.compactMap(\.minuteInterval)
         let points = deadlineMinutes.filter { (0 ..< 1440).contains($0) }
@@ -888,13 +895,13 @@ struct CalendarTimelineView: View {
             if placement.course.isExam { Text(model.localized("考试")).font(.system(size: 8, weight: .bold)) }
             Text(placement.course.name)
                 .font(.system(size: isSingleDay ? 11 : 9, weight: .semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
             if blockHeight >= 38 {
-                Text(placement.course.timeRange)
+                Text(CalendarTimelineLogic.timeRangeWithBreakOpportunities(placement.course.timeRange))
                     .font(.system(size: isSingleDay ? 9 : 8, design: .monospaced))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if blockHeight >= 42, !metadata.isEmpty {
                 Text(metadata)
