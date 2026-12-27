@@ -2,14 +2,15 @@ import XCTest
 
 @MainActor
 final class CoursePeriodEndsUITests: XCTestCase {
-    func testCourseBreaksInDayAndWeekAndEveryEndingInDetails() {
+    func testCourseBreaksInDayAndWeekAndEveryEndingInDetails() throws {
         continueAfterFailure = false
         let app = launchCalendar(language: "en", tabTitle: "Academic Calendar")
         defer { app.terminate() }
         let course = courseEntry(in: app)
         reveal(course, in: app)
+        XCTAssertEqual(app.windows.firstMatch.frame.maxX - course.frame.maxX, 3, accuracy: 2)
         attach("iphone-course-period-ends-day", app: app)
-        course.tap()
+        course.coordinate(withNormalizedOffset: CGVector(dx: 0.004, dy: 0.25)).tap()
 
         XCTAssertTrue(app.navigationBars["Course Details"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["3–5"].exists)
@@ -22,7 +23,26 @@ final class CoursePeriodEndsUITests: XCTestCase {
 
         app.segmentedControls.firstMatch.buttons["Week"].tap()
         reveal(course, in: app)
+        let dateStrip = app.descendants(matching: .any)["calendar.mobile.date-strip"].firstMatch
+        let weekDays = dateStrip.buttons.allElementsBoundByIndex
+        let selectedDay = try XCTUnwrap(weekDays.first(where: \.isSelected))
+        let lastDay = try XCTUnwrap(weekDays.last)
+        XCTAssertEqual(selectedDay.frame.midX, course.frame.midX, accuracy: 2)
+        XCTAssertEqual(lastDay.frame.maxX, app.windows.firstMatch.frame.maxX, accuracy: 2)
         attach("iphone-course-period-ends-week", app: app)
+        course.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.25)).tap()
+        XCTAssertTrue(app.navigationBars["Course Details"].waitForExistence(timeout: 5))
+        app.buttons["Done"].firstMatch.tap()
+
+        app.segmentedControls.firstMatch.buttons["Month"].tap()
+        let monthDay = app.buttons["calendar.mobile.month-day-number.\(sampleDateKey)"].firstMatch
+        XCTAssertTrue(monthDay.waitForExistence(timeout: 8))
+        monthDay.tap()
+        let monthCourse = app.buttons["calendar.share-selection.item.sample-data-mining.\(sampleDateKey)"].firstMatch
+        reveal(monthCourse, in: app)
+        attach("iphone-course-period-ends-month-row", app: app)
+        monthCourse.tap()
+        XCTAssertTrue(app.navigationBars["Course Details"].waitForExistence(timeout: 5))
     }
 
     func testChineseCourseDetailsShowTheSamePeriodEndTimes() {
@@ -44,17 +64,20 @@ final class CoursePeriodEndsUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--ui-test-schedule-sharing"]
         app.launchEnvironment["WHERE_TO_STUDY_UI_LANGUAGE"] = language
         app.launchEnvironment["WHERE_TO_STUDY_UI_CALENDAR_MODE"] = "日"
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
-        formatter.dateFormat = "yyyy-MM-dd"
-        app.launchEnvironment["WHERE_TO_STUDY_UI_CALENDAR_DATE"] =
-            formatter.string(from: Date().addingTimeInterval(7 * 24 * 60 * 60))
+        app.launchEnvironment["WHERE_TO_STUDY_UI_CALENDAR_DATE"] = sampleDateKey
         app.launch()
         let tab = app.tabBars.buttons[tabTitle]
         XCTAssertTrue(tab.waitForExistence(timeout: 8))
         tab.tap()
         return app
+    }
+
+    private var sampleDateKey: String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: Date().addingTimeInterval(7 * 24 * 60 * 60))
     }
 
     private func courseEntry(in app: XCUIApplication) -> XCUIElement {

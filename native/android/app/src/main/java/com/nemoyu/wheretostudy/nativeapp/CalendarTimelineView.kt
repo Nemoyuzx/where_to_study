@@ -47,9 +47,9 @@ object CalendarTimelineLogic {
     const val endMinute = 22 * 60
     const val selectedColumnOpacity = 0.10f
     const val courseSlotLineAlpha = 0.44f
+    const val courseAccentWidthDp = 3
     const val courseMinimumHeightDp = 38
     const val activityMinimumHeightDp = 28
-    const val timelineEndInsetDp = 16
     const val hourLineStartDp = 42
 
     fun minuteOfDay(value: String): Int? {
@@ -292,10 +292,6 @@ class CalendarTimelineView(
                 LayoutParams(0, totalHeight, 1f),
             )
         }
-        addView(
-            View(context),
-            LayoutParams(context.dp(CalendarTimelineLogic.timelineEndInsetDp), totalHeight),
-        )
     }
 }
 
@@ -782,6 +778,8 @@ private class CalendarTimelineCanvas(
                 canvas.clipPath(Path().apply {
                     addRoundRect(blockBounds, cornerRadius, cornerRadius, Path.Direction.CW)
                 })
+                fillPaint.color = Palette.accent
+                canvas.drawRect(left, top, left + dp(CalendarTimelineLogic.courseAccentWidthDp), bottom, fillPaint)
                 boldPaint.color = Palette.onPrimary
                 boldPaint.textAlign = Paint.Align.LEFT
                 val singleDay = days.size == 1
@@ -901,7 +899,8 @@ private class CalendarTimelineCanvas(
             if (right - lineStart >= dp(3)) {
                 canvas.drawLine(lineStart, y, right, y, coursePeriodLinePaint)
             } else {
-                canvas.drawLine(bounds.left + dp(1), y, left - dp(1), y, coursePeriodLinePaint)
+                val accentEnd = bounds.left + dp(CalendarTimelineLogic.courseAccentWidthDp)
+                canvas.drawLine(accentEnd + dp(1), y, left, y, coursePeriodLinePaint)
             }
 
             val labelLeft = right - textPaint.measureText(period.end)

@@ -1112,7 +1112,8 @@ button:disabled {
 }
 
 .calendar-agenda-list article,
-.calendar-agenda-list a {
+.calendar-agenda-list a,
+.calendar-agenda-list .course {
   background: var(--surface-subtle);
   border: 1px solid var(--border-subtle);
   border-left-width: 4px;
@@ -1163,6 +1164,11 @@ button:disabled {
 
 .calendar-agenda-list .course {
   border-left-color: var(--primary);
+  text-align: start;
+}
+
+.calendar-agenda-list .course.exam {
+  border-left-color: var(--error-text);
 }
 
 .calendar-agenda-list .public-deadline {
@@ -2425,6 +2431,10 @@ button:disabled {
 
 .time-day-lane.selected {
   background: var(--selected-date-lane);
+}
+
+.week-calendar .time-day-lane {
+  container: week-lane / inline-size;
 }
 
 .time-grid-lines span {
@@ -6921,28 +6931,13 @@ input:disabled {
 .time-course-block[data-calendar-pick="selected"] strong { padding-inline-end: 18px; }
 .calendar-pick-list small { display: block; margin-bottom: 2px; }
 
-/* Calendar polish: no left accent bars and three-line course titles. */
-.calendar-agenda-list article[class],
-.calendar-agenda-list a[class],
+/* Non-course entries keep their neutral outline and coloured titles. */
+.calendar-agenda-list article[class]:not(.course),
+.calendar-agenda-list a[class]:not(.course),
 .popover-supplement-list article[class],
 .popover-supplement-list a[class] {
   border-left-width: 1px;
   border-left-color: var(--border-subtle);
-}
-
-.month-entry.exam {
-  border-left-width: 1px;
-}
-
-.time-all-day-item.exam,
-.time-course-block.exam {
-  border-left: 0;
-}
-
-/* Keep the category colour that used to live in the agenda/popover left bar. */
-.calendar-agenda-list .course strong,
-.popover-supplement-list .course strong {
-  color: var(--primary-text);
 }
 
 .calendar-agenda-list .holiday strong,
@@ -7001,6 +6996,18 @@ input:disabled {
   align-content: start;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
+}
+
+/* Leave room for both clock tokens when the exam stripe shares a narrow column. */
+@container week-lane (max-width: 52px) {
+  .week-calendar .time-course-block:not(.personal-activity, [data-shared]) {
+    inset-inline: 1px;
+    padding-inline: 1px;
+  }
+}
+
+@container week-lane (max-width: 35px) {
+  .week-calendar .time-course-block.exam { border-left-width: 2px; }
 }
 
 .time-course-block strong {
@@ -7080,6 +7087,10 @@ input:disabled {
     font-size: clamp(8px, 28cqi, 11px);
     line-height: 1.15;
   }
+}
+
+@container calendar-card (max-width: 28px) {
+  .time-course-block > .course-block-time > span { letter-spacing: -0.7px; }
 }
 
 @container calendar-card (max-height: 39px) and (max-width: 84px) {

@@ -514,7 +514,7 @@ class ScheduleLogicTest {
         assertEquals(1_010, CalendarTimelineLogic.totalHeightDp(compact = true, showDayHeader = false))
         assertEquals(1_026, CalendarTimelineLogic.totalHeightDp(compact = false, showDayHeader = true))
         assertEquals(0.10f, CalendarTimelineLogic.selectedColumnOpacity, 0.0001f)
-        assertEquals(16, CalendarTimelineLogic.timelineEndInsetDp)
+        assertEquals(3, CalendarTimelineLogic.courseAccentWidthDp)
         assertEquals(42, CalendarTimelineLogic.hourLineStartDp)
         assertEquals(38, CalendarTimelineLogic.courseMinimumHeightDp)
     }

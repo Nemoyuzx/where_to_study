@@ -1080,7 +1080,7 @@ final class ScheduleLogicTests: XCTestCase {
                 dayCount: 1,
                 showsWeekColumns: false
             ),
-            318
+            334
         )
         XCTAssertEqual(
             MobileCalendarTimelineLayout.contentWidth(
@@ -1088,7 +1088,7 @@ final class ScheduleLogicTests: XCTestCase {
                 dayCount: 7,
                 showsWeekColumns: true
             ),
-            318
+            334
         )
         XCTAssertEqual(MobileCalendarTimelineLayout.yPosition(minute: 8 * 60), 0)
         XCTAssertEqual(MobileCalendarTimelineLayout.yPosition(minute: 15 * 60), 504)

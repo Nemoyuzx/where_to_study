@@ -23,8 +23,6 @@ export class MobileCalendarTimelineLayout {
   static readonly endMinute: number = 22 * 60;
   static readonly hourHeight: number = 72;
   static readonly axisWidth: number = 48;
-  // 移动端时间轴右侧留白；线与日期列都在此之前结束，和日期条保持同一列宽。
-  static readonly compactEndInset: number = 16;
   static readonly compactAxisLineStub: number = 6;
   static readonly columnSelectionLayerZ: number = 1;
   static readonly courseBlockLayerZ: number = 3;
@@ -767,8 +765,7 @@ export struct MobileCalendarTimelineView {
       }
     })
     .onAreaChange((oldArea: Area, newArea: Area) => {
-      this.viewportWidth = Math.max(Number(newArea.width) - this.axisWidth() -
-        (this.expanded ? 0 : MobileCalendarTimelineLayout.compactEndInset), 1);
+      this.viewportWidth = Math.max(Number(newArea.width) - this.axisWidth(), 1);
     })
     .onVisibleAreaChange([0.0, 1.0], (isVisible: boolean, currentRatio: number): void => {
       this.viewVisible = isVisible;
@@ -1198,8 +1195,8 @@ export struct MobileCalendarTimelineView {
     .width(this.blockDayWidth(dayIndex, placement))
     .height(this.blockHeight(placement.course))
     .borderRadius(6)
-    .border({ radius: 6, width: this.occurrenceSelected(dayIndex, placement.course) ? 2 : 0,
-      color: AppTheme.onPrimary() })
+    .border({ radius: 6, width: this.occurrenceSelected(dayIndex, placement.course) ? 2 : { left: 3 },
+      color: this.occurrenceSelected(dayIndex, placement.course) ? AppTheme.onPrimary() : AppTheme.accent() })
     .backgroundColor(this.occurrenceSelected(dayIndex, placement.course) ? AppTheme.selectedDateStrong() : AppTheme.primaryFill())
     .clip(true)
     .hitTestBehavior(HitTestMode.Block)
@@ -1267,8 +1264,8 @@ export struct MobileCalendarTimelineView {
     .width(this.blockWeekWidth(dayIndex, placement))
     .height(this.blockHeight(placement.course))
     .borderRadius(6)
-    .border({ radius: 6, width: this.occurrenceSelected(dayIndex, placement.course) ? 2 : 0,
-      color: AppTheme.onPrimary() })
+    .border({ radius: 6, width: this.occurrenceSelected(dayIndex, placement.course) ? 2 : { left: 3 },
+      color: this.occurrenceSelected(dayIndex, placement.course) ? AppTheme.onPrimary() : AppTheme.accent() })
     .backgroundColor(this.occurrenceSelected(dayIndex, placement.course) ? AppTheme.selectedDateStrong() : AppTheme.primaryFill())
     .clip(true)
     .hitTestBehavior(HitTestMode.Block)

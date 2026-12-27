@@ -5779,7 +5779,7 @@ function App() {
                     {item.time ? <time>{item.time}</time> : null}
                   </>
                 )
-                if (item.course) return <button key={item.key} type="button" className="course agenda-event-main"
+                if (item.course) return <button key={item.key} type="button" className={`course agenda-event-main${item.type === 'exam' ? ' exam' : ''}`}
                   {...pickProps(item, calendarAgendaDialog.date)}
                   onClick={() => { setCalendarAgendaDialog(null); openCourseDetails(item.course, calendarAgendaDialog.date) }}>
                   {content}

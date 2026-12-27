@@ -110,7 +110,7 @@ test('the audited round controls repeat their existing radius in the same Border
   }
 })
 
-test('conditional card corners and settled course borders preserve their existing geometry',()=>{
+test('compact courses keep the left accent until selected, without changing other card borders',()=>{
   const mobile=borderChains(read('view/calendar/MobileTeachingCalendarView.ets'))
   const conditional=mobile.find(chain=>chain.radius.includes('framed'))
   assert.equal(compact(conditional.properties.get('radius')),'framed?10:0')
@@ -118,8 +118,9 @@ test('conditional card corners and settled course borders preserve their existin
   const courses=borderChains(read('view/calendar/MobileCalendarTimelineView.ets')).filter(chain=>chain.radius==='6')
   assert.equal(courses.length,2)
   for(const chain of courses){
-    assert.equal(compact(chain.properties.get('width')),'this.occurrenceSelected(dayIndex,placement.course)?2:0')
-    assert.equal(chain.properties.get('color'),'AppTheme.onPrimary()')
+    assert.equal(compact(chain.properties.get('width')),'this.occurrenceSelected(dayIndex,placement.course)?2:{left:3}')
+    assert.equal(compact(chain.properties.get('color')),
+      'this.occurrenceSelected(dayIndex,placement.course)?AppTheme.onPrimary():AppTheme.accent()')
   }
   const narrowRadiusCards=borderChains(read('view/calendar/MobileCalendarTimelineView.ets'))
     .filter(chain=>chain.radius==='5')

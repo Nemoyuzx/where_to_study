@@ -28,6 +28,15 @@ test('desktop teaching calendar uses the shared high-contrast selected-date blue
   assert.match(appSource, /className="time-all-day-cell"[\s\S]*data-selected=\{dateString === calendarDate\}/)
 })
 
+test('course agenda buttons and exam cards retain their accent borders', () => {
+  assert.match(appCss, /\.calendar-agenda-list \.course\s*\{[^}]*border-left-width:\s*4px;/)
+  assert.match(appCss, /\.calendar-agenda-list \.course\s*\{[^}]*border-left-color:\s*var\(--primary\);/)
+  assert.match(appCss, /\.calendar-agenda-list \.course\.exam\s*\{[^}]*border-left-color:\s*var\(--error-text\);/)
+  assert.match(appCss, /\.time-course-block\.exam\s*\{[^}]*border-left:\s*4px solid var\(--error-text\)/)
+  assert.match(appCss, /\.month-entry\.exam,\s*\.time-all-day-item\.exam\s*\{[^}]*border-left:\s*3px solid var\(--error-text\)/)
+  assert.doesNotMatch(appCss, /\.(?:time-course-block|time-all-day-item|month-entry)\.exam\s*\{[^}]*border-left(?:-width)?:\s*0[;\s]/)
+})
+
 test('desktop week course titles wrap to three lines and use an ellipsis', () => {
   assert.match(
     appCss,

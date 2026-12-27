@@ -7,7 +7,6 @@ enum MobileCalendarTimelineLayout {
     static let endMinute = 22 * 60
     static let hourHeight: CGFloat = 72
     static let axisWidth: CGFloat = 56
-    static let trailingInset: CGFloat = 16
     static let bottomContentInset: CGFloat = 104
 
     static func contentBottomInset(isLandscape: Bool) -> CGFloat {
@@ -28,7 +27,7 @@ enum MobileCalendarTimelineLayout {
         dayCount: Int,
         showsWeekColumns: Bool
     ) -> CGFloat {
-        let viewportWidth = max(availableWidth - axisWidth - trailingInset, 1)
+        let viewportWidth = max(availableWidth - axisWidth, 1)
         return viewportWidth
     }
 
@@ -194,7 +193,7 @@ struct MobileCalendarTimelineView: View {
             showsWeekColumns: showsWeekColumns
         )
         timelineGrid(width: contentWidth)
-            .frame(width: viewportWidth, height: timelineHeight, alignment: .topLeading)
+            .frame(width: viewportWidth, height: timelineHeight)
     }
 
     private func timelineGrid(width: CGFloat) -> some View {
@@ -411,6 +410,11 @@ struct MobileCalendarTimelineView: View {
             .frame(width: width, height: height, alignment: .topLeading)
             .background(theme.primaryFill)
             .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay(alignment: .leading) {
+                Rectangle().fill(theme.accent).frame(width: 3)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
         .buttonStyle(.plain)
         .modifier(CalendarShareItemModifier(occurrence: model.calendarShareOccurrence(placement.course, on: date), showsCheckmark: width >= 90))
