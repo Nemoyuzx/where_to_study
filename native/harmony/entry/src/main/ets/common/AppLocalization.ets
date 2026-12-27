@@ -783,6 +783,12 @@ export class AppLocalization {
     '今日为法定节假日，班车不一定运行；请以学校放假安排为准，放假期间无班车。':
       'Today is a public holiday. Shuttles may not run; follow the university holiday schedule. There is no shuttle service during the holiday break.',
     '完整班车时刻表': 'Full Shuttle Timetable',
+    '按运行时段、方向和星期展示学校公布的计划班次；实际运行以官方通知为准。':
+      'Published departures by operating period, direction, and weekday. Check the official notice for actual service.',
+    '当前时段': 'Current period',
+    '未来时段': 'Upcoming period',
+    '已过时段': 'Past period',
+    '无班次': 'No departures',
     '当前生效': 'Active now',
     '即将生效': 'Upcoming',
     '已结束时段': 'Past period',

@@ -6038,50 +6038,136 @@ input:disabled {
   padding-top: 16px;
 }
 
-.shuttle-full-heading,
-.shuttle-full-period > header { align-items: flex-start; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; }
-.shuttle-full-toggle {
-  border-radius: 8px;
-  flex: 1;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  min-width: 0;
-  padding: 10px 12px;
-  text-align: start;
-  width: auto;
+.shuttle-full-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  overflow-wrap: anywhere;
 }
-.shuttle-full-timetable-content { display: grid; gap: 14px; min-width: 0; }
-.shuttle-full-overview { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
-.shuttle-subsection-toggle { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: transparent; color: var(--text-primary); padding: 0; text-align: start; }
-.shuttle-subsection-toggle > span { display: grid; gap: 5px; min-width: 0; flex: 1; }
-.shuttle-subsection-toggle > span > small { color: var(--text-secondary); font-size: 12px; }
-.shuttle-subsection-status { flex: 0 0 auto; background: var(--surface-muted); border-radius: 5px; color: var(--text-secondary); padding: 3px 6px; }
-.shuttle-subsection-chevron { flex: 0 0 auto; transition: transform 180ms ease; }
-.shuttle-subsection-toggle[aria-expanded='true'] .shuttle-subsection-chevron { transform: rotate(180deg); }
-.shuttle-full-period > .animated-disclosure > .animated-disclosure-body > .shuttle-full-routes { padding-top: 12px; }
-.shuttle-full-period { row-gap: 0; }
-.shuttle-full-route > .shuttle-subsection-toggle { padding: 11px 12px; }
-.shuttle-full-heading h3,
-.shuttle-full-period h4 { margin: 0; }
-.shuttle-full-heading p,
-.shuttle-full-period > header span { color: var(--text-secondary); font-size: 12px; line-height: 1.5; margin: 5px 0 0; }
+
+.shuttle-full-heading h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 17px;
+}
+
+.shuttle-full-heading svg { flex: none; }
+.shuttle-full-heading p {
+  flex-basis: 100%;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.shuttle-full-timetable-content,
+.shuttle-full-routes {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
 .shuttle-full-fallback { background: var(--surface-muted); border-radius: 8px; color: var(--text-secondary); font-size: 12px; line-height: 1.6; margin: 0; padding: 10px 12px; }
-.shuttle-full-period { border: 1px solid var(--border-subtle); border-radius: 10px; display: grid; gap: 12px; min-width: 0; padding: 14px; }
-.shuttle-full-period.active { border-color: var(--primary-border); }
-.shuttle-full-period > header small { background: var(--surface-muted); border-radius: 5px; color: var(--text-secondary); padding: 3px 6px; }
-.shuttle-full-period.active > header small { background: var(--primary-surface); color: var(--primary-text); }
-.shuttle-full-routes { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 720px), 1fr)); min-width: 0; }
-.shuttle-full-route { background: var(--surface-subtle); border: 1px solid var(--border-subtle); border-radius: 8px; min-width: 0; overflow: hidden; }
-.shuttle-full-route > header { display: grid; gap: 5px; padding: 11px 12px; }
-.shuttle-full-route > header span { align-items: center; color: var(--text-secondary); display: flex; font-size: 11px; gap: 4px; }
-.shuttle-full-table-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
-.shuttle-full-table-scroll::-webkit-scrollbar { display: none; }
-.shuttle-full-table-scroll:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
-.shuttle-full-table { border-collapse: collapse; font-size: 12px; min-width: 720px; text-align: center; width: 100%; }
-.shuttle-full-table th,
-.shuttle-full-table td { border-top: 1px solid var(--border-subtle); padding: 9px 8px; white-space: nowrap; }
-.shuttle-full-table thead th { background: var(--surface-muted); color: var(--text-secondary); font-weight: 650; }
-.shuttle-full-table tbody th { color: var(--primary-text); font-variant-numeric: tabular-nums; }
-.shuttle-full-table th:first-child { width: 70px; }
+
+.shuttle-full-period,
+.shuttle-full-route {
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: clamp(10px, 2vw, 14px);
+  min-width: 0;
+}
+
+.shuttle-subsection-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  padding: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.shuttle-subsection-toggle > span { flex: 1; min-width: 0; }
+.shuttle-subsection-toggle > span,
+.shuttle-section-meta {
+  display: grid;
+  gap: 4px;
+}
+
+.shuttle-subsection-toggle strong { font-size: 16px; }
+.shuttle-section-meta small { color: var(--text-secondary); font-size: 12px; }
+.shuttle-subsection-chevron { flex: none; transition: transform 220ms ease; }
+.shuttle-subsection-toggle[aria-expanded='true'] .shuttle-subsection-chevron { transform: rotate(180deg); }
+
+.shuttle-full-routes,
+.shuttle-full-week { padding-top: 12px; }
+
+.shuttle-full-week,
+.shuttle-full-day dd,
+.shuttle-full-departures { margin: 0; }
+
+.shuttle-full-day {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+@supports (grid-template-columns: subgrid) {
+  .shuttle-full-week {
+    display: grid;
+    grid-template-columns: minmax(36px, max-content) minmax(0, 1fr);
+    column-gap: 10px;
+  }
+  .shuttle-full-day { grid-column: 1 / -1; grid-template-columns: subgrid; }
+}
+
+.shuttle-full-day + .shuttle-full-day {
+  border-top: 1px solid var(--divider);
+  margin-top: 10px;
+  padding-top: 10px;
+}
+
+.shuttle-full-day dt { font-weight: 600; }
+.shuttle-full-departures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 104px), 1fr));
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+}
+
+.shuttle-full-departures li {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px;
+  border-radius: 7px;
+  background: var(--background);
+}
+
+.shuttle-full-departures time {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  justify-self: start;
+  white-space: nowrap;
+}
+
+.shuttle-full-departures span { font-size: 11px; }
 
 .shuttle-route-list > article > header {
   align-items: center;

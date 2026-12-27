@@ -138,6 +138,8 @@ internal object ShuttleQueryLayoutLogic {
     const val ROUTE_SPACING_DP = 16
     const val DEPARTURE_MIN_WIDTH_DP = 86
     const val DEPARTURE_SPACING_DP = 8
+    const val FULL_TIMETABLE_DEPARTURE_MIN_WIDTH_DP = 104
+    const val FULL_TIMETABLE_DEPARTURE_SPACING_DP = 6
 
     fun columns(contentWidth: Int, minimumWidth: Int, spacing: Int, maximumColumns: Int = Int.MAX_VALUE): Int =
         ((contentWidth.coerceAtLeast(0) + spacing.coerceAtLeast(0)) /
@@ -1618,30 +1620,50 @@ internal class InformationQueryPage(
             val schedules = notice.schedules.filter { it.parseStatus == "parsed" && it.rows.isNotEmpty() }
             addView(shuttleSurface().apply {
                 tag = "information.query.shuttle.full-timetable"
-                addView(TextView(activity).apply {
-                    text = activity.uiText("完整班车时刻表"); textSize = 17f
-                    setTypeface(typeface, Typeface.BOLD); setThemeTextColor { Palette.text }
+                addView(LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(shuttleIcon(R.drawable.ic_shuttle_bus), LinearLayout.LayoutParams(activity.dp(20), activity.dp(20)).apply {
+                        marginEnd = activity.dp(8)
+                    })
+                    addView(TextView(activity).apply {
+                        text = activity.uiText("完整班车时刻表")
+                        textSize = 17f
+                        setTypeface(typeface, Typeface.BOLD)
+                        setThemeTextColor { Palette.text }
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 })
                 addView(TextView(activity).apply {
-                    text = notice.title; UiText.preserveRawText(this); textSize = 12f
-                    setThemeTextColor { Palette.muted }; setPadding(0, activity.dp(4), 0, activity.dp(10))
+                    text = activity.uiText("按运行时段、方向和星期展示学校公布的计划班次；实际运行以官方通知为准。")
+                    textSize = 12f
+                    setThemeTextColor { Palette.muted }
+                    setPadding(0, activity.dp(8), 0, 0)
                 })
+                if (notice.title != presentation.noticeTitle) {
+                    addView(TextView(activity).apply {
+                        text = notice.title
+                        UiText.preserveRawText(this)
+                        textSize = 12f
+                        setThemeTextColor { Palette.muted }
+                        setPadding(0, activity.dp(4), 0, 0)
+                    })
+                }
                 schedules.groupBy { it.period }.forEach { (period, directions) ->
+                    addView(spacer(activity, 12))
                     val periodKey = listOf(period.label, period.startDate.orEmpty(), period.endDate.orEmpty()).joinToString("|")
                     addView(shuttleTimetableDisclosure("period.$periodKey", period.label,
                         fullTimetablePeriodMetadata(period, today), sessionState.expandedTimetablePeriods) {
                         LinearLayout(activity).apply {
                             orientation = LinearLayout.VERTICAL
-                            directions.forEach { route ->
+                            directions.forEachIndexed { index, route ->
+                                if (index > 0) addView(spacer(activity, 12))
                                 val directionKey = periodKey + "|" + route.from.orEmpty() + "|" + route.to.orEmpty()
                                 addView(shuttleTimetableDisclosure("direction.$directionKey",
-                                    route.from.orEmpty() + " → " + route.to.orEmpty(), null,
+                                    route.from.orEmpty() + " → " + route.to.orEmpty(), emptyList(),
                                     sessionState.expandedTimetableDirections) { fullTimetableCell(route) })
-                                addView(spacer(activity, 8))
                             }
                         }
                     })
-                    addView(spacer(activity, 8))
                 }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dp(16) })
@@ -1649,10 +1671,13 @@ internal class InformationQueryPage(
         addView(shuttleSourceFooter(snapshot.sourcePage))
     }
 
-    private fun shuttleTimetableDisclosure(key: String, title: String, description: String?,
+    private fun shuttleTimetableDisclosure(key: String, title: String, metadata: List<String>,
         expandedKeys: MutableSet<String>, makeBody: () -> View): LinearLayout = shuttleSurface().apply {
         tag = "information.query.shuttle.$key"
-        val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        val body = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, activity.dp(12), 0, 0)
+        }
         val viewport = NaturalDisclosureViewport(activity).apply {
             visibility = if (key in expandedKeys) View.VISIBLE else View.GONE
             addView(body, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -1664,6 +1689,7 @@ internal class InformationQueryPage(
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         val header = LinearLayout(activity).apply {
+            tag = "information.query.shuttle.full-timetable.toggle"
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             isClickable = true; isFocusable = true
             minimumHeight = activity.dp(filterHeightDp)
@@ -1673,10 +1699,16 @@ internal class InformationQueryPage(
                     text = title; UiText.preserveRawText(this); textSize = 14f
                     setTypeface(typeface, Typeface.BOLD); setThemeTextColor { Palette.text }
                 })
-                description?.let { addView(TextView(activity).apply {
-                    text = it; UiText.preserveRawText(this); textSize = 12f
-                    setThemeTextColor { Palette.muted }
-                }) }
+                metadata.forEachIndexed { index, line ->
+                    addView(TextView(activity).apply {
+                        tag = if (index == metadata.lastIndex) "information.query.shuttle.full-period.state" else "information.query.shuttle.full-period.date"
+                        text = line
+                        UiText.preserveRawText(this)
+                        textSize = 12f
+                        setPadding(0, activity.dp(4), 0, 0)
+                        setThemeTextColor { Palette.muted }
+                    })
+                }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(indicator, LinearLayout.LayoutParams(activity.dp(18), activity.dp(18)))
         }
@@ -1715,70 +1747,104 @@ internal class InformationQueryPage(
 
     private fun fullTimetableCell(schedule: ShuttleBusSchedule): LinearLayout =
         LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(activity.dp(12), activity.dp(12), activity.dp(12), activity.dp(12))
-        background = themedRoundedBackground(activity, { Palette.surfaceVariant }, radius = 8)
-        if (availableWidthDp >= 760) {
-            addView(LinearLayout(activity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                ShuttleBusLogic.timetableWeekdays.forEachIndexed { index, (key, label) ->
-                    val departures = ShuttleBusLogic.timetableDepartures(schedule, key)
-                    addView(LinearLayout(activity).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding(activity.dp(5), activity.dp(7), activity.dp(5), activity.dp(7))
-                        background = themedRoundedBackground(activity, { Palette.surface }, radius = 6)
-                        addView(TextView(activity).apply {
-                            text = activity.uiText(label)
-                            textSize = 12f
-                            setTypeface(typeface, Typeface.BOLD)
-                            setThemeTextColor { Palette.primaryText }
-                        })
-                        addView(TextView(activity).apply {
-                            text = if (departures.isEmpty()) activity.uiText("无计划班次") else
-                                departures.joinToString("\n") { departure ->
-                                    "${departure.time} ${departure.vehicle}×${departure.count}"
-                                }
-                            UiText.preserveRawText(this)
-                            textSize = 11f
-                            setThemeTextColor { Palette.text }
-                            setPadding(0, activity.dp(5), 0, 0)
-                        })
-                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        if (index < ShuttleBusLogic.timetableWeekdays.lastIndex) marginEnd = activity.dp(6)
+            orientation = LinearLayout.VERTICAL
+            tag = "information.query.shuttle.full-week"
+            val weekdays = ShuttleBusLogic.timetableWeekdays.map { (key, label) -> key to activity.uiText(label) }
+            val weekdayPaint = TextView(activity).apply {
+                textSize = 12f
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            }.paint
+            val weekdayWidth = maxOf(activity.dp(36),
+                kotlin.math.ceil(weekdays.maxOf { (_, label) -> weekdayPaint.measureText(label) }).toInt())
+            val timeMeasure = TextView(activity).apply {
+                textSize = 12f
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                fontFeatureSettings = "tnum"
+                letterSpacing = 0f
+            }.paint.measureText("00:00")
+            val minimumWidth = maxOf(activity.dp(ShuttleQueryLayoutLogic.FULL_TIMETABLE_DEPARTURE_MIN_WIDTH_DP),
+                kotlin.math.ceil(timeMeasure).toInt() + activity.dp(12))
+            val spacing = activity.dp(ShuttleQueryLayoutLogic.FULL_TIMETABLE_DEPARTURE_SPACING_DP)
+
+            weekdays.forEachIndexed { index, (key, label) ->
+                val departures = ShuttleBusLogic.timetableDepartures(schedule, key)
+                addView(LinearLayout(activity).apply {
+                    tag = "information.query.shuttle.full-week.day.$key"
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.TOP
+                    addView(TextView(activity).apply {
+                        text = label
+                        textSize = 12f
+                        setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                        includeFontPadding = false
+                        setThemeTextColor { Palette.muted }
+                    }, LinearLayout.LayoutParams(weekdayWidth, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        marginEnd = activity.dp(10)
+                    })
+
+                    val details = if (departures.isEmpty()) TextView(activity).apply {
+                        tag = "information.query.shuttle.full-week.empty"
+                        text = activity.uiText("无班次")
+                        textSize = 12f
+                        includeFontPadding = false
+                        setThemeTextColor { Palette.muted }
+                    } else adaptiveShuttleGrid(departures, minimumWidth, spacing) { departure ->
+                        fullTimetableDeparture(departure)
+                    }.apply { tag = "information.query.shuttle.full-week.departures" }
+                    addView(details, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                if (index < weekdays.lastIndex) {
+                    addView(View(activity).apply {
+                        setThemeBackgroundColor { Palette.border }
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.dp(1)).apply {
+                        topMargin = activity.dp(5)
+                        bottomMargin = activity.dp(5)
                     })
                 }
-            })
-        } else ShuttleBusLogic.timetableWeekdays.forEach { (key, label) ->
-            val departures = ShuttleBusLogic.timetableDepartures(schedule, key)
+            }
+        }
+
+    private fun fullTimetableDeparture(departure: TodayShuttleDeparture): LinearLayout =
+        LinearLayout(activity).apply {
+            tag = "information.query.shuttle.full-week.departure"
+            orientation = LinearLayout.VERTICAL
+            setPadding(activity.dp(6), activity.dp(6), activity.dp(6), activity.dp(6))
+            background = themedRoundedBackground(activity, { Palette.background }, radius = 7)
             addView(TextView(activity).apply {
-                text = "${activity.uiText(label)}  " +
-                    if (departures.isEmpty()) activity.uiText("无计划班次") else
-                        departures.joinToString(" · ") { departure ->
-                            "${departure.time} ${departure.vehicle} × ${departure.count}"
-                        }
-                UiText.preserveRawText(this)
+                text = departure.time
                 textSize = 12f
+                includeFontPadding = false
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                fontFeatureSettings = "tnum"
+                letterSpacing = 0f
                 setThemeTextColor { Palette.text }
-                setPadding(0, activity.dp(3), 0, activity.dp(3))
+            })
+            addView(TextView(activity).apply {
+                text = "${departure.vehicle} × ${departure.count}"
+                UiText.preserveRawText(this)
+                textSize = 10f
+                includeFontPadding = false
+                setPadding(0, activity.dp(2), 0, 0)
+                setThemeTextColor { Palette.muted }
             })
         }
-    }
 
-    private fun fullTimetablePeriodMetadata(period: ShuttleBusPeriod, today: String): String {
+    private fun fullTimetablePeriodMetadata(period: ShuttleBusPeriod, today: String): List<String> {
         val dates = when {
             period.startDate != null && period.endDate != null ->
                 "${period.startDate} – ${period.endDate}"
             period.startDate != null -> "${period.startDate} ${activity.uiText("起")}"
             period.endDate != null -> "${activity.uiText("截至")} ${period.endDate}"
-            else -> activity.uiText("日期待确认")
+            else -> null
         }
         val state = when (ShuttleBusLogic.periodStatus(period, today)) {
-            TimetablePeriodStatus.ACTIVE -> "当前生效"
-            TimetablePeriodStatus.UPCOMING -> "即将生效"
-            TimetablePeriodStatus.PAST -> "已结束时段"
+            TimetablePeriodStatus.ACTIVE -> "当前时段"
+            TimetablePeriodStatus.UPCOMING -> "未来时段"
+            TimetablePeriodStatus.PAST -> "已过时段"
             TimetablePeriodStatus.UNCONFIRMED -> "时段待确认"
         }
-        return "$dates · ${activity.uiText(state)}"
+        return listOfNotNull(dates, activity.uiText(state))
     }
 
     private fun shuttleStopMatches(campus: String, departureCampus: String): Boolean =

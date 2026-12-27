@@ -40,6 +40,27 @@ export default function shuttleQueryLayoutTest() {
       expect(ShuttleQueryLayout.rows<string>([], 3).length).assertEqual(0);
     });
 
+    it('full_timetable_adapts_104vp_cards_to_the_measured_weekday_lane', 0, () => {
+      expect(ShuttleQueryLayout.fullTimetableDepartureColumns(0)).assertEqual(1);
+      expect(ShuttleQueryLayout.fullTimetableDepartureColumns(213)).assertEqual(1);
+      expect(ShuttleQueryLayout.fullTimetableDepartureColumns(214)).assertEqual(2);
+      expect(ShuttleQueryLayout.fullTimetableDepartureColumns(324)).assertEqual(3);
+      expect(ShuttleQueryLayout.fullTimetableDepartureColumns(214, 2)).assertEqual(1);
+      expect(ShuttleQueryLayout.fullTimetableDepartureWidth(214)).assertEqual(104);
+      expect(ShuttleQueryLayout.fullTimetableDepartureWidth(324)).assertEqual(104);
+      expect(ShuttleQueryLayout.fullTimetableDepartureWidth(86)).assertEqual(86);
+      expect(ShuttleQueryLayout.fullTimetableDepartureWidth(Number.NaN)).assertEqual(1);
+      for (const width of [170, 230, 360, 680, 1000]) {
+        for (const scale of [1, 1.3, 2]) {
+          const columns: number = ShuttleQueryLayout.fullTimetableDepartureColumns(width, scale);
+          const tileWidth: number = ShuttleQueryLayout.fullTimetableDepartureWidth(width, scale);
+          const gap: number = ShuttleQueryLayout.fullTimetableDepartureGapVp;
+          expect(columns * tileWidth + (columns - 1) * gap <= width + 0.001).assertTrue();
+          expect(columns === 1 || tileWidth >= 104 * scale - 0.001).assertTrue();
+        }
+      }
+    });
+
     it('large_font_layout_keeps_every_track_inside_the_page_and_card', 0, () => {
       for (const width of [320, 390, 760, 1024]) {
         for (const scale of [1, 1.3, 2]) {

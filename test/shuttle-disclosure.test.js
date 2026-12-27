@@ -83,11 +83,11 @@ test('production Harmony disclosure reads Reduce Motion and both zero system ani
 test('native disclosure boundaries keep current service and source footer outside the gated timetable body',()=>{
   const h=view.slice(view.indexOf('  shuttleFullTimetable('),view.indexOf('  shuttleRouteCard('))
   const a=android.slice(android.indexOf('tag = "information.query.shuttle.full-timetable"'),android.indexOf('private fun fullTimetableCell'))
-  assert.match(h,/Text\(daily\.scheduleNotice\.title\)[\s\S]*ForEach\(this\.timetablePeriods\(daily\)/)
+  assert.match(h,/if \(daily\.usingFallback\)\s*\{\s*Text\(daily\.scheduleNotice\.title\)[\s\S]*ForEach\(this\.timetablePeriods\(daily\)/)
   assert.match(h,/DisclosureClip\(\{ expanded: this\.session\.isShuttlePeriodExpanded/)
   assert.match(h,/DisclosureClip\(\{ expanded: this\.session\.isShuttleSectionExpanded/)
   assert.match(h,/sys\.symbol\.chevron_down/)
-  assert.match(h,/accessibilityStateDescription\(this\.model\.text\(this\.session\.isShuttleSectionExpanded/)
+  assert.match(h,/accessibilityStateDescription\(this\.model\.text\(\s*this\.session\.isShuttleSectionExpanded/)
   assert.match(h,/minHeight: ControlMetrics\.height/)
   assert.match(view,/this\.shuttleStatusCard\(daily\)[\s\S]*this\.shuttleScheduleGrid\(daily\)[\s\S]*this\.shuttleFullTimetable\(daily\)[\s\S]*this\.shuttleSourceCard\(\)/)
   assert.match(a,/ic_chevron_down/)

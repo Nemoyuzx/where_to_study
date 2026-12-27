@@ -121,32 +121,44 @@ export struct QueryView {
     return '周日';
   }
 
-  private shuttleWeekdayDepartures(schedule: ShuttleBusSchedule, key: string,
-    separator: string = ' · '): string {
-    const rows: ShuttleBusRow[] = ShuttleBusLogic.servicesForToday(schedule, key);
-    if (rows.length === 0) {
-      return this.model.text('无计划班次');
+  @Computed
+  get fullTimetableWeekdayWidth(): number {
+    const ui = this.getUIContext();
+    let widest: number = 36 * this.contentFontScale;
+    for (const weekday of this.shuttleWeekdays()) {
+      const title: string = this.model.text(this.shuttleWeekdayLabel(weekday));
+      try {
+        const measured: number = ui.px2vp(ui.getMeasureUtils().measureText({
+          textContent: title, fontSize: '12fp', fontWeight: FontWeight.Medium
+        }));
+        if (Number.isFinite(measured)) { widest = Math.max(widest, measured + 2); }
+      } catch (e) {}
     }
-    return rows.map((row: ShuttleBusRow): string =>
-      row.departureTime + ' ' + this.serviceLabel(row.services.get(key))).join(separator);
+    return Math.min(96, Math.ceil(widest));
   }
 
-  private fullTimetablePeriodMetadata(schedule: ShuttleBusSchedule): string {
+  private fullTimetablePeriodDates(schedule: ShuttleBusSchedule): string {
     const period = schedule.period;
-    let dates: string = this.model.text('日期待确认');
     if (period.startDate !== null && period.endDate !== null) {
-      dates = period.startDate + ' – ' + period.endDate;
-    } else if (period.startDate !== null) {
-      dates = period.startDate + ' ' + this.model.text('起');
-    } else if (period.endDate !== null) {
-      dates = this.model.text('截至') + ' ' + period.endDate;
+      return period.startDate + ' – ' + period.endDate;
     }
+    if (period.startDate !== null) { return period.startDate + ' ' + this.model.text('起'); }
+    if (period.endDate !== null) { return this.model.text('截至') + ' ' + period.endDate; }
+    return '';
+  }
+
+  private fullTimetablePeriodStatus(schedule: ShuttleBusSchedule): string {
     const today: string = StrictDates.formatDateParts(StrictDates.todayParts());
-    const state: ShuttleBusPeriodState = ShuttleBusLogic.periodState(period, today);
-    const stateLabel: string = state === ShuttleBusPeriodState.active ? '当前生效' :
-      state === ShuttleBusPeriodState.upcoming ? '即将生效' :
-        state === ShuttleBusPeriodState.ended ? '已结束时段' : '时段待确认';
-    return dates + ' · ' + this.model.text(stateLabel);
+    const state: ShuttleBusPeriodState = ShuttleBusLogic.periodState(schedule.period, today);
+    if (state === ShuttleBusPeriodState.active) { return this.model.text('当前时段'); }
+    if (state === ShuttleBusPeriodState.upcoming) { return this.model.text('未来时段'); }
+    if (state === ShuttleBusPeriodState.ended) { return this.model.text('已过时段'); }
+    return this.model.text('时段待确认');
+  }
+
+  private fullTimetablePeriodAccessibilityLabel(schedule: ShuttleBusSchedule): string {
+    return [schedule.period.label, this.fullTimetablePeriodDates(schedule), this.fullTimetablePeriodStatus(schedule)]
+      .filter((part: string): boolean => part.length > 0).join(' · ');
   }
 
   private reduceFullTimetableMotion(): boolean {
@@ -712,108 +724,36 @@ export struct QueryView {
   shuttleFullTimetable(daily: ShuttleBusDailyView) {
     if (daily.scheduleNotice !== null && daily.scheduleNotice.schedules.length > 0) {
       Column({ space: 12 }) {
-        Text(this.model.text('完整班车时刻表'))
-          .fontSize(17).fontWeight(FontWeight.Bold).fontColor(AppTheme.text()).width('100%')
-        Text(daily.scheduleNotice.title)
+        Row({ space: 8 }) {
+          SymbolGlyph($r('sys.symbol.bus_fill'))
+            .fontSize(18)
+            .fontColor([AppTheme.text()])
+            .accessibilityLevel('no')
+          Text(this.model.text('完整班车时刻表'))
+            .fontSize(17)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(AppTheme.text())
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+        Text(this.model.text('按运行时段、方向和星期展示学校公布的计划班次；实际运行以官方通知为准。'))
           .fontSize(12)
           .fontColor(AppTheme.secondaryText())
           .width('100%')
-          Column({ space: 12 }) {
-            ForEach(this.timetablePeriods(daily), (period: ShuttleBusSchedule) => {
-              Column({ space: 5 }) {
-                Button() {
-                  Row({ space: 8 }) {
-                    Column({ space: 5 }) {
-                      Text(period.period.label).fontSize(14).fontWeight(FontWeight.Bold).fontColor(AppTheme.primary()).width('100%')
-                      Text(this.fullTimetablePeriodMetadata(period)).fontSize(12).fontColor(AppTheme.secondaryText()).width('100%')
-                    }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-                    SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(18).fontColor([AppTheme.secondaryText()])
-                      .rotate({ angle: this.session.isShuttlePeriodExpanded(period.period.key()) ? 180 : 0 }).accessibilityLevel('no')
-                  }.width('100%').alignItems(VerticalAlign.Center)
-                }
-                  .type(ButtonType.Normal).padding(0).width('100%').constraintSize({ minHeight: ControlMetrics.height })
-                  .backgroundColor(Color.Transparent).accessibilityText(period.period.label)
-                  .accessibilityStateDescription(this.model.text(this.session.isShuttlePeriodExpanded(period.period.key()) ? '已展开' : '已折叠'))
-                  .onClick(() => this.toggleTimetablePeriod(period))
-                DisclosureClip({ expanded: this.session.isShuttlePeriodExpanded(period.period.key()) }) {
-                  Column({ space: 10 }) {
-                    ForEach(this.timetableDirections(daily, period), (schedule: ShuttleBusSchedule) => {
-              Column({ space: 5 }) {
-                Button() {
-                  Row({ space: 8 }) {
-                    Column({ space: 5 }) {
-                      Text(schedule.from + ' → ' + schedule.to)
-                        .fontSize(14).fontWeight(FontWeight.Bold).fontColor(AppTheme.primary()).width('100%')
-                    }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-                    SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(18).fontColor([AppTheme.secondaryText()])
-                      .rotate({ angle: this.session.isShuttleSectionExpanded(this.timetableSectionKey(schedule)) ? 180 : 0 })
-                      .accessibilityLevel('no')
-                  }.width('100%').alignItems(VerticalAlign.Center)
-                }
-                  .type(ButtonType.Normal).padding(0).width('100%').constraintSize({ minHeight: ControlMetrics.height })
-                  .backgroundColor(Color.Transparent)
-                  .accessibilityText(schedule.period.label + ' · ' + schedule.from + ' → ' + schedule.to)
-                  .accessibilityStateDescription(this.model.text(this.session.isShuttleSectionExpanded(this.timetableSectionKey(schedule)) ? '已展开' : '已折叠'))
-                  .onClick(() => this.toggleTimetableSection(schedule))
-                DisclosureClip({ expanded: this.session.isShuttleSectionExpanded(this.timetableSectionKey(schedule)) }) {
-                Column({ space: 5 }) {
-                if (this.contentWidth >= 760 * this.contentFontScale) {
-                  Row({ space: 6 }) {
-                    ForEach(this.shuttleWeekdays(), (weekday: string) => {
-                      Column({ space: 5 }) {
-                        Text(this.model.text(this.shuttleWeekdayLabel(weekday)))
-                          .fontSize(12)
-                          .fontWeight(FontWeight.Bold)
-                          .fontColor(AppTheme.primary())
-                        Text(this.shuttleWeekdayDepartures(schedule, weekday, '\n'))
-                          .fontSize(11)
-                          .fontColor(AppTheme.text())
-                          .width('100%')
-                      }
-                      .layoutWeight(1)
-                      .padding(6)
-                      .borderRadius(6)
-                      .backgroundColor(AppTheme.background())
-                      .alignItems(HorizontalAlign.Start)
-                    }, (weekday: string) => schedule.period.key() + schedule.from + schedule.to + weekday)
-                  }
-                  .width('100%')
-                  .alignItems(VerticalAlign.Top)
-                } else {
-                  ForEach(this.shuttleWeekdays(), (weekday: string) => {
-                    Row({ space: 10 }) {
-                      Text(this.model.text(this.shuttleWeekdayLabel(weekday)))
-                        .fontSize(12)
-                        .fontColor(AppTheme.secondaryText())
-                        .width(Math.min(64, 42 * this.contentFontScale))
-                      Text(this.shuttleWeekdayDepartures(schedule, weekday))
-                        .fontSize(12)
-                        .fontColor(AppTheme.text())
-                        .layoutWeight(1)
-                    }
-                    .width('100%')
-                    .alignItems(VerticalAlign.Top)
-                  }, (weekday: string) => schedule.period.key() + schedule.from + schedule.to + weekday)
-                }
-                }.width('100%').alignItems(HorizontalAlign.Start)
-                }
-              }
-              .width('100%')
-              .padding(12)
-              .borderRadius(8)
-              .backgroundColor(AppTheme.surfaceVariant())
-              .alignItems(HorizontalAlign.Start)
-            }, (schedule: ShuttleBusSchedule) =>
-              schedule.period.key() + schedule.from + schedule.to)
-                  }.width('100%').alignItems(HorizontalAlign.Start)
-                }
-              }.width('100%').padding(12).borderRadius(8).backgroundColor(AppTheme.surfaceVariant())
-                .alignItems(HorizontalAlign.Start)
-            }, (period: ShuttleBusSchedule) => period.period.key())
-          }
-          .width('100%')
-          .alignItems(HorizontalAlign.Start)
-          .id('query.shuttle.full-timetable.content')
+        if (daily.usingFallback) {
+          Text(daily.scheduleNotice.title)
+            .fontSize(12)
+            .fontColor(AppTheme.secondaryText())
+            .width('100%')
+        }
+        Column({ space: 12 }) {
+          ForEach(this.timetablePeriods(daily), (period: ShuttleBusSchedule) => {
+            this.shuttleFullTimetablePeriod(daily, period)
+          }, (period: ShuttleBusSchedule) => period.period.key())
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+        .id('query.shuttle.full-timetable.content')
       }
       .padding(16)
       .width('100%')
@@ -824,6 +764,118 @@ export struct QueryView {
       .id('query.shuttle.full-timetable')
       .direction(Direction.Ltr)
     }
+  }
+
+  @Builder
+  shuttleFullTimetablePeriod(daily: ShuttleBusDailyView, period: ShuttleBusSchedule) {
+    Column({ space: 5 }) {
+      Button() {
+        Row({ space: 8 }) {
+          Column({ space: 4 }) {
+            Text(period.period.label)
+              .fontSize(16).fontWeight(FontWeight.Bold).fontColor(AppTheme.text()).width('100%')
+            if (this.fullTimetablePeriodDates(period).length > 0) {
+              Text(this.fullTimetablePeriodDates(period))
+                .fontSize(12).fontColor(AppTheme.secondaryText()).width('100%')
+            }
+            Text(this.fullTimetablePeriodStatus(period))
+              .fontSize(12).fontColor(AppTheme.secondaryText()).width('100%')
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+          SymbolGlyph($r('sys.symbol.chevron_down'))
+            .fontSize(18)
+            .fontColor([AppTheme.secondaryText()])
+            .rotate({ angle: this.session.isShuttlePeriodExpanded(period.period.key()) ? 180 : 0 })
+            .accessibilityLevel('no')
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+      }
+      .type(ButtonType.Normal)
+      .padding(0)
+      .width('100%')
+      .constraintSize({ minHeight: ControlMetrics.height })
+      .backgroundColor(Color.Transparent)
+      .id('query.shuttle.period.toggle.' + period.period.key())
+      .accessibilityText(this.fullTimetablePeriodAccessibilityLabel(period))
+      .accessibilityStateDescription(this.model.text(
+        this.session.isShuttlePeriodExpanded(period.period.key()) ? '已展开' : '已折叠'))
+      .onClick(() => this.toggleTimetablePeriod(period))
+      DisclosureClip({ expanded: this.session.isShuttlePeriodExpanded(period.period.key()) }) {
+        Column({ space: 12 }) {
+          ForEach(this.timetableDirections(daily, period), (schedule: ShuttleBusSchedule) => {
+            this.shuttleFullTimetableDirection(schedule)
+          }, (schedule: ShuttleBusSchedule) => this.timetableSectionKey(schedule))
+        }
+        .width('100%')
+        .padding({ top: 7 })
+        .alignItems(HorizontalAlign.Start)
+      }
+    }
+    .width('100%')
+    .padding(12)
+    .borderRadius(8)
+    .backgroundColor(AppTheme.surfaceVariant())
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  shuttleFullTimetableDirection(schedule: ShuttleBusSchedule) {
+    Column({ space: 5 }) {
+      Button() {
+        Row({ space: 8 }) {
+          Text(schedule.from + ' → ' + schedule.to)
+            .fontSize(16)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(AppTheme.text())
+            .layoutWeight(1)
+          SymbolGlyph($r('sys.symbol.chevron_down'))
+            .fontSize(18)
+            .fontColor([AppTheme.secondaryText()])
+            .rotate({ angle: this.session.isShuttleSectionExpanded(this.timetableSectionKey(schedule)) ? 180 : 0 })
+            .accessibilityLevel('no')
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+      }
+      .type(ButtonType.Normal)
+      .padding(0)
+      .width('100%')
+      .constraintSize({ minHeight: ControlMetrics.height })
+      .backgroundColor(Color.Transparent)
+      .id('query.shuttle.direction.toggle.' + this.timetableSectionKey(schedule))
+      .accessibilityText(schedule.period.label + ' · ' + schedule.from + ' → ' + schedule.to)
+      .accessibilityStateDescription(this.model.text(
+        this.session.isShuttleSectionExpanded(this.timetableSectionKey(schedule)) ? '已展开' : '已折叠'))
+      .onClick(() => this.toggleTimetableSection(schedule))
+      DisclosureClip({ expanded: this.session.isShuttleSectionExpanded(this.timetableSectionKey(schedule)) }) {
+        Column({ space: 10 }) {
+          ForEach(this.shuttleWeekdays(), (weekday: string) => {
+            ShuttleTimetableWeekdayRow({
+              title: this.model.text(this.shuttleWeekdayLabel(weekday)),
+              weekdayKey: weekday,
+              departures: ShuttleBusLogic.servicesForToday(schedule, weekday),
+              emptyTitle: this.model.text('无班次'),
+              labelWidth: this.fullTimetableWeekdayWidth,
+              fontScale: this.contentFontScale,
+              rowKey: this.timetableSectionKey(schedule) + '.' + weekday
+            })
+            if (weekday !== 'sunday') {
+              Divider().strokeWidth(0.5).color(AppTheme.border())
+            }
+          }, (weekday: string) => weekday)
+        }
+        .width('100%')
+        .padding({ top: 7 })
+        .alignItems(HorizontalAlign.Start)
+      }
+    }
+    .width('100%')
+    .padding(12)
+    .borderRadius(8)
+    .backgroundColor(AppTheme.surface())
+    .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
@@ -1343,5 +1395,97 @@ export struct QueryView {
       fields.push(item.sourceName);
     }
     return fields.join(' · ');
+  }
+}
+
+@ComponentV2
+struct ShuttleTimetableWeekdayRow {
+  @Param title: string = '';
+  @Param weekdayKey: string = '';
+  @Param departures: ShuttleBusRow[] = [];
+  @Param emptyTitle: string = '';
+  @Param labelWidth: number = 36;
+  @Param fontScale: number = 1;
+  @Param rowKey: string = '';
+  @Local gridWidth: number = 0;
+
+  private columns(): number {
+    return ShuttleQueryLayout.fullTimetableDepartureColumns(this.gridWidth, this.fontScale);
+  }
+
+  private tileWidth(): Length {
+    return this.gridWidth > 0 ?
+      ShuttleQueryLayout.fullTimetableDepartureWidth(this.gridWidth, this.fontScale) : '100%';
+  }
+
+  private serviceText(row: ShuttleBusRow): string {
+    const service: ShuttleBusService | undefined = row.services.get(this.weekdayKey);
+    return service === undefined ? '' : service.vehicle + ' × ' + service.count.toString();
+  }
+
+  @Builder
+  departureTile(row: ShuttleBusRow, index: number) {
+    Column({ space: 2 }) {
+      Text(row.departureTime)
+        .fontSize(12)
+        .fontFeature('"tnum" 1')
+        .fontWeight(FontWeight.Bold)
+        .fontColor(AppTheme.text())
+        .maxLines(1)
+        .width('100%')
+      Text(this.serviceText(row))
+        .fontSize(11)
+        .fontColor(AppTheme.secondaryText())
+        .wordBreak(WordBreak.BREAK_WORD)
+        .width('100%')
+    }
+    .width(this.tileWidth())
+    .padding(6)
+    .borderRadius(7)
+    .backgroundColor(AppTheme.background())
+    .alignItems(HorizontalAlign.Start)
+    .id('query.shuttle.full-timetable.departure.' + this.rowKey + '.' + index.toString() + '.' + row.departureTime)
+    .accessibilityGroup(true)
+    .accessibilityText(row.departureTime + ' · ' + this.serviceText(row))
+  }
+
+  build() {
+    Row({ space: 10 }) {
+      Text(this.title)
+        .fontSize(12)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(AppTheme.secondaryText())
+        .width(this.labelWidth)
+      if (this.departures.length === 0) {
+        Text(this.emptyTitle)
+          .fontSize(12)
+          .fontColor(AppTheme.secondaryText())
+          .layoutWeight(1)
+      } else {
+        Column({ space: ShuttleQueryLayout.fullTimetableDepartureGapVp }) {
+          ForEach(ShuttleQueryLayout.rows(this.departures, this.columns()), (departures: ShuttleBusRow[], index: number) => {
+            Row({ space: ShuttleQueryLayout.fullTimetableDepartureGapVp }) {
+              ForEach(departures, (row: ShuttleBusRow, column: number) => {
+                this.departureTile(row, index * this.columns() + column)
+              }, (row: ShuttleBusRow, column: number) => column.toString() + '.' + row.departureTime)
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Top)
+          }, (departures: ShuttleBusRow[], index: number) => this.columns().toString() + '.' + index.toString() +
+            ':' + departures.map((row: ShuttleBusRow): string => row.departureTime + this.serviceText(row)).join('|'))
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+        .onAreaChange((_: Area, area: Area): void => {
+          const width: number = Number(area.width);
+          if (Number.isFinite(width) && width > 0 && Math.abs(width - this.gridWidth) >= 0.5) {
+            this.gridWidth = width;
+          }
+        })
+      }
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Top)
+    .id('query.shuttle.full-timetable.weekday.' + this.rowKey)
   }
 }

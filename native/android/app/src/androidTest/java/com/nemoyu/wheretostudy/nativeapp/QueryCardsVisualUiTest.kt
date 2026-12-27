@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Environment
+import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -35,6 +36,7 @@ import org.junit.runner.RunWith
 import kotlin.math.abs
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -187,78 +189,173 @@ class QueryCardsVisualUiTest {
 
     @Test
     fun captureShuttleReferenceLayouts() = inBothLanguages(phonesOnly = false) { scenario ->
-        scenario.onActivity { activity ->
-            activity.findViewById<View>(R.id.navigation_query).performClick()
-            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val device = UiDevice.getInstance(instrumentation)
+        val arguments = InstrumentationRegistry.getArguments()
+        val stage = arguments.getString("shuttleStage", "phone-light").replace(Regex("[^a-zA-Z0-9_-]"), "")
+        val expectUndatedPeriod = arguments.getString("shuttleUndatedPeriod") == "true"
+        val suppliedFixture = arguments.getString("shuttleFixtureBase64")?.let {
+            assertEquals("1", device.executeShellCommand("getprop ro.kernel.qemu").trim())
+            assertEquals("1", device.executeShellCommand("settings get global airplane_mode_on").trim())
+            val profile = arguments.getString("shuttleProfile")
+            assertTrue(!profile.isNullOrBlank())
+            assertEquals(profile, device.executeShellCommand("getprop ro.boot.qemu.avd_name").trim())
+            Base64.decode(it, Base64.DEFAULT).toString(Charsets.UTF_8)
         }
-        awaitViewInHierarchy(scenario, R.id.information_query_shuttle_routes)
-        val closeFixture = installShuttleVisualFixture(scenario)
-        try {
-            awaitViewInHierarchy(scenario, R.id.information_query_shuttle_routes)
-            val device = UiDevice.getInstance(instrumentation)
+        val fallbackEmpty = if (Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai")).get(Calendar.DAY_OF_WEEK) ==
+            Calendar.SUNDAY) "saturday" else "sunday"
+        val emptyDay = if (suppliedFixture != null) "sunday" else fallbackEmpty
+        val usesOldLayout = stage.startsWith("before-")
+        val directory = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "shuttle-alignment").apply { mkdirs() }
+        val language = AppPreferences(context).languageCode
+        fun capture(label: String) {
             device.waitForIdle()
-            scenario.onActivity { activity ->
-                assertShuttleActionIcons(activity)
-                val scroll = activity.findViewById<ViewGroup>(R.id.information_query_shuttle_scroll)
-                val tiles = descendants(scroll).filterIsInstance<LinearLayout>().filter {
-                    it.tag == "information.query.shuttle.departure"
-                }.toList()
-                assertEquals(10, tiles.size)
-                val nextTiles = tiles.filter { it.isSelected }
-                assertEquals("A holiday must not advertise a next departure", 0, nextTiles.size)
-                nextTiles.forEach { tile ->
-                    val dot = tile.findViewWithTag<View>("information.query.shuttle.next.dot")
-                    assertEquals(activity.dp(5), dot.width)
-                    assertEquals(activity.dp(5), dot.height)
-                    assertEquals(ColorUtils.blendARGB(Palette.surface, Palette.primaryFill, 0.12f),
-                        (tile.background as GradientDrawable).color!!.defaultColor)
-                    descendants(tile).filterIsInstance<TextView>().forEach(::assertTextFits)
-                }
-                tiles.filterNot { it.isSelected }.forEach { tile ->
-                    assertEquals(Palette.background, (tile.background as GradientDrawable).color!!.defaultColor)
-                }
-            }
-            val stage = InstrumentationRegistry.getArguments().getString("shuttleStage", "phone-light")
-                .replace(Regex("[^a-zA-Z0-9_-]"), "")
-            val language = AppPreferences(context).languageCode
-            val directory = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "shuttle-alignment")
-                .apply { mkdirs() }
-            assertTrue(device.takeScreenshot(File(directory, "$stage-$language-top.png")))
-            val timetableFrame = CountDownLatch(1)
+            assertTrue(device.takeScreenshot(File(directory, "$stage-$language-$label.png")))
+        }
+        fun sections(root: View, key: String): List<ViewGroup> = descendants(root).filterIsInstance<ViewGroup>()
+            .filter { (it.tag as? String)?.startsWith("information.query.shuttle.$key.") == true }.toList()
+        fun scrollTo(target: View) {
+            val drawn = CountDownLatch(1)
             scenario.onActivity { activity ->
                 val scroll = activity.findViewById<ScrollView>(R.id.information_query_shuttle_scroll)
-                val timetable = scroll.findViewWithTag<ViewGroup>("information.query.shuttle.full-timetable")
-                val warning = scroll.findViewWithTag<ViewGroup>("information.query.shuttle.holiday.warning")
-                assertNotNull("Full timetable must be present", timetable)
-                assertNotNull("The holiday fixture must show the conditional warning", warning)
-                val routes = descendants(timetable).filterIsInstance<TextView>().count {
-                    it.text.contains('→')
-                }
-                assertEquals("Both directions in both periods must be rendered", 4, routes)
-                val periodMetadata = descendants(timetable).filterIsInstance<TextView>().filter {
-                    it.tag == "information.query.shuttle.full-period.meta"
-                }.map { it.text.toString() }.toList()
-                assertEquals(4, periodMetadata.size)
-                assertTrue(periodMetadata.any { it.contains(todayFromFixture()) &&
-                    it.contains(activity.uiText("当前生效")) })
-                assertTrue(periodMetadata.any { it.contains("2099-01-01") &&
-                    it.contains(activity.uiText("即将生效")) })
-                descendants(timetable).filterIsInstance<TextView>().forEach(::assertTextFits)
-                descendants(warning).filterIsInstance<TextView>().forEach(::assertTextFits)
-                val timetableLocation = IntArray(2).also(timetable::getLocationOnScreen)
+                val targetLocation = IntArray(2).also(target::getLocationOnScreen)
                 val scrollLocation = IntArray(2).also(scroll::getLocationOnScreen)
-                val range = (scroll.getChildAt(0).bottom + scroll.paddingBottom - scroll.height)
-                    .coerceAtLeast(0)
-                val target = (scroll.scrollY + timetableLocation[1] - scrollLocation[1])
-                    .coerceIn(0, range)
-                scroll.scrollTo(0, target)
-                scroll.postOnAnimation { scroll.postOnAnimation { timetableFrame.countDown() } }
+                val range = (scroll.getChildAt(0).bottom + scroll.paddingBottom - scroll.height).coerceAtLeast(0)
+                val desired = (scroll.scrollY + targetLocation[1] - scrollLocation[1]).coerceIn(0, range)
+                scroll.scrollTo(0, desired)
+                scroll.postOnAnimation { scroll.postOnAnimation { drawn.countDown() } }
             }
-            assertTrue("The timetable scroll frame must be drawn", timetableFrame.await(5, TimeUnit.SECONDS))
-            device.waitForIdle()
-            assertTrue(device.takeScreenshot(File(directory, "$stage-$language-timetable.png")))
+            assertTrue("The scrolled frame must be drawn", drawn.await(5, TimeUnit.SECONDS))
+            instrumentation.waitForIdleSync()
+        }
+        fun toggle(group: ViewGroup, expand: Boolean) {
+            scenario.onActivity { assertTrue(group.getChildAt(0).performClick()) }
+            val settleBy = android.os.SystemClock.elapsedRealtime() + 5_000
+            var settled = false
+            while (!settled && android.os.SystemClock.elapsedRealtime() < settleBy) {
+                scenario.onActivity { activity ->
+                    val viewport = group.getChildAt(1)
+                    val state = androidx.core.view.ViewCompat.getStateDescription(group.getChildAt(0))
+                    settled = state?.toString() == activity.uiText(if (expand) "已展开" else "已折叠") &&
+                        if (expand) viewport.visibility == View.VISIBLE && viewport.height > 0 &&
+                            viewport.layoutParams.height == ViewGroup.LayoutParams.WRAP_CONTENT
+                        else viewport.visibility == View.GONE
+                }
+                if (!settled) android.os.SystemClock.sleep(30)
+            }
+            assertTrue("The disclosure should settle in the chosen state", settled)
+        }
+
+        scenario.onActivity { activity ->
+            assertTrue(activity.findViewById<View>(R.id.navigation_query).performClick())
+        }
+        awaitViewInHierarchy(scenario, R.id.information_query_shuttle_routes)
+        val closeFixture = installShuttleVisualFixture(scenario, emptyWeekday = emptyDay, fixturePayload = suppliedFixture)
+        try {
+            awaitViewInHierarchy(scenario, R.id.information_query_shuttle_routes)
+            lateinit var timetable: ViewGroup
+            lateinit var periods: List<ViewGroup>
+            scenario.onActivity { activity ->
+                assertShuttleActionIcons(activity)
+                val scroll = activity.findViewById<ScrollView>(R.id.information_query_shuttle_scroll)
+                val tiles = descendants(scroll).filterIsInstance<LinearLayout>()
+                    .filter { it.tag == "information.query.shuttle.departure" }.toList()
+                assertEquals(10, tiles.size)
+                tiles.forEach { tile ->
+                    assertFalse("A holiday must not advertise a next departure", tile.isSelected)
+                    assertEquals(Palette.background, (tile.background as GradientDrawable).color!!.defaultColor)
+                }
+                timetable = checkNotNull(scroll.findViewWithTag("information.query.shuttle.full-timetable"))
+                val warning = scroll.findViewWithTag<ViewGroup>("information.query.shuttle.holiday.warning")
+                assertNotNull("The holiday fixture must show the conditional warning", warning)
+                descendants(warning).filterIsInstance<TextView>().forEach(::assertTextFits)
+                periods = sections(timetable, "period")
+                assertEquals(if (expectUndatedPeriod) 3 else 2, periods.size)
+                assertTrue("Periods begin collapsed", periods.all { it.getChildAt(1).visibility == View.GONE })
+                if (!usesOldLayout) {
+                    val dates = descendants(timetable).filterIsInstance<TextView>()
+                        .filter { it.tag == "information.query.shuttle.full-period.date" }.map { it.text.toString() }.toList()
+                    val states = descendants(timetable).filterIsInstance<TextView>()
+                        .filter { it.tag == "information.query.shuttle.full-period.state" }.map { it.text.toString() }.toList()
+                    val expectedDates = if (suppliedFixture != null) listOf("2026-09-01 – 2027-01-15", "2027-03-01 – 2027-06-30")
+                        else listOf(todayFromFixture() + " " + activity.uiText("起"), "2099-01-01 " + activity.uiText("起"))
+                    assertEquals(expectedDates, dates)
+                    val expectedStates = listOf(activity.uiText("当前时段"), activity.uiText("未来时段")) +
+                        if (expectUndatedPeriod) listOf(activity.uiText("时段待确认")) else emptyList()
+                    assertEquals(expectedStates, states)
+                }
+            }
+            capture("top")
+            scrollTo(timetable)
+            capture("collapsed")
+            toggle(periods.first(), expand = true)
+
+            lateinit var directions: List<ViewGroup>
+            scenario.onActivity {
+                assertEquals(View.GONE, periods.last().getChildAt(1).visibility)
+                directions = sections(periods.first(), "direction")
+                assertEquals(2, directions.size)
+                assertTrue("Directions begin independently collapsed", directions.all { it.getChildAt(1).visibility == View.GONE })
+            }
+            toggle(directions.first(), expand = true)
+            scrollTo(directions.first())
+            capture("timetable")
+
+            lateinit var empty: View
+            scenario.onActivity { activity ->
+                assertEquals(View.GONE, directions.last().getChildAt(1).visibility)
+                val dayLabel = activity.uiText(ShuttleBusLogic.timetableWeekdays.first { it.first == emptyDay }.second)
+                if (usesOldLayout) {
+                    empty = descendants(directions.first()).filterIsInstance<TextView>().first {
+                        it.text.toString() == dayLabel || it.text.toString().startsWith("$dayLabel  ")
+                    }
+                } else {
+                    val weekdayRows = descendants(directions.first()).filterIsInstance<LinearLayout>()
+                        .filter { (it.tag as? String)?.startsWith("information.query.shuttle.full-week.day.") == true }.toList()
+                    assertEquals(
+                        ShuttleBusLogic.timetableWeekdays.map { (key, _) -> "information.query.shuttle.full-week.day.$key" },
+                        weekdayRows.map { it.tag },
+                    )
+                    val noService = weekdayRows.first { it.tag == "information.query.shuttle.full-week.day.$emptyDay" }
+                    assertEquals(dayLabel, (noService.getChildAt(0) as TextView).text)
+                    empty = checkNotNull(noService.findViewWithTag<TextView>("information.query.shuttle.full-week.empty"))
+                    assertEquals(activity.uiText("无班次"), (empty as TextView).text)
+                    if (suppliedFixture != null) {
+                        val expectedTimes = mapOf(
+                            "monday" to listOf("06:50", "08:30", "12:00", "16:50", "19:30"),
+                            "saturday" to listOf("08:30", "16:50"),
+                        )
+                        expectedTimes.forEach { (day, times) ->
+                            val weekday = weekdayRows.first { it.tag == "information.query.shuttle.full-week.day.$day" }
+                            val grid = checkNotNull(weekday.findViewWithTag<LinearLayout>("information.query.shuttle.full-week.departures"))
+                            val departureCards = descendants(grid).filterIsInstance<LinearLayout>()
+                                .filter { it.tag == "information.query.shuttle.full-week.departure" }.toList()
+                            assertEquals(times, departureCards.map { (it.getChildAt(0) as TextView).text.toString() })
+                            departureCards.forEach { card ->
+                                val departureTime = card.getChildAt(0) as TextView
+                                assertEquals("tnum", departureTime.fontFeatureSettings)
+                                assertEquals(1, departureTime.layout.lineCount)
+                                assertTrue((card.getChildAt(1) as TextView).text.contains('×'))
+                            }
+                            val row = grid.getChildAt(0) as LinearLayout
+                            val gap = activity.dp(6)
+                            val fittingColumns = ((grid.width + gap) / (activity.dp(104) + gap)).coerceAtLeast(1)
+                            assertEquals("Grid uses the measured width remaining after the weekday label", fittingColumns, row.childCount)
+                        }
+                    }
+                    descendants(directions.first()).filterIsInstance<TextView>().forEach(::assertTextFits)
+                }
+            }
+            scrollTo(empty)
+            capture("empty-day")
+            toggle(directions.first(), expand = false)
+            toggle(periods.first(), expand = false)
+            assertTrue("Closing a disclosure keeps the full timetable available", timetable.visibility == View.VISIBLE)
+            if (expectUndatedPeriod) {
+                scrollTo(periods.last())
+                capture("undated")
+            }
             scrollToEndAndWaitForFrame(scenario, R.id.information_query_shuttle_scroll)
-            assertTrue(device.takeScreenshot(File(directory, "$stage-$language-bottom.png")))
+            capture("bottom")
             scenario.onActivity { activity ->
                 val footer = activity.findViewById<View>(R.id.information_query_shuttle_source_footer)
                 val footerLocation = IntArray(2).also(footer::getLocationOnScreen)
@@ -380,12 +477,14 @@ class QueryCardsVisualUiTest {
         scenario: ActivityScenario<MainActivity>,
         stale: Boolean = false,
         hasDepartures: Boolean = true,
+        emptyWeekday: String? = null,
+        fixturePayload: String? = null,
     ): () -> Unit {
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply {
             timeZone = TimeZone.getTimeZone("Asia/Shanghai")
         }.format(Date())
         val services = listOf("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-            .joinToString(",") { "\"$it\":{\"vehicle\":\"大巴\",\"count\":1}" }
+            .filterNot { it == emptyWeekday }.joinToString(",") { "\"$it\":{\"vehicle\":\"大巴\",\"count\":1}" }
         val rows = listOf("07:00", "08:30", "13:30", "17:30", "23:59").joinToString(",") {
             """{"departure_time":"$it","services":{${if (hasDepartures) services else ""}}}"""
         }
@@ -403,7 +502,7 @@ class QueryCardsVisualUiTest {
             "source_url":"https://hq.bupt.edu.cn/tzgg.htm","kind":"regular_schedule","parse_status":"parsed",
             "stops":[{"campus":"西土城路校区","location":"教三楼西侧"},{"campus":"沙河校区","location":"学生活动中心南侧"}],
             "notes":["视觉回归示例，请勿作为实际乘车依据。"],"schedules":[$schedules]}]}"""
-        val shuttles = ShuttleBusRepository(ShuttleBusClient { _, _, _, _ -> payload }, usesSampleData = false)
+        val shuttles = ShuttleBusRepository(ShuttleBusClient { _, _, _, _ -> fixturePayload ?: payload }, usesSampleData = false)
         val events = CalendarDailyInfoRepository(usesSampleData = true)
         val grades = AcademicGradesRepository({ null })
         val academicSchedules = ScheduleRepository(context, SecureCredentialStore(context), AppPreferences(context))

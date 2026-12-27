@@ -63,7 +63,6 @@ export class QuerySession {
   @Trace shuttleLoading: boolean = false;
   @Trace shuttleError: string = '';
   @Trace shuttleFetchedAtMillis: number = 0;
-  @Trace fullTimetableExpanded: boolean = false;
   @Trace expandedShuttleSections: string[] = [];
   @Trace expandedShuttlePeriods: string[] = [];
 
@@ -78,8 +77,6 @@ export class QuerySession {
     this.expandedShuttleSections = this.isShuttleSectionExpanded(key) ?
       this.expandedShuttleSections.filter((value: string): boolean => value !== key) : this.expandedShuttleSections.concat(key);
   }
-
-  toggleFullTimetable(): void { this.fullTimetableExpanded = !this.fullTimetableExpanded; }
 
   eventFirstVisibleIndex: number = 0;
   readonly regularScrollOffsets: Map<string, number> = new Map<string, number>();

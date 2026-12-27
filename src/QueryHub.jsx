@@ -69,6 +69,13 @@ function periodLabel(period, language) {
   return period.label
 }
 
+function fullTimetableDates(period, language) {
+  if (period.start_date) return periodLabel(period, language)
+  return period.end_date ? `${uiText(language, '截至', 'Until')} ${period.end_date}` : null
+}
+
+const TIMETABLE_PERIOD_STATES = { active: '当前时段', upcoming: '未来时段', ended: '已过时段' }
+
 function typeLabel(type, t) {
   return t(EVENT_TYPE_LABELS[type] || type)
 }
@@ -96,29 +103,60 @@ export function ShuttleFullTimetableCard({ title, description, sourceURL, source
   return (
     <section className="shuttle-full-timetable" aria-label={title}>
       <header className="shuttle-full-heading">
-        <div className="shuttle-full-overview">
-          <BusFront size={20} aria-hidden="true" />
-          <span className="weather-strip-heading"><strong>{title}</strong><span>{description}</span></span>
-        </div>
+        <h3><BusFront size={20} aria-hidden="true" />{title}</h3>
         {sourceURL ? <a href={sourceURL} target="_blank" rel="noreferrer">{sourceLabel}<ExternalLink size={14} /></a> : null}
+        <p>{description}</p>
       </header>
       <div className="shuttle-full-timetable-content">{children}</div>
     </section>
   )
 }
 
-export function ShuttleTimetableDisclosure({title,subtitle,status,className='',children}) {
-  const [expanded,setExpanded]=useState(false)
-  const id=useId()
+export function ShuttleTimetableDisclosure({ title, subtitle, status, className = '', children }) {
+  const [expanded, setExpanded] = useState(false)
+  const id = useId()
   return <section className={className}>
     <button type="button" className="shuttle-subsection-toggle" aria-expanded={expanded} aria-controls={id}
-      aria-label={title} onClick={()=>setExpanded(value=>!value)}>
-      <span><strong>{title}</strong>{subtitle&&<small>{subtitle}</small>}</span>
-      {status&&<small className="shuttle-subsection-status">{status}</small>}
-      <ChevronDown size={18} className="shuttle-subsection-chevron" aria-hidden="true"/>
+      aria-label={title} aria-describedby={subtitle || status ? `${id}-metadata` : undefined}
+      onClick={() => setExpanded(value => !value)}>
+      <span>
+        <strong dir="auto">{title}</strong>
+        {(subtitle || status) && <span className="shuttle-section-meta" id={`${id}-metadata`}>
+          {subtitle && <small>{subtitle}</small>}
+          {status && <small>{status}</small>}
+        </span>}
+      </span>
+      <ChevronDown size={18} className="shuttle-subsection-chevron" aria-hidden="true" />
     </button>
     <AnimatedDisclosure expanded={expanded} id={id}>{children}</AnimatedDisclosure>
   </section>
+}
+
+export function ShuttleTimetableWeek({ rows, language }) {
+  return (
+    <dl className="shuttle-full-week">
+      {SHUTTLE_WEEKDAYS.map(({ key, label, english }) => {
+        const departures = rows.filter(row => row.services?.[key])
+        return (
+          <div className="shuttle-full-day" key={key}>
+            <dt>{uiText(language, label, english)}</dt>
+            <dd>
+              {departures.length ? (
+                <ol className="shuttle-full-departures">
+                  {departures.map(({ departure_time: time, services }, index) => (
+                    <li key={`${time}-${index}`}>
+                      <time dateTime={time} dir="ltr">{time}</time>
+                      <span><bdi>{services[key].vehicle}</bdi> × {services[key].count}</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : uiText(language, '无班次', 'No departures')}
+            </dd>
+          </div>
+        )
+      })}
+    </dl>
+  )
 }
 
 // Narrow labels are visual only. Keep each destination's full accessible name.
@@ -393,52 +431,29 @@ export default function QueryHub({
                 )}</p>}
               </div>
 
-              <ShuttleFullTimetableCard
+              {shuttleTimetable.periods.length > 0 && <ShuttleFullTimetableCard
                 title={text('完整班车时刻表', 'Full shuttle timetable')}
-                description={text('按运行时段、方向和星期查看计划班次；节假日及临时调整以官方通知为准。',
-                  'Scheduled departures by service period, direction, and weekday. Holiday and temporary changes follow the official notice.')}
+                description={t('按运行时段、方向和星期展示学校公布的计划班次；实际运行以官方通知为准。')}
                 sourceURL={shuttleTimetable.notice?.source_url} sourceLabel={t('后勤部原文')}>
                 {shuttleTimetable.usingFallback ? (
                   <p className="shuttle-full-fallback">{text('最新通知暂无已核实的结构化时刻表，以下为上一份已解析通知的班次，仅供对照。',
                     'The newest notice has no verified timetable; the tables below come from the previous parsed notice for reference.')}</p>
                 ) : null}
-                {shuttleTimetable.periods.length ? shuttleTimetable.periods.map(({ key, period, state, routes }) => (
-                  <ShuttleTimetableDisclosure className={`shuttle-full-period ${state}`} key={key}
-                    title={period.label} subtitle={periodLabel(period,language)} status={statusLabel(state,t)}>
+                {shuttleTimetable.periods.map(({ key, period, state, routes }) => (
+                  <ShuttleTimetableDisclosure className="shuttle-full-period" key={key}
+                    title={period.label} subtitle={fullTimetableDates(period, language)}
+                    status={t(TIMETABLE_PERIOD_STATES[state] || '时段待确认')}>
                     <div className="shuttle-full-routes">
                       {routes.map((route, routeIndex) => (
                         <ShuttleTimetableDisclosure className="shuttle-full-route" key={`${route.from}-${route.to}-${routeIndex}`}
                           title={`${route.from} → ${route.to}`} subtitle={route.stop}>
-                          <div className="shuttle-full-table-scroll" role="region" aria-label={`${route.from} → ${route.to}`} tabIndex={0}>
-                            <table className="shuttle-full-table">
-                              <thead><tr>
-                                <th scope="col">{text('发车', 'Departure')}</th>
-                                {SHUTTLE_WEEKDAYS.map((weekday) => (
-                                  <th scope="col" key={weekday.key}>{weekdays[weekday.key]}</th>
-                                ))}
-                              </tr></thead>
-                              <tbody>
-                                {route.rows.map((row, rowIndex) => (
-                                  <tr key={`${row.departure_time}-${rowIndex}`}>
-                                    <th scope="row">{row.departure_time}</th>
-                                    {SHUTTLE_WEEKDAYS.map((weekday) => {
-                                      const service = row.services?.[weekday.key]
-                                      return <td key={weekday.key}>{service ? `${service.vehicle} × ${service.count}` : '—'}</td>
-                                    })}
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
+                          <ShuttleTimetableWeek rows={route.rows} language={language} />
                         </ShuttleTimetableDisclosure>
                       ))}
                     </div>
                   </ShuttleTimetableDisclosure>
-                )) : (
-                  <p className="query-empty">{text('暂无可安全展示的完整时刻表，请查看通知原文。',
-                    'No verified full timetable is available. Please check the source notice.')}</p>
-                )}
-              </ShuttleFullTimetableCard>
+                ))}
+              </ShuttleFullTimetableCard>}
 
               <p className="query-source-note">
                 {t('第三方来源：北京邮电大学后勤部，经 Where To Study 服务端结构化整理；法定节假日及临时调整请以原文为准。')}

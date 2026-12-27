@@ -28,10 +28,13 @@ new Function('require','module','exports',code)(name=>{
 },module,module.exports)
 const Card=module.exports.ShuttleFullTimetableCard
 const Disclosure=module.exports.ShuttleTimetableDisclosure
+const Week=module.exports.ShuttleTimetableWeek
 const props={title:'完整班车时刻表',description:'按运行时段、方向和星期查看计划班次。',
   sourceURL:'https://example.invalid/shuttle-notice',sourceLabel:'后勤部原文',
-  children:React.createElement('table',null,React.createElement('tbody',null,
-    React.createElement('tr',null,React.createElement('td',null,'08:00'))))}
+  children:React.createElement(Week,{language:'zh-Hans',rows:[
+    {departure_time:'08:00',services:{monday:{vehicle:'大巴',count:2},saturday:null}},
+    {departure_time:'13:20',services:{monday:{vehicle:'中巴',count:1},saturday:{vehicle:'小巴',count:1}}},
+  ]})}
 
 function descendants(node) {
   if(Array.isArray(node))return node.flatMap(descendants)
@@ -56,10 +59,26 @@ test('full timetable overview and source stay visible without an overall disclos
   const markup=renderToStaticMarkup(React.createElement(Card,props))
   assert.match(markup,/aria-label="完整班车时刻表"/)
   assert.doesNotMatch(markup,/aria-expanded|aria-hidden="true" inert=""/)
-  assert.match(markup,/<table><tbody><tr><td>08:00<\/td>/)
+  assert.match(markup,/<dl class="shuttle-full-week">/)
+  assert.doesNotMatch(markup,/<table|shuttle-full-table-scroll/)
   assert.match(markup,/<header[^>]*>[\s\S]*href="https:\/\/example\.invalid\/shuttle-notice"[\s\S]*后勤部原文/)
   const controls=[...markup.matchAll(/aria-controls="([^"]+)"/g)].map(match=>match[1])
   assert.equal(controls.length,0)
+})
+
+test('the full timetable shows seven weekday rows with separate time and vehicle labels',()=>{
+  const markup=renderToStaticMarkup(props.children)
+  const rows=[...markup.matchAll(/<dt>(.*?)<\/dt><dd>(.*?)<\/dd>/g)]
+  assert.deepEqual(rows.map(([,label])=>label),['周一','周二','周三','周四','周五','周六','周日'])
+  assert.deepEqual(rows.map(([, ,content])=>[...content.matchAll(/<time [^>]*>(.*?)<\/time>/g)].map(m=>m[1])),
+    [['08:00','13:20'],[],[],[],[],['13:20'],[]])
+  assert.match(rows[0][2],/08:00<\/time><span><bdi>大巴<\/bdi> × 2<\/span>/)
+  assert.match(rows[5][2],/小巴<\/bdi> × 1/)
+  assert.equal(rows[6][2],'无班次')
+  const english=renderToStaticMarkup(React.cloneElement(props.children,{language:'en'}))
+  assert.match(english,/<dt>Sun<\/dt><dd>No departures<\/dd>/)
+  assert.match(english,/大巴<\/bdi> × 2/)
+  assert.match(css,/\.shuttle-full-departures\s*\{[^}]*repeat\(auto-fill, minmax\(min\(100%, 104px\), 1fr\)\)/)
 })
 
 test('expand and collapse update only disclosure state and preserve the timetable children and source',()=>{

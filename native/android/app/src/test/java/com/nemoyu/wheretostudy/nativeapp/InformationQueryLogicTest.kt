@@ -63,6 +63,11 @@ class InformationQueryLogicTest {
         assertEquals(2, ShuttleQueryLayoutLogic.columns(180, 86, 8))
         assertEquals(3, ShuttleQueryLayoutLogic.columns(274, 86, 8))
         assertEquals(1, ShuttleQueryLayoutLogic.columns(220, 120, 8))
+        val fullWidth = ShuttleQueryLayoutLogic.FULL_TIMETABLE_DEPARTURE_MIN_WIDTH_DP
+        val fullSpacing = ShuttleQueryLayoutLogic.FULL_TIMETABLE_DEPARTURE_SPACING_DP
+        assertEquals(1, ShuttleQueryLayoutLogic.columns(213, fullWidth, fullSpacing))
+        assertEquals(2, ShuttleQueryLayoutLogic.columns(214, fullWidth, fullSpacing))
+        assertEquals(5, ShuttleQueryLayoutLogic.columns(544, fullWidth, fullSpacing))
         val departures = listOf("08:30", "13:30", "23:59").map { TodayShuttleDeparture(it, "大巴", 1) }
         assertEquals("08:30", ShuttleQueryLayoutLogic.nextDeparture(departures, "08:29"))
         assertEquals("13:30", ShuttleQueryLayoutLogic.nextDeparture(departures, "08:30"))

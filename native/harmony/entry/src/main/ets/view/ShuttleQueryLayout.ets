@@ -11,6 +11,8 @@ export class ShuttleQueryLayout {
   static readonly departureGapVp: number = 8;
   static readonly minimumRouteWidthVp: number = 280;
   static readonly minimumDepartureWidthVp: number = 86;
+  static readonly fullTimetableDepartureGapVp: number = 6;
+  static readonly fullTimetableMinimumDepartureWidthVp: number = 104;
 
   static fontScale(value: number): number {
     return Number.isFinite(value) && value > 0 ? Math.max(1, value) : 1;
@@ -41,6 +43,20 @@ export class ShuttleQueryLayout {
     return Math.max(1, Math.floor((width + ShuttleQueryLayout.departureGapVp) /
       (ShuttleQueryLayout.minimumDepartureWidthVp * ShuttleQueryLayout.fontScale(fontScale) +
         ShuttleQueryLayout.departureGapVp)));
+  }
+
+  static fullTimetableDepartureColumns(availableWidth: number, fontScale: number = 1): number {
+    if (!Number.isFinite(availableWidth) || availableWidth <= 0) { return 1; }
+    const gap: number = ShuttleQueryLayout.fullTimetableDepartureGapVp;
+    const minimum: number = ShuttleQueryLayout.fullTimetableMinimumDepartureWidthVp *
+      ShuttleQueryLayout.fontScale(fontScale);
+    return Math.max(1, Math.floor((availableWidth + gap) / (minimum + gap)));
+  }
+
+  static fullTimetableDepartureWidth(availableWidth: number, fontScale: number = 1): number {
+    if (!Number.isFinite(availableWidth) || availableWidth <= 0) { return 1; }
+    const columns: number = ShuttleQueryLayout.fullTimetableDepartureColumns(availableWidth, fontScale);
+    return Math.max(1, (availableWidth - ShuttleQueryLayout.fullTimetableDepartureGapVp * (columns - 1)) / columns);
   }
 
   static columnIndices(columns: number): number[] {
