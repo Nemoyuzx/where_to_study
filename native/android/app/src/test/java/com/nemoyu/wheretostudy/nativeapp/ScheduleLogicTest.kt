@@ -894,7 +894,7 @@ class ScheduleLogicTest {
         assertTrue(detail.contains("教二楼-335"))
         assertTrue(detail.contains("徐思雅"))
         assertTrue(detail.contains("1-3周"))
-        assertTrue(detail.contains("每节下课时间\n第 1 节：08:45\n第 2 节：09:35"))
+        assertTrue(detail.contains("每节下课时间\n第 1 节：08:45 · 课间 5 分钟\n第 2 节：09:35"))
     }
 
     @Test
@@ -904,16 +904,43 @@ class ScheduleLogicTest {
             weekText = "", weekNumbers = listOf(1), examWeekNumbers = emptyList(), weekday = 1,
             startSlot = 9, endSlot = 12, sectionText = "10-13", timeRange = "16:35-20:05",
         )
-        val rows = listOf("第 10 节" to "17:20", "第 11 节" to "18:10", "第 12 节" to "19:15", "第 13 节" to "20:05")
+        val rows = listOf(
+            TeachingCalendarLogic.PeriodEndRow("10", "17:20", 5),
+            TeachingCalendarLogic.PeriodEndRow("11", "18:10", 20),
+            TeachingCalendarLogic.PeriodEndRow("12", "19:15", 5),
+            TeachingCalendarLogic.PeriodEndRow("13", "20:05", null),
+        )
         assertEquals(rows, TeachingCalendarLogic.coursePeriodEndRows(course))
         assertEquals(rows, TeachingCalendarLogic.coursePeriodEndRows(course.copy(eventKind = sharedTimetableCourseKind)))
+        val single = course.copy(endSlot = course.startSlot)
+        assertEquals(listOf(TeachingCalendarLogic.PeriodEndRow("10", "17:20", null)),
+            TeachingCalendarLogic.coursePeriodEndRows(single))
+        assertTrue(AcademicScheduleLogic.multiPeriodCourseSlots(single).isEmpty())
         listOf(
-            course.copy(endSlot = course.startSlot),
             course.copy(startSlot = -1),
             course.copy(endSlot = 14),
             course.copy(startSlot = 11, endSlot = 10),
             course.copy(eventKind = "exam"),
         ).forEach { invalid -> assertTrue(TeachingCalendarLogic.coursePeriodEndRows(invalid).isEmpty()) }
+    }
+
+    @Test
+    fun courseDetailShowsTheActualGapToTheNextPeriodWithinThisCourse() {
+        val morning = Course(
+            id = "morning", name = "Course", teacher = "", room = "", weekText = "",
+            weekNumbers = listOf(1), examWeekNumbers = emptyList(), weekday = 1,
+            startSlot = 0, endSlot = 3, sectionText = "1-4", timeRange = "08:00-11:25",
+        )
+        val rows = TeachingCalendarLogic.coursePeriodEndRows(morning)
+        assertEquals(listOf("08:45", "09:35", "10:35", "11:25"), rows.map { it.end })
+        assertEquals(listOf(5, 15, 5, null), rows.map { it.breakMinutes })
+        val noon = morning.copy(startSlot = 4, endSlot = 5, sectionText = "5-6", timeRange = "11:30-13:45")
+        assertEquals(listOf("第 5 节：12:15 · 课间 45 分钟", "第 6 节：13:45"),
+            TeachingCalendarLogic.courseDetailLines(noon).takeLast(2))
+        val single = noon.copy(startSlot = 5, sectionText = "6", timeRange = "13:00-13:45")
+        assertEquals("第 6 节：13:45", TeachingCalendarLogic.courseDetailLines(single).last())
+        assertTrue(TeachingCalendarLogic.courseDetailLines(morning.copy(eventKind = "exam"))
+            .none { it.contains("下课") || it.contains("课间") })
     }
 
     @Test

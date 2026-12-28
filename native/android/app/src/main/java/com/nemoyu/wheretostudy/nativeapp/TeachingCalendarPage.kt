@@ -20,6 +20,9 @@ import android.graphics.drawable.TransitionDrawable
 import android.os.Build
 import android.os.Bundle
 import android.transition.Fade
+import android.icu.text.MeasureFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
 import android.net.Uri
 import android.text.TextUtils
 import android.view.Gravity
@@ -651,8 +654,17 @@ object TeachingCalendarLogic {
         selectedDateColor: Int,
     ): Int = if (selected) selectedDateColor else surfaceVariantColor
 
-    fun coursePeriodEndRows(course: Course): List<Pair<String, String>> =
-        AcademicScheduleLogic.multiPeriodCourseSlots(course).map { period -> "第 ${period.label} 节" to period.end }
+    data class PeriodEndRow(val period: String, val end: String, val breakMinutes: Int?)
+
+    fun coursePeriodEndRows(course: Course): List<PeriodEndRow> {
+        val slots = AcademicScheduleLogic.courseSlots(course)
+        return slots.mapIndexed { index, period ->
+            val end = AcademicScheduleLogic.minute(period.end)
+            val next = AcademicScheduleLogic.minute(slots.getOrNull(index + 1)?.start)
+            val gap = if (end != null && next != null && next > end) next - end else null
+            PeriodEndRow(period.label, period.end, gap)
+        }
+    }
 
     fun courseDetailLines(course: Course): List<String> = buildList {
         if (course.eventKind == "exam") add("考试")
@@ -666,7 +678,10 @@ object TeachingCalendarLogic {
         val periodEndRows = coursePeriodEndRows(course)
         if (periodEndRows.isNotEmpty()) {
             add("每节下课时间")
-            periodEndRows.forEach { (label, time) -> add("$label：$time") }
+            periodEndRows.forEach { (period, time, minutes) ->
+                val rest = minutes?.let { " · 课间 $it 分钟" }.orEmpty()
+                add("第 $period 节：$time$rest")
+            }
         }
     }
 
@@ -4633,7 +4648,7 @@ internal class TeachingCalendarPage(
         val date = SimpleDateFormat("yyyy年M月d日 EEEE", displayLocale()).apply {
             timeZone = shanghai
         }.format(day.time)
-        buildList {
+        val fields = buildList {
             add("日期" to date)
             add("时间" to activity.uiText(course.timeRange.ifEmpty { "未标注" }))
             if (course.eventKind != "exam") add("节次" to course.sectionText.ifEmpty { "未标注" })
@@ -4642,14 +4657,8 @@ internal class TeachingCalendarPage(
                 add("教师" to course.teacher.ifEmpty { "未标注" })
                 add("教学周" to course.weekText.ifEmpty { course.weekNumbers.joinToString("、") })
             }
-        }.forEachIndexed { index, (label, value) ->
-            card.addView(courseDetailRow(label, value), LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                if (index > 0) topMargin = activity.dp(10)
-            })
         }
+        card.addView(courseDetailFields(fields))
         val periodEndRows = TeachingCalendarLogic.coursePeriodEndRows(course)
         if (periodEndRows.isNotEmpty()) {
             card.addView(TextView(activity).apply {
@@ -4661,13 +4670,16 @@ internal class TeachingCalendarPage(
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = activity.dp(12)
             })
-            periodEndRows.forEach { (label, time) ->
-                card.addView(courseDetailRow(activity.uiText(label), time), LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ).apply {
-                    topMargin = activity.dp(6)
-                })
+            val durationFormat = MeasureFormat.getInstance(displayLocale(), MeasureFormat.FormatWidth.SHORT)
+            periodEndRows.forEach { (period, time, minutes) ->
+                val rest = minutes?.let {
+                    val duration = if (AppLocale.isChinese(activity)) "$it ${activity.getString(R.string.course_reminder_minutes)}"
+                        else durationFormat.formatMeasures(Measure(it, MeasureUnit.MINUTE))
+                    "${activity.getString(R.string.widget_break)} $duration"
+                }
+                card.addView(coursePeriodRow(activity.getString(R.string.ui_format_period, period), time, rest),
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                        .apply { topMargin = activity.dp(6) })
             }
         }
         shareSelection.course(day, course)?.let { item ->
@@ -4789,23 +4801,73 @@ internal class TeachingCalendarPage(
         }
     }
 
-    private fun courseDetailRow(label: String, value: String): LinearLayout =
-        LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.TOP
-            addView(TextView(activity).apply {
-                text = label
+    private fun coursePeriodRow(period: String, time: String, rest: String?): View =
+        ChipFlowLayout(activity, gapDp = 6).apply {
+            fun cell(value: String, size: Float, widthDp: Int, color: () -> Int) = TextView(activity).apply {
+                text = value
+                UiText.preserveRawText(this)
+                textSize = size
+                minWidth = activity.dp(widthDp)
+                minHeight = activity.dp(20)
+                gravity = Gravity.CENTER_VERTICAL
+                includeFontPadding = false
+                setThemeTextColor(color)
+            }
+            addView(cell(period, 12f, 48) { Palette.muted })
+            addView(cell(time, 14f, 54) { Palette.text }.apply { fontFeatureSettings = "tnum" })
+            if (rest != null) addView(cell(rest, 12f, 0) { Palette.primaryText })
+        }
+
+    private fun courseDetailFields(fields: List<Pair<String, String>>): View {
+        val rows = fields.map { (label, value) ->
+            val name = TextView(activity).apply {
+                text = activity.uiText(label)
                 textSize = 11f
                 setThemeTextColor { Palette.muted }
                 includeFontPadding = false
-            }, LinearLayout.LayoutParams(activity.dp(54), ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(TextView(activity).apply {
+            }
+            val detail = TextView(activity).apply {
                 text = value
                 textSize = 14f
                 setThemeTextColor { Palette.text }
                 includeFontPadding = false
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            LinearLayout(activity).apply {
+                addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(detail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
         }
+        return object : LinearLayout(activity) {
+            init {
+                orientation = VERTICAL
+                rows.forEachIndexed { index, row ->
+                    addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        if (index > 0) topMargin = activity.dp(10)
+                    })
+                }
+            }
+
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val width = MeasureSpec.getSize(widthMeasureSpec)
+                val column = rows.maxOf { row ->
+                    val label = row.getChildAt(0) as TextView
+                    ceil(android.text.Layout.getDesiredWidth(label.text, label.paint)).toInt() + activity.dp(10)
+                }.coerceAtLeast(activity.dp(54))
+                // Keep one shared column unless it would leave less than half the row for the value.
+                val stacked = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED && column * 2 > width
+                for (row in rows) {
+                    row.orientation = if (stacked) VERTICAL else HORIZONTAL
+                    row.getChildAt(0).layoutParams.width = if (stacked) LayoutParams.MATCH_PARENT else column
+                    (row.getChildAt(1).layoutParams as LayoutParams).apply {
+                        this.width = if (stacked) LayoutParams.MATCH_PARENT else 0
+                        weight = if (stacked) 0f else 1f
+                        topMargin = if (stacked) activity.dp(2) else 0
+                    }
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+        }
+    }
 
     private fun showHolidayDetails(item: HolidayItem) {
         performCalendarHaptic()
