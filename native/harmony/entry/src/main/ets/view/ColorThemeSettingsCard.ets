@@ -174,7 +174,7 @@ export struct ColorThemeSettingsCard {
           .padding({ left: 10, right: 10, top: 5, bottom: 5 })
           .borderRadius(8)
           .backgroundColor(this.model.colorTheme.selection.preset === seed.id ?
-            AppTheme.selectionSurface() : Color.Transparent)
+            AppTheme.selectionSurface() : AppTheme.surfaceVariant())
           .accessibilityText(this.text(seed.nameZh, seed.nameEn) +
             (this.model.colorTheme.selection.preset === seed.id ? this.text('，已选中', ', selected') : ''))
           .onClick(() => { this.choosePreset(seed.id); })

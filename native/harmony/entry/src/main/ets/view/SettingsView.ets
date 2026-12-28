@@ -240,7 +240,7 @@ export struct SettingsView {
   @Builder
   settingsContent() {
     Scroll(this.settingsScroller) {
-      Column({ space: 10 }) {
+      Column({ space: 16 }) {
         this.settingsTitle()
         this.referenceNotice()
         if (AdaptiveLayoutPolicy.useTwoColumn(this.contentWidth)) {
@@ -338,7 +338,7 @@ export struct SettingsView {
         .fontWeight(FontWeight.Medium)
         .fontColor(AppTheme.text())
     }
-    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+    .padding(12)
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -730,7 +730,7 @@ export struct SettingsView {
   accountSurface() {
     Column({ space: 10 }) {
       Column({ space: 0 }) {
-        this.sectionTitle('个人账户')
+        this.sectionTitle('个人账户', 12)
         this.field('教务账号', this.model.account, InputType.Normal, (value: string): void => {
           this.model.editAccount(value);
         }, true, 'settings_account_input')
@@ -911,11 +911,13 @@ export struct SettingsView {
       .width('100%')
       .alignItems(HorizontalAlign.Start)
     }
-    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .padding(16)
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
     .alignItems(HorizontalAlign.Start)
+    // 账户卡下方与上方同为 16vp，其余卡片沿用父列的 10vp 间距。
+    .margin({ bottom: 6 })
   }
 
   @Builder

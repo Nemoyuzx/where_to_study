@@ -41,10 +41,15 @@ function owners(source, marker) {
 
 const gaps = (source, marker) => owners(source, marker).map(block => block.gap)
 
-test('Harmony settings title uses the page gap without a second bottom inset', () => {
+test('Harmony restores the reference and account card spacing without changing the page title', () => {
   const content = settings.slice(settings.indexOf('  settingsContent() {'), settings.indexOf('  settingsTitle() {'))
   const title = settings.slice(settings.indexOf('  settingsTitle() {'), settings.indexOf('  referenceNotice() {'))
-  assert.match(content, /Column\(\{ space: 10 \}\) \{\s*this\.settingsTitle\(\)\s*this\.referenceNotice\(\)/)
+  const notice = settings.slice(settings.indexOf('  referenceNotice() {'), settings.indexOf('  reviewDemoSurface() {'))
+  assert.match(content, /Column\(\{ space: 16 \}\) \{\s*this\.settingsTitle\(\)\s*this\.referenceNotice\(\)/)
+  assert.match(notice, /\.padding\(12\)/)
+  assert.match(account, /\.padding\(16\)/)
+  assert.match(account, /\.margin\(\{ bottom: 6 \}\)/)
+  assert.equal((content.match(/Column\(\{ space: 10 \}\) \{\s*this\.accountSurface\(\)\s*this\.qmPlusConnectionSurface\(\)/g) ?? []).length, 2)
   assert.doesNotMatch(title, /\.(?:padding|margin)\(/)
 })
 
@@ -86,8 +91,8 @@ test('Harmony account passwords own their descriptions and clear the next field 
   assert.match(sectionTitle, /bottomGap: number = 7/)
   assert.match(sectionTitle, /\.padding\(\{ bottom: bottomGap \}\)/)
   assert.deepEqual(gaps(account, 'settings_account_input'), [0, 10])
-  assert.equal(owners(account, "this.sectionTitle('个人账户')")[0].start, owners(account, 'settings_account_input')[0].start,
-    'the account header preserves its own 7vp inset without adding the outer 10vp gap')
+  assert.equal(owners(account, "this.sectionTitle('个人账户', 12)")[0].start, owners(account, 'settings_account_input')[0].start,
+    'the account header preserves its original 12vp inset without adding the outer 10vp gap')
   for (const [field, description] of [
     ['settings_password_input', '用于移动教务登录和查询课表'],
     ['settings_cloud_password_input', '用于课程作业 DDL 查询'],
@@ -159,11 +164,11 @@ test('Harmony settings actions use only one painted surface, including when disa
   assert.match(content, /\.fontColor\(AppTheme\.disabledText\(\)\)/)
 })
 
-test('Harmony phone and wide settings cards share compact top and bottom spacing', () => {
+test('Harmony keeps the remaining phone and wide settings cards compact', () => {
   const content = settings.slice(settings.indexOf('  settingsContent() {'), settings.indexOf('  settingsTitle() {'))
-  assert.equal((content.match(/Column\(\{ space: 10 \}\)/g) ?? []).length, 4)
+  assert.equal((content.match(/Column\(\{ space: 10 \}\)/g) ?? []).length, 3)
   assert.match(content, /PhoneNavigationLayout\.minimumContentBottomInsetVp/)
-  for (const section of ['language', 'removedCourses', 'qmPlusConnection', 'account', 'semester',
+  for (const section of ['language', 'removedCourses', 'qmPlusConnection', 'semester',
     'widget', 'network', 'dailyInfo', 'notification', 'localData', 'about']) {
     const start = settings.indexOf('  ' + section + 'Surface() {')
     assert.ok(start >= 0, section)
@@ -201,7 +206,8 @@ test('Harmony theme presets use a single background and shared outlined controls
   assert.ok(preset)
   assert.match(preset, /\.borderRadius\(8\)/)
   assert.doesNotMatch(preset, /\.border\(/)
-  assert.match(preset, /AppTheme\.selectionSurface\(\) : Color\.Transparent/)
+  assert.match(preset, /AppTheme\.selectionSurface\(\) : AppTheme\.surfaceVariant\(\)/)
+  assert.match(preset, /\.width\('100%'\)/)
   assert.match(preset, /Text\('✓'\)/)
   assert.match(preset, /\.accessibilityText\(/)
   assert.match(preset, /this\.swatch\(seed\.primary\)/)
