@@ -11,12 +11,11 @@ import android.os.Bundle
 import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
-import android.widget.TextView
-import android.widget.ImageView
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.util.SizeF
 import android.util.TypedValue
+import androidx.core.graphics.ColorUtils
 import androidx.core.os.BundleCompat
 import java.util.Calendar
 import java.util.Locale
@@ -30,10 +29,6 @@ enum class WidgetCoursePhase {
     FINISHED,
 }
 
-private val widgetThemeAccentIDs = listOf(
-    R.id.widget_theme_accent_1, R.id.widget_theme_accent_2, R.id.widget_theme_accent_3,
-    R.id.widget_theme_accent_4, R.id.widget_theme_accent_5, R.id.widget_theme_accent_6,
-)
 private val widgetThemeIconIDs = listOf(R.id.widget_theme_calendar_icon, R.id.widget_theme_empty_icon)
 
 private fun widgetThemeColors(context: Context): ThemeColors {
@@ -59,6 +54,7 @@ data class TodayCourseWidgetContent(
     val nextRefreshAt: Long = 0L,
     val highlightedBoundaryTime: String? = null,
     val hasSchedule: Boolean = true,
+    val shortDateContext: String = dateContext,
 ) {
     val emptyMessage: String
         get() = if (hasSchedule) "今日无课" else "尚未获取个人课表"
@@ -91,6 +87,7 @@ object TodayCourseWidgetLogic {
         return TodayCourseWidgetContent(
             courses = courses,
             dateContext = dateContext(target, week),
+            shortDateContext = dateContext(target, week, includeWeeks = false),
             statusText = when {
                 highlighted != null -> highlighted.statusText
                 schedule == null -> ""
@@ -107,11 +104,11 @@ object TodayCourseWidgetLogic {
         )
     }
 
-    fun previewContent(nowMillis: Long = atMinute(Calendar.getInstance(shanghai), 8 * 60 + 47)): TodayCourseWidgetContent {
+    fun previewContent(nowMillis: Long = atMinute(Calendar.getInstance(shanghai), 8 * 60 + 46)): TodayCourseWidgetContent {
         val target = Calendar.getInstance(shanghai).apply { timeInMillis = nowMillis }
         val weekday = ((target.get(Calendar.DAY_OF_WEEK) + 5) % 7) + 1
         val termStart = (target.clone() as Calendar).apply {
-            add(Calendar.DAY_OF_MONTH, 1 - weekday)
+            add(Calendar.DAY_OF_MONTH, 1 - weekday - 7 * 7) // Sample teaching week 8, including the Sunday rollover.
         }
         val schedule = ScheduleSnapshot(
             termID = "widget-preview",
@@ -153,7 +150,7 @@ object TodayCourseWidgetLogic {
                     room = "教4-201",
                     sectionText = "6-7节",
                     timeRange = "13:00-14:35",
-                    weekday = weekday,
+                    weekday = weekday % 7 + 1,
                     startSlot = 5,
                     endSlot = 6,
                 ),
@@ -179,46 +176,51 @@ object TodayCourseWidgetLogic {
                     startSlot = 9,
                     endSlot = 10,
                 ),
-                previewCourse(
-                    id = "widget-preview-english",
-                    name = "学术英语",
-                    teacher = "示例教师",
-                    room = "主楼-201",
-                    sectionText = "12-13节",
-                    timeRange = "18:30-20:05",
-                    weekday = weekday % 7 + 1,
-                    startSlot = 11,
-                    endSlot = 12,
-                ),
             ),
         )
         return content(schedule, nowMillis)
     }
 
-    fun details(
-        course: Course,
-        showsLocation: Boolean = true,
-        showsTeacher: Boolean = true,
-        context: Context? = null,
-    ): String = listOfNotNull(
-        if (course.eventKind == "exam") context?.uiText(course.timeRange) ?: course.timeRange else course.timeRange,
-        course.sectionText.takeIf(String::isNotBlank)?.let {
-            if (course.eventKind == "exam") context?.uiText(it) ?: it else it
-        },
-        course.room.takeIf { showsLocation && it.isNotBlank() },
-        course.teacher.takeIf { showsTeacher && it.isNotBlank() },
-    ).joinToString(" · ")
+    private val sectionNumbers = Regex("""(?:第\s*)?(\d+)(?:\s*[-–]\s*(\d+))?\s*节""")
 
-    fun title(course: Course, content: TodayCourseWidgetContent): String = when {
-        course.id != content.highlightedCourseID -> course.name
-        content.highlightedCoursePhase == WidgetCoursePhase.IN_PROGRESS -> "进行中 · ${course.name}"
-        content.highlightedCoursePhase == WidgetCoursePhase.BREAK -> "课间 · ${course.name}"
-        content.highlightedCoursePhase == WidgetCoursePhase.UPCOMING -> "下一节 · ${course.name}"
-        else -> course.name
+    private fun sectionLabel(section: String, context: Context?): String {
+        if (context == null || AppLocale.displayLocale(context).language == "zh") return section
+        val match = sectionNumbers.matchEntire(section) ?: return context.uiText(section)
+        val (first, last) = match.destructured
+        return if (last.isEmpty()) context.getString(R.string.ui_format_period, first)
+            else context.getString(R.string.ui_format_periods, first, last)
+    }
+
+    fun detailFields(
+        course: Course,
+        showsLocation: Boolean,
+        showsTeacher: Boolean,
+        context: Context? = null,
+        compact: Boolean = false,
+    ): List<String> {
+        fun text(label: String) = context?.uiText(label) ?: label
+        val exam = course.eventKind == "exam"
+        val time = when {
+            exam && timing(course) == null -> text("无时间")
+            exam -> "${course.startTime}-${course.endTime}"
+            else -> course.timeRange.ifBlank { text("无时间") }
+        }
+        val separator = when (context?.let { AppLocale.displayLocale(it).language }) {
+            null, "zh", "ja" -> "："
+            else -> ": "
+        }
+        fun field(label: String, value: String) = if (compact) value else text(label) + separator + value
+        return listOfNotNull(
+            time,
+            course.sectionText.takeIf { !compact && !exam && it.isNotBlank() }?.let { sectionLabel(it, context) },
+            course.room.takeIf { showsLocation && it.isNotBlank() }?.let { field("地点", it) },
+            course.teacher.takeIf { showsTeacher && it.isNotBlank() }?.let { field("教师", it) },
+        )
     }
 
     fun displayRows(content: TodayCourseWidgetContent, capacity: Int, courseLimit: Int = 6): List<WidgetDisplayRow> {
-        val limit = minOf(capacity.coerceIn(1, 6), courseLimit.coerceIn(1, 6))
+        if (!content.hasSchedule || capacity <= 0) return emptyList()
+        val limit = minOf(capacity, courseLimit.coerceIn(1, 6))
         val highlightedIndex = content.courses.indexOfFirst { it.id == content.highlightedCourseID }
         val visibleToday = if (highlightedIndex >= limit) {
             content.courses.take(limit - 1) + content.courses[highlightedIndex]
@@ -227,8 +229,10 @@ object TodayCourseWidgetLogic {
         return today + content.tomorrowCourses.take(limit - today.size).map { WidgetDisplayRow(it, isTomorrow = true) }
     }
 
-    fun title(row: WidgetDisplayRow, content: TodayCourseWidgetContent): String =
-        if (row.isTomorrow) "明日 · ${row.course.name}" else title(row.course, content)
+    fun phase(row: WidgetDisplayRow, content: TodayCourseWidgetContent): WidgetCoursePhase? =
+        content.highlightedCoursePhase?.takeIf {
+            !row.isTomorrow && row.course.id == content.highlightedCourseID && it != WidgetCoursePhase.FINISHED
+        }
 
     fun nextMidnightAt(nowMillis: Long): Long = Calendar.getInstance(shanghai).run {
         timeInMillis = nowMillis
@@ -244,21 +248,15 @@ object TodayCourseWidgetLogic {
         timeInMillis
     }
 
-    internal fun rowLimit(minimumHeightDp: Int): Int {
-        if (minimumHeightDp <= 0) return 3
-        // Header, date/status line, padding and the hidden-course hint need about 80dp.
-        // Every course row is 40dp high, so deriving the capacity from the real layout
-        // keeps partially resized widgets from clipping their last visible row.
-        return ((minimumHeightDp - 80) / 40).coerceIn(1, 6)
-    }
-
-    private fun dateContext(target: Calendar, week: Int?): String {
+    private fun dateContext(target: Calendar, week: Int?, includeWeeks: Boolean = true): String {
         val values = mutableListOf(
             "${target.get(Calendar.MONTH) + 1}月${target.get(Calendar.DAY_OF_MONTH)}日",
             weekdays[target.get(Calendar.DAY_OF_WEEK) - 1],
-            "公历第${TeachingCalendarLogic.calendarWeekNumber(target)}周",
         )
-        if (week != null) values += "教学第${week}周"
+        if (includeWeeks) {
+            values += "公历第${TeachingCalendarLogic.calendarWeekNumber(target)}周"
+            values += if (week != null) "第${week}教学周" else "非教学周"
+        }
         return values.joinToString(" · ")
     }
 
@@ -330,8 +328,8 @@ object TodayCourseWidgetLogic {
         name = name,
         teacher = teacher,
         room = room,
-        weekText = "1周",
-        weekNumbers = listOf(1, 2),
+        weekText = "8-9周",
+        weekNumbers = listOf(8, 9),
         examWeekNumbers = emptyList(),
         weekday = weekday,
         startSlot = startSlot,
@@ -352,46 +350,132 @@ internal fun widgetStatus(context: Context, content: TodayCourseWidgetContent): 
 
 internal fun widgetPeriodEnds(context: Context, course: Course): String? {
     val ends = TodayCourseWidgetLogic.periodEndTimes(course)
-    return ends.takeIf { it.isNotEmpty() }?.joinToString(" · ", prefix = context.uiText("每节下课时间") + "  ")
+    return ends.takeIf { it.isNotEmpty() }?.joinToString(" · ", prefix = context.uiText("每节下课时间") + " · ")
 }
 
 private fun widgetLocalizedContext(context: Context, content: TodayCourseWidgetContent): String =
     listOf(UiText.widgetContext(context, content.dateContext), widgetStatus(context, content))
         .filter(String::isNotBlank).joinToString(" · ")
 
-private fun widgetTitle(context: Context, row: WidgetDisplayRow, content: TodayCourseWidgetContent, inlineSummary: String? = null): String {
-    val highlighted = !row.isTomorrow && row.course.id == content.highlightedCourseID
-    if (highlighted && inlineSummary != null) return inlineSummary
-    return if (highlighted && content.highlightedCoursePhase == WidgetCoursePhase.BREAK) {
-        "${context.getString(R.string.widget_break)} · ${row.course.name}"
-    } else UiText.widgetCourseTitle(context, TodayCourseWidgetLogic.title(row, content))
-}
-
 private data class WidgetRowIDs(
     val container: Int,
     val name: Int,
     val details: Int,
     val periodEnds: Int,
+    val stripe: Int,
+    val badge: Int,
+    val heading: Int,
 )
 
 private val widgetRowIDs = listOf(
-    WidgetRowIDs(R.id.widget_course_1, R.id.widget_course_name_1, R.id.widget_course_details_1, R.id.widget_course_period_ends_1),
-    WidgetRowIDs(R.id.widget_course_2, R.id.widget_course_name_2, R.id.widget_course_details_2, R.id.widget_course_period_ends_2),
-    WidgetRowIDs(R.id.widget_course_3, R.id.widget_course_name_3, R.id.widget_course_details_3, R.id.widget_course_period_ends_3),
-    WidgetRowIDs(R.id.widget_course_4, R.id.widget_course_name_4, R.id.widget_course_details_4, R.id.widget_course_period_ends_4),
-    WidgetRowIDs(R.id.widget_course_5, R.id.widget_course_name_5, R.id.widget_course_details_5, R.id.widget_course_period_ends_5),
-    WidgetRowIDs(R.id.widget_course_6, R.id.widget_course_name_6, R.id.widget_course_details_6, R.id.widget_course_period_ends_6),
+    WidgetRowIDs(R.id.widget_course_1, R.id.widget_course_name_1, R.id.widget_course_details_1,
+        R.id.widget_course_period_ends_1, R.id.widget_theme_accent_1, R.id.widget_phase_1, R.id.widget_tomorrow_1),
+    WidgetRowIDs(R.id.widget_course_2, R.id.widget_course_name_2, R.id.widget_course_details_2,
+        R.id.widget_course_period_ends_2, R.id.widget_theme_accent_2, R.id.widget_phase_2, R.id.widget_tomorrow_2),
+    WidgetRowIDs(R.id.widget_course_3, R.id.widget_course_name_3, R.id.widget_course_details_3,
+        R.id.widget_course_period_ends_3, R.id.widget_theme_accent_3, R.id.widget_phase_3, R.id.widget_tomorrow_3),
+    WidgetRowIDs(R.id.widget_course_4, R.id.widget_course_name_4, R.id.widget_course_details_4,
+        R.id.widget_course_period_ends_4, R.id.widget_theme_accent_4, R.id.widget_phase_4, R.id.widget_tomorrow_4),
+    WidgetRowIDs(R.id.widget_course_5, R.id.widget_course_name_5, R.id.widget_course_details_5,
+        R.id.widget_course_period_ends_5, R.id.widget_theme_accent_5, R.id.widget_phase_5, R.id.widget_tomorrow_5),
+    WidgetRowIDs(R.id.widget_course_6, R.id.widget_course_name_6, R.id.widget_course_details_6,
+        R.id.widget_course_period_ends_6, R.id.widget_theme_accent_6, R.id.widget_phase_6, R.id.widget_tomorrow_6),
 )
 
-private val widgetThemeTextIDs = listOf(R.id.widget_theme_title) + widgetRowIDs.map { it.name }
-private val widgetThemeMutedIDs = listOf(
-    R.id.widget_course_count, R.id.widget_day_context, R.id.widget_empty_text, R.id.widget_more_courses,
-) + widgetRowIDs.flatMap { listOf(it.details, it.periodEnds) }
-
-private fun widgetCountText(context: Context, content: TodayCourseWidgetContent, rows: List<WidgetDisplayRow>): String =
-    if (rows.any { it.isTomorrow }) context.getString(
-        R.string.widget_today_tomorrow_count_format, content.courses.size, content.tomorrowCourses.size,
-    ) else if (content.courses.isEmpty()) "" else context.getString(R.string.widget_course_count_format, content.courses.size)
+// Bind a single layout for the launcher and preview. Every optional value is reset on reuse.
+private fun widgetCard(
+    context: Context,
+    localized: Context,
+    content: TodayCourseWidgetContent,
+    spec: WidgetLayoutSpec,
+    showsLocation: Boolean,
+    showsTeacher: Boolean,
+    preview: Boolean,
+): RemoteViews {
+    val views = RemoteViews(context.packageName, R.layout.widget_today_course)
+    val colors = widgetThemeColors(context)
+    val density = context.resources.displayMetrics.density
+    val rows = TodayCourseWidgetLogic.displayRows(content, spec.capacity)
+    val hiddenCount = content.courses.size - rows.count { !it.isTomorrow }
+    val tomorrowIndex = rows.indexOfFirst { it.isTomorrow }
+    val tomorrowTitle = localized.uiText("明日课程")
+    val empty = localized.uiText(content.emptyMessage)
+    val more = localized.getString(R.string.widget_more_courses_format, hiddenCount)
+    val description = mutableListOf(widgetLocalizedContext(localized, content))
+    fun visible(id: Int, show: Boolean) = views.setViewVisibility(id, if (show) View.VISIBLE else View.GONE)
+    fun text(id: Int, value: String, sp: Float, color: Int) {
+        visible(id, value.isNotEmpty())
+        views.setTextViewText(id, value)
+        views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_PX, TodayCourseWidgetLayout.textPixels(context, sp))
+        views.setTextColor(id, color)
+    }
+    val padding = (spec.paddingDp * density).toInt()
+    views.setViewPadding(R.id.widget_root, padding, padding, padding, padding)
+    val legacy = ColorThemePreferences(context).load().preset == "default"
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        views.setColorStateList(R.id.widget_root, "setBackgroundTintList",
+            if (legacy) null else ColorStateList.valueOf(colors.surface))
+    } else if (legacy) {
+        views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_background)
+    } else {
+        views.setInt(R.id.widget_root, "setBackgroundColor", colors.surface)
+    }
+    widgetThemeIconIDs.forEach { views.setInt(it, "setColorFilter", colors.primaryText) }
+    text(R.id.widget_theme_title, spec.headerText, spec.titleSp, colors.text)
+    text(R.id.widget_course_count, spec.count, spec.countSp, colors.muted)
+    text(R.id.widget_date, spec.separateDate, spec.dateSp, colors.muted)
+    text(R.id.widget_day_context, spec.dayText, spec.daySp, colors.muted)
+    visible(R.id.widget_empty_state, spec.emptyLabel.isNotEmpty())
+    visible(R.id.widget_theme_empty_icon, spec.showsEmptyIcon)
+    views.setInt(R.id.widget_empty_text, "setMaxLines", spec.emptyLines)
+    text(R.id.widget_empty_text, spec.emptyLabel, spec.emptySp, colors.text)
+    text(R.id.widget_empty_note, if (spec.showsEmptyNote) widgetStatus(localized, content) else "", 11f, colors.muted)
+    if (spec.emptyLabel.isNotEmpty()) description.add(empty)
+    visible(R.id.widget_courses, rows.isNotEmpty())
+    val rowPadding = (spec.rowPadding * density).toInt()
+    widgetRowIDs.forEachIndexed { index, ids ->
+        val row = rows.getOrNull(index)
+        visible(ids.container, row != null)
+        text(ids.heading, if (index == tomorrowIndex) tomorrowTitle else "", 11f, colors.muted)
+        if (row == null) {
+            // RemoteViews can reuse an existing view after a switch to a different account.
+            listOf(ids.name, ids.details, ids.periodEnds, ids.badge).forEach { views.setTextViewText(it, "") }
+            return@forEachIndexed
+        }
+        val course = row.course
+        val phase = TodayCourseWidgetLogic.phase(row, content)
+        val live = phase == WidgetCoursePhase.IN_PROGRESS
+        val title = if (course.eventKind == "exam") localized.uiText("考试") + " · " + course.name else course.name
+        val fields = TodayCourseWidgetLogic.detailFields(course, showsLocation, showsTeacher, localized, spec.compact)
+        val ink = if (phase == null) colors.text else colors.primaryText
+        views.setViewPadding(ids.container, 0, rowPadding, 0, rowPadding)
+        views.setInt(ids.stripe, "setColorFilter", if (phase == null) colors.accent else colors.primaryText)
+        text(ids.name, if (phase != null) spec.inlineSummary ?: title else title, spec.nameSp, ink)
+        text(ids.details, if (spec.showsDetails) TodayCourseWidgetLayout.detailLine(context, spec, fields) else "",
+            spec.detailSp, colors.muted)
+        text(ids.periodEnds, spec.periodEnds[index].orEmpty(), spec.detailSp, colors.muted)
+        text(ids.badge, if (phase != null) spec.badge else "", 11f, if (live) colors.primaryText else colors.text)
+        if (phase != null && spec.badge.isNotEmpty()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val tint = if (live) ColorUtils.setAlphaComponent(colors.primaryText, 36)
+                    else ColorUtils.setAlphaComponent(colors.accent, 61)
+                views.setColorStateList(ids.badge, "setBackgroundTintList", ColorStateList.valueOf(tint))
+            } else {
+                views.setInt(ids.badge, "setBackgroundResource",
+                    if (live) R.drawable.widget_badge_live else R.drawable.widget_badge)
+            }
+        }
+        if (index == tomorrowIndex) description.add(tomorrowTitle)
+        description.add(title + ", " + fields.joinToString(" · "))
+        spec.periodEnds[index]?.let(description::add)
+    }
+    text(R.id.widget_more_courses, if (hiddenCount > 0 && spec.showsMore) more else "", 11f, colors.muted)
+    if (hiddenCount > 0) description.add(more)
+    val summary = description.filter(String::isNotBlank).joinToString("; ")
+    views.setContentDescription(R.id.widget_root, if (preview)
+        localized.getString(R.string.widget_preview_accessibility_format, summary, rows.size) else summary)
+    return views
+}
 
 object TodayCourseWidgetPreviewBinder {
     fun bind(
@@ -402,82 +486,16 @@ object TodayCourseWidgetPreviewBinder {
         rowLimit: Int,
         layout: WidgetLayoutSpec? = null,
     ) {
-        val context = root.context
-        val systemContext = context.applicationContext
+        val context = root.context.applicationContext
         val density = context.resources.displayMetrics.density
-        val spec = layout ?: TodayCourseWidgetLayout.forSize(systemContext, content,
-            (root.width / density).toInt(),
+        val spec = layout ?: TodayCourseWidgetLayout.forSize(context, content,
+            ((root.layoutParams?.width?.takeIf { it > 0 } ?: root.width) / density).toInt(),
             root.layoutParams?.height?.takeIf { it > 0 }?.let { (it / density).toInt() } ?: (rowLimit * 40 + 88), rowLimit)
-        val padding = (spec.paddingDp * density).toInt()
-        root.setPadding(padding, padding, padding, padding)
-        val dateView = root.findViewById<TextView>(R.id.widget_day_context)
-        val countView = root.findViewById<TextView>(R.id.widget_course_count)
-        dateView.visibility = if (spec.showsDate) View.VISIBLE else View.GONE
-        countView.visibility = if (spec.showsCount) View.VISIBLE else View.GONE
-        // MainActivity uses a typography adjustment; widget previews must use the launcher's scale.
-        listOf(R.id.widget_theme_title to 14f, R.id.widget_course_count to 11f,
-            R.id.widget_day_context to 10f, R.id.widget_more_courses to 10f,
-            R.id.widget_empty_text to 13f).plus(widgetRowIDs.flatMap { listOf(it.name to 13f, it.details to 10f, it.periodEnds to 10f) })
-            .forEach { (id, sp) -> root.findViewById<TextView>(id).setTextSize(TypedValue.COMPLEX_UNIT_PX,
-                TodayCourseWidgetLayout.textPixels(systemContext, sp)) }
         root.bindTheme("widgetColors") {
-            val colors = widgetThemeColors(context)
-            root.backgroundTintList = if (ColorThemePreferences(context).load().preset == "default") null
-                else ColorStateList.valueOf(colors.surface)
-            widgetThemeIconIDs.forEach { id -> root.findViewById<ImageView>(id).imageTintList = ColorStateList.valueOf(colors.primaryText) }
-            widgetThemeAccentIDs.forEach { id -> root.findViewById<View>(id).setBackgroundColor(colors.accent) }
-            widgetThemeTextIDs.forEach { id -> root.findViewById<TextView>(id).setTextColor(colors.text) }
-            widgetThemeMutedIDs.forEach { id -> root.findViewById<TextView>(id).setTextColor(colors.muted) }
+            val localized = AppLocale.wrap(context, AppPreferences(context).languageCode)
+            widgetCard(context, localized, content, spec, showsLocation, showsTeacher, preview = true)
+                .reapply(root.context, root)
         }
-        val rows = TodayCourseWidgetLogic.displayRows(content, spec.capacity, rowLimit)
-        root.findViewById<TextView>(R.id.widget_theme_title).text = spec.headerText
-        countView.text = widgetCountText(context, content, rows)
-        dateView.text = spec.dayText
-        root.findViewById<TextView>(R.id.widget_empty_text).text = context.uiText(content.emptyMessage)
-        root.findViewById<View>(R.id.widget_empty_state).visibility =
-            if (rows.isEmpty()) View.VISIBLE else View.GONE
-        root.findViewById<View>(R.id.widget_courses).visibility =
-            if (rows.isEmpty()) View.GONE else View.VISIBLE
-
-        widgetRowIDs.forEachIndexed { index, ids ->
-            val row = rows.getOrNull(index)
-            val course = row?.course
-            root.findViewById<View>(ids.container).visibility =
-                if (course == null) View.GONE else View.VISIBLE
-            val periodEnds = spec.periodEnds[index]
-            root.findViewById<TextView>(ids.periodEnds).apply {
-                visibility = if (periodEnds == null) View.GONE else View.VISIBLE
-                text = periodEnds.orEmpty()
-            }
-            if (course != null) {
-                root.findViewById<View>(ids.details).visibility = if (spec.showsDetails) View.VISIBLE else View.GONE
-                root.findViewById<TextView>(ids.name).text =
-                    widgetTitle(context, row, content, spec.inlineSummary)
-                root.findViewById<TextView>(ids.details).text = TodayCourseWidgetLogic.details(
-                    course,
-                    showsLocation,
-                    showsTeacher,
-                    context,
-                )
-            }
-        }
-
-        val hiddenCount = (content.courses.size - rows.count { !it.isTomorrow }).coerceAtLeast(0)
-        root.findViewById<TextView>(R.id.widget_more_courses).apply {
-            visibility = if (hiddenCount > 0 && spec.showsMore) View.VISIBLE else View.GONE
-            if (hiddenCount > 0) {
-                text = context.getString(R.string.widget_more_courses_format, hiddenCount)
-            }
-        }
-        root.contentDescription = context.getString(
-            R.string.widget_preview_accessibility_format,
-            widgetLocalizedContext(context, content) + "; " + rows.joinToString("; ") {
-                widgetTitle(context, it, content) + ", " +
-                    TodayCourseWidgetLogic.details(it.course, showsLocation, showsTeacher) +
-                    (widgetPeriodEnds(context, it.course)?.let { times -> ", $times" } ?: "")
-            } + if (hiddenCount > 0) "; " + context.getString(R.string.widget_more_courses_format, hiddenCount) else "",
-            rows.size,
-        )
     }
 }
 
@@ -632,93 +650,12 @@ class TodayCourseWidgetProvider : AppWidgetProvider() {
         internal fun createRemoteViews(context: Context, content: TodayCourseWidgetContent, preferences: AppPreferences, capacity: Int,
             layout: WidgetLayoutSpec? = null): RemoteViews {
             val localizedContext = AppLocale.wrap(context, preferences.languageCode)
-            val views = RemoteViews(context.packageName, R.layout.widget_today_course)
-            val spec = layout ?: TodayCourseWidgetLayout.forSize(context, content, 250, capacity * 40 + 88, capacity)
-            val padding = (spec.paddingDp * context.resources.displayMetrics.density).toInt()
-            views.setViewPadding(R.id.widget_root, padding, padding, padding, padding)
-            views.setViewVisibility(R.id.widget_day_context, if (spec.showsDate) View.VISIBLE else View.GONE)
-            views.setViewVisibility(R.id.widget_course_count, if (spec.showsCount) View.VISIBLE else View.GONE)
-            views.setTextViewText(R.id.widget_theme_title, spec.headerText)
-            val colors = widgetThemeColors(context)
-            val legacyTheme = ColorThemePreferences(context).load().preset == "default"
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                views.setColorStateList(R.id.widget_root, "setBackgroundTintList",
-                    if (legacyTheme) null else ColorStateList.valueOf(colors.surface))
-            } else if (legacyTheme) {
-                views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_background)
-            } else {
-                views.setInt(R.id.widget_root, "setBackgroundColor", colors.surface)
+            val spec = layout ?: TodayCourseWidgetLayout.forSize(context, content, 250, capacity * 40 + 88,
+                minOf(preferences.widgetCourseLimit, capacity))
+            return widgetCard(context, localizedContext, content, spec, preferences.widgetShowsLocation,
+                preferences.widgetShowsTeacher, preview = false).apply {
+                setOnClickPendingIntent(R.id.widget_root, launchPendingIntent(context))
             }
-            widgetThemeIconIDs.forEach { id -> views.setInt(id, "setColorFilter", colors.primaryText) }
-            widgetThemeAccentIDs.forEach { id -> views.setInt(id, "setBackgroundColor", colors.accent) }
-            widgetThemeTextIDs.forEach { id -> views.setTextColor(id, colors.text) }
-            widgetThemeMutedIDs.forEach { id -> views.setTextColor(id, colors.muted) }
-            val rows = TodayCourseWidgetLogic.displayRows(content, spec.capacity, preferences.widgetCourseLimit)
-
-            views.setOnClickPendingIntent(R.id.widget_root, launchPendingIntent(context))
-            views.setTextViewText(
-                R.id.widget_course_count,
-                widgetCountText(localizedContext, content, rows),
-            )
-            views.setTextViewText(
-                R.id.widget_day_context,
-                spec.dayText,
-            )
-            views.setViewVisibility(
-                R.id.widget_empty_state,
-                if (rows.isEmpty()) View.VISIBLE else View.GONE,
-            )
-            views.setViewVisibility(
-                R.id.widget_courses,
-                if (rows.isEmpty()) View.GONE else View.VISIBLE,
-            )
-            views.setTextViewText(
-                R.id.widget_empty_text,
-                localizedContext.uiText(content.emptyMessage),
-            )
-
-            widgetRowIDs.forEachIndexed { index, ids ->
-                val row = rows.getOrNull(index)
-                val course = row?.course
-                views.setViewVisibility(ids.container, if (course == null) View.GONE else View.VISIBLE)
-                val periodEnds = spec.periodEnds[index]
-                views.setViewVisibility(ids.periodEnds, if (periodEnds == null) View.GONE else View.VISIBLE)
-                views.setTextViewText(ids.periodEnds, periodEnds.orEmpty())
-                if (course != null) {
-                    views.setViewVisibility(ids.details, if (spec.showsDetails) View.VISIBLE else View.GONE)
-                    views.setTextViewText(
-                        ids.name,
-                        widgetTitle(localizedContext, row, content, spec.inlineSummary),
-                    )
-                    views.setTextViewText(
-                        ids.details,
-                        TodayCourseWidgetLogic.details(
-                            course,
-                            preferences.widgetShowsLocation,
-                            preferences.widgetShowsTeacher,
-                            localizedContext,
-                        ),
-                    )
-                }
-            }
-
-            val hiddenCount = (content.courses.size - rows.count { !it.isTomorrow }).coerceAtLeast(0)
-            views.setViewVisibility(
-                R.id.widget_more_courses,
-                if (hiddenCount > 0 && spec.showsMore) View.VISIBLE else View.GONE,
-            )
-            if (hiddenCount > 0) {
-                views.setTextViewText(
-                    R.id.widget_more_courses,
-                    localizedContext.getString(R.string.widget_more_courses_format, hiddenCount),
-                )
-            }
-            views.setContentDescription(R.id.widget_root, widgetLocalizedContext(localizedContext, content) + "; " +
-                rows.joinToString("; ") { widgetTitle(localizedContext, it, content) + ", " +
-                    TodayCourseWidgetLogic.details(it.course, preferences.widgetShowsLocation, preferences.widgetShowsTeacher) +
-                    (widgetPeriodEnds(localizedContext, it.course)?.let { times -> ", $times" } ?: "") } +
-                    if (hiddenCount > 0) "; " + localizedContext.getString(R.string.widget_more_courses_format, hiddenCount) else "")
-            return views
         }
 
         private fun launchPendingIntent(context: Context): PendingIntent {

@@ -1180,11 +1180,12 @@ export struct SettingsView {
     }
     .id('settings.widget.sample')
     .margin({ top: 10 })
-    .width(this.session.previewDimension === 2 ? 160 : '100%')
-    .constraintSize({ maxWidth: this.session.previewDimension === 2 ? 160 : 366 })
-    .height(this.session.previewDimension === 4 ? 336 : 160)
+    .width(this.session.previewDimension === 2 ? 174 : '100%')
+    .constraintSize({ maxWidth: this.session.previewDimension === 2 ? 174 : 360 })
+    // Narrow settings columns still need enough height for the two period-end lines.
+    .height(this.session.previewDimension === 2 ? 174 : this.session.previewDimension === 3 ? 160 : 320)
     .alignSelf(ItemAlign.Center)
-    .borderRadius(16)
+    .borderRadius(20)
     .shadow({ radius: 7, color: '#12000000', offsetY: 2 })
   }
 

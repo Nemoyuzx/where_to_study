@@ -2094,14 +2094,14 @@ class MainNavigationSmokeTest {
             assertVisible(device, "widget_root")
             scenario.onActivity { activity ->
                 val preview = activity.findViewById<View>(R.id.widget_root)
-                assertEquals(activity.dp(205), preview.height)
+                assertTrue(preview.width <= activity.dp(360))
+                assertEquals(maxOf(activity.dp(160), (preview.width / 2.12f).toInt()), preview.height)
                 assertTrue(
                     activity.findViewById<TextView>(R.id.widget_day_context).text.isNotBlank(),
                 )
-                assertTrue(
-                    activity.findViewById<TextView>(R.id.widget_course_details_1)
-                        .text.contains("示例教师"),
-                )
+                val courseDetails = activity.findViewById<TextView>(R.id.widget_course_details_1).text
+                assertTrue(courseDetails.startsWith("08:00-09:35"))
+                if (preview.width >= activity.dp(350)) assertTrue(courseDetails.contains("示例教师"))
 
                 val assignmentRow = activity.findViewById<ViewGroup>(
                     R.id.settings_assignment_deadline_legend_row,

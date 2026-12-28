@@ -59,8 +59,8 @@ class TodayCourseWidgetLogicTest {
         }
         val breakState = TodayCourseWidgetLogic.content(fixture, millis(2026, 3, 2, 10, 36))
         val rows = TodayCourseWidgetLogic.displayRows(breakState, 3)
-        assertEquals("课间 · 后续连堂", TodayCourseWidgetLogic.title(rows[1], breakState))
-        assertEquals("明日 · 后续连堂", TodayCourseWidgetLogic.title(rows[2], breakState))
+        assertEquals(WidgetCoursePhase.BREAK, TodayCourseWidgetLogic.phase(rows[1], breakState))
+        assertEquals(null, TodayCourseWidgetLogic.phase(rows[2], breakState))
     }
 
     @Test
@@ -88,7 +88,7 @@ class TodayCourseWidgetLogicTest {
         assertEquals(listOf("early", "later", "tomorrow"), TodayCourseWidgetLogic.displayRows(content, 6, 4).map { it.course.id })
         assertEquals(listOf("early", "later"), TodayCourseWidgetLogic.displayRows(content, 6, 2).map { it.course.id })
         assertEquals(listOf("early"), TodayCourseWidgetLogic.displayRows(content, 1, 6).map { it.course.id })
-        assertEquals("明日 · 明日课程", TodayCourseWidgetLogic.title(TodayCourseWidgetLogic.displayRows(content, 3).last(), content))
+        assertTrue(TodayCourseWidgetLogic.displayRows(content, 3).last().isTomorrow)
     }
 
     @Test
@@ -100,7 +100,7 @@ class TodayCourseWidgetLogicTest {
         assertEquals(null, content.highlightedCourseID)
         assertEquals("今天可以自由安排", content.statusText)
         assertTrue(rows.single().isTomorrow)
-        assertEquals("明日 · 示例课程", TodayCourseWidgetLogic.title(rows.single(), content))
+        assertEquals(null, TodayCourseWidgetLogic.phase(rows.single(), content))
     }
 
     @Test
@@ -108,7 +108,7 @@ class TodayCourseWidgetLogicTest {
         val base = course("same", "重复课程", 0, "08:00-09:35")
         val fixture = schedule().copy(courses = listOf(base, base.copy(weekday = 2)))
         val active = TodayCourseWidgetLogic.content(fixture, mondayMorning)
-        assertEquals("明日 · 重复课程", TodayCourseWidgetLogic.title(TodayCourseWidgetLogic.displayRows(active, 2).last(), active))
+        assertEquals(null, TodayCourseWidgetLogic.phase(TodayCourseWidgetLogic.displayRows(active, 2).last(), active))
         val finished = TodayCourseWidgetLogic.content(fixture, millis(2026, 3, 2, 20, 0))
         assertEquals("今日课程已结束", finished.statusText)
         assertEquals(listOf(false, true), TodayCourseWidgetLogic.displayRows(finished, 2).map { it.isTomorrow })
@@ -146,9 +146,12 @@ class TodayCourseWidgetLogicTest {
     @Test
     fun previewHasTomorrowOnSundayAndNoTomorrowLeavesOnlyToday() {
         val preview = TodayCourseWidgetLogic.previewContent(millis(2026, 3, 8, 12, 0))
-        assertEquals(3, preview.courses.size)
+        assertEquals(listOf("高等数学", "数据挖掘"), preview.courses.map { it.name })
         assertEquals(3, preview.tomorrowCourses.size)
-        assertEquals(6, TodayCourseWidgetLogic.displayRows(preview, 6).size)
+        assertEquals(5, TodayCourseWidgetLogic.displayRows(preview, 6).size)
+        assertEquals("3月8日 · 周日 · 公历第10周 · 第8教学周", preview.dateContext)
+        assertEquals(listOf(false, false, true, true),
+            TodayCourseWidgetLogic.displayRows(preview, 6, 4).map { it.isTomorrow })
         val todayOnly = TodayCourseWidgetLogic.content(schedule(), mondayMorning)
         assertEquals(2, TodayCourseWidgetLogic.displayRows(todayOnly, 6).size)
         assertTrue(TodayCourseWidgetLogic.displayRows(TodayCourseWidgetLogic.content(null, mondayMorning), 6).isEmpty())
@@ -177,16 +180,16 @@ class TodayCourseWidgetLogicTest {
         val content = TodayCourseWidgetLogic.content(schedule(), mondayMorning)
 
         assertEquals(listOf("early", "later"), content.courses.map(Course::id))
-        assertEquals("3月2日 · 周一 · 公历第10周 · 教学第1周", content.dateContext)
+        assertEquals("3月2日 · 周一 · 公历第10周 · 第1教学周", content.dateContext)
         assertEquals("下一节 · 09:50", content.statusText)
-        assertEquals("下一节 · 数据挖掘", TodayCourseWidgetLogic.title(content.courses.first(), content))
+        assertEquals(WidgetCoursePhase.UPCOMING, TodayCourseWidgetLogic.phase(WidgetDisplayRow(content.courses.first()), content))
         assertEquals(
-            "09:50-10:35 · 第 3 节 · 教二楼-335 · 测试教师",
-            TodayCourseWidgetLogic.details(content.courses.first()),
+            listOf("09:50-10:35", "第 3 节", "地点：教二楼-335", "教师：测试教师"),
+            TodayCourseWidgetLogic.detailFields(content.courses.first(), true, true),
         )
         assertEquals(
-            "09:50-10:35 · 第 3 节",
-            TodayCourseWidgetLogic.details(
+            listOf("09:50-10:35", "第 3 节"),
+            TodayCourseWidgetLogic.detailFields(
                 content.courses.first(),
                 showsLocation = false,
                 showsTeacher = false,
@@ -195,13 +198,18 @@ class TodayCourseWidgetLogicTest {
     }
 
     @Test
-    fun widgetHeightAndPreferenceCanExposeUpToSixRows() {
-        assertEquals(1, TodayCourseWidgetLogic.rowLimit(110))
-        assertEquals(1, TodayCourseWidgetLogic.rowLimit(120))
-        assertEquals(2, TodayCourseWidgetLogic.rowLimit(180))
-        assertEquals(3, TodayCourseWidgetLogic.rowLimit(205))
-        assertEquals(4, TodayCourseWidgetLogic.rowLimit(240))
-        assertEquals(6, TodayCourseWidgetLogic.rowLimit(320))
+    fun emptyAndConstrainedLayoutsCannotLeakTomorrowOrASeventhRow() {
+        val sample = TodayCourseWidgetLogic.previewContent(mondayMorning)
+        val tomorrowOnly = sample.copy(courses = emptyList())
+        assertTrue(TodayCourseWidgetLogic.displayRows(tomorrowOnly, 0).isEmpty())
+        assertTrue(TodayCourseWidgetLogic.displayRows(sample.copy(hasSchedule = false), 5).isEmpty())
+        val full = sample.copy(tomorrowCourses = sample.tomorrowCourses + sample.tomorrowCourses)
+        for (limit in 1..6) for (space in 0..7) {
+            val rows = TodayCourseWidgetLogic.displayRows(full, space, limit)
+            assertEquals(minOf(space, limit), rows.size)
+            assertEquals(minOf(space, limit, 2), rows.takeWhile { !it.isTomorrow }.size)
+            assertTrue(rows.drop(2).all { it.isTomorrow && TodayCourseWidgetLogic.phase(it, full) == null })
+        }
     }
 
     private fun schedule() = ScheduleSnapshot(

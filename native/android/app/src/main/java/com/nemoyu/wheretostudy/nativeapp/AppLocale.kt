@@ -739,18 +739,6 @@ object UiText {
         return source.split(" · ").joinToString(" · ") { resolve(context, it) }
     }
 
-    fun widgetCourseTitle(context: Context, source: String): String {
-        return when {
-            source.startsWith("进行中 · ") ->
-                "${resolve(context, "进行中")} · ${source.removePrefix("进行中 · ")}"
-            source.startsWith("下一节 · ") ->
-                "${resolve(context, "下一节")} · ${source.removePrefix("下一节 · ")}"
-            source.startsWith("明日 · ") ->
-                "${resolve(context, "明日")} · ${source.removePrefix("明日 · ")}"
-            else -> source
-        }
-    }
-
     fun localizeDialog(dialog: Dialog) {
         dialog.window?.decorView?.let(::localizeTree)
         if (dialog is AlertDialog) {

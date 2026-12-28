@@ -1295,30 +1295,25 @@ class SettingsPage internal constructor(
         addView(sectionTitle(activity, "桌面小组件", R.drawable.ic_nav_classroom))
 
         val previewContent = TodayCourseWidgetLogic.previewContent()
+        val previewFrame = FrameLayout(activity).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dp(8) }
+        }
         val preview = LayoutInflater.from(activity).inflate(
-            R.layout.widget_today_course,
-            this,
-            false,
+            R.layout.widget_today_course, previewFrame, false,
         ).apply {
             isClickable = false
             isFocusable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                activity.dp(205),
-            )
         }
+        previewFrame.addView(preview)
         var previewCapacity = 3
         fun updatePreview() {
-            val height = when (previewCapacity) {
-                1 -> 122
-                3 -> 205
-                else -> 328
-            }
-            preview.layoutParams = (preview.layoutParams as LinearLayout.LayoutParams).apply {
-                this.height = activity.dp(height)
-                topMargin = activity.dp(8)
-            }
+            // Match the three WidgetKit preview families without stretching the card across tablets.
+            val maxWidth = activity.dp(if (previewCapacity == 2) 174 else 360)
+            val width = minOf(maxWidth, previewFrame.width.takeIf { it > 0 } ?: maxWidth)
+            val height = if (previewCapacity == 3) maxOf(activity.dp(160), (width / 2.12f).toInt()) else width
+            preview.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.CENTER_HORIZONTAL)
             TodayCourseWidgetPreviewBinder.bind(
                 root = preview,
                 content = previewContent,
@@ -1326,10 +1321,8 @@ class SettingsPage internal constructor(
                 showsTeacher = preferences.widgetShowsTeacher,
                 rowLimit = minOf(previewCapacity, preferences.widgetCourseLimit),
             )
-            UiText.localizeTree(preview)
-            preview.requestLayout()
         }
-        preview.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+        previewFrame.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
             if (right - left != oldRight - oldLeft) updatePreview()
         }
 
@@ -1395,8 +1388,8 @@ class SettingsPage internal constructor(
             setThemeTextColor { Palette.text }
             setTypeface(typeface, Typeface.BOLD)
         })
-        val previewLabels = listOf("紧凑", "标准", "展开").map(activity::uiText)
-        val previewCapacities = listOf(1, 3, 6)
+        val previewLabels = listOf("小号", "中号", "大号").map(activity::uiText)
+        val previewCapacities = listOf(2, 3, 6)
         addView(segmentedControl(
             labels = previewLabels,
             initialIndex = 1,
@@ -1412,7 +1405,7 @@ class SettingsPage internal constructor(
             (layoutParams as LinearLayout.LayoutParams).topMargin = activity.dp(7)
         })
         updatePreview()
-        addView(preview)
+        addView(previewFrame)
         addView(TextView(activity).apply {
             text = activity.getString(R.string.widget_preview_description)
             textSize = 12f

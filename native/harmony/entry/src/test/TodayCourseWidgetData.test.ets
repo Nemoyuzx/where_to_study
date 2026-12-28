@@ -139,7 +139,7 @@ export default function todayCourseWidgetDataTest() {
         expect(data['course1Highlighted']).assertEqual(true);
         expect(data['course1PeriodEnds']).assertEqual('');
         expect(data['todayCountText']).assertEqual('2 门');
-        expect(data['moreHint']).assertEqual('今日另有 1 门课程');
+        expect(data['moreHint']).assertEqual('另有 1 门课程');
         expect(data['tomorrowShownCount']).assertEqual(0);
       }
       const wide = TodayCourseWidgetData.binding(source, new WidgetCoursePreferences(true, true, 3), date, 11 * 60 + 25, 4);
@@ -162,10 +162,10 @@ export default function todayCourseWidgetDataTest() {
       expect(data['course1Highlighted']).assertEqual(true);
       expect(String(data['course2Name'])).assertEqual('大学英语');
       expect(data['course2Highlighted']).assertEqual(false);
-      expect(String(data['course2Details'])).assertEqual('10:10-11:45 · 3-4节 · 教二-202 · 测试教师');
+      expect(String(data['course2Details'])).assertEqual('10:10-11:45 · 3-4节 · 地点：教二-202 · 教师：测试教师');
       expect(String(data['course3Name'])).assertEqual('物理实验');
       expect(data['course3Highlighted']).assertEqual(false);
-      expect(String(data['course3Group'])).assertEqual('明日 · 3/3 · 第1周');
+      expect(String(data['course3Group'])).assertEqual('明日课程');
     });
 
     it('binding_respects_course_limit_and_shows_more_hint', 0, () => {
@@ -174,7 +174,7 @@ export default function todayCourseWidgetDataTest() {
         archive(), new WidgetCoursePreferences(true, true, 2), today, 9 * 60);
       expect(String(data['course2Name'])).assertEqual('大学英语');
       expect(String(data['course3Name'])).assertEqual('');
-      expect(String(data['moreHint'])).assertEqual('今日另有 1 门课程');
+      expect(String(data['moreHint'])).assertEqual('另有 1 门课程');
     });
 
     it('binding_empty_state_without_archive', 0, () => {
@@ -212,12 +212,12 @@ export default function todayCourseWidgetDataTest() {
       expect(String(data['dateContext'])).assertEqual('3/2 · 週一 · 第1週');
       expect(String(data['statusText'])).assertEqual('進行中 · 08:45 下課');
       expect(String(data['course1Name'])).assertEqual('進行中 · 高等数学');
-      expect(String(data['course3Group'])).assertEqual('明日 · 3/3 · 第1週');
+      expect(String(data['course3Group'])).assertEqual('明日課程');
     });
 
     it('preview_archive_contains_sample_courses', 0, () => {
       const preview: WidgetArchive = TodayCourseWidgetData.previewArchive();
-      expect(preview.courses.length).assertEqual(6);
+      expect(preview.courses.length).assertEqual(5);
       expect(preview.courses[0].name).assertEqual('高等数学');
     });
 
@@ -248,12 +248,24 @@ export default function todayCourseWidgetDataTest() {
         expect(card.dimension).assertEqual(dimension);
         expect(card.date.includes('公历')).assertTrue();
         expect(card.date.includes('教学')).assertTrue();
-        expect(card.rows[0].title).assertEqual('高等数学');
-        expect(card.rows[0].phase).assertEqual('课间');
-        expect(card.rows[0].time).assertEqual('08:00-09:35');
-        expect(card.rows[0].details).assertEqual(dimension === 2 ? '教2-101' : '1-2节 · 教2-101 · 示例教师');
-        expect(card.rows[1].phase).assertEqual('');
-        expect(card.rows[1].periodEnds.length > 0).assertEqual(dimension === 4);
+        expect(card.todayRows[0].title).assertEqual('高等数学');
+        expect(card.todayRows[0].phase).assertEqual('课间');
+        expect(card.todayRows[0].time).assertEqual('08:00-09:35');
+        expect(card.todayRows[0].details).assertEqual(dimension === 2 ? '教2-101' : '1-2节 · 地点：教2-101 · 教师：示例教师');
+        expect(card.todayRows[1].phase).assertEqual('');
+        expect(card.todayRows[1].periodEnds.length > 0).assertEqual(dimension !== 2);
+        expect(card.date.includes(dimension === 2 ? '教学8周' : '第8教学周')).assertTrue();
+        expect(card.todayRows.length).assertEqual(2);
+        expect(card.tomorrowTitle).assertEqual(dimension === 4 ? '明日课程' : '');
+        expect(card.tomorrowRows.length).assertEqual(dimension === 4 ? 2 : 0);
+        if (dimension === 4) {
+          expect(card.tomorrowRows[0].title).assertEqual('计算机网络');
+          expect(card.tomorrowRows[1].title).assertEqual('神经网络与深度学习');
+          for (const row of card.tomorrowRows) {
+            expect(row.phase).assertEqual('');
+            expect(row.periodEnds).assertEqual('');
+          }
+        }
       }
     });
 
@@ -261,20 +273,24 @@ export default function todayCourseWidgetDataTest() {
       const prefs = new WidgetCoursePreferences(true, true, 6);
       const full = TodayCourseWidgetData.binding(archive(), prefs, new DateParts(2026, 3, 9), 510, 3);
       const card = full['card'] as WidgetCardContent;
-      expect(card.rows.length).assertEqual(2);
-      expect(card.hint).assertEqual('今日另有 1 门课程');
-      expect(card.rows[0].periodEnds).assertEqual('');
+      expect(card.todayRows.length).assertEqual(2);
+      expect(card.hint).assertEqual('另有 1 门课程');
+      expect(card.todayRows[0].periodEnds).assertEqual('');
       const mixed = new WidgetArchive('2026-03-02', 'fixture', [
         course('a', '实验 · A', '教一', '08:00-09:35', 1, [1], 0),
         course('b', '实验 · B', '教二', '08:00-09:35', 2, [1], 0)
       ]);
       const twoDays = TodayCourseWidgetData.binding(mixed, prefs, new DateParts(2026, 3, 2), 510, 3);
-      const rows = (twoDays['card'] as WidgetCardContent).rows;
+      const mixedCard = twoDays['card'] as WidgetCardContent;
+      const rows = mixedCard.todayRows;
+      expect(rows.length).assertEqual(1);
+      expect(mixedCard.tomorrowRows.length).assertEqual(1);
       expect(rows[0].title).assertEqual('实验 · A');
       expect(rows[0].inProgress).assertTrue();
       expect(rows[0].periodEnds).assertEqual('');
-      expect(rows[1].group).assertEqual('明日 · 3/3 · 第1周');
-      expect(rows[1].phase).assertEqual('');
+      expect(mixedCard.tomorrowTitle).assertEqual('明日课程');
+      expect(mixedCard.tomorrowRows[0].title).assertEqual('实验 · B');
+      expect(mixedCard.tomorrowRows[0].phase).assertEqual('');
     });
 
     it('small_dimensions_are_equal_height_and_never_displace_today', 0, () => {
@@ -285,7 +301,7 @@ export default function todayCourseWidgetDataTest() {
         expect(data['tomorrowShownCount']).assertEqual(0);
         expect(data['tomorrowTitle']).assertEqual('');
         expect(data['course3Name']).assertEqual('');
-        expect(data['moreHint']).assertEqual('今日另有 1 门课程');
+        expect(data['moreHint']).assertEqual('另有 1 门课程');
       }
       expect(TodayCourseWidgetData.capacityForDimension(4)).assertEqual(6);
       expect(TodayCourseWidgetData.capacityForDimension(Number.NaN)).assertEqual(2);
@@ -306,12 +322,55 @@ export default function todayCourseWidgetDataTest() {
       const data = TodayCourseWidgetData.binding(archive(), new WidgetCoursePreferences(true, true, 6),
         new DateParts(2026, 3, 8), 8 * 60 + 30, 2);
       expect(data['todayShownCount']).assertEqual(0);
-      expect(data['tomorrowShownCount']).assertEqual(2);
-      expect(data['emptyText']).assertEqual('');
+      expect(data['tomorrowShownCount']).assertEqual(1);
+      expect(data['emptyText']).assertEqual('今日无课');
       expect(data['course1Name']).assertEqual('高等数学');
       expect(data['course1Highlighted']).assertEqual(false);
-      expect(data['course1Group']).assertEqual('明日 · 3/9 · 第2周 · +1');
+      expect(data['course1Group']).assertEqual('明日课程');
       expect(data['statusText']).assertEqual('今天可以自由安排');
+    });
+
+    it('empty_today_and_tomorrow_group_are_independent_at_every_size', 0, () => {
+      const date = new DateParts(2026, 3, 8);
+      for (const dimension of [2, 3, 4]) {
+        for (const limit of [1, 6]) {
+          const prefs = new WidgetCoursePreferences(true, true, limit);
+          const card = TodayCourseWidgetData.binding(archive(), prefs, date, 510, dimension)['card'] as WidgetCardContent;
+          expect(card.count).assertEqual('');
+          expect(card.todayRows.length).assertEqual(0);
+          expect(card.empty).assertEqual('今日无课');
+          expect(card.tomorrowTitle).assertEqual('明日课程');
+          expect(card.tomorrowRows.length).assertEqual(dimension === 4 && limit > 1 ? 3 : 1);
+          expect(card.tomorrowRows[0].title).assertEqual('高等数学');
+          expect(card.tomorrowRows[0].time).assertEqual('08:00-09:35');
+          expect(card.tomorrowRows[0].phase).assertEqual('');
+          expect(card.tomorrowRows[0].periodEnds).assertEqual('');
+        }
+      }
+    });
+
+    it('six_real_courses_preserve_count_and_both_groups_across_limits_and_visibility_settings', 0, () => {
+      const day = new DateParts(2026, 3, 2);
+      const source = TodayCourseWidgetData.previewArchive(day);
+      source.courses.push(course('late', '晚课', '教二', '18:30-20:05', 2, [8], 11, '12-13节'));
+      for (const limit of [1, 2, 3, 4, 5, 6]) {
+        const prefs = new WidgetCoursePreferences(false, true, limit);
+        const card = TodayCourseWidgetData.binding(source, prefs, day, 526, 4)['card'] as WidgetCardContent;
+        expect(card.count).assertEqual('2 门');
+        expect(card.todayRows.length).assertEqual(Math.min(2, limit));
+        expect(card.tomorrowRows.length).assertEqual(Math.max(0, limit - 2));
+        expect(card.tomorrowTitle).assertEqual(limit > 2 ? '明日课程' : '');
+        expect(card.todayRows[0].phase).assertEqual('课间');
+        for (const row of card.todayRows.concat(card.tomorrowRows)) {
+          expect(row.time.length > 0).assertTrue();
+          expect(row.details.includes('教师：')).assertTrue();
+          expect(row.details.includes('地点：')).assertFalse();
+        }
+        if (limit === 6) {
+          expect(card.tomorrowRows[3].title).assertEqual('晚课');
+          expect(card.tomorrowRows[3].phase).assertEqual('');
+        }
+      }
     });
 
     it('beijing_midnight_rotates_tomorrow_to_today_across_year', 0, () => {
@@ -324,7 +383,7 @@ export default function todayCourseWidgetDataTest() {
         midnight - 1);
       expect(before['course1Name']).assertEqual('年末课程');
       expect(before['course2Name']).assertEqual('新年课程');
-      expect(before['course2Group']).assertEqual('明日 · 1/1 · 第1周');
+      expect(before['course2Group']).assertEqual('明日课程');
       expect(before['course2Highlighted']).assertEqual(false);
       const after = TodayCourseWidgetData.bindingAtEpoch(yearArchive, new WidgetCoursePreferences(), 2,
         midnight);
@@ -342,10 +401,10 @@ export default function todayCourseWidgetDataTest() {
         const data = TodayCourseWidgetData.binding(preview,
           new WidgetCoursePreferences(false, false, 6, AppLanguage.english), sunday, 9 * 60, dimension);
         expect(data['todayShownCount']).assertEqual(2);
-        expect(data['tomorrowShownCount']).assertEqual(dimension === 4 ? 4 : 0);
+        expect(data['tomorrowShownCount']).assertEqual(dimension === 4 ? 3 : 0);
         expect(data['course2Group']).assertEqual('');
         if (dimension === 4) {
-          expect(String(data['course3Group']).startsWith('Tomorrow · 6/1 · W2')).assertTrue();
+          expect(String(data['course3Group'])).assertEqual("Tomorrow's Courses");
           expect(data['course3Name']).assertEqual('计算机网络');
           expect(data['course3Highlighted']).assertEqual(false);
         } else {

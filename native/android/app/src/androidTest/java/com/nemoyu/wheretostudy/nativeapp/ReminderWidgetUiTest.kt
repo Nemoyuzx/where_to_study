@@ -92,7 +92,7 @@ class ReminderWidgetUiTest {
     fun realRemoteViewsAndPreviewShowSameTomorrowRowsInBothLanguages() {
         listOf("zh-Hans", "en").forEach { language ->
             AppPreferences(context).languageCode = language
-            AppPreferences(context).widgetCourseLimit = 6
+            AppPreferences(context).widgetCourseLimit = 4
             ActivityScenario.launch<MainActivity>(launchIntent()).use { scenario ->
                 scenario.onActivity { activity ->
                     val content = TodayCourseWidgetLogic.previewContent()
@@ -101,23 +101,33 @@ class ReminderWidgetUiTest {
                         setPadding(activity.dp(16), activity.dp(32), activity.dp(16), activity.dp(16))
                     }
                     val preview = LayoutInflater.from(activity).inflate(R.layout.widget_today_course, host, false)
-                    val remote = TodayCourseWidgetProvider.createRemoteViews(activity, content, AppPreferences(activity), 6).apply(activity, host)
-                    TodayCourseWidgetPreviewBinder.bind(preview, content, true, true, 6)
-                    host.addView(preview, LinearLayout.LayoutParams(-1, activity.dp(328)))
-                    host.addView(remote, LinearLayout.LayoutParams(-1, activity.dp(328)))
+                    val spec = TodayCourseWidgetLayout.forSize(context, content, 360, 360, 4)
+                    val remote = TodayCourseWidgetProvider.sizedRemoteViews(context, content, AppPreferences(context),
+                        360, 360).apply(activity, host)
+                    TodayCourseWidgetPreviewBinder.bind(preview, content, true, true, 4, spec)
+                    host.addView(preview, LinearLayout.LayoutParams(-1, activity.dp(360)))
+                    host.addView(remote, LinearLayout.LayoutParams(-1, activity.dp(360)))
                     AlertDialog.Builder(activity).setView(host).show()
-                    listOf(R.id.widget_course_name_1, R.id.widget_course_name_4, R.id.widget_course_name_6).forEach { id ->
-                        assertEquals(preview.findViewById<TextView>(id).text.toString(), remote.findViewById<TextView>(id).text.toString())
+                    for (card in listOf(preview, remote)) {
+                        assertEquals("高等数学", card.findViewById<TextView>(R.id.widget_course_name_1).text.toString())
+                        assertEquals("计算机网络", card.findViewById<TextView>(R.id.widget_course_name_3).text.toString())
+                        assertEquals("神经网络与深度学习", card.findViewById<TextView>(R.id.widget_course_name_4).text.toString())
+                        val group = card.findViewById<TextView>(R.id.widget_tomorrow_3)
+                        assertEquals(View.VISIBLE, group.visibility)
+                        assertEquals(if (language == "en") "Tomorrow's Courses" else "明日课程", group.text.toString())
+                        assertEquals(View.GONE, card.findViewById<View>(R.id.widget_tomorrow_4).visibility)
+                        assertEquals(View.GONE, card.findViewById<View>(R.id.widget_phase_3).visibility)
+                        assertEquals(View.GONE, card.findViewById<View>(R.id.widget_course_period_ends_3).visibility)
+                        assertEquals(if (language == "en") "2 courses" else "2 门",
+                            card.findViewById<TextView>(R.id.widget_course_count).text.toString())
                     }
-                    val prefix = if (language == "en") "Tomorrow · " else "明日 · "
-                    assertTrue(remote.findViewById<TextView>(R.id.widget_course_name_4).text.startsWith(prefix))
                     if (language == "en") {
                         assertFalse(remote.findViewById<TextView>(R.id.widget_day_context).text.contains("进行中"))
                         assertFalse(remote.findViewById<TextView>(R.id.widget_day_context).text.contains("下课"))
                     }
                 }
                 instrumentation.waitForIdleSync()
-                assertTrue(device.wait(Until.hasObject(By.res(context.packageName, "widget_course_name_6")), 5000))
+                assertTrue(device.wait(Until.hasObject(By.res(context.packageName, "widget_tomorrow_3")), 5000))
                 screenshot("widget-preview-and-remote-$language")
             }
         }

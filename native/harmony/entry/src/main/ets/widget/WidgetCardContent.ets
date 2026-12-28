@@ -6,7 +6,7 @@ export class WidgetCardRow {
   periodEnds: string = '';
   phase: string = '';
   inProgress: boolean = false;
-  group: string = '';
+  upcoming: boolean = false;
 }
 
 export class WidgetCardContent {
@@ -18,5 +18,7 @@ export class WidgetCardContent {
   hint: string = '';
   empty: string = '';
   glyph: string = '';
-  rows: WidgetCardRow[] = [];
+  todayRows: WidgetCardRow[] = [];
+  tomorrowTitle: string = '';
+  tomorrowRows: WidgetCardRow[] = [];
 }

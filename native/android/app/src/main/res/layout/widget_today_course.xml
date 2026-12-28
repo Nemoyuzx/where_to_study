@@ -17,10 +17,10 @@
 
         <ImageView
             android:id="@+id/widget_theme_calendar_icon"
-            android:layout_width="18dp"
-            android:layout_height="18dp"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
             android:contentDescription="@null"
-            android:src="@drawable/ic_nav_calendar"
+            android:src="@drawable/ic_widget_calendar"
             android:tint="@color/widget_primary" />
 
         <TextView
@@ -51,11 +51,17 @@
     </LinearLayout>
 
     <TextView
+        android:id="@+id/widget_date"
+        style="@style/WidgetCourseDetails"
+        android:visibility="gone"
+        android:layout_marginTop="3dp" />
+
+    <TextView
         android:id="@+id/widget_day_context"
         android:fontFamily="sans"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
+        android:layout_marginTop="4dp"
         android:ellipsize="end"
         android:maxLines="1"
         android:includeFontPadding="false"
@@ -65,8 +71,9 @@
     <LinearLayout
         android:id="@+id/widget_empty_state"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_height="wrap_content"
+        android:paddingTop="6dp"
+        android:paddingBottom="4dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -78,15 +85,17 @@
             android:src="@drawable/ic_section_check"
             android:tint="@color/widget_primary" />
 
-        <TextView
-            android:id="@+id/widget_empty_text"
-            android:fontFamily="sans"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="9dp"
-            android:text="@string/widget_empty_course_message"
-            android:textColor="@color/widget_text_secondary"
-            android:textSize="13sp" />
+        <LinearLayout style="@style/WidgetCourseTextGroup">
+            <TextView
+                android:id="@+id/widget_empty_text"
+                style="@style/WidgetCourseDetails"
+                android:text="@string/widget_empty_course_message"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/widget_empty_note"
+                style="@style/WidgetCourseDetails"
+                android:visibility="gone" />
+        </LinearLayout>
     </LinearLayout>
 
     <LinearLayout
@@ -97,20 +106,29 @@
         android:orientation="vertical"
         android:visibility="gone">
 
+        <TextView
+            android:id="@+id/widget_tomorrow_1"
+            style="@style/WidgetTomorrowHeading" />
+
         <LinearLayout
             android:id="@+id/widget_course_1"
             style="@style/WidgetCourseRow">
 
-            <TextView
+            <ImageView
                 android:id="@+id/widget_theme_accent_1"
                 style="@style/WidgetCourseAccent"
-                android:text="" />
+                android:contentDescription="@null" />
 
             <LinearLayout style="@style/WidgetCourseTextGroup">
 
-                <TextView
-                    android:id="@+id/widget_course_name_1"
-                    style="@style/WidgetCourseName" />
+                <LinearLayout style="@style/WidgetTitleRow">
+                    <TextView
+                        android:id="@+id/widget_course_name_1"
+                        style="@style/WidgetCourseName" />
+                    <TextView
+                        android:id="@+id/widget_phase_1"
+                        style="@style/WidgetPhase" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/widget_course_details_1"
@@ -123,20 +141,29 @@
             </LinearLayout>
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/widget_tomorrow_2"
+            style="@style/WidgetTomorrowHeading" />
+
         <LinearLayout
             android:id="@+id/widget_course_2"
             style="@style/WidgetCourseRow">
 
-            <TextView
+            <ImageView
                 android:id="@+id/widget_theme_accent_2"
                 style="@style/WidgetCourseAccent"
-                android:text="" />
+                android:contentDescription="@null" />
 
             <LinearLayout style="@style/WidgetCourseTextGroup">
 
-                <TextView
-                    android:id="@+id/widget_course_name_2"
-                    style="@style/WidgetCourseName" />
+                <LinearLayout style="@style/WidgetTitleRow">
+                    <TextView
+                        android:id="@+id/widget_course_name_2"
+                        style="@style/WidgetCourseName" />
+                    <TextView
+                        android:id="@+id/widget_phase_2"
+                        style="@style/WidgetPhase" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/widget_course_details_2"
@@ -149,20 +176,29 @@
             </LinearLayout>
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/widget_tomorrow_3"
+            style="@style/WidgetTomorrowHeading" />
+
         <LinearLayout
             android:id="@+id/widget_course_3"
             style="@style/WidgetCourseRow">
 
-            <TextView
+            <ImageView
                 android:id="@+id/widget_theme_accent_3"
                 style="@style/WidgetCourseAccent"
-                android:text="" />
+                android:contentDescription="@null" />
 
             <LinearLayout style="@style/WidgetCourseTextGroup">
 
-                <TextView
-                    android:id="@+id/widget_course_name_3"
-                    style="@style/WidgetCourseName" />
+                <LinearLayout style="@style/WidgetTitleRow">
+                    <TextView
+                        android:id="@+id/widget_course_name_3"
+                        style="@style/WidgetCourseName" />
+                    <TextView
+                        android:id="@+id/widget_phase_3"
+                        style="@style/WidgetPhase" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/widget_course_details_3"
@@ -175,20 +211,29 @@
             </LinearLayout>
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/widget_tomorrow_4"
+            style="@style/WidgetTomorrowHeading" />
+
         <LinearLayout
             android:id="@+id/widget_course_4"
             style="@style/WidgetCourseRow">
 
-            <TextView
+            <ImageView
                 android:id="@+id/widget_theme_accent_4"
                 style="@style/WidgetCourseAccent"
-                android:text="" />
+                android:contentDescription="@null" />
 
             <LinearLayout style="@style/WidgetCourseTextGroup">
 
-                <TextView
-                    android:id="@+id/widget_course_name_4"
-                    style="@style/WidgetCourseName" />
+                <LinearLayout style="@style/WidgetTitleRow">
+                    <TextView
+                        android:id="@+id/widget_course_name_4"
+                        style="@style/WidgetCourseName" />
+                    <TextView
+                        android:id="@+id/widget_phase_4"
+                        style="@style/WidgetPhase" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/widget_course_details_4"
@@ -201,20 +246,29 @@
             </LinearLayout>
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/widget_tomorrow_5"
+            style="@style/WidgetTomorrowHeading" />
+
         <LinearLayout
             android:id="@+id/widget_course_5"
             style="@style/WidgetCourseRow">
 
-            <TextView
+            <ImageView
                 android:id="@+id/widget_theme_accent_5"
                 style="@style/WidgetCourseAccent"
-                android:text="" />
+                android:contentDescription="@null" />
 
             <LinearLayout style="@style/WidgetCourseTextGroup">
 
-                <TextView
-                    android:id="@+id/widget_course_name_5"
-                    style="@style/WidgetCourseName" />
+                <LinearLayout style="@style/WidgetTitleRow">
+                    <TextView
+                        android:id="@+id/widget_course_name_5"
+                        style="@style/WidgetCourseName" />
+                    <TextView
+                        android:id="@+id/widget_phase_5"
+                        style="@style/WidgetPhase" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/widget_course_details_5"
@@ -227,20 +281,29 @@
             </LinearLayout>
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/widget_tomorrow_6"
+            style="@style/WidgetTomorrowHeading" />
+
         <LinearLayout
             android:id="@+id/widget_course_6"
             style="@style/WidgetCourseRow">
 
-            <TextView
+            <ImageView
                 android:id="@+id/widget_theme_accent_6"
                 style="@style/WidgetCourseAccent"
-                android:text="" />
+                android:contentDescription="@null" />
 
             <LinearLayout style="@style/WidgetCourseTextGroup">
 
-                <TextView
-                    android:id="@+id/widget_course_name_6"
-                    style="@style/WidgetCourseName" />
+                <LinearLayout style="@style/WidgetTitleRow">
+                    <TextView
+                        android:id="@+id/widget_course_name_6"
+                        style="@style/WidgetCourseName" />
+                    <TextView
+                        android:id="@+id/widget_phase_6"
+                        style="@style/WidgetPhase" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/widget_course_details_6"

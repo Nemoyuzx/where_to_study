@@ -66,7 +66,7 @@ class WidgetSizingUiTest {
         val previousSchedule = scheduleStore.load()
         val content = TodayCourseWidgetLogic.previewContent(System.currentTimeMillis())
         val monday = Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai")).apply {
-            add(Calendar.DAY_OF_MONTH, -((get(Calendar.DAY_OF_WEEK) + 5) % 7))
+            add(Calendar.DAY_OF_MONTH, -((get(Calendar.DAY_OF_WEEK) + 5) % 7) - 7 * 7)
         }
         val start = String.format(Locale.US, "%04d-%02d-%02d", monday.get(Calendar.YEAR),
             monday.get(Calendar.MONTH) + 1, monday.get(Calendar.DAY_OF_MONTH))
@@ -134,7 +134,10 @@ class WidgetSizingUiTest {
                             assertTrue("At least today's first course survives $width x $height", spec.capacity >= 1)
                             val first = widget.findViewById<TextView>(R.id.widget_course_name_1)
                             assertEquals(preview!!.findViewById<TextView>(R.id.widget_course_name_1).text.toString(), first.text.toString())
-                            if (spec.inlineSummary == null) assertTrue(first.text.contains(content.courses.first().name))
+                            if (spec.inlineSummary == null) {
+                                val expected = TodayCourseWidgetLogic.displayRows(content, spec.capacity).first().course
+                                assertEquals(expected.name, first.text.toString())
+                            }
                             else assertEquals(spec.inlineSummary, first.text.toString())
                             assertFalse(first.text.startsWith(if (language == "en") "Tomorrow" else "明日"))
                             val day = widget.findViewById<TextView>(R.id.widget_day_context)
@@ -195,7 +198,7 @@ class WidgetSizingUiTest {
             preferences.automaticTermDetectionEnabled = false
             preferences.widgetCourseLimit = 1
             val fixture = TodayCourseWidgetLogic.previewContent(System.currentTimeMillis())
-            ScheduleStore(context).save(ScheduleSnapshot("widget-period-fixture", "2026-03-02", "fixture", fixture.courses))
+            ScheduleStore(context).save(ScheduleSnapshot("widget-period-fixture", "2026-01-12", "fixture", fixture.courses))
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)
                 .putExtra(DailyCourseNotificationRuntimeMode.UI_TEST_INTENT_EXTRA, true)).use { scenario ->
                 lateinit var hostView: ViewGroup
