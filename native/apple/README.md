@@ -7,7 +7,7 @@
 - `WhereToStudyiOS`：iOS 16+
 - `WhereToStudyiOSWidget`：内嵌于 iOS 应用的 WidgetKit 今日课程小组件
 
-应用主图标不单独维护：`src-tauri/icons/icon.png` 是与 Windows 桌面版一致的唯一源图，运行 `npm run icons:sync` 后会更新本目录的 iOS AppIcon 资源以及 Tauri 各平台图标。macOS 菜单栏图标继续使用系统模板渲染，以便自动适配浅色和深色菜单栏。
+iOS AppIcon 由 `scripts/icon-resources/mobile.png` 生成，macOS 使用 `src-tauri/icons/icon.png` 生成的透明背景 ICNS。运行 `npm run icons:sync` 可同步两套资源。macOS 菜单栏图标继续使用系统模板渲染，以便自动适配浅色和深色菜单栏。
 
 生成工程、构建 macOS/iOS，并运行两个平台的原生单元测试：
 

@@ -4,6 +4,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE_ICON="$ROOT_DIR/src-tauri/icons/icon.png"
+MOBILE_ICON="$ROOT_DIR/scripts/icon-resources/mobile.png"
 TAURI_ICONS_DIR="$ROOT_DIR/src-tauri/icons"
 APPLE_ICONSET_DIR="$ROOT_DIR/native/apple/Resources/Assets.xcassets/AppIcon.appiconset"
 TAURI_APPLE_ICONSET_DIR="$ROOT_DIR/src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset"
@@ -11,10 +12,12 @@ ALPHA_STRIPPER="$ROOT_DIR/scripts/strip-png-alpha.swift"
 ANDROID_RES_DIR="$ROOT_DIR/native/android/app/src/main/res"
 ANDROID_ADAPTIVE_ICON_DIR="$ROOT_DIR/scripts/icon-resources/android"
 
-[[ -s "$SOURCE_ICON" ]] || {
-  printf 'Missing canonical app icon: %s\n' "$SOURCE_ICON" >&2
-  exit 1
-}
+for icon in "$SOURCE_ICON" "$MOBILE_ICON"; do
+  [[ -s "$icon" ]] || {
+    printf 'Missing app icon: %s\n' "$icon" >&2
+    exit 1
+  }
+done
 
 for command in node npx; do
   command -v "$command" >/dev/null 2>&1 || {
@@ -43,7 +46,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Keep the pre-existing opaque artwork for mobile launchers. Stripping the
+# alpha of a desktop icon cannot recover the original background and shadow.
 npx tauri icon "$SOURCE_ICON" --output "$tmp_dir/generated"
+npx tauri icon "$MOBILE_ICON" --output "$tmp_dir/mobile"
 
 sync_file() {
   local source="$1"
@@ -84,7 +90,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   sync_icns "$tmp_dir/generated/icon.icns" "$TAURI_ICONS_DIR/icon.icns"
 
   mkdir -p "$APPLE_ICONSET_DIR" "$TAURI_APPLE_ICONSET_DIR"
-  generated_apple_icons=("$tmp_dir/generated/ios/"*.png)
+  generated_apple_icons=("$tmp_dir/mobile/ios/"*.png)
   xcrun swift "$ALPHA_STRIPPER" "${generated_apple_icons[@]}"
   for source in "${generated_apple_icons[@]}"; do
     filename="$(basename "$source")"
@@ -98,7 +104,7 @@ fi
 for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
   destination="$ANDROID_RES_DIR/mipmap-$density"
   mkdir -p "$destination"
-  for source in "$tmp_dir/generated/android/mipmap-$density/"*.png; do
+  for source in "$tmp_dir/mobile/android/mipmap-$density/"*.png; do
     sync_file "$source" "$destination/$(basename "$source")"
   done
 done
@@ -109,8 +115,8 @@ for filename in ic_launcher.xml ic_launcher_round.xml; do
   sync_file "$ANDROID_ADAPTIVE_ICON_DIR/$filename" \
     "$ANDROID_RES_DIR/mipmap-anydpi-v26/$filename"
 done
-sync_file "$tmp_dir/generated/android/values/ic_launcher_background.xml" \
+sync_file "$tmp_dir/mobile/android/values/ic_launcher_background.xml" \
   "$ANDROID_RES_DIR/values/ic_launcher_background.xml"
 
-printf 'Synchronized app icons from %s (%sx%s).\n' \
-  "$SOURCE_ICON" "$width" "$height"
+printf 'Synchronized desktop icons from %s (%sx%s) and mobile icons from %s.\n' \
+  "$SOURCE_ICON" "$width" "$height" "$MOBILE_ICON"

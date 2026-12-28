@@ -319,7 +319,7 @@ npm run tauri:build:linux
 
 Android 主界面使用 `native/android` 下的原生工程，QMplus 官方登录在隔离的 WebView 进程中完成。鸿蒙的界面交互测试需要已连接且安装了 Debug HAP 的测试设备，入口见[界面测试脚本](./scripts/native-harmony-ui-smoke.sh)。
 
-应用主图标的源文件是 [icon.png](./src-tauri/icons/icon.png)。修改后在 macOS 上运行 `npm run icons:sync`，同步 Tauri、Apple 与 Android 的相应图标。菜单栏和通知图标保留平台需要的单色模板。
+桌面版使用[透明背景图标](./src-tauri/icons/icon.png)，iOS 和 Android 使用[原始移动端图标](./scripts/icon-resources/mobile.png)。修改后在 macOS 上运行 `npm run icons:sync`，分别同步桌面和移动端资源。菜单栏和通知图标保留平台需要的单色模板。
 
 </details>
 
