@@ -17,6 +17,9 @@ import { QMPlusSession } from './QMPlusSession';
 import { ColorThemeSettingsCard } from './ColorThemeSettingsCard';
 import { DisclosureClip } from './SharedComponents';
 import { TodayCourseWidgetData, WidgetCoursePreferences } from '../widget/TodayCourseWidgetData';
+import { WidgetCardContent } from '../widget/WidgetCardContent';
+import { WidgetCardView } from '../widget/WidgetCardView';
+import { WidgetSync } from '../widget/WidgetSync';
 import { AppLanguage, AppLanguageInfo } from '../common/AppLocalization';
 import { DailyCourseNotificationSettings, PreClassNotificationSettings } from '../notify/DailyCoursePlanning';
 import { PublicDeadlineItem, PublicDeadlineKindInfo,
@@ -388,13 +391,13 @@ export struct SettingsView {
 
   @Builder
   segmentedOptions(labels: string[], selectedIndex: () => number,
-    onSelect: (index: number) => void, idPrefix: string, compactText: boolean = false) {
+    onSelect: (index: number) => void, idPrefix: string) {
     Flex({ alignItems: ItemAlign.Stretch }) {
       ForEach(labels, (label: string, index: number) => {
         // V2 ForEach 的稳定 key 会复用子树；校区标签直接读取响应式语言状态。
         Text(idPrefix === 'settings.campus' ? this.model.text(index === 0 ? '西土城' : '沙河') : label)
           .id(idPrefix + '.' + index.toString())
-          .fontSize(compactText ? 11 : 13.5)
+          .fontSize(13.5)
           .fontWeight(selectedIndex() === index ? FontWeight.Bold : FontWeight.Regular)
           .fontColor(AppTheme.text())
           .textAlign(TextAlign.Center)
@@ -1038,8 +1041,49 @@ export struct SettingsView {
     .alignItems(HorizontalAlign.Start)
   }
 
-  // 桌面小组件设置卡片（对齐 Android widgetSurface）：
-  // 显示课程地点/任课教师开关 + 课程数量 + 样式预览。
+  // Only the two widget selectors use the low track. The wider touch target
+  // leaves room for a horizontal swipe without owning vertical scrolling.
+  @Builder
+  widgetOptions(labels: string[], selected: () => number, choose: (index: number) => void, idPrefix: string) {
+    Row({ space: 2 }) {
+      ForEach(labels, (label: string, index: number) => {
+        Text(label)
+          .id(idPrefix + '.' + index.toString())
+          .fontSize(12)
+          .fontWeight(selected() === index ? FontWeight.Bold : FontWeight.Medium)
+          .fontColor(selected() === index ? AppTheme.selectionText() : AppTheme.secondaryText())
+          .textAlign(TextAlign.Center)
+          .layoutWeight(1)
+          .constraintSize({ minHeight: 24 })
+          .padding({ top: 2, bottom: 2 })
+          .backgroundColor(selected() === index ? AppTheme.segmentedSelection() : Color.Transparent)
+          .borderRadius(6)
+          .accessibilitySelected(selected() === index)
+          .responseRegion({ x: 0, y: -5, width: '100%', height: 34 })
+          .onClick(() => {
+            if (selected() !== index) { choose(index); }
+          })
+      }, (label: string, index: number) => idPrefix + '.' + index.toString())
+    }
+    .width('100%')
+    .padding(2)
+    .borderRadius(8)
+    .backgroundColor(AppTheme.surfaceVariant())
+    .responseRegion({ x: 0, y: -3, width: '100%', height: 34 })
+    .id(idPrefix)
+    .gesture(PanGesture({ direction: PanDirection.Horizontal, distance: 8 })
+      .onActionEnd((event: GestureEvent) => {
+        const width = Number(event.target.area.width);
+        if (event.fingerList.length === 0 || !Number.isFinite(width) || width <= 0) { return; }
+        const x = event.fingerList[0].localX;
+        if (!Number.isFinite(x)) { return; }
+        const position = Math.min(labels.length - 1, Math.max(0, Math.floor(x * labels.length / width)));
+        const index = AppLanguageInfo.isRightToLeft(this.model.resolvedLanguage()) ?
+          labels.length - 1 - position : position;
+        if (selected() !== index) { choose(index); }
+      }))
+  }
+
   @Builder
   widgetSurface() {
     Column() {
@@ -1051,6 +1095,7 @@ export struct SettingsView {
           .fontColor(AppTheme.text())
           .layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.model.widgetShowsLocation })
+          .id('settings.widget-location')
           .selectedColor(AppTheme.primaryFill())
           .width(48)
           .height(28)
@@ -1069,6 +1114,7 @@ export struct SettingsView {
           .fontColor(AppTheme.text())
           .layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.model.widgetShowsTeacher })
+          .id('settings.widget-teacher')
           .selectedColor(AppTheme.primaryFill())
           .width(48)
           .height(28)
@@ -1085,26 +1131,19 @@ export struct SettingsView {
         .fontSize(13)
         .fontColor(AppTheme.secondaryText())
         .width('100%')
-        .padding({ top: 6, bottom: 4 })
-      this.segmentedOptions(['1', '2', '3', '4', '5', '6'],
+        .padding({ top: 6, bottom: 5 })
+      this.widgetOptions(['1', '2', '3', '4', '5', '6'],
         () => this.model.widgetCourseLimit - 1, (index: number): void => {
           this.model.setWidgetCourseLimit(index + 1);
-        }, 'settings.widget-limit', true)
-
-      Divider()
-        .strokeWidth(1)
-        .color(AppTheme.border())
-        .margin({ top: 8, bottom: 8 })
+        }, 'settings.widget-limit')
 
       Text(this.model.text('样式预览 · 示例内容'))
-        .fontSize(14)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(AppTheme.text())
+        .fontSize(13)
+        .fontColor(AppTheme.secondaryText())
         .width('100%')
-      this.segmentedOptions(
-        ['2×2', '2×4', '4×4'],
-        () => this.session.previewDimension - 2,
-        (index: number): void => {
+        .padding({ top: 12, bottom: 5 })
+      this.widgetOptions(['2×2', '2×4', '4×4'],
+        () => this.session.previewDimension - 2, (index: number): void => {
           this.session.previewDimension = index + 2;
         }, 'settings.widget-preview')
 
@@ -1117,145 +1156,36 @@ export struct SettingsView {
     .alignItems(HorizontalAlign.Start)
   }
 
-  // 样式预览：用示例归档 + 当前偏好生成绑定数据并渲染（对应 Android 预览）。
-  @Builder
-  widgetPreview() {
-    Column() {
-      this.widgetPreviewRow()
-    }
-    .padding(12)
-    .margin({ top: 6 })
-    .width(this.session.previewDimension === 2 ? 160 : '100%')
-    .height(this.session.previewDimension === 4 ? 320 : 160)
-    .borderRadius(16)
-    .backgroundColor(AppTheme.surface())
-    .border({ width: 1, radius: 16, color: AppTheme.border() })
-    .alignItems(HorizontalAlign.Start)
-    .clip(true)
-  }
-
   @Computed
   get widgetPreviewData(): Record<string, Object> {
     const prefs: WidgetCoursePreferences = new WidgetCoursePreferences(
       this.model.widgetShowsLocation, this.model.widgetShowsTeacher,
       this.model.widgetCourseLimit, this.model.resolvedLanguage());
-    return TodayCourseWidgetData.previewBinding(prefs, this.session.previewDimension);
-  }
-
-  private previewString(key: string): string {
-    return String(this.widgetPreviewData[key] ?? '');
-  }
-
-  private previewBoolean(key: string): boolean {
-    return this.widgetPreviewData[key] === true;
+    return WidgetSync.themeBinding(TodayCourseWidgetData.previewBinding(prefs, this.session.previewDimension),
+      this.model.colorTheme.selection, this.model.colorTheme.dark);
   }
 
   @Builder
-  widgetPreviewRow() {
-    Row() {
-      Text(this.previewString('todayTitle'))
-        .fontSize(16)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(AppTheme.text())
-        .layoutWeight(1)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-      Text(this.previewString('todayCountText'))
-        .fontSize(12)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(AppTheme.secondaryText())
+  widgetPreview() {
+    Column() {
+      WidgetCardView({
+        card: this.widgetPreviewData['card'] as WidgetCardContent,
+        customized: this.widgetPreviewData['themeCustomized'] as boolean,
+        primary: this.widgetPreviewData['themePrimary'] as string,
+        accent: this.widgetPreviewData['themeAccent'] as string,
+        canvasColor: this.widgetPreviewData['themeBackground'] as string,
+        ink: this.widgetPreviewData['themeText'] as string,
+        secondary: this.widgetPreviewData['themeSecondaryText'] as string
+      })
     }
-    .width('100%')
-    .height(26)
-    .alignItems(VerticalAlign.Center)
-    Text(this.previewString('dateContext'))
-      .fontSize(this.session.previewDimension === 4 ? 11 : 10)
-      .fontColor(AppTheme.secondaryText())
-      .maxLines(1)
-      .textOverflow({ overflow: TextOverflow.Ellipsis })
-      .width('100%')
-      .height(this.session.previewDimension === 4 ? 15 : 12)
-    if (this.previewString('statusText').length > 0) {
-      Text(this.previewString('statusText'))
-        .fontSize(11)
-        .minFontSize(9)
-        .maxFontSize(11)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(AppTheme.text())
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .width('100%')
-        .height(this.session.previewDimension === 4 ? 16 : 14)
-    }
-    Blank().height(this.session.previewDimension === 4 ? 4 : 2)
-    Column({ space: 0 }) {
-      ForEach([1, 2, 3, 4, 5, 6], (index: number) => {
-        if (this.previewString('course' + index.toString() + 'Name').length > 0) {
-          if (this.previewString('course' + index.toString() + 'Group').length > 0) {
-            Text(this.previewString('course' + index.toString() + 'Group'))
-              .fontSize(11)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(AppTheme.secondaryText())
-              .height(this.session.previewDimension === 4 ? 18 : 16)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .width('100%')
-          }
-          this.widgetPreviewRowItem('course' + index.toString())
-        }
-      }, (index: number) => index.toString())
-      if (this.previewString('moreHint').length > 0) {
-        Text(this.previewString('moreHint'))
-          .fontSize(11)
-          .fontColor(AppTheme.secondaryText())
-          .maxLines(1)
-          .width('100%')
-          .margin({ top: 2 })
-      }
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
-  }
-
-  @Builder
-  widgetPreviewRowItem(key: string) {
-    Row() {
-      Column()
-        .width(3)
-        .height(this.session.previewDimension === 4 ? 30 : 26)
-        .borderRadius(1.5)
-        .backgroundColor(this.previewBoolean(key + 'Highlighted') ? AppTheme.primaryFill() : AppTheme.accent())
-      Column({ space: 1 }) {
-        Text(this.previewString(key + 'Name'))
-          .fontSize(14)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(AppTheme.text())
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-        Text(this.previewString(key + 'Details'))
-          .fontSize(11)
-          .fontColor(AppTheme.secondaryText())
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-        if (this.previewString(key + 'PeriodEnds').length > 0) {
-          Text(this.previewString(key + 'PeriodEnds'))
-            .fontSize(10)
-            .fontColor(AppTheme.secondaryText())
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%')
-        }
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-      .margin({ left: 8 })
-    }
-    .width('100%')
-    .height(this.session.previewDimension !== 4 ? 30 :
-      this.previewString(key + 'PeriodEnds').length > 0 ? 48 : 34)
-    .alignItems(VerticalAlign.Center)
+    .id('settings.widget.sample')
+    .margin({ top: 10 })
+    .width(this.session.previewDimension === 2 ? 160 : '100%')
+    .constraintSize({ maxWidth: this.session.previewDimension === 2 ? 160 : 366 })
+    .height(this.session.previewDimension === 4 ? 336 : 160)
+    .alignSelf(ItemAlign.Center)
+    .borderRadius(16)
+    .shadow({ radius: 7, color: '#12000000', offsetY: 2 })
   }
 
   @Builder

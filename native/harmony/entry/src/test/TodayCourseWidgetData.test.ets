@@ -8,6 +8,7 @@ import {
   WidgetCoursePreferences, CoursePhase
 } from '../main/ets/widget/TodayCourseWidgetData';
 import { AppLanguage } from '../main/ets/common/AppLocalization';
+import { WidgetCardContent } from '../main/ets/widget/WidgetCardContent';
 
 function course(id: string, name: string, room: string, timeRange: string,
   weekday: number, weeks: number[], startSlot: number,
@@ -242,8 +243,38 @@ export default function todayCourseWidgetDataTest() {
         const data = TodayCourseWidgetData.previewBinding(new WidgetCoursePreferences(), dimension, now);
         expect(data['statusText']).assertEqual('课间 · 08:50 继续');
         expect(data['course1Name']).assertEqual('课间 · 高等数学');
-        expect(data['course1PeriodEnds']).assertEqual(dimension === 4 ? '每节下课时间 · 08:45 · 09:35' : '');
+        expect(data['course1PeriodEnds']).assertEqual(dimension === 2 ? '' : '每节下课时间 · 08:45 · 09:35');
+        const card = data['card'] as WidgetCardContent;
+        expect(card.dimension).assertEqual(dimension);
+        expect(card.date.includes('公历')).assertTrue();
+        expect(card.date.includes('教学')).assertTrue();
+        expect(card.rows[0].title).assertEqual('高等数学');
+        expect(card.rows[0].phase).assertEqual('课间');
+        expect(card.rows[0].time).assertEqual('08:00-09:35');
+        expect(card.rows[0].details).assertEqual(dimension === 2 ? '教2-101' : '1-2节 · 教2-101 · 示例教师');
+        expect(card.rows[1].phase).assertEqual('');
+        expect(card.rows[1].periodEnds.length > 0).assertEqual(dimension === 4);
       }
+    });
+
+    it('wide_widget_reserves_space_for_overflow_and_tomorrow_before_period_lines', 0, () => {
+      const prefs = new WidgetCoursePreferences(true, true, 6);
+      const full = TodayCourseWidgetData.binding(archive(), prefs, new DateParts(2026, 3, 9), 510, 3);
+      const card = full['card'] as WidgetCardContent;
+      expect(card.rows.length).assertEqual(2);
+      expect(card.hint).assertEqual('今日另有 1 门课程');
+      expect(card.rows[0].periodEnds).assertEqual('');
+      const mixed = new WidgetArchive('2026-03-02', 'fixture', [
+        course('a', '实验 · A', '教一', '08:00-09:35', 1, [1], 0),
+        course('b', '实验 · B', '教二', '08:00-09:35', 2, [1], 0)
+      ]);
+      const twoDays = TodayCourseWidgetData.binding(mixed, prefs, new DateParts(2026, 3, 2), 510, 3);
+      const rows = (twoDays['card'] as WidgetCardContent).rows;
+      expect(rows[0].title).assertEqual('实验 · A');
+      expect(rows[0].inProgress).assertTrue();
+      expect(rows[0].periodEnds).assertEqual('');
+      expect(rows[1].group).assertEqual('明日 · 3/3 · 第1周');
+      expect(rows[1].phase).assertEqual('');
     });
 
     it('small_dimensions_are_equal_height_and_never_displace_today', 0, () => {
@@ -310,9 +341,16 @@ export default function todayCourseWidgetDataTest() {
       for (const dimension of [2, 3, 4]) {
         const data = TodayCourseWidgetData.binding(preview,
           new WidgetCoursePreferences(false, false, 6, AppLanguage.english), sunday, 9 * 60, dimension);
-        expect(data['todayShownCount']).assertEqual(1);
-        expect(data['tomorrowShownCount']).assertEqual(dimension === 4 ? 5 : 1);
-        expect(String(data['course2Group']).startsWith('Tomorrow · 6/1 · W2')).assertTrue();
+        expect(data['todayShownCount']).assertEqual(2);
+        expect(data['tomorrowShownCount']).assertEqual(dimension === 4 ? 4 : 0);
+        expect(data['course2Group']).assertEqual('');
+        if (dimension === 4) {
+          expect(String(data['course3Group']).startsWith('Tomorrow · 6/1 · W2')).assertTrue();
+          expect(data['course3Name']).assertEqual('计算机网络');
+          expect(data['course3Highlighted']).assertEqual(false);
+        } else {
+          expect(data['course3Group']).assertEqual('');
+        }
         expect(data['course2Name']).assertEqual('数据挖掘');
         expect(data['course2Highlighted']).assertEqual(false);
         expect(String(data['course2Details']).includes('示例教师')).assertFalse();

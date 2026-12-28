@@ -2,6 +2,7 @@
 // Android 端 TodayCourseWidget.kt（课程状态/高亮/上下文/预览增强版）。
 // 应用侧写入精简归档 widget-schedule.json（与沙箱课表同目录），
 // 卡片侧（FormExtensionAbility）从同一沙箱读取，无需跨进程通道。
+import { WidgetCardContent, WidgetCardRow } from './WidgetCardContent';
 import { Course, ScheduleSnapshot, SlotMetadata } from '../common/Models';
 import { AcademicTime } from '../common/AcademicModels';
 import { ScheduleLogic } from '../common/ScheduleLogic';
@@ -342,50 +343,57 @@ export class TodayCourseWidgetData {
     return parts.length === 2 ? parts[1].trim() : '';
   }
 
-  // Only the highlighted row receives a live phase prefix.
-  private static courseTitle(course: WidgetArchiveCourse, minute: number,
-    language: AppLanguage, highlighted: boolean): string {
-    const name: string = (course.eventKind === 'exam' ? TodayCourseWidgetData.text('考试', language) + ' · ' : '') +
-      course.name;
-    if (!highlighted) { return name; }
-    const phase: CoursePhase = TodayCourseWidgetData.courseState(course, minute).phase;
-    if (phase === CoursePhase.inProgress) {
-      return TodayCourseWidgetData.text('进行中', language) + ' · ' + name;
-    }
-    if (phase === CoursePhase.intermission) {
-      return TodayCourseWidgetData.text('课间', language) + ' · ' + name;
-    }
-    if (phase === CoursePhase.upcoming) {
-      return TodayCourseWidgetData.text('下一节', language) + ' · ' + name;
-    }
-    return name;
+  private static phaseTitle(phase: CoursePhase, language: AppLanguage): string {
+    if (phase === CoursePhase.inProgress) { return TodayCourseWidgetData.text('进行中', language); }
+    if (phase === CoursePhase.intermission) { return TodayCourseWidgetData.text('课间', language); }
+    if (phase === CoursePhase.upcoming) { return TodayCourseWidgetData.text('下一节', language); }
+    return '';
   }
 
-  // 详情："时间 · 节次 · 教室 · 教师"（按偏好裁剪）。
-  static courseDetails(course: WidgetArchiveCourse, prefs: WidgetCoursePreferences): string {
-    const language: AppLanguage = AppLanguageInfo.normalize(prefs.language);
-    const parts: string[] = [];
+  private static timeLabel(course: WidgetArchiveCourse, language: AppLanguage): string {
     if (course.eventKind === 'exam' && TodayCourseWidgetData.courseState(course, 0).phase ===
       CoursePhase.timePending) {
-      parts.push(TodayCourseWidgetData.text('无时间', language));
-    } else if (course.timeRange.length > 0) {
-      parts.push(course.timeRange);
+      return TodayCourseWidgetData.text('无时间', language);
     }
-    if (course.sectionText.length > 0) {
-      parts.push(course.eventKind === 'exam' && language !== AppLanguage.simplifiedChinese ?
-        TodayCourseWidgetData.text('考试', language) : course.sectionText);
+    return course.timeRange;
+  }
+
+  private static details(course: WidgetArchiveCourse, prefs: WidgetCoursePreferences,
+    narrow: boolean): string {
+    const parts: string[] = [];
+    if (!narrow && course.sectionText.length > 0) {
+      parts.push(course.eventKind === 'exam' && prefs.language !== AppLanguage.simplifiedChinese ?
+        TodayCourseWidgetData.text('考试', AppLanguageInfo.normalize(prefs.language)) : course.sectionText);
     }
-    if (prefs.showsLocation && course.room.length > 0) {
-      parts.push(course.room);
-    }
-    if (prefs.showsTeacher && course.teacher.length > 0) {
+    if (prefs.showsLocation && course.room.length > 0) { parts.push(course.room); }
+    if (prefs.showsTeacher && course.teacher.length > 0 && (!narrow || parts.length === 0)) {
       parts.push(course.teacher);
     }
     return parts.join(' · ');
   }
 
+  static courseDetails(course: WidgetArchiveCourse, prefs: WidgetCoursePreferences): string {
+    const time = TodayCourseWidgetData.timeLabel(course, AppLanguageInfo.normalize(prefs.language));
+    const details = TodayCourseWidgetData.details(course, prefs, false);
+    return [time, details].filter((value: string): boolean => value.length > 0).join(' · ');
+  }
+
+  private static cardDate(today: DateParts, week: number | null, language: AppLanguage, narrow: boolean): string {
+    const date = TodayCourseWidgetData.dayContext(today, null, language);
+    const civil = StrictDates.isoWeekNumber(today).toString();
+    if (week === null || week < 1) {
+      return date + ' · ' + TodayCourseWidgetData.text('非教学周', language);
+    }
+    if (language === AppLanguage.simplifiedChinese) {
+      return narrow ? date + ' · 公历' + civil + '周 · 教学' + week.toString() + '周' :
+        date + ' · 公历第' + civil + '周 · 第' + week.toString() + '教学周';
+    }
+    return date + ' · ' + TodayCourseWidgetData.format('公历{week} · 教学{teaching}',
+      new LocalizationValues('week', civil, 'teaching', week.toString()), language);
+  }
+
   // SDK FormDimension: 2=2×2, 3=2×4, 4=4×4。两种矮卡片等高。
-  // 每行 34vp，预留标题、上下文、明日分组和溢出提示所需高度。
+  // 矮卡两行，长卡六行。逐节下课时间仅占用剩余的行空间。
   static capacityForDimension(dimension: number): number {
     return dimension === 4 ? 6 : 2;
   }
@@ -468,17 +476,18 @@ export class TodayCourseWidgetData {
       visibleToday[shownToday - 1] = highlighted;
     }
     const visible: WidgetArchiveCourse[] = visibleToday.concat(tomorrowCourses.slice(0, shownTomorrow));
+    // Wide cards can show the current bell schedule beneath the course details.
+    // Reserve the tomorrow heading first and never trade a course for a detail line.
     const periodLines: Set<WidgetArchiveCourse> = new Set<WidgetArchiveCourse>();
-    if (dimension === 4) {
-      // Use only spare row space for period details, preserving the six-course capacity.
-      const budget: number = WidgetCoursePreferences.maximumLimit - visible.length;
-      if (budget > 0 && highlighted !== null && highlighted.periods.length > 1) {
-        periodLines.add(highlighted);
-      }
-      for (const course of visible) {
-        if (periodLines.size >= budget) { break; }
-        if (course.periods.length > 1) { periodLines.add(course); }
-      }
+    const needsExtraLine = shownTomorrow > 0 || shownToday < todayCourses.length;
+    const budget = dimension === 4 ? WidgetCoursePreferences.maximumLimit - visible.length :
+      dimension === 3 && (visible.length < 2 || !needsExtraLine) ? 1 : 0;
+    if (budget > 0 && highlighted !== null && highlighted.periods.length > 1) {
+      periodLines.add(highlighted);
+    }
+    for (const course of visibleToday) {
+      if (periodLines.size >= budget) { break; }
+      if (course.periods.length > 1) { periodLines.add(course); }
     }
     const language: AppLanguage = AppLanguageInfo.normalize(prefs.language);
     const english: boolean = language === AppLanguage.english;
@@ -497,6 +506,14 @@ export class TodayCourseWidgetData {
           new LocalizationValues('week', tomorrowWeek.toString()), language)) +
       (tomorrowCourses.length > shownTomorrow ? ' · +' +
         (tomorrowCourses.length - shownTomorrow).toString() : '') : '';
+    const card = new WidgetCardContent();
+    card.dimension = dimension === 3 || dimension === 4 ? dimension : 2;
+    card.heading = card.dimension === 2 && english ? TodayCourseWidgetData.text('今日', language) :
+      out['todayTitle'] as string;
+    card.count = out['todayCountText'] as string;
+    card.date = archive === null ? '' :
+      TodayCourseWidgetData.cardDate(today, week, language, card.dimension === 2);
+    card.status = out['statusText'] as string;
     out['todayShownCount'] = shownToday;
     out['tomorrowShownCount'] = shownTomorrow;
     for (let i = 0; i < 6; i++) {
@@ -511,12 +528,27 @@ export class TodayCourseWidgetData {
         out['course' + key + 'Highlighted'] = false;
       } else {
         const isHighlighted: boolean = !isTomorrow && course === highlighted;
-        out['course' + key + 'Name'] = TodayCourseWidgetData.courseTitle(course, minute, language, isHighlighted);
+        const row = new WidgetCardRow();
+        row.title = (course.eventKind === 'exam' ? TodayCourseWidgetData.text('考试', language) + ' · ' : '') +
+          course.name;
+        row.time = TodayCourseWidgetData.timeLabel(course, language);
+        row.details = TodayCourseWidgetData.details(course, prefs, card.dimension === 2);
+        if (isHighlighted) {
+          const phase = TodayCourseWidgetData.courseState(course, minute).phase;
+          row.phase = TodayCourseWidgetData.phaseTitle(phase, language);
+          row.inProgress = phase === CoursePhase.inProgress;
+        }
+        if (periodLines.has(course)) {
+          row.periodEnds = TodayCourseWidgetData.text('每节下课时间', language) + ' · ' +
+            course.periods.map((period: WidgetCoursePeriod): string => period.endsAt).join(' · ');
+        }
+        row.group = out['course' + key + 'Group'] as string;
+        // Existing launcher instances can still receive the previous flat keys during an update.
+        out['course' + key + 'Name'] = row.phase.length > 0 ? row.phase + ' · ' + row.title : row.title;
         out['course' + key + 'Details'] = TodayCourseWidgetData.courseDetails(course, prefs);
-        out['course' + key + 'PeriodEnds'] = periodLines.has(course) ?
-          TodayCourseWidgetData.text('每节下课时间', language) + ' · ' +
-          course.periods.map((period: WidgetCoursePeriod): string => period.endsAt).join(' · ') : '';
+        out['course' + key + 'PeriodEnds'] = row.periodEnds;
         out['course' + key + 'Highlighted'] = isHighlighted;
+        card.rows.push(row);
       }
     }
     out['moreHint'] = todayCourses.length > shownToday ?
@@ -532,6 +564,11 @@ export class TodayCourseWidgetData {
       out['emptyGlyph'] = '';
       out['emptyText'] = '';
     }
+    card.hint = out['moreHint'] as string;
+    card.empty = out['emptyText'] as string;
+    card.glyph = out['emptyGlyph'] as string;
+    if (card.empty === card.status) { card.status = ''; }
+    out['card'] = card;
     return out;
   }
 
@@ -566,7 +603,7 @@ export class TodayCourseWidgetData {
     const tomorrow: DateParts = StrictDates.addDays(today, 1);
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
-      const day: DateParts = i === 0 ? today : tomorrow;
+      const day: DateParts = i < 2 ? today : tomorrow;
       courses.push(new WidgetArchiveCourse(
         'preview-' + i.toString(), item[0], item[1], item[2], item[3], item[4],
         StrictDates.weekdayMonday1(day), [ScheduleLogic.weekNumber(day, termStart)], [], item[5], '', item[6]));

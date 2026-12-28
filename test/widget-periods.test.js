@@ -144,3 +144,69 @@ test('only the active class is marked, and clearing the archive removes all prio
     assert.equal(cleared[`course${row}Highlighted`], false)
   }
 })
+
+test('Harmony uses the same card for the launcher and preview with a compact selector only in widget settings', () => {
+  const path = 'native/harmony/entry/src/main/ets/'
+  const settings = read(path + 'view/SettingsView.ets')
+  const form = read(path + 'widget/pages/TodayCourseCard.ets')
+  const view = read(path + 'widget/WidgetCardView.ets')
+  for (const source of [settings, form]) assert.match(source, /WidgetCardView\(\{/)
+  assert.match(form, /@LocalStorageProp\('card'\)/)
+  assert.match(settings, /WidgetSync\.themeBinding\(TodayCourseWidgetData\.previewBinding/)
+  const selector = settings.slice(settings.indexOf('  widgetOptions('), settings.indexOf('  widgetSurface()'))
+  assert.match(selector, /minHeight: 24/)
+  assert.match(selector, /\.padding\(2\)/)
+  assert.match(selector, /\.responseRegion\([^\n]*height: 34/)
+  assert.match(selector, /PanDirection\.Horizontal/)
+  assert.match(selector, /\.accessibilitySelected\(selected\(\) === index\)/)
+  assert.equal(settings.match(/this\.widgetOptions\(/g)?.length, 2)
+  assert.match(settings, /this\.segmentedOptions\([\s\S]*?'settings\.campus'/)
+  assert.match(view, /Image\(\$r\('app\.media\.ic_widget_calendar'\)\)/)
+  assert.match(view, /Text\(row\.title\)[\s\S]*?Text\(row\.time\)[\s\S]*?Text\(row\.periodEnds\)/)
+})
+
+test('widget presentation keeps the current phase separate from the original course and exam names', () => {
+  const current = archive([course('Class · Group A', 0, 1)])
+  const data = widget.bindingAtEpoch(current, new WidgetCoursePreferences(true, true, 4), 3, timeAt('08:46'))
+  assert.equal(data.card.rows[0].title, 'Class · Group A')
+  assert.equal(data.card.rows[0].phase, '课间')
+  assert.equal(data.card.rows[0].time, '08:00-09:35')
+  assert.equal(data.card.status, '课间 · 08:50 继续')
+  assert.equal(data.card.date, '3月2日 · 周一 · 公历第10周 · 第1教学周')
+  assert.match(data.card.rows[0].periodEnds, /08:45.*09:35/)
+  const exam = new WidgetArchiveCourse('x', 'Final · A', '', '', '考试', '', 1, [1], [], 0, 'exam')
+  const row = widget.bindingAtEpoch(new WidgetArchive('2026-03-02', 'fixture', [exam]), prefs, 2, timeAt('08:46')).card.rows[0]
+  assert.equal(row.title, '考试 · Final · A')
+  assert.equal(row.phase, '')
+  assert.equal(row.time, '无时间')
+  assert.equal(row.periodEnds, '')
+})
+
+test('card layout preserves privacy, capacity and row priorities across all three form families', () => {
+  const data = archive([course('A',0,1), course('B',2,4), course('C',5,6), course('D',7,8,2), course('E',9,10,2), course('F',11,12,2)])
+  for (const size of [2,3,4]) for (const limit of [1,2,3,4,5,6]) {
+    for (const location of [true,false]) for (const teacher of [true,false]) {
+      const pref = new WidgetCoursePreferences(location,teacher,limit)
+      const binding = widget.bindingAtEpoch(data,pref,size,timeAt('11:00'))
+      const rows = binding.card.rows
+      assert.equal(rows.length, Math.min(limit,size === 4 ? 6 : 2))
+      assert.equal(rows.filter(r=>r.phase).length,1)
+      assert.equal(rows.find(r=>r.phase).title,'B')
+      assert.equal(rows.find(r=>r.phase).inProgress,true)
+      assert.equal(rows.filter(r=>r.group).length,rows.length>3?1:0)
+      assert.ok(rows.every(r=>r.details.includes('Room')===location))
+      assert.ok(rows.every(r=>r.details.includes('Teacher')===(teacher && (size!==2||!location))))
+      assert.ok(rows.slice(3).every(r=>!r.phase && !r.periodEnds))
+      if (size === 2 || rows.length === 6 || (size === 3 && rows.length === 2)) {
+        assert.ok(rows.every(r=>!r.periodEnds))
+      }
+      if (size === 3 && rows.length === 2) assert.ok(binding.card.hint)
+    }
+  }
+  const empty = widget.bindingAtEpoch(archive([]),new WidgetCoursePreferences(true,true,4,'en'),2,timeAt('08:30')).card
+  assert.equal(empty.empty,'No classes today')
+  assert.equal(empty.status,'')
+  const cleared = widget.bindingAtEpoch(null,prefs,2,timeAt('09:00')).card
+  assert.equal(cleared.date,'')
+  assert.equal(cleared.rows.length,0)
+})
