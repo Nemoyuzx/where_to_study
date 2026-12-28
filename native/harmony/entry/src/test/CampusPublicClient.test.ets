@@ -3,7 +3,7 @@ import { CampusPublicClient, CampusService, CampusServiceHours, CampusServicesSn
   RoomForecast } from
   '../main/ets/net/CampusPublicClient';
 import { DateParts, StrictDates } from '../main/ets/common/StrictDates';
-import { CampusClassrooms, ClassroomsCache, Course, ScheduleSnapshot } from '../main/ets/common/Models';
+import { CampusClassrooms, ClassroomsCache, Course, HolidayDayState, ScheduleSnapshot } from '../main/ets/common/Models';
 import { AppModel } from '../main/ets/model/AppModel';
 import { RecordingFavoritePreferences, testModel } from './FavoriteDeadlineLimit.test';
 import { classroomsText } from './fixtures/classrooms';
@@ -155,8 +155,8 @@ export default function campusPublicClientTest() {
       expect(library.periods[0].start).assertEqual('07:00');
       expect(CampusServiceTimeline.meal(library, library.periods[0])).assertFalse();
       const now: number = Date.parse('2026-12-14T01:10:00Z');
-      expect(CampusServiceHours.state(snapshot, library, '2026-12-14', 420, now)).assertEqual('开放中');
-      expect(CampusServiceHours.state(snapshot, library, '2026-12-14', 1380, now)).assertEqual('未开放');
+      expect(CampusServiceHours.state(snapshot, library, '2026-12-14', 420, now, HolidayDayState.ordinary)).assertEqual('开放中');
+      expect(CampusServiceHours.state(snapshot, library, '2026-12-14', 1380, now, HolidayDayState.ordinary)).assertEqual('未开放');
     });
     it('service_schedule_uses_shanghai_dates_split_hours_and_notice_uncertainty', 0, () => {
       const snapshot: CampusServicesSnapshot = CampusPublicClient.parseServices(serviceFixture);
@@ -169,13 +169,17 @@ export default function campusPublicClientTest() {
       expect(CampusServiceHours.matches(shower, '沙河')).assertFalse();
       expect(shower.periodsOn('2026-12-14')[0].start).assertEqual('12:00');
       expect(shower.periodsOn('2026-12-19')[0].start).assertEqual('10:00');
-      expect(CampusServiceHours.state(snapshot, dining, '2026-12-14', 480, now)).assertEqual('开放中');
-      expect(CampusServiceHours.state(snapshot, dining, '2026-12-14', 540, now)).assertEqual('未开放');
-      expect(CampusServiceHours.state(snapshot, dining, '2026-12-19', 480, now)).assertEqual('未开放');
-      expect(CampusServiceHours.state(snapshot, dining, '2026-12-17', 480, now)).assertEqual('待确认');
-      expect(CampusServiceHours.state(snapshot, dining, '2026-12-14', 480, now + 14400000)).assertEqual('待确认');
-      expect(CampusServiceHours.state(snapshot, store, '2026-12-14', 360, now)).assertEqual('开放中');
-      expect(CampusServiceHours.state(snapshot, store, '2027-01-01', 480, now)).assertEqual('待确认');
+      expect(CampusServiceHours.state(snapshot, dining, '2026-12-14', 480, now, HolidayDayState.ordinary)).assertEqual('开放中');
+      expect(CampusServiceHours.state(snapshot, dining, '2026-12-14', 540, now, HolidayDayState.ordinary)).assertEqual('未开放');
+      expect(CampusServiceHours.state(snapshot, dining, '2026-12-19', 480, now, HolidayDayState.ordinary)).assertEqual('未开放');
+      expect(CampusServiceHours.state(snapshot, dining, '2026-12-17', 480, now, HolidayDayState.ordinary)).assertEqual('待确认');
+      expect(CampusServiceHours.state(snapshot, dining, '2026-12-14', 480, now + 14400000, HolidayDayState.ordinary)).assertEqual('待确认');
+      expect(CampusServiceHours.state(snapshot, store, '2026-12-14', 360, now, HolidayDayState.ordinary)).assertEqual('开放中');
+      expect(CampusServiceHours.state(snapshot, store, '2027-01-01', 480, now, HolidayDayState.holiday)).assertEqual('待确认');
+      expect(CampusServiceHours.state(snapshot, store, '2026-12-14', 480, now, HolidayDayState.unknown))
+        .assertEqual('待确认');
+      expect(CampusServiceHours.state(snapshot, store, '2026-12-14', 480, now, HolidayDayState.holiday))
+        .assertEqual('待确认');
       const midnight: number = Date.parse('2026-12-14T16:00:00Z');
       expect(CampusServiceHours.currentDate(midnight - 1000)).assertEqual('2026-12-14');
       expect(CampusServiceHours.currentMinute(midnight - 1000)).assertEqual(1439);

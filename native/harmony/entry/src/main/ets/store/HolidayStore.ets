@@ -1,9 +1,10 @@
 // 与 iOS 端 HolidayStore.swift 对应的节假日本地缓存。
 // 包含 HolidayCacheContract 的严格校验：精确字段集合、年份范围、
 // 数据源与时间戳格式、条目数量、日期/名称/类型逐项核对。
-import { HolidaysSnapshot } from '../common/Models';
+import { HolidayDefaults, HolidaysSnapshot } from '../common/Models';
 import { StrictDates } from '../common/StrictDates';
 import { HolidaySourceLimits } from '../net/SjdErrors';
+import { HolidayAnnualCoverage } from '../net/parsers/HolidaySourceParser';
 import { Utf8 } from '../common/Utf8';
 import { AppContext } from './AppContext';
 import { JsonFile } from './JsonFile';
@@ -12,6 +13,10 @@ export interface HolidayStoring {
   load(year: number): Promise<HolidaysSnapshot | null>;
 
   save(snapshot: HolidaysSnapshot): Promise<void>;
+
+  loadRetryAt?(year: number): Promise<number | null>;
+
+  saveRetryAt?(year: number, retryAt: number): Promise<void>;
 
   clear(): Promise<void>;
 }
@@ -25,6 +30,10 @@ export class FileHolidayStore implements HolidayStoring {
 
   private filePathFor(year: number): string {
     return this.directoryPath + '/holidays_' + year.toString() + '.json';
+  }
+
+  private retryPathFor(year: number): string {
+    return this.directoryPath + '/holiday_retry_' + year.toString() + '.json';
   }
 
   async load(year: number): Promise<HolidaysSnapshot | null> {
@@ -47,6 +56,21 @@ export class FileHolidayStore implements HolidayStoring {
       throw new Error('本地节假日缓存过大。');
     }
     await JsonFile.writeTextAtomic(this.filePathFor(snapshot.year), text);
+  }
+
+  async loadRetryAt(year: number): Promise<number | null> {
+    HolidayCacheContract.validateRequestedYear(year);
+    const text: string | null = await JsonFile.readText(this.retryPathFor(year), 64);
+    if (text === null || !/^\d+$/.test(text)) { return null; }
+    const value: number = Number(text);
+    return Number.isSafeInteger(value) ? value : null;
+  }
+
+  async saveRetryAt(year: number, retryAt: number): Promise<void> {
+    HolidayCacheContract.validateRequestedYear(year);
+    if (Number.isSafeInteger(retryAt) && retryAt > 0) {
+      await JsonFile.writeTextAtomic(this.retryPathFor(year), retryAt.toString());
+    }
   }
 
   async clear(): Promise<void> {
@@ -80,13 +104,13 @@ class HolidayCacheContract {
   }
 
   static validateRequestedYear(year: number): void {
-    if (year < 1900 || year > 2100) {
+    if (!HolidayDefaults.supportsYear(year)) {
       throw new Error('节假日年份不在支持范围内。');
     }
   }
 
   static validate(snapshot: HolidaysSnapshot, expectedYear: number | null): void {
-    if (snapshot.year < 1900 || snapshot.year > 2100) {
+    if (!HolidayDefaults.supportsYear(snapshot.year)) {
       throw new Error('本地节假日缓存的年份不在支持范围内。');
     }
     if (expectedYear !== null && snapshot.year !== expectedYear) {
@@ -117,6 +141,9 @@ class HolidayCacheContract {
       if (item.type !== 'holiday' && item.type !== 'workday') {
         throw new Error('本地节假日缓存的类型不正确。');
       }
+    }
+    if (!HolidayAnnualCoverage.isComplete(snapshot)) {
+      throw new Error('本地节假日缓存格式不正确。');
     }
   }
 

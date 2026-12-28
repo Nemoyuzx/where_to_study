@@ -1,7 +1,9 @@
+use chrono::Datelike;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::text::Line;
 use ratatui::widgets::{Borders, List, ListItem, Paragraph, Wrap};
 use ratatui::Frame;
+use where_to_study_lib::config::today_in_app_tz;
 
 use crate::app::App;
 use crate::theme::Theme;
@@ -85,6 +87,16 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
     frame.render_widget(form, chunks[0]);
 
     // Credential status
+    let year = today_in_app_tz().year();
+    let holiday_status = |year| {
+        if app.holidays.response(year).is_some() {
+            "已加载"
+        } else if app.holidays.loading(year) {
+            "获取中"
+        } else {
+            "暂不可用"
+        }
+    };
     let status_items = vec![
         ListItem::new(format!(
             "本地凭据文件：{}",
@@ -111,12 +123,10 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
             }
         )),
         ListItem::new(format!(
-            "节假日：{}",
-            if !app.holidays.is_empty() {
-                "已加载"
-            } else {
-                "未加载"
-            }
+            "节假日：{year} {} · {} {}",
+            holiday_status(year),
+            year + 1,
+            holiday_status(year + 1),
         )),
         ListItem::new(format!(
             "公共查询：班车 {} · 重要事件 {} · 收藏 {} 项（按 i 打开）",

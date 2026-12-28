@@ -31,7 +31,7 @@ struct PlannerView: View {
     }
 
     private var additionalForecastHolidays: Set<String> {
-        let official = model.holidaysByYear.values.filter(HolidayDisplayLogic.isAuthoritativeRestDaySource)
+        let official = model.holidaysByYear.values.filter(HolidayDisplayLogic.isUsable)
         return forecastStore.holidayDates.union(official.flatMap(\.items).filter { $0.type == "holiday" }.map(\.date))
     }
     private var queryDay: CampusQueryDay {

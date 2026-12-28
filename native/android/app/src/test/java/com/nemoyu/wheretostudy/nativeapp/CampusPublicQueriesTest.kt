@@ -69,6 +69,11 @@ class CampusPublicQueriesTest {
         assertEquals(ServiceState.UNKNOWN, forecast(CampusServiceSnapshot.parse(dining()), now + 4 * 60 * 60_000L).state)
         assertEquals(ServiceState.UNKNOWN, forecast(CampusServiceSnapshot.parse(dining()), date = "2027-02-01").state)
         assertEquals(ServiceState.UNKNOWN, forecast(CampusServiceSnapshot.parse(dining()), date = "2026-10-01").state)
+        val unconfirmedCalendar = CampusServiceHours.select(CampusServiceSnapshot.parse(dining()),
+            "西土城", "食堂", "", false, today, 7 * 60, now) { HolidayDayStatus.UNKNOWN }.single()
+        assertEquals(ServiceState.UNKNOWN, unconfirmedCalendar.state)
+        assertEquals(2, unconfirmedCalendar.periods.size)
+        assertNull(unconfirmedCalendar.next)
     }
 
     @Test fun onlyOpenTemporarilyRetainsUnknownMatchesWhenNoStateCanBeDetermined() {

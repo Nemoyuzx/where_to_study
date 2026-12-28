@@ -184,6 +184,13 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
 
     frame.render_widget(table, header_chunks[1]);
     let mut deadlines = Vec::new();
+    if app.holidays.response(year).is_none() {
+        deadlines.push(if app.holidays.loading(year) {
+            format!("正在获取 {year} 年节假日安排…")
+        } else {
+            format!("{year} 年节假日数据暂不可用 · r 重试")
+        });
+    }
     if let Some(error) = &app.personal_activity_error {
         deadlines.push(error.clone());
     }

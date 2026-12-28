@@ -5,7 +5,8 @@ import { LengthMetrics } from '@kit.ArkUI';
 import { AppModel } from '../model/AppModel';
 import { AppTheme } from '../common/AppTheme';
 import { ControlMetrics } from '../common/ControlMetrics';
-import { DateParts, StrictDates } from '../common/StrictDates';
+import { StrictDates } from '../common/StrictDates';
+import { HolidayDayState } from '../common/Models';
 import { DeadlineVisual } from '../common/DeadlineVisual';
 import { PhoneNavigationLayout } from '../common/DeviceState';
 import { AppContext } from '../store/AppContext';
@@ -57,7 +58,6 @@ export struct QueryView {
     this.session.attachView();
     this.session.activateScope(this.model.isSampleMode());
     if (this.selectedTab() === QueryPageTab.shuttle) { this.loadShuttle(); }
-    this.model.ensureHolidays(StrictDates.todayParts().year, false);
     this.model.loadImportantEvents(false);
   }
 
@@ -100,11 +100,8 @@ export struct QueryView {
     if (tab === QueryPageTab.shuttle) { this.loadShuttle(); }
   }
 
-  private todayIsPublicHoliday(): boolean {
-    const today: DateParts = StrictDates.todayParts();
-    const date: string = StrictDates.formatDateParts(today);
-    return this.model.holidayItems(today.year).some((item): boolean =>
-      item.date === date && item.type === 'holiday');
+  private todayHolidayState(): HolidayDayState {
+    return this.model.holidayDayState(this.model.holidayToday);
   }
 
   private shuttleWeekdays(): string[] {
@@ -148,7 +145,7 @@ export struct QueryView {
   }
 
   private fullTimetablePeriodStatus(schedule: ShuttleBusSchedule): string {
-    const today: string = StrictDates.formatDateParts(StrictDates.todayParts());
+    const today: string = StrictDates.formatDateParts(this.model.holidayToday);
     const state: ShuttleBusPeriodState = ShuttleBusLogic.periodState(schedule.period, today);
     if (state === ShuttleBusPeriodState.active) { return this.model.text('当前时段'); }
     if (state === ShuttleBusPeriodState.upcoming) { return this.model.text('未来时段'); }
@@ -266,6 +263,7 @@ export struct QueryView {
   }
 
   private loadShuttle(force: boolean = false): void {
+    this.model.refreshHolidayYears();
     void this.session.loadShuttle(this.shuttleClient, this.model.isSampleMode(), force);
   }
 
@@ -492,7 +490,8 @@ export struct QueryView {
     } else if (this.session.shuttleSnapshot === null) {
       this.shuttleMessage('班车信息暂不可用', this.session.shuttleError, true)
     } else {
-      this.shuttleSnapshotContent(ShuttleBusLogic.dailyView(this.session.shuttleSnapshot as ShuttleBusSnapshot))
+      this.shuttleSnapshotContent(ShuttleBusLogic.dailyView(
+        this.session.shuttleSnapshot as ShuttleBusSnapshot, this.model.holidayToday))
     }
   }
 
@@ -549,8 +548,7 @@ export struct QueryView {
           .fontSize(24)
           .fontColor([AppTheme.primary()])
         Column({ space: 4 }) {
-          Text(this.model.text(this.todayIsPublicHoliday() ?
-            '法定节假日，班车安排以学校通知为准' : ShuttleQueryLayout.statusTitle(daily)))
+          Text(this.model.text(ShuttleQueryLayout.statusTitle(daily, this.todayHolidayState())))
             .id('query.shuttle.status')
             .fontSize(this.contentWidth < 345 ? 15 : 17)
             .fontWeight(FontWeight.Bold)
@@ -654,7 +652,7 @@ export struct QueryView {
         .fontSize(12)
         .fontColor(AppTheme.secondaryText())
         .width('100%')
-      if (this.todayIsPublicHoliday()) {
+      if (this.todayHolidayState() === HolidayDayState.holiday) {
         Text(this.model.text('今日为法定节假日，班车不一定运行；请以学校放假安排为准，放假期间无班车。'))
           .fontSize(12)
           .fontColor(AppTheme.secondaryText())
@@ -1354,7 +1352,8 @@ export struct QueryView {
   private departureRowKey(rows: ShuttleBusRow[], daily: ShuttleBusDailyView): string {
     return rows.map((row: ShuttleBusRow): string =>
       row.departureTime + this.serviceLabel(row.services.get(daily.weekdayKey))).join('|') +
-      daily.date + (this.session.shuttleSnapshot?.generatedAt ?? '') + AppTheme.colorKey() +
+      daily.date + ':' + this.todayHolidayState().toString() +
+      (this.session.shuttleSnapshot?.generatedAt ?? '') + AppTheme.colorKey() +
       this.model.languageSettingRawValue + this.contentFontScale.toString() + ':' +
       ShuttleQueryLayout.routeColumns(this.contentWidth, this.contentFontScale).toString() + ':' +
       ShuttleQueryLayout.departureColumns(this.contentWidth, this.contentFontScale).toString();
@@ -1362,7 +1361,7 @@ export struct QueryView {
 
   private isNextDeparture(row: ShuttleBusRow, schedule: ShuttleBusSchedule,
     daily: ShuttleBusDailyView): boolean {
-    if (this.todayIsPublicHoliday()) {
+    if (!ShuttleQueryLayout.allowsNextDeparture(this.todayHolidayState())) {
       return false;
     }
     const rows: ShuttleBusRow[] = ShuttleBusLogic.servicesForToday(schedule, daily.weekdayKey);

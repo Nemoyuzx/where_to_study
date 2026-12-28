@@ -296,23 +296,31 @@ internal class CampusServiceHoursView(
         }
         dateButton.contentDescription = listOf(activity.uiText("查询日期"), dateLabel(date, dates)).joinToString(" · ")
         refreshButton.isEnabled = !current.loading
-        val message = when {
+        val statuses = mutableMapOf<String, HolidayDayStatus>()
+        fun holidayStatus(day: String): HolidayDayStatus = statuses.getOrPut(day) {
+            HolidayDayLogic.status(day, day.take(4).toIntOrNull()?.let { holidayRepository?.authoritativeSnapshot(it) })
+        }
+        if (content.isAttachedToWindow && activity.allowsAutomaticPageLoads()) {
+            (listOf(date) + CampusPublicDay.nextDays(date, 7)).mapNotNull { it.take(4).toIntOrNull() }.distinct()
+                .forEach { holidayRepository?.ensureAuthoritative(it) }
+        }
+        val requestMessage = when {
             current.loading -> "正在获取…"
             current.failed && current.data == null -> "服务时间暂不可用"
             current.failed -> "当前展示最近一次成功同步的缓存"
             else -> null
         }
+        val messages = listOfNotNull(requestMessage,
+            "节假日安排未确认，仅供参考".takeIf { current.data != null && holidayStatus(date) == HolidayDayStatus.UNKNOWN })
+        val message = messages.joinToString("\n").ifEmpty { null }
         if (message != renderedStatus) {
             renderedStatus = message
             requestStatus.removeAllViews()
-            message?.let { requestStatus.addView(status(activity.uiText(it))) }
+            messages.forEach { requestStatus.addView(status(activity.uiText(it))) }
         }
         val data = repository.serviceSnapshotForEstimation() ?: return
-        val year = date.take(4).toInt()
-        if (content.isAttachedToWindow && activity.allowsAutomaticPageLoads()) holidayRepository?.ensureAuthoritative(year)
-        val holidays = holidayRepository?.authoritativeSnapshot(year)
         val matches = CampusServiceHours.select(data, campus, activeCategory, state.search, onlyOpen = false,
-            date, minute, now) { day -> ShuttleBusLogic.isPublicHoliday(holidays, day) }
+            date, minute, now, ::holidayStatus)
         val scale = ServiceTimelineScale.forMatches(data.campuses[campus].orEmpty(), matches)
         updateOpenFilter(CampusServiceHours.canFilterOpen(matches))
         val estimates = CampusServiceHours.filterOpen(matches, state.onlyOpen)

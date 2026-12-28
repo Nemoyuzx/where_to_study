@@ -1089,4 +1089,9 @@
     <string name="ui_generated_c88ceefa69f00e">"Selecionar vários eventos"</string>
     <string name="ui_generated_ba0ff3d41932ea">"Toque e segure um evento para selecionar e compartilhar vários"</string>
     <string name="ui_generated_70df2fae382ccc">"Horários de término de cada período"</string>
+    <string name="ui_generated_0294dbf7bf6d90">"Dados de feriados temporariamente indisponíveis"</string>
+    <string name="ui_generated_15f803d0f61c41">"Não foi possível atualizar os feriados. Usando os dados incluídos no app."</string>
+    <string name="ui_generated_5bb9d08d199b83">"Não foi possível atualizar os feriados. Usando os dados do cache local."</string>
+    <string name="ui_generated_7e9a0ba8160091">"O calendário de feriados ainda não foi confirmado. Consulte o aviso do ônibus circular."</string>
+    <string name="ui_generated_f73fb1292c4a2a">"O calendário de feriados ainda não foi confirmado e serve apenas como referência."</string>
 </resources>

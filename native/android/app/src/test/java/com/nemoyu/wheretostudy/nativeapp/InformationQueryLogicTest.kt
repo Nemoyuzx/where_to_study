@@ -284,7 +284,7 @@ class InformationQueryLogicTest {
                 listOf(HolidayItem("2026-10-02", "国庆节", "holiday"),
                     HolidayItem("2026-10-02", "调休", "workday"))), "2026-10-02"))
         assertFalse(ShuttleBusLogic.isPublicHoliday(
-            HolidaysSnapshot(2026, DeviceCalendarHolidayLogic.sourceLabel, "fixture",
+            HolidaysSnapshot(2026, "device-calendar", "fixture",
                 listOf(HolidayItem("2026-03-03", "元宵节", "holiday"))), "2026-03-03"))
         val now = Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai")).apply {
             set(2026, Calendar.AUGUST, 31, 8, 0, 0)
@@ -294,6 +294,10 @@ class InformationQueryLogicTest {
         assertNull("Holiday schedules must not advertise a next departure", holidayPresentation.nextDeparture)
         assertEquals("法定节假日，班车安排以学校通知为准", holidayPresentation.status)
         assertEquals(2, holidayPresentation.routes.size)
+        val unknownPresentation = ShuttleBusLogic.today(snapshot, now, HolidayDayStatus.UNKNOWN)
+        assertEquals("节假日安排未确认，请查看班车通知", unknownPresentation.status)
+        assertNull(unknownPresentation.nextDeparture)
+        assertEquals(2, unknownPresentation.routes.size)
     }
 
     @Test

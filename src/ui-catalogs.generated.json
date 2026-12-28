@@ -626,7 +626,7 @@
     "平均学分绩点：%1$s": "平均学分绩点：%1$s",
     "年": "年",
     "年视图": "年视图",
-    "应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。": "应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。",
+    "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。": "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。",
     "应用导航": "应用导航",
     "应用自定义配色": "应用自定义配色",
     "应用自定义颜色": "应用自定义颜色",
@@ -1730,7 +1730,12 @@
     "课间": "课间",
     "课间 · %1$s 继续": "课间 · %1$s 继续",
     "课间 · %@ 继续": "课间 · %@ 继续",
-    "课间 · {time} 继续": "课间 · {time} 继续"
+    "课间 · {time} 继续": "课间 · {time} 继续",
+    "节假日数据暂不可用": "节假日数据暂不可用",
+    "节假日更新失败，正在使用内置数据": "节假日更新失败，正在使用内置数据",
+    "节假日更新失败，正在使用本地缓存": "节假日更新失败，正在使用本地缓存",
+    "节假日安排未确认，请查看班车通知": "节假日安排未确认，请查看班车通知",
+    "节假日安排未确认，仅供参考": "节假日安排未确认，仅供参考"
   },
   "en": {
     "排除已过节次": "Skip past periods",
@@ -2359,7 +2364,7 @@
     "平均学分绩点：%1$s": "Average grade point: %1$s",
     "年": "Year",
     "年视图": "Year View",
-    "应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。": "The app may retrieve pinned holiday-calendar data through unpkg; Android may read the OS holiday calendar when permitted. Requests contain only CN and year. iOS marks rest days only from authoritative rest-day data.",
+    "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。": "The app retrieves China’s public holiday and adjusted workday data from holiday-calendar through unpkg and automatically refreshes it by year. Requests contain only CN and the year. The app does not read the device calendar to determine days off.",
     "应用导航": "App navigation",
     "应用自定义配色": "Apply custom colors",
     "应用自定义颜色": "Apply Custom Colors",
@@ -3463,7 +3468,12 @@
     "课间": "Break",
     "课间 · %1$s 继续": "Break · resumes %1$s",
     "课间 · %@ 继续": "Break · resumes %@",
-    "课间 · {time} 继续": "Break · resumes {time}"
+    "课间 · {time} 继续": "Break · resumes {time}",
+    "节假日数据暂不可用": "Holiday data temporarily unavailable",
+    "节假日更新失败，正在使用内置数据": "Holiday update failed. Using built-in data.",
+    "节假日更新失败，正在使用本地缓存": "Holiday update failed. Using cached data.",
+    "节假日安排未确认，请查看班车通知": "The holiday schedule is unconfirmed. Check the shuttle notice.",
+    "节假日安排未确认，仅供参考": "The holiday schedule is unconfirmed. For reference only."
   },
   "zh-Hant": {
     "排除已过节次": "排除已過節次",
@@ -4092,7 +4102,7 @@
     "平均学分绩点：%1$s": "平均學分績點：%1$s",
     "年": "年",
     "年视图": "年視圖",
-    "应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。": "應用可能通過 unpkg 獲取固定版本 holiday-calendar 數據；Android 在已有權限時也可能讀取系統節假日日曆。請求僅含 CN 與年份。iOS 只依據權威休息日數據顯示“休”。",
+    "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。": "應用程式透過 unpkg 取得 holiday-calendar 的中國節假日與調班資料，並按年份自動更新。請求只包含 CN 和年份，應用程式不讀取裝置日曆來判斷休息日。",
     "应用导航": "應用程式導覽",
     "应用自定义配色": "套用自訂配色",
     "应用自定义颜色": "應用自定義顏色",
@@ -5196,7 +5206,12 @@
     "课间": "課間",
     "课间 · %1$s 继续": "課間 · %1$s 繼續",
     "课间 · %@ 继续": "課間 · %@ 繼續",
-    "课间 · {time} 继续": "課間 · {time} 繼續"
+    "课间 · {time} 继续": "課間 · {time} 繼續",
+    "节假日数据暂不可用": "節假日資料暫時無法取得",
+    "节假日更新失败，正在使用内置数据": "節假日更新失敗，正在使用內建資料",
+    "节假日更新失败，正在使用本地缓存": "節假日更新失敗，正在使用本機快取",
+    "节假日安排未确认，请查看班车通知": "節假日安排尚未確認，請查看接駁車公告",
+    "节假日安排未确认，仅供参考": "節假日安排尚未確認，僅供參考"
   },
   "ja": {
     "排除已过节次": "終了した時限を除く",
@@ -5825,7 +5840,7 @@
     "平均学分绩点：%1$s": "平均GPA：%1$s",
     "年": "年",
     "年视图": "年表示",
-    "应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。": "アプリはunpkgからバージョン固定のholiday-calendarデータを取得する場合があります。Androidでは権限があればシステムの祝日カレンダーを読み取る場合もあります。リクエストに含まれるのはCNと年だけです。iOSは正式な休業日データに基づく場合のみ「休」を表示します。",
+    "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。": "アプリは unpkg 経由で holiday-calendar から中国の祝日と振替出勤日のデータを取得し、年ごとに自動更新します。リクエストに含まれるのは CN と年だけです。休日の判定に端末のカレンダーは使用しません。",
     "应用导航": "アプリのナビゲーション",
     "应用自定义配色": "カスタム配色を適用",
     "应用自定义颜色": "カスタムカラーを適用",
@@ -6929,7 +6944,12 @@
     "课间": "休憩",
     "课间 · %1$s 继续": "休憩 · %1$s 再開",
     "课间 · %@ 继续": "休憩 · %@ 再開",
-    "课间 · {time} 继续": "休憩 · {time} 再開"
+    "课间 · {time} 继续": "休憩 · {time} 再開",
+    "节假日数据暂不可用": "祝日データを現在利用できません",
+    "节假日更新失败，正在使用内置数据": "祝日データを更新できなかったため、内蔵データを使用しています。",
+    "节假日更新失败，正在使用本地缓存": "祝日データを更新できなかったため、キャッシュ済みのデータを使用しています。",
+    "节假日安排未确认，请查看班车通知": "祝日の予定は未確定です。シャトルバスのお知らせを確認してください。",
+    "节假日安排未确认，仅供参考": "祝日の予定は未確定です。参考情報としてご利用ください。"
   },
   "es": {
     "排除已过节次": "Omitir clases pasadas",
@@ -7558,7 +7578,7 @@
     "平均学分绩点：%1$s": "GPA medio: %1$s",
     "年": "Año",
     "年视图": "Vista anual",
-    "应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。": "La aplicación puede obtener desde unpkg datos de holiday-calendar con versión fija; Android también puede leer el calendario de festivos del sistema si tiene permiso. Las solicitudes solo incluyen CN y el año. iOS muestra «休» únicamente según datos oficiales de días de descanso.",
+    "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。": "La aplicación obtiene de holiday-calendar, a través de unpkg, los datos de los festivos y los días laborables compensatorios de China y los actualiza automáticamente por año. Las solicitudes solo incluyen CN y el año. La aplicación no lee el calendario del dispositivo para determinar los días de descanso.",
     "应用导航": "Navegación de la aplicación",
     "应用自定义配色": "Aplicar colores personalizados",
     "应用自定义颜色": "Aplicar colores personalizados",
@@ -8662,7 +8682,12 @@
     "课间": "Pausa",
     "课间 · %1$s 继续": "Pausa · Continúa a las %1$s",
     "课间 · %@ 继续": "Pausa · Continúa a las %@",
-    "课间 · {time} 继续": "Pausa · Continúa a las {time}"
+    "课间 · {time} 继续": "Pausa · Continúa a las {time}",
+    "节假日数据暂不可用": "Datos de festivos temporalmente no disponibles",
+    "节假日更新失败，正在使用内置数据": "No se pudieron actualizar los festivos. Se usan los datos integrados.",
+    "节假日更新失败，正在使用本地缓存": "No se pudieron actualizar los festivos. Se usan los datos de la caché local.",
+    "节假日安排未确认，请查看班车通知": "El calendario de festivos está sin confirmar. Consulta el aviso del autobús lanzadera.",
+    "节假日安排未确认，仅供参考": "El calendario de festivos está sin confirmar y se muestra solo como referencia."
   },
   "pt": {
     "排除已过节次": "Ignorar aulas passadas",
@@ -9291,7 +9316,7 @@
     "平均学分绩点：%1$s": "Média de pontos (GPA): %1$s",
     "年": "Ano",
     "年视图": "Vista anual",
-    "应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。": "O aplicativo pode obter pelo unpkg dados do holiday-calendar com versão fixa; o Android também pode ler o calendário de feriados do sistema quando houver permissão. As solicitações incluem apenas CN e o ano. O iOS exibe “休” somente com base em dados oficiais de dias de descanso.",
+    "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。": "O app obtém do holiday-calendar, por meio do unpkg, os dados de feriados e dias de trabalho compensatórios da China e os atualiza automaticamente por ano. As solicitações incluem apenas CN e o ano. O app não lê o calendário do dispositivo para identificar os dias de descanso.",
     "应用导航": "Navegação do aplicativo",
     "应用自定义配色": "Aplicar cores personalizadas",
     "应用自定义颜色": "Aplicar cores personalizadas",
@@ -10395,7 +10420,12 @@
     "课间": "Intervalo",
     "课间 · %1$s 继续": "Intervalo · Retoma às %1$s",
     "课间 · %@ 继续": "Intervalo · Retoma às %@",
-    "课间 · {time} 继续": "Intervalo · Retoma às {time}"
+    "课间 · {time} 继续": "Intervalo · Retoma às {time}",
+    "节假日数据暂不可用": "Dados de feriados temporariamente indisponíveis",
+    "节假日更新失败，正在使用内置数据": "Não foi possível atualizar os feriados. Usando os dados incluídos no app.",
+    "节假日更新失败，正在使用本地缓存": "Não foi possível atualizar os feriados. Usando os dados do cache local.",
+    "节假日安排未确认，请查看班车通知": "O calendário de feriados ainda não foi confirmado. Consulte o aviso do ônibus circular.",
+    "节假日安排未确认，仅供参考": "O calendário de feriados ainda não foi confirmado e serve apenas como referência."
   },
   "ar": {
     "排除已过节次": "تخطّي الحصص المنتهية",
@@ -11020,7 +11050,7 @@
     "平均学分绩点：%1$s": "المعدل الدراسي (GPA): %1$s",
     "年": "سنة",
     "年视图": "عرض السنة",
-    "应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。": "قد يجلب التطبيق بيانات holiday-calendar بإصدار ثابت عبر unpkg؛ وقد يقرأ Android تقويم العطلات في النظام عند وجود إذن. تتضمن الطلبات CN والسنة فقط. لا يوسم iOS أيام الراحة إلا بناءً على بيانات موثوقة.",
+    "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。": "يجلب التطبيق بيانات العطلات الرسمية وأيام العمل التعويضية في الصين من holiday-calendar عبر unpkg ويحدّثها تلقائيًا حسب السنة. لا تتضمن الطلبات سوى CN والسنة. لا يقرأ التطبيق تقويم الجهاز لتحديد أيام الراحة.",
     "应用导航": "التنقل في التطبيق",
     "应用自定义配色": "تطبيق الألوان المخصصة",
     "应用自定义颜色": "تطبيق الألوان المخصصة",
@@ -12128,7 +12158,12 @@
     "课间": "استراحة",
     "课间 · %1$s 继续": "استراحة · تُستأنف الحصة الساعة %1$s",
     "课间 · %@ 继续": "استراحة · تُستأنف الحصة الساعة %@",
-    "课间 · {time} 继续": "استراحة · تُستأنف الحصة الساعة {time}"
+    "课间 · {time} 继续": "استراحة · تُستأنف الحصة الساعة {time}",
+    "节假日数据暂不可用": "بيانات العطلات غير متاحة مؤقتًا",
+    "节假日更新失败，正在使用内置数据": "تعذّر تحديث بيانات العطلات. تُستخدم البيانات المضمّنة.",
+    "节假日更新失败，正在使用本地缓存": "تعذّر تحديث بيانات العطلات. تُستخدم البيانات المخزّنة مؤقتًا على الجهاز.",
+    "节假日安排未确认，请查看班车通知": "جدول العطلات غير مؤكد. راجع إشعار الحافلة المكوكية.",
+    "节假日安排未确认，仅供参考": "جدول العطلات غير مؤكد ويُعرض للرجوع إليه فقط."
   },
   "ru": {
     "排除已过节次": "Пропустить прошедшие пары",
@@ -12753,7 +12788,7 @@
     "平均学分绩点：%1$s": "Средний балл: %1$s",
     "年": "Год",
     "年视图": "Вид года",
-    "应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。": "Приложение может получать фиксированную версию holiday-calendar через unpkg; Android при наличии разрешения может читать системный календарь праздников. Запросы содержат только CN и год. iOS отмечает дни отдыха лишь по подтверждённым данным.",
+    "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。": "Приложение получает сведения о праздничных днях и переносах рабочих дней в Китае из holiday-calendar через unpkg и автоматически обновляет их по годам. В запросах передаются только CN и год. Для определения выходных приложение не читает календарь устройства.",
     "应用导航": "Навигация приложения",
     "应用自定义配色": "Применить свои цвета",
     "应用自定义颜色": "Применить свои цвета",
@@ -13861,7 +13896,12 @@
     "课间": "Перемена",
     "课间 · %1$s 继续": "Перемена · Продолжение в %1$s",
     "课间 · %@ 继续": "Перемена · Продолжение в %@",
-    "课间 · {time} 继续": "Перемена · Продолжение в {time}"
+    "课间 · {time} 继续": "Перемена · Продолжение в {time}",
+    "节假日数据暂不可用": "Данные о праздничных днях временно недоступны",
+    "节假日更新失败，正在使用内置数据": "Не удалось обновить праздничные дни. Используются встроенные данные.",
+    "节假日更新失败，正在使用本地缓存": "Не удалось обновить праздничные дни. Используются данные из локального кеша.",
+    "节假日安排未确认，请查看班车通知": "График праздничных дней не подтверждён. Проверьте объявление о шаттле.",
+    "节假日安排未确认，仅供参考": "График праздничных дней не подтверждён и приведён для справки."
   },
   "tr": {
     "排除已过节次": "Geçmiş dersleri atla",
@@ -14486,7 +14526,7 @@
     "平均学分绩点：%1$s": "Ortalama not puanı: %1$s",
     "年": "Yıl",
     "年视图": "Yıl görünümü",
-    "应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。": "Uygulama unpkg üzerinden sabit sürümlü holiday-calendar verilerini alabilir; Android izin verildiğinde sistemin tatil takvimini okuyabilir. İsteklerde yalnızca CN ve yıl bulunur. iOS, dinlenme günlerini yalnızca güvenilir verilere göre işaretler.",
+    "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。": "Uygulama Çin’deki resmî tatil ve telafi çalışma günü verilerini unpkg üzerinden holiday-calendar paketinden alır ve yıla göre otomatik olarak günceller. İsteklerde yalnızca CN ve yıl bilgisi bulunur. Uygulama, tatil günlerini belirlemek için cihaz takvimini okumaz.",
     "应用导航": "Uygulama gezinmesi",
     "应用自定义配色": "Özel renkleri uygula",
     "应用自定义颜色": "Özel renkleri uygula",
@@ -15594,7 +15634,12 @@
     "课间": "Ara",
     "课间 · %1$s 继续": "Ara · Devam saati %1$s",
     "课间 · %@ 继续": "Ara · Devam saati %@",
-    "课间 · {time} 继续": "Ara · Devam saati {time}"
+    "课间 · {time} 继续": "Ara · Devam saati {time}",
+    "节假日数据暂不可用": "Tatil verileri geçici olarak kullanılamıyor",
+    "节假日更新失败，正在使用内置数据": "Tatil verileri güncellenemedi. Yerleşik veriler kullanılıyor.",
+    "节假日更新失败，正在使用本地缓存": "Tatil verileri güncellenemedi. Yerel önbellekteki veriler kullanılıyor.",
+    "节假日安排未确认，请查看班车通知": "Tatil takvimi doğrulanmadı. Servis duyurusuna bakın.",
+    "节假日安排未确认，仅供参考": "Tatil takvimi doğrulanmadı. Yalnızca bilgi amaçlıdır."
   },
   "th": {
     "排除已过节次": "ข้ามคาบที่จบแล้ว",
@@ -16219,7 +16264,7 @@
     "平均学分绩点：%1$s": "เกรดเฉลี่ยสะสม: %1$s",
     "年": "ปี",
     "年视图": "มุมมองปี",
-    "应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。": "แอปอาจดึงข้อมูล holiday-calendar เวอร์ชันที่กำหนดผ่าน unpkg และ Android อาจอ่านปฏิทินวันหยุดของระบบเมื่อได้รับสิทธิ์แล้ว คำขอมีเพียง CN และปี iOS จะแสดง “หยุด” จากข้อมูลวันหยุดที่เป็นทางการเท่านั้น",
+    "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。": "แอปรับข้อมูลวันหยุดราชการและวันทำงานชดเชยของจีนจาก holiday-calendar ผ่าน unpkg และอัปเดตข้อมูลตามปีโดยอัตโนมัติ คำขอระบุเพียง CN และปี แอปไม่อ่านปฏิทินของอุปกรณ์เพื่อระบุวันหยุด",
     "应用导航": "การนำทางในแอป",
     "应用自定义配色": "ใช้ชุดสีที่กำหนดเอง",
     "应用自定义颜色": "ใช้สีที่กำหนดเอง",
@@ -17327,7 +17372,12 @@
     "课间": "พักระหว่างคาบ",
     "课间 · %1$s 继续": "พักระหว่างคาบ · เรียนต่อ %1$s",
     "课间 · %@ 继续": "พักระหว่างคาบ · เรียนต่อ %@",
-    "课间 · {time} 继续": "พักระหว่างคาบ · เรียนต่อ {time}"
+    "课间 · {time} 继续": "พักระหว่างคาบ · เรียนต่อ {time}",
+    "节假日数据暂不可用": "ข้อมูลวันหยุดยังไม่พร้อมใช้งานชั่วคราว",
+    "节假日更新失败，正在使用内置数据": "อัปเดตข้อมูลวันหยุดไม่สำเร็จ กำลังใช้ข้อมูลที่มากับแอป",
+    "节假日更新失败，正在使用本地缓存": "อัปเดตข้อมูลวันหยุดไม่สำเร็จ กำลังใช้ข้อมูลในแคชของอุปกรณ์",
+    "节假日安排未确认，请查看班车通知": "ยังไม่ได้ยืนยันกำหนดการวันหยุด โปรดดูประกาศรถรับส่ง",
+    "节假日安排未确认，仅供参考": "ยังไม่ได้ยืนยันกำหนดการวันหยุด ข้อมูลนี้ใช้เพื่ออ้างอิงเท่านั้น"
   },
   "ms": {
     "排除已过节次": "Langkau waktu yang lalu",
@@ -17956,7 +18006,7 @@
     "平均学分绩点：%1$s": "Purata PNGK: %1$s",
     "年": "Tahun",
     "年视图": "Paparan tahun",
-    "应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。": "Aplikasi mungkin mendapatkan data holiday-calendar versi tetap melalui unpkg; Android juga boleh membaca kalendar cuti sistem jika kebenaran tersedia. Permintaan hanya mengandungi CN dan tahun. iOS menanda hari rehat hanya berdasarkan data cuti rasmi.",
+    "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。": "Aplikasi mendapatkan data cuti umum dan hari bekerja ganti di China daripada holiday-calendar melalui unpkg dan mengemas kininya secara automatik mengikut tahun. Permintaan hanya mengandungi CN dan tahun. Aplikasi tidak membaca kalendar peranti untuk menentukan hari rehat.",
     "应用导航": "Navigasi aplikasi",
     "应用自定义配色": "Gunakan warna tersuai",
     "应用自定义颜色": "Gunakan warna tersuai",
@@ -19060,7 +19110,12 @@
     "课间": "Rehat",
     "课间 · %1$s 继续": "Rehat · Sambung pada %1$s",
     "课间 · %@ 继续": "Rehat · Sambung pada %@",
-    "课间 · {time} 继续": "Rehat · Sambung pada {time}"
+    "课间 · {time} 继续": "Rehat · Sambung pada {time}",
+    "节假日数据暂不可用": "Data cuti umum tidak tersedia buat sementara waktu",
+    "节假日更新失败，正在使用内置数据": "Data cuti umum gagal dikemas kini. Menggunakan data terbina dalam.",
+    "节假日更新失败，正在使用本地缓存": "Data cuti umum gagal dikemas kini. Menggunakan data daripada cache setempat.",
+    "节假日安排未确认，请查看班车通知": "Jadual cuti umum belum disahkan. Semak notis bas ulang-alik.",
+    "节假日安排未确认，仅供参考": "Jadual cuti umum belum disahkan dan hanya untuk rujukan."
   },
   "vi": {
     "排除已过节次": "Bỏ qua tiết đã kết thúc",
@@ -19689,7 +19744,7 @@
     "平均学分绩点：%1$s": "Điểm trung bình tích lũy: %1$s",
     "年": "Năm",
     "年视图": "Xem theo năm",
-    "应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。": "Ứng dụng có thể lấy dữ liệu holiday-calendar phiên bản cố định qua unpkg; Android cũng có thể đọc lịch ngày nghỉ của hệ thống khi đã có quyền. Yêu cầu chỉ chứa CN và năm. iOS chỉ đánh dấu “Nghỉ” theo dữ liệu ngày nghỉ chính thức.",
+    "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。": "Ứng dụng lấy dữ liệu ngày nghỉ lễ và ngày làm bù của Trung Quốc từ holiday-calendar qua unpkg và tự động cập nhật theo năm. Yêu cầu chỉ chứa CN và năm. Ứng dụng không đọc lịch trên thiết bị để xác định ngày nghỉ.",
     "应用导航": "Điều hướng ứng dụng",
     "应用自定义配色": "Áp dụng bảng màu tùy chỉnh",
     "应用自定义颜色": "Áp dụng màu tùy chỉnh",
@@ -20793,7 +20848,12 @@
     "课间": "Giờ nghỉ",
     "课间 · %1$s 继续": "Giờ nghỉ · Học tiếp lúc %1$s",
     "课间 · %@ 继续": "Giờ nghỉ · Học tiếp lúc %@",
-    "课间 · {time} 继续": "Giờ nghỉ · Học tiếp lúc {time}"
+    "课间 · {time} 继续": "Giờ nghỉ · Học tiếp lúc {time}",
+    "节假日数据暂不可用": "Dữ liệu ngày nghỉ lễ tạm thời không khả dụng",
+    "节假日更新失败，正在使用内置数据": "Không thể cập nhật dữ liệu ngày nghỉ lễ. Đang dùng dữ liệu tích hợp.",
+    "节假日更新失败，正在使用本地缓存": "Không thể cập nhật dữ liệu ngày nghỉ lễ. Đang dùng dữ liệu trong bộ nhớ đệm cục bộ.",
+    "节假日安排未确认，请查看班车通知": "Lịch nghỉ lễ chưa được xác nhận. Hãy xem thông báo xe đưa đón.",
+    "节假日安排未确认，仅供参考": "Lịch nghỉ lễ chưa được xác nhận và chỉ để tham khảo."
   },
   "id": {
     "排除已过节次": "Lewati jam yang telah usai",
@@ -21422,7 +21482,7 @@
     "平均学分绩点：%1$s": "IPK rata-rata: %1$s",
     "年": "Tahun",
     "年视图": "Tampilan tahun",
-    "应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。": "Aplikasi mungkin mengambil data holiday-calendar versi tetap melalui unpkg; Android juga dapat membaca kalender hari libur sistem jika izin tersedia. Permintaan hanya berisi CN dan tahun. iOS menandai hari istirahat hanya berdasarkan data hari libur resmi.",
+    "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。": "Aplikasi mengambil data hari libur nasional dan hari kerja pengganti di Tiongkok dari holiday-calendar melalui unpkg dan memperbaruinya secara otomatis menurut tahun. Permintaan hanya memuat CN dan tahun. Aplikasi tidak membaca kalender perangkat untuk menentukan hari libur.",
     "应用导航": "Navigasi aplikasi",
     "应用自定义配色": "Terapkan warna khusus",
     "应用自定义颜色": "Terapkan warna khusus",
@@ -22526,6 +22586,11 @@
     "课间": "Jeda",
     "课间 · %1$s 继续": "Jeda · Lanjut pukul %1$s",
     "课间 · %@ 继续": "Jeda · Lanjut pukul %@",
-    "课间 · {time} 继续": "Jeda · Lanjut pukul {time}"
+    "课间 · {time} 继续": "Jeda · Lanjut pukul {time}",
+    "节假日数据暂不可用": "Data hari libur untuk sementara tidak tersedia",
+    "节假日更新失败，正在使用内置数据": "Data hari libur gagal diperbarui. Menggunakan data bawaan.",
+    "节假日更新失败，正在使用本地缓存": "Data hari libur gagal diperbarui. Menggunakan data dari cache lokal.",
+    "节假日安排未确认，请查看班车通知": "Jadwal hari libur belum dikonfirmasi. Lihat pengumuman bus kampus.",
+    "节假日安排未确认，仅供参考": "Jadwal hari libur belum dikonfirmasi dan hanya untuk referensi."
   }
 }

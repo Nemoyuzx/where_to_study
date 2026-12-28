@@ -3,6 +3,7 @@ import { AppLanguage } from '../common/AppLocalization';
 import { AppModel } from '../model/AppModel';
 import { AppTheme } from '../common/AppTheme';
 import { DateParts, StrictDates } from '../common/StrictDates';
+import { HolidayDayState } from '../common/Models';
 import { ControlMetrics } from '../common/ControlMetrics';
 import { AppContext, AppVisibility } from '../store/AppContext';
 import {
@@ -24,6 +25,7 @@ export struct CampusServicesView {
   aboutToAppear(): void {
     this.active = true;
     this.session.attach(this.appVisibility.foreground, this.model.isSampleMode());
+    this.model.refreshHolidayYears();
   }
 
   aboutToDisappear(): void {
@@ -62,16 +64,23 @@ export struct CampusServicesView {
         if (value.year !== undefined && value.month !== undefined && value.day !== undefined) {
           const date: string = StrictDates.formatDateParts(new DateParts(value.year, value.month + 1, value.day));
           this.filters.customDate = date === CampusServiceHours.currentDate(this.session.now) ? '' : date;
+          void this.model.ensureHolidays(value.year);
         }
       }
     });
+  }
+
+  private serviceHolidayState(): HolidayDayState {
+    const date: DateParts | null = StrictDates.parseDateString(this.serviceDate);
+    return date === null ? HolidayDayState.unknown : this.model.holidayDayState(date);
   }
 
   private state(entry: CampusService): string {
     const snapshot: CampusServicesSnapshot | null = this.session.snapshot;
     const now: number = this.session.now;
     return snapshot === null || this.session.failed ? '待确认' :
-      CampusServiceHours.state(snapshot, entry, this.serviceDate, CampusServiceHours.currentMinute(now), now);
+      CampusServiceHours.state(snapshot, entry, this.serviceDate, CampusServiceHours.currentMinute(now), now,
+        this.serviceHolidayState());
   }
 
   private displayPeriods(entry: CampusService): ServicePeriod[] {
@@ -465,7 +474,8 @@ export struct CampusServicesView {
           .backgroundColor(AppTheme.inputSurface()).onChange((value: string) => { this.filters.search = value; })
       }.width('100%')
       this.openOnlyFilter()
-      Text(this.model.text('按常规时段估算，以现场和学校通知为准。'))
+      Text(this.model.text(this.serviceHolidayState() === HolidayDayState.unknown ?
+        '节假日安排未确认，仅供参考' : '按常规时段估算，以现场和学校通知为准。'))
         .fontSize(11).fontColor(AppTheme.secondaryText()).width('100%')
       if (this.session.failed || this.model.isSampleMode()) {
         Text(this.model.text('服务时间暂不可用')).fontSize(14).fontColor(AppTheme.secondaryText())
@@ -482,7 +492,7 @@ export struct CampusServicesView {
         }
         ForEach(this.results, (entry: CampusService) => {
           this.serviceCard(entry)
-        }, (entry: CampusService) => [this.session.snapshotRevision.toString(), entry.campus,
+        }, (entry: CampusService) => [this.session.snapshotRevision.toString(), this.serviceHolidayState().toString(), entry.campus,
           entry.category, entry.place, entry.name].join('/'))
       }
       Button() {

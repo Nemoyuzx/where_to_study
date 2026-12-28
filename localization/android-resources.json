@@ -1280,7 +1280,7 @@
     "file": "ui_chrome.xml"
   },
   "ui_chrome_8387adc19d38": {
-    "key": "应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。",
+    "key": "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。",
     "file": "ui_extra.xml"
   },
   "ui_chrome_8471b32f81ca": {

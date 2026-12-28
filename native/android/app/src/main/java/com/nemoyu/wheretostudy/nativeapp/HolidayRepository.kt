@@ -1,9 +1,11 @@
 package com.nemoyu.wheretostudy.nativeapp
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -14,37 +16,76 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 internal class HolidayFailureCooldown(
     private val cooldownMillis: Long = DEFAULT_COOLDOWN_MILLIS,
+    private val store: SharedPreferences? = null,
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
-    private val failedAtByYear = ConcurrentHashMap<Int, Long>()
+    private data class Failure(val time: Long, val unpublished: Boolean)
+    private val failures = mutableMapOf<Int, Failure>()
 
     init {
         require(cooldownMillis >= 0) { "cooldownMillis must not be negative" }
     }
 
+    @Synchronized
     fun shouldAttempt(year: Int, force: Boolean): Boolean {
-        if (force) return true
-        val failedAt = failedAtByYear[year] ?: return true
-        val elapsed = nowMillis() - failedAt
-        if (elapsed < cooldownMillis) return false
-        failedAtByYear.remove(year, failedAt)
+        val failure = failures[year] ?: read(year) ?: return true
+        if (force && !failure.unpublished) return true
+        val elapsed = nowMillis() - failure.time
+        val delay = if (failure.unpublished) UNPUBLISHED_COOLDOWN_MILLIS else cooldownMillis
+        if (elapsed in 0 until delay) return false
+        recordSuccess(year)
         return true
     }
 
-    fun recordFailure(year: Int) {
-        failedAtByYear[year] = nowMillis()
+    @Synchronized
+    fun recordFailure(year: Int, unpublished: Boolean = false) {
+        val time = nowMillis()
+        failures[year] = Failure(time, unpublished)
+        store?.edit()?.putLong("time_$year", time)?.putBoolean("unpublished_$year", unpublished)?.apply()
     }
 
+    @Synchronized
     fun recordSuccess(year: Int) {
-        failedAtByYear.remove(year)
+        failures.remove(year)
+        store?.edit()?.remove("time_$year")?.remove("unpublished_$year")?.apply()
     }
 
+    @Synchronized
     fun clear() {
-        failedAtByYear.clear()
+        failures.clear()
+        store?.edit()?.clear()?.apply()
     }
+
+    private fun read(year: Int): Failure? = runCatching {
+        store?.getLong("time_$year", -1)?.takeIf { it >= 0 }?.let {
+            Failure(it, store?.getBoolean("unpublished_$year", false) ?: false)
+        }
+    }.getOrNull()
 
     companion object {
-        const val DEFAULT_COOLDOWN_MILLIS = 15L * 60L * 1_000L
+        const val DEFAULT_COOLDOWN_MILLIS = 60L * 60L * 1_000L
+        const val UNPUBLISHED_COOLDOWN_MILLIS = 24L * DEFAULT_COOLDOWN_MILLIS
+    }
+}
+
+internal object HolidayRefreshClock {
+    private val shanghai = TimeZone.getTimeZone("Asia/Shanghai")
+
+    fun activeYears(nowMillis: Long): List<Int> {
+        val year = Calendar.getInstance(shanghai).apply { timeInMillis = nowMillis }.get(Calendar.YEAR)
+        return listOf(year, year + 1).filter { it in HolidayMetadata.minimumYear..HolidayMetadata.maximumYear }
+    }
+
+    fun nextForegroundRefreshDelay(nowMillis: Long): Long {
+        val midnight = Calendar.getInstance(shanghai).apply {
+            timeInMillis = nowMillis
+            add(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        return minOf(midnight - nowMillis, HolidayFailureCooldown.DEFAULT_COOLDOWN_MILLIS)
     }
 }
 
@@ -67,12 +108,21 @@ internal class HolidayObserverRegistry {
 }
 
 internal object HolidayOfflineFallback {
+    private val loadedAt by lazy { timestamp() }
+
     fun snapshot(
         year: Int,
-        fetchedAt: String = timestamp(),
+        fetchedAt: String = loadedAt,
     ): HolidaysSnapshot? {
-        if (year != 2026) return null
-        val items = buildList {
+        val source = HolidayMetadata.fallbackSourceFor(year) ?: return null
+        val items = embeddedItems.getValue(year)
+        return HolidaysSnapshot(year, source, fetchedAt, items)
+    }
+
+    fun items(year: Int): List<HolidayItem>? = embeddedItems[year]
+
+    private val embeddedItems by lazy {
+        mapOf(2026 to buildList {
             addRange("元旦", "2026-01-01", "2026-01-03", "holiday")
             addRange("元旦补班", "2026-01-04", "2026-01-04", "workday")
             addRange("春节补班", "2026-02-14", "2026-02-14", "workday")
@@ -86,13 +136,20 @@ internal object HolidayOfflineFallback {
             addRange("国庆节补班", "2026-09-20", "2026-09-20", "workday")
             addRange("国庆节", "2026-10-01", "2026-10-07", "holiday")
             addRange("国庆节补班", "2026-10-10", "2026-10-10", "workday")
-        }
-        return HolidaysSnapshot(
-            year = year,
-            source = HolidayMetadata.fallbackSource,
-            fetchedAt = fetchedAt,
-            items = items,
-        ).also(HolidaySnapshotValidator::validate)
+        }, 2027 to buildList {
+            addRange("元旦", "2027-01-01", "2027-01-03", "holiday")
+            addRange("春节补班", "2027-01-31", "2027-01-31", "workday")
+            addRange("春节", "2027-02-05", "2027-02-13", "holiday")
+            addRange("春节补班", "2027-02-14", "2027-02-14", "workday")
+            addRange("清明节", "2027-04-03", "2027-04-05", "holiday")
+            addRange("劳动节", "2027-05-01", "2027-05-05", "holiday")
+            addRange("劳动节补班", "2027-05-08", "2027-05-08", "workday")
+            addRange("端午节", "2027-06-09", "2027-06-09", "holiday")
+            addRange("中秋节", "2027-09-15", "2027-09-15", "holiday")
+            addRange("国庆节补班", "2027-09-26", "2027-09-26", "workday")
+            addRange("国庆节", "2027-10-01", "2027-10-07", "holiday")
+            addRange("国庆节补班", "2027-10-09", "2027-10-09", "workday")
+        })
     }
 
     private fun MutableList<HolidayItem>.addRange(
@@ -122,6 +179,44 @@ internal object HolidayOfflineFallback {
     private val SHANGHAI = TimeZone.getTimeZone("Asia/Shanghai")
 }
 
+internal object HolidayCoverage {
+    fun acceptsRemote(snapshot: HolidaysSnapshot, year: Int): Boolean {
+        if (snapshot.year != year || !HolidayMetadata.isRemoteSource(year, snapshot.source)) return false
+        if (snapshot.items.isEmpty()) return false
+        if (year < 2026) return true
+        val types = snapshot.items.associate { it.date to it.type }
+        if (types.size != snapshot.items.size) return false
+        HolidayOfflineFallback.items(year)?.let { expected ->
+            return types.size == expected.size && expected.all { types[it.date] == it.type }
+        }
+        return types.values.count { it == "holiday" } >= 11 &&
+            listOf("01-01", "05-01", "10-01").all { types["$year-$it"] == "holiday" }
+    }
+}
+
+internal enum class HolidayDayStatus {
+    HOLIDAY, WORKDAY, REGULAR, UNKNOWN;
+
+    val permitsRegularService: Boolean get() = this == WORKDAY || this == REGULAR
+}
+
+internal object HolidayDayLogic {
+    fun status(date: String, snapshot: HolidaysSnapshot? = null): HolidayDayStatus {
+        val year = date.take(4).toIntOrNull() ?: return HolidayDayStatus.UNKNOWN
+        if (!StrictContractDate.isValid(date)) return HolidayDayStatus.UNKNOWN
+        val records = snapshot?.takeIf {
+            it.year == year && it.items.isNotEmpty() &&
+                (HolidayMetadata.isRemoteSource(year, it.source) || it.source == HolidayMetadata.fallbackSourceFor(year))
+        }?.items ?: HolidayOfflineFallback.items(year) ?: return HolidayDayStatus.UNKNOWN
+        val items = records.filter { it.date == date }
+        return when {
+            items.any { it.type == "workday" } -> HolidayDayStatus.WORKDAY
+            items.any { it.type == "holiday" } -> HolidayDayStatus.HOLIDAY
+            else -> HolidayDayStatus.REGULAR
+        }
+    }
+}
+
 class HolidayRepository(
     context: Context,
     private val client: HolidayClient = HolidayClient(),
@@ -130,93 +225,40 @@ class HolidayRepository(
         context.applicationContext, "authoritative_holidays",
     ),
     private val fetchAuthoritative: (Int) -> HolidaysSnapshot = client::fetch,
-    private val deviceCalendarClient: DeviceCalendarHolidayClient = DeviceCalendarHolidayClient(
-        context.applicationContext,
-    ),
 ) {
-    private val applicationContext = context.applicationContext
     private val worker = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val snapshots = ConcurrentHashMap<Int, HolidaysSnapshot>()
-    private val authoritativeSnapshots = ConcurrentHashMap<Int, HolidaysSnapshot>()
     private val loadedYears = ConcurrentHashMap.newKeySet<Int>()
-    private val authoritativeLoadedYears = ConcurrentHashMap.newKeySet<Int>()
     private val inFlightYears = ConcurrentHashMap<Int, Long>()
-    private val authoritativeInFlightYears = ConcurrentHashMap<Int, Long>()
     private val statusByYear = ConcurrentHashMap<Int, String>()
-    private val failureCooldown = HolidayFailureCooldown()
-    private val authoritativeFailureCooldown = HolidayFailureCooldown()
+    private val failureCooldown = HolidayFailureCooldown(
+        store = context.applicationContext.getSharedPreferences("holiday_retry_v1", Context.MODE_PRIVATE),
+    )
     private val observers = HolidayObserverRegistry()
     private val closed = AtomicBoolean(false)
 
-    fun snapshot(year: Int): HolidaysSnapshot? = snapshot(year, LocalDataCoordinator.snapshot())
-
-    private fun snapshot(year: Int, generation: Long): HolidaysSnapshot? {
-        return runCatching {
-            LocalDataCoordinator.withCurrent(generation) {
-                snapshots[year] ?: if (!loadedYears.add(year)) {
-                    snapshots[year]
-                } else {
-                    store.load(year)?.also { snapshots[year] = it }
-                }
-            }
-        }.getOrNull()
-    }
+    fun snapshot(year: Int): HolidaysSnapshot? =
+        cachedRemote(year, LocalDataCoordinator.snapshot()) ?: HolidayOfflineFallback.snapshot(year)
 
     fun items(year: Int): List<HolidayItem> = snapshot(year)?.items.orEmpty()
 
-    // Shuttle service warnings must never infer legal holidays from device
-    // calendars, which may include ordinary festivals. Keep the pinned feed's
-    // last-good full snapshot even when the calendar UI prefers device events.
-    fun authoritativeSnapshot(year: Int): HolidaysSnapshot? {
-        val generation = LocalDataCoordinator.snapshot()
-        val cached = runCatching {
-            LocalDataCoordinator.withCurrent(generation) {
-                authoritativeSnapshots[year] ?: if (!authoritativeLoadedYears.add(year)) {
-                    authoritativeSnapshots[year]
-                } else {
-                    authoritativeStore.load(year)?.takeIf { it.source == HolidayMetadata.source }
-                        ?.also { authoritativeSnapshots[year] = it }
-                }
-            }
-        }.getOrNull()
-        if (cached != null) return cached
-        return snapshot(year, generation)?.takeIf {
-            it.source == HolidayMetadata.source || it.source == HolidayMetadata.fallbackSource
-        } ?: HolidayOfflineFallback.snapshot(year)
-    }
+    fun authoritativeSnapshot(year: Int): HolidaysSnapshot? = snapshot(year)
 
-    fun ensureAuthoritative(year: Int) {
-        val generation = LocalDataCoordinator.snapshot()
-        if (closed.get() || year !in HolidayMetadata.minimumYear..HolidayMetadata.maximumYear) return
-        val cached = authoritativeSnapshot(year)
-        if (cached != null && cached.source == HolidayMetadata.source && isFresh(cached)) return
-        if (!authoritativeFailureCooldown.shouldAttempt(year, false)) return
-        if (authoritativeInFlightYears.putIfAbsent(year, generation) != null) return
-        try {
-            worker.execute {
-                runCatching { fetchAndSaveAuthoritative(year, generation) }
-                    .onSuccess { authoritativeFailureCooldown.recordSuccess(year) }
-                    .onFailure { error ->
-                        if (error !is LocalDataInvalidatedException &&
-                            LocalDataCoordinator.isCurrent(generation)
-                        ) authoritativeFailureCooldown.recordFailure(year)
-                    }
-                if (closed.get() || !LocalDataCoordinator.isCurrent(generation)) {
-                    authoritativeInFlightYears.remove(year, generation)
-                    return@execute
-                }
-                mainHandler.post {
-                    authoritativeInFlightYears.remove(year, generation)
-                    if (!closed.get() && LocalDataCoordinator.isCurrent(generation)) {
-                        observers.snapshot().forEach { observer -> observer() }
-                    }
-                }
+    fun ensureAuthoritative(year: Int) = ensure(year)
+
+    fun ensureCurrentAndNextYears(nowMillis: Long) = HolidayRefreshClock.activeYears(nowMillis).forEach { ensure(it) }
+
+    private fun cachedRemote(year: Int, generation: Long): HolidaysSnapshot? = runCatching {
+        LocalDataCoordinator.withCurrent(generation) {
+            snapshots[year] ?: if (!loadedYears.add(year)) snapshots[year] else {
+                // The legacy display cache can contain device-calendar events. Only migrate vetted remote data.
+                listOf(authoritativeStore, store).mapNotNull { candidate ->
+                    runCatching { candidate.load(year) }.getOrNull()?.takeIf { HolidayCoverage.acceptsRemote(it, year) }
+                }.maxByOrNull { fetchedAt(it) ?: Long.MIN_VALUE }?.also { snapshots[year] = it }
             }
-        } catch (_: RejectedExecutionException) {
-            authoritativeInFlightYears.remove(year, generation)
         }
-    }
+    }.getOrNull()
 
     fun status(year: Int): String = statusByYear[year].orEmpty()
 
@@ -224,93 +266,80 @@ class HolidayRepository(
         if (!closed.get()) observers.add(owner, observer)
     }
 
-    fun removeObserver(owner: Any) {
-        observers.remove(owner)
-    }
+    fun removeObserver(owner: Any) = observers.remove(owner)
 
-    internal fun clearUiObservers() { observers.clear() }
+    internal fun clearUiObservers() = observers.clear()
 
-    fun ensure(
-        year: Int,
-        force: Boolean = false,
-    ) {
-        val refreshGeneration = LocalDataCoordinator.snapshot()
-        if (closed.get()) return
-        if (year !in HolidayMetadata.minimumYear..HolidayMetadata.maximumYear) return
-        val cached = snapshot(year, refreshGeneration)?.takeIf { it.items.isNotEmpty() }
-        if (!LocalDataCoordinator.isCurrent(refreshGeneration)) return
+    fun ensure(year: Int, force: Boolean = false) {
+        val generation = LocalDataCoordinator.snapshot()
+        if (closed.get() || year !in HolidayMetadata.minimumYear..HolidayMetadata.maximumYear) return
+        val cached = cachedRemote(year, generation)
+        if (!LocalDataCoordinator.isCurrent(generation)) return
         if (!force && cached != null && isFresh(cached)) return
-        if (!failureCooldown.shouldAttempt(year, force)) return
-        if (inFlightYears.putIfAbsent(year, refreshGeneration) != null) return
+        if (!failureCooldown.shouldAttempt(year, force)) {
+            statusByYear.putIfAbsent(year, failureStatus(year, cached))
+            return
+        }
+        if (inFlightYears.putIfAbsent(year, generation) != null) return
         try {
             worker.execute {
-                val result = runCatching {
-                    fetchSnapshot(year).also { fetched ->
-                        LocalDataCoordinator.withCurrent(refreshGeneration) {
-                            store.save(fetched)
+                runCatching { fetchAuthoritative(year) }.onSuccess { fetched ->
+                    runCatching {
+                        if (!HolidayCoverage.acceptsRemote(fetched, year)) {
+                            if (year > HolidayMetadata.lastPinnedYear) throw HolidayYearUnpublishedException(year)
+                            throw HolidayClientException("节假日年度数据未覆盖已公布日期。")
+                        }
+                        LocalDataCoordinator.withCurrent(generation) {
+                            authoritativeStore.save(fetched)
                             snapshots[year] = fetched
+                            loadedYears.add(year)
                             statusByYear.remove(year)
                             failureCooldown.recordSuccess(year)
                         }
-                    }
-                }
-                result.onFailure { error ->
-                    if (error !is LocalDataInvalidatedException &&
-                        LocalDataCoordinator.isCurrent(refreshGeneration)
-                    ) {
-                        runCatching {
-                            LocalDataCoordinator.withCurrent(refreshGeneration) {
-                                failureCooldown.recordFailure(year)
-                                statusByYear[year] = when {
-                                    cached != null -> "节假日更新失败，正在使用本地缓存"
-                                    else -> {
-                                        val fallback = HolidayOfflineFallback.snapshot(year)
-                                        if (fallback == null) {
-                                            "节假日数据暂不可用"
-                                        } else {
-                                            snapshots[year] = fallback
-                                            "节假日更新失败，正在使用内置数据"
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if (closed.get() || !LocalDataCoordinator.isCurrent(refreshGeneration)) {
-                    inFlightYears.remove(year, refreshGeneration)
+                    }.onFailure { recordFailure(year, generation, cached, it) }
+                }.onFailure { recordFailure(year, generation, cached, it) }
+                if (closed.get() || !LocalDataCoordinator.isCurrent(generation)) {
+                    inFlightYears.remove(year, generation)
                     return@execute
                 }
                 mainHandler.post {
-                    if (closed.get() || !LocalDataCoordinator.isCurrent(refreshGeneration)) {
-                        inFlightYears.remove(year, refreshGeneration)
-                        return@post
+                    inFlightYears.remove(year, generation)
+                    if (!closed.get() && LocalDataCoordinator.isCurrent(generation)) {
+                        observers.snapshot().forEach { observer -> observer() }
                     }
-                    inFlightYears.remove(year, refreshGeneration)
-                    observers.snapshot().forEach { observer -> observer() }
                 }
             }
         } catch (_: RejectedExecutionException) {
-            inFlightYears.remove(year, refreshGeneration)
+            inFlightYears.remove(year, generation)
         }
     }
 
-    fun clearLocalData() {
-        LocalDataCoordinator.clear(::clearLocalDataCoordinated)
+    private fun recordFailure(year: Int, generation: Long, cached: HolidaysSnapshot?, error: Throwable) {
+        if (error is LocalDataInvalidatedException) return
+        runCatching {
+            LocalDataCoordinator.withCurrent(generation) {
+                failureCooldown.recordFailure(year, unpublished = error is HolidayYearUnpublishedException)
+                statusByYear[year] = failureStatus(year, cached)
+            }
+        }
     }
+
+    private fun failureStatus(year: Int, cached: HolidaysSnapshot?): String = when {
+        cached != null -> "节假日更新失败，正在使用本地缓存"
+        HolidayMetadata.fallbackSourceFor(year) != null -> "节假日更新失败，正在使用内置数据"
+        else -> "节假日数据暂不可用"
+    }
+
+    fun clearLocalData() = LocalDataCoordinator.clear(::clearLocalDataCoordinated)
 
     internal fun clearLocalDataCoordinated() {
         store.clear()
         authoritativeStore.clear()
         snapshots.clear()
-        authoritativeSnapshots.clear()
         loadedYears.clear()
-        authoritativeLoadedYears.clear()
         statusByYear.clear()
         failureCooldown.clear()
-        authoritativeFailureCooldown.clear()
         inFlightYears.clear()
-        authoritativeInFlightYears.clear()
     }
 
     fun close() {
@@ -318,60 +347,17 @@ class HolidayRepository(
         mainHandler.removeCallbacksAndMessages(null)
         observers.clear()
         inFlightYears.clear()
-        authoritativeInFlightYears.clear()
         worker.shutdownNow()
     }
 
-    private fun fetchSnapshot(year: Int): HolidaysSnapshot {
-        // Prefer the device calendar when calendar access is already granted
-        // (never prompts). The device calendar marks rest days but not makeup
-        // workdays, so supplement those from the remote/offline source.
-        if (DeviceCalendarHolidayClient.hasCalendarPermission(applicationContext)) {
-            val device = runCatching { deviceCalendarClient.fetch(year) }.getOrNull()
-            if (device != null) {
-                return DeviceCalendarHolidayLogic.mergingWorkdays(device, workdays(year))
-            }
-        }
-        return client.fetch(year)
+    private fun isFresh(snapshot: HolidaysSnapshot): Boolean {
+        if (snapshot.source != HolidayMetadata.sourceFor(snapshot.year)) return false
+        val fetched = fetchedAt(snapshot) ?: return false
+        return (System.currentTimeMillis() - fetched) in 0..HolidayMetadata.refreshIntervalMillis
     }
 
-    private fun workdays(year: Int): List<HolidayItem> {
-        val lastGood = authoritativeSnapshot(year)?.takeIf { it.source == HolidayMetadata.source }
-        val cached = lastGood?.takeIf(::isFresh)
-        val remote = cached ?: if (authoritativeFailureCooldown.shouldAttempt(year, false)) {
-            runCatching { fetchAndSaveAuthoritative(year, LocalDataCoordinator.snapshot()) }
-                .onSuccess { authoritativeFailureCooldown.recordSuccess(year) }
-                .onFailure { error ->
-                    if (error !is LocalDataInvalidatedException) {
-                        authoritativeFailureCooldown.recordFailure(year)
-                    }
-                }
-                .getOrNull()
-        } else null
-        val usable = remote ?: lastGood
-        if (usable != null) return usable.items.filter { it.type == "workday" }
-        return HolidayOfflineFallback.snapshot(year)?.items?.filter { it.type == "workday" }.orEmpty()
-    }
-
-    private fun fetchAndSaveAuthoritative(year: Int, generation: Long): HolidaysSnapshot {
-        val fetched = fetchAuthoritative(year)
-        if (fetched.source != HolidayMetadata.source) {
-            throw HolidayClientException("权威节假日来源不受信任。")
-        }
-        LocalDataCoordinator.withCurrent(generation) {
-            authoritativeStore.save(fetched)
-            authoritativeSnapshots[year] = fetched
-            authoritativeLoadedYears.add(year)
-        }
-        return fetched
-    }
-
-    private fun isFresh(snapshot: HolidaysSnapshot, now: Date = Date()): Boolean {
-        if (snapshot.source == HolidayMetadata.fallbackSource) return false
-        val fetchedAt = timestampParser().parse(snapshot.fetchedAt) ?: return false
-        val age = now.time - fetchedAt.time
-        return age in 0..HolidayMetadata.refreshIntervalMillis
-    }
+    private fun fetchedAt(snapshot: HolidaysSnapshot): Long? =
+        runCatching { timestampParser().parse(snapshot.fetchedAt)?.time }.getOrNull()
 
     private fun timestampParser(): SimpleDateFormat =
         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).apply {

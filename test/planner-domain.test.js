@@ -616,7 +616,8 @@ test('account scopes and fallback holiday data enforce their boundaries', () => 
   assert.equal(isValidAccountScope(`opaque-v1:${'a'.repeat(64)}`), true)
   assert.equal(isValidAccountScope('opaque-v1:student-number'), false)
   assert.ok(fallbackHolidayItems(2026).some((item) => item.date === '2026-10-01' && item.type === 'holiday'))
-  assert.deepEqual(fallbackHolidayItems(2027), [])
+  assert.equal(fallbackHolidayItems(2027).length, 34)
+  assert.deepEqual(fallbackHolidayItems(2028), [])
 })
 
 test('year heat intensity increases with course count and remains bounded', () => {

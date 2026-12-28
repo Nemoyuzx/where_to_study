@@ -302,7 +302,7 @@ internal object NativeUiTextCatalog {
         "已归档" to R.string.ui_chrome_82395d423099,
         "将删除保存的账号、密码、个人课表、空教室缓存和设置。此操作无法撤销。" to R.string.ui_chrome_8271f0165688,
         "展开当前日期课程" to R.string.ui_chrome_82b4db0da138,
-        "应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。" to R.string.ui_chrome_8387adc19d38,
+        "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。" to R.string.ui_chrome_8387adc19d38,
         "打开教学云平台" to R.string.ui_chrome_8471b32f81ca,
         "沙河" to R.string.ui_chrome_85003ea7af20,
         "日" to R.string.ui_chrome_85217f7aff77,
@@ -1601,6 +1601,11 @@ internal object NativeUiTextCatalog {
         "多选日程" to R.string.ui_generated_c88ceefa69f00e,
         "长按日程可多选分享" to R.string.ui_generated_ba0ff3d41932ea,
         "每节下课时间" to R.string.ui_generated_70df2fae382ccc,
+        "节假日数据暂不可用" to R.string.ui_generated_0294dbf7bf6d90,
+        "节假日更新失败，正在使用内置数据" to R.string.ui_generated_15f803d0f61c41,
+        "节假日更新失败，正在使用本地缓存" to R.string.ui_generated_5bb9d08d199b83,
+        "节假日安排未确认，请查看班车通知" to R.string.ui_generated_7e9a0ba8160091,
+        "节假日安排未确认，仅供参考" to R.string.ui_generated_f73fb1292c4a2a,
     )
     fun resolve(context: Context, source: String): String? = resources[source]?.let(context::getString)
 }

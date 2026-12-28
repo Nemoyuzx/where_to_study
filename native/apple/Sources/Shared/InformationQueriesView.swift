@@ -398,21 +398,17 @@ struct InformationQueriesView: View {
     private func shuttleSnapshot(_ snapshot: ShuttleBusSnapshot) -> some View {
         let now = Date()
         let todayYear = Calendar.shanghai.component(.year, from: now)
-        let isStatutoryHoliday = model.holidaysByYear[todayYear].map { holidays in
-            HolidayDisplayLogic.isAuthoritativeRestDaySource(holidays)
-                && ShuttleBusTodayLogic.isStatutoryHoliday(on: now, holidays: holidays.items)
-        } ?? false
+        let holidayStatus = HolidayDisplayLogic.dayStatus(on: now, snapshot: model.holidaysByYear[todayYear])
+        let isStatutoryHoliday = holidayStatus == .holiday
         let schedules = ShuttleBusTodayLogic.activeSchedules(in: snapshot, on: now)
         let routes = schedules.map { schedule in
             (schedule, ShuttleBusTodayLogic.departures(for: schedule, on: now))
         }
         let departureCount = routes.reduce(0) { $0 + $1.1.count }
-        let statusTitle = isStatutoryHoliday
-            ? "今日为法定节假日，请核实班车安排"
-            : schedules.isEmpty
-                ? "今日暂无生效班车时刻表"
-                : departureCount == 0 ? "今日没有计划班次" : "今日班车按时刻表运行"
-        let statusIcon = isStatutoryHoliday || departureCount == 0
+        let statusTitle = ShuttleBusTodayLogic.statusTitle(
+            holidayStatus: holidayStatus, hasSchedules: !schedules.isEmpty, hasDepartures: departureCount > 0
+        )
+        let statusIcon = holidayStatus != .ordinary || departureCount == 0
             ? "bus" : "bus.fill"
 
         return VStack(alignment: .leading, spacing: 16) {
@@ -496,7 +492,7 @@ struct InformationQueriesView: View {
                             schedule: schedule,
                             departures: departures,
                             now: now,
-                            isStatutoryHoliday: isStatutoryHoliday
+                            holidayStatus: holidayStatus
                         )
                     }
                 }
@@ -620,13 +616,9 @@ struct InformationQueriesView: View {
         schedule: ShuttleBusSchedule,
         departures: [ShuttleBusDeparture],
         now: Date,
-        isStatutoryHoliday: Bool
+        holidayStatus: HolidayDisplayLogic.DayStatus
     ) -> some View {
-        let nowMinutes = Calendar.shanghai.component(.hour, from: now) * 60
-            + Calendar.shanghai.component(.minute, from: now)
-        let nextDeparture: String? = isStatutoryHoliday ? nil : departures.first { departure in
-            timeMinutes(departure.departureTime).map { $0 > nowMinutes } ?? false
-        }?.departureTime
+        let nextDeparture = ShuttleBusTodayLogic.nextDeparture(in: departures, on: now, holidayStatus: holidayStatus)
         let periodText = schedule.period.startDate.map { start in
             schedule.period.endDate.map { "\(start) – \($0)" } ?? "\(start) 起"
         } ?? schedule.period.label
@@ -1046,13 +1038,6 @@ struct InformationQueriesView: View {
         .accessibilityIdentifier("queries.events.category.\(value.isEmpty ? "all" : value)")
     }
 
-    private func timeMinutes(_ value: String) -> Int? {
-        let parts = value.split(separator: ":")
-        guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]) else {
-            return nil
-        }
-        return hour * 60 + minute
-    }
 }
 
 struct InformationQueriesPresentation: View {

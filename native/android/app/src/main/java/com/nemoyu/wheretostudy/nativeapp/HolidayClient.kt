@@ -15,7 +15,9 @@ import java.util.TimeZone
 import org.json.JSONArray
 import org.json.JSONObject
 
-class HolidayClientException(message: String, cause: Throwable? = null) : Exception(message, cause)
+open class HolidayClientException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+internal class HolidayYearUnpublishedException(year: Int) : HolidayClientException("节假日数据暂不可用：$year")
 
 internal object HolidayInputLimits {
     const val maxResponseBytes = 256 * 1024
@@ -68,9 +70,24 @@ internal object HolidayResponseReader {
     }
 }
 
-class HolidayClient(
-    private val source: String = HolidayMetadata.source,
-) {
+internal object HolidayRequestPolicy {
+    const val maxRedirects = 3
+
+    fun request(year: Int): URI = URI.create("${HolidayMetadata.sourceFor(year)}/$year.json")
+
+    fun redirect(current: URI, location: String?, year: Int): URI? {
+        if (year <= HolidayMetadata.lastPinnedYear || location.isNullOrBlank()) return null
+        val next = runCatching { current.resolve(location.trim()) }.getOrNull() ?: return null
+        val dataPath = Regex("/holiday-calendar@(?:latest|[0-9]+\\.[0-9]+\\.[0-9]+(?:-[A-Za-z0-9.-]+)?)/data/CN/$year\\.json")
+        return next.takeIf {
+            it.scheme.equals("https", ignoreCase = true) && it.host.equals("unpkg.com", ignoreCase = true) &&
+                it.port in listOf(-1, 443) && it.rawUserInfo == null && it.rawQuery == null && it.rawFragment == null &&
+                it.rawPath?.let(dataPath::matches) == true
+        }
+    }
+}
+
+class HolidayClient {
     fun fetch(year: Int): HolidaysSnapshot {
         return CellularAssist.readOnly { fetchOnRoute(year) }
     }
@@ -80,42 +97,55 @@ class HolidayClient(
             throw HolidayClientException("节假日年份不在支持范围内。")
         }
         return try {
-            val connection = CellularAssist.openConnection(URI.create("$source/$year.json").toURL())
-            try {
-                connection.requestMethod = "GET"
-                connection.connectTimeout = 15_000
-                connection.readTimeout = 20_000
-                // Fail closed on redirects: the source is a pinned unpkg.com
-                // URL, so a redirect to another host must not be followed.
-                connection.instanceFollowRedirects = false
-                connection.doInput = true
-                connection.setRequestProperty("Accept", "application/json")
-                connection.setRequestProperty("User-Agent", HolidayUserAgent.value)
-                val status = connection.responseCode
-                if (status !in 200..299) {
-                    throw HolidayClientException("节假日服务暂时不可用，HTTP $status。")
-                }
-                val body = HolidayResponseReader.read(
-                    stream = connection.inputStream,
-                    declaredLength = connection.contentLengthLong,
-                )
-                val payload = runCatching { JSONObject(body) }.getOrElse {
-                    throw HolidayClientException("节假日服务返回的数据格式不正确。", it)
-                }
-                HolidaySourceParser.parse(
-                    payload = payload,
-                    year = year,
-                    source = source,
-                    fetchedAt = timestamp(),
-                )
-            } finally {
-                connection.disconnect()
-            }
+            download(year)
         } catch (error: HolidayClientException) {
             throw error
         } catch (error: Exception) {
             throw HolidayClientException("无法获取节假日数据，请稍后重试。", error)
         }
+    }
+
+    private fun download(year: Int): HolidaysSnapshot {
+        var request = HolidayRequestPolicy.request(year)
+        repeat(HolidayRequestPolicy.maxRedirects + 1) { hop ->
+            val connection = CellularAssist.openConnection(request.toURL())
+            try {
+                connection.requestMethod = "GET"
+                connection.connectTimeout = 15_000
+                connection.readTimeout = 20_000
+                connection.instanceFollowRedirects = false
+                connection.doInput = true
+                connection.setRequestProperty("Accept", "application/json")
+                connection.setRequestProperty("User-Agent", HolidayUserAgent.value)
+                when (val status = connection.responseCode) {
+                    301, 302, 303, 307, 308 -> {
+                        val next = HolidayRequestPolicy.redirect(request, connection.getHeaderField("Location"), year)
+                        if (hop == HolidayRequestPolicy.maxRedirects || next == null || next == request) {
+                            throw HolidayClientException("节假日服务返回不受支持的跳转。")
+                        }
+                        request = next
+                    }
+                    404, 410 -> throw HolidayYearUnpublishedException(year)
+                    in 200..299 -> {
+                        val body = HolidayResponseReader.read(connection.inputStream, connection.contentLengthLong)
+                        val payload = runCatching { JSONObject(body) }.getOrElse {
+                            throw HolidayClientException("节假日服务返回的数据格式不正确。", it)
+                        }
+                        // Persist the requested policy source, not an incidental CDN version redirect.
+                        val snapshot = HolidaySourceParser.parse(payload, year, HolidayMetadata.sourceFor(year), timestamp())
+                        if (!HolidayCoverage.acceptsRemote(snapshot, year)) {
+                            if (year > HolidayMetadata.lastPinnedYear) throw HolidayYearUnpublishedException(year)
+                            throw HolidayClientException("节假日年度数据未覆盖已公布日期。")
+                        }
+                        return snapshot
+                    }
+                    else -> throw HolidayClientException("节假日服务暂时不可用，HTTP $status。")
+                }
+            } finally {
+                connection.disconnect()
+            }
+        }
+        throw HolidayClientException("节假日服务返回不受支持的跳转。")
     }
 
     private fun timestamp(date: Date = Date()): String =

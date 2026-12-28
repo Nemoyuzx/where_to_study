@@ -8,6 +8,7 @@ use where_to_study_lib::error::{ServiceError, ServiceResult};
 use where_to_study_lib::models::Course;
 use where_to_study_lib::models::{ScheduleRequest, ScheduleResponse};
 use where_to_study_lib::public_queries::first_remaining_classroom_slot;
+use where_to_study_lib::public_queries::terminal_holidays;
 use where_to_study_lib::shared_timetables::{courses_on, SharedSchedule, SharedTimetableStore};
 use where_to_study_lib::terminal_course_deletions;
 use zeroize::{Zeroize, Zeroizing};
@@ -661,26 +662,42 @@ pub async fn classrooms(
 
 pub async fn holidays(year: Option<i32>, json: bool) -> ServiceResult<()> {
     let year = year.unwrap_or_else(|| today_in_app_tz().year());
-    where_to_study_lib::holidays::validate_fetch_year(year)
-        .map_err(|e| ServiceError::new(e.message))?;
-    let response = match where_to_study_lib::holidays::fetch_remote(year).await {
-        Ok(response) => response,
-        Err(_) => where_to_study_lib::holidays::offline_response(year)?,
+    where_to_study_lib::holidays::validate_fetch_year(year)?;
+    let (response, cached) = match terminal_holidays::refresh(year).await {
+        Ok(response) => (response, false),
+        Err(_) => match terminal_holidays::cached(year) {
+            Some(response) => (response, true),
+            None => (where_to_study_lib::holidays::offline_response(year)?, false),
+        },
     };
     if json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&response)
-                .map_err(|error| ServiceError::new(format!("无法序列化输出：{error}")))?
-        );
-        return Ok(());
+        return print_json(&response);
     }
-    output::print_holidays(&response)
+    output::print_holidays(&response, cached)
 }
 
 pub async fn shuttle(json: bool) -> ServiceResult<()> {
-    let response = where_to_study_lib::public_queries::fetch_shuttle_bus().await?;
-    let today = where_to_study_lib::public_queries::shuttle_today(&response);
+    use terminal_holidays::ShuttleDay;
+    use where_to_study_lib::public_queries::{self, terminal_holidays};
+
+    let now = now_in_app_clock();
+    let year = now.year();
+    let (response, holiday_calendar) =
+        tokio::try_join!(public_queries::fetch_shuttle_bus(), async {
+            let local = terminal_holidays::cached(year).or_else(|| {
+                where_to_study_lib::holidays::offline_response(year)
+                    .ok()
+                    .filter(|response| terminal_holidays::has_data(response, year))
+            });
+            if local.is_some() {
+                Ok(local)
+            } else {
+                Ok(terminal_holidays::refresh(year).await.ok())
+            }
+        })?;
+    let day = ShuttleDay::on(now.date_naive(), holiday_calendar.as_ref());
+    let mut today = public_queries::shuttle_at(&response, now.with_timezone(&chrono::Utc));
+    terminal_holidays::guard_shuttle_status(&mut today, day);
     if json {
         let payload = serde_json::json!({
             "schema_version": response.schema_version,
@@ -688,6 +705,7 @@ pub async fn shuttle(json: bool) -> ServiceResult<()> {
             "service_status": response.status,
             "source": response.source,
             "stats": response.stats,
+            "holiday_data_available": day != ShuttleDay::Unknown,
             "today": today,
         });
         println!(
@@ -697,7 +715,7 @@ pub async fn shuttle(json: bool) -> ServiceResult<()> {
         );
         return Ok(());
     }
-    output::print_shuttle(&response, &today)
+    output::print_shuttle(&response, &today, day.reference_only())
 }
 
 fn event_matches_identifier(

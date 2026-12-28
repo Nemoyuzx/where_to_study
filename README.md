@@ -213,9 +213,9 @@ Android、iPhone、iPad、Mac、鸿蒙和 Windows / Linux 图形客户端支持�
 | 天气 | [UAPI 天气](https://uapis.cn/docs/api-reference/get-misc-weather)按校区所在行政区查询。西土城对应海淀区，沙河对应昌平区，无需获取设备定位。展开天气卡片可查看今明两天详情。 |
 | 农历与黄历 | [UAPI 农历](https://uapis.cn/docs/api-reference/get-misc-lunartime)提供基础信息，[Timeless](https://api.timelessq.com/docs/api-15277838)补充宜忌。只发送所选日期或对应时间戳与时区。宜忌不可用时保留基础农历。天气和黄历均可在设置中关闭。 |
 
-**节假日与调休**采用 [cg-zhou/holiday-calendar](https://github.com/cg-zhou/holiday-calendar) 的中国年度数据，按年份读取[固定版本的 JSON](https://unpkg.com/holiday-calendar@1.3.3/data/CN/2026.json)。应用核对年份、地区、日期与类型，用「休」和「班」区分休息日、调休上班日。首次离线时，Tauri、Apple 和 Android 客户端内置的 2026 年日期对应[国务院办公厅年度安排](https://www.gov.cn/yaowen/liebiao/202511/content_7047099.htm)。
+**节假日与调休**来自 [holiday-calendar 中国年度数据](https://github.com/cg-zhou/holiday-calendar/tree/main/data/CN)。2027 年及以前使用 [1.5.0](https://unpkg.com/holiday-calendar@1.5.0/data/CN/2027.json)，2028 年起按年份获取上游最新版。图形客户端和 TUI 在使用期间按北京时间检查当年和下一年，CLI 在查询时更新。上游收录新年度后，无需升级应用即可获取。
 
-Android 已获日历访问权限时，也可以从设备的「中国（大陆）节假日」日历读取休息日，并用上述年度数据补充调休上班日。Apple 与 Tauri 客户端不会把设备日历中的普通节日直接当成休息日。
+断网时优先使用同年的已验证缓存。应用也内置了国务院办公厅公布的 [2026 年](https://www.beijing.gov.cn/zhengce/zhengcefagui/202511/t20251104_4258873.html)和 [2027 年](https://www.forestry.gov.cn/lyj/1/szxx/20261105/695102.html)安排。「休」表示放假，「班」表示补班。应用不会根据设备日历里的普通节日推断放假。新年度尚未收录且没有可用数据时，请以学校通知为准。
 
 上述公开查询不附带教务凭据或个人课表。活动可能延期，班车和食堂也可能临时调整，出发或报名前请核对学校和主办方的最新通知。
 

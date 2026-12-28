@@ -1089,4 +1089,9 @@
     <string name="ui_generated_c88ceefa69f00e">"Pilih beberapa acara"</string>
     <string name="ui_generated_ba0ff3d41932ea">"Tekan dan tahan acara untuk memilih dan berkongsi beberapa acara"</string>
     <string name="ui_generated_70df2fae382ccc">"Masa tamat setiap sesi kelas"</string>
+    <string name="ui_generated_0294dbf7bf6d90">"Data cuti umum tidak tersedia buat sementara waktu"</string>
+    <string name="ui_generated_15f803d0f61c41">"Data cuti umum gagal dikemas kini. Menggunakan data terbina dalam."</string>
+    <string name="ui_generated_5bb9d08d199b83">"Data cuti umum gagal dikemas kini. Menggunakan data daripada cache setempat."</string>
+    <string name="ui_generated_7e9a0ba8160091">"Jadual cuti umum belum disahkan. Semak notis bas ulang-alik."</string>
+    <string name="ui_generated_f73fb1292c4a2a">"Jadual cuti umum belum disahkan dan hanya untuk rujukan."</string>
 </resources>

@@ -47,7 +47,7 @@ struct PrivacyPolicyView: View {
                     )
                     privacySection(
                         title: "节假日数据 / Holiday data",
-                        body: "应用可能通过 unpkg 获取固定版本 holiday-calendar 的中国法定节假日和调休数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”，不会把所有节日名称都当作休息日。\n\nThe app may retrieve pinned holiday-calendar data through unpkg; Android may also read the OS holiday calendar when permitted. Requests contain only CN and year. iOS marks rest days only from authoritative rest-day data, not from every festival name."
+                        body: "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。\n\nThe app retrieves China’s public holiday and adjusted workday data from holiday-calendar through unpkg and automatically refreshes it by year. Requests contain only CN and the year. The app does not read the device calendar to determine days off."
                     )
                     privacySection(
                         title: "天气、黄历、班车与公开活动 / Weather, almanac, shuttle, and public events",

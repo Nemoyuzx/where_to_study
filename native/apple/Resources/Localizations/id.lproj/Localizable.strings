@@ -716,6 +716,11 @@
 "自定义来源：%@" = "Sumber khusus: %@";
 "自定义源只发送不带凭据的 HTTPS GET；普通条目随开关隐藏，收藏快照始终保留在本机。" = "Sumber khusus hanya mengirim HTTPS GET tanpa kredensial. Entri biasa mengikuti sakelar; salinan favorit tetap tersimpan di perangkat ini.";
 "自定义颜色" = "Warna khusus";
+"节假日安排未确认，仅供参考" = "Jadwal hari libur belum dikonfirmasi dan hanya untuk referensi.";
+"节假日安排未确认，请查看班车通知" = "Jadwal hari libur belum dikonfirmasi. Lihat pengumuman bus kampus.";
+"节假日数据暂不可用" = "Data hari libur untuk sementara tidak tersedia";
+"节假日更新失败，正在使用内置数据" = "Data hari libur gagal diperbarui. Menggunakan data bawaan.";
+"节假日更新失败，正在使用本地缓存" = "Data hari libur gagal diperbarui. Menggunakan data dari cache lokal.";
 "节次" = "Jam kuliah";
 "节次筛选" = "Filter jam kuliah";
 "获取/刷新个人课表" = "Ambil/segarkan jadwal pribadi";

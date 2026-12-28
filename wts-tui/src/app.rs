@@ -3,14 +3,15 @@ use std::time::{Duration, Instant};
 
 use crate::cloud_sync::CloudSync;
 use crate::color_theme::{ColorTheme, ThemeEditor};
+use crate::holiday_calendar::HolidayCalendar;
 use chrono::{Datelike, NaiveDate};
 use where_to_study_lib::academic::{self, ExamSchedule, GradeReport, GradeTerms};
 use where_to_study_lib::classrooms::{merge_classroom_snapshots, ClassroomOrigin};
 use where_to_study_lib::config::{now_in_app_clock, today_in_app_tz};
 use where_to_study_lib::error::ServiceResult;
 use where_to_study_lib::models::{
-    ClassroomStatus, ClassroomsCacheResponse, ClassroomsResponse, Course, HolidaysResponse,
-    ImportantEventItem, ImportantEventsResponse, ScheduleResponse, ShuttleBusResponse,
+    ClassroomStatus, ClassroomsCacheResponse, ClassroomsResponse, Course, ImportantEventItem,
+    ImportantEventsResponse, ScheduleResponse, ShuttleBusResponse,
 };
 use where_to_study_lib::personal_activities::{PersonalActivity, PersonalActivityStore};
 use where_to_study_lib::public_queries::{
@@ -82,8 +83,7 @@ pub struct App {
     pub sharing_panel: Option<crate::sharing::SharingPanel>,
     pub shared_timetables: Vec<where_to_study_lib::shared_timetables::SharedSchedule>,
     pub classrooms: Option<ClassroomsCacheResponse>,
-    pub holidays: BTreeMap<i32, HolidaysResponse>,
-    pub holiday_requests: BTreeSet<i32>,
+    pub holidays: HolidayCalendar,
     pub status_message: Option<String>,
     pub error_message: Option<String>,
     pub loading: bool,
@@ -175,8 +175,7 @@ impl App {
             sharing_panel: None,
             shared_timetables: Vec::new(),
             classrooms: None,
-            holidays: BTreeMap::new(),
-            holiday_requests: BTreeSet::new(),
+            holidays: HolidayCalendar::default(),
             status_message: None,
             error_message: None,
             loading: false,
@@ -715,7 +714,7 @@ impl App {
     pub fn holiday_on(&self, date: NaiveDate) -> Option<(&'static str, String)> {
         let date_str = date.format("%Y-%m-%d").to_string();
         self.holidays
-            .get(&date.year())?
+            .response(date.year())?
             .items
             .iter()
             .find(|item| item.date == date_str)
@@ -723,21 +722,6 @@ impl App {
                 let kind = if item.kind == "holiday" { "休" } else { "班" };
                 (kind, item.name.clone())
             })
-    }
-
-    pub fn request_holidays_for(&mut self, year: i32) -> bool {
-        if self.holidays.contains_key(&year) || self.holiday_requests.contains(&year) {
-            return false;
-        }
-        self.holiday_requests.insert(year);
-        true
-    }
-
-    pub fn finish_holidays(&mut self, year: i32, response: Option<HolidaysResponse>) {
-        self.holiday_requests.remove(&year);
-        if let Some(response) = response {
-            self.holidays.insert(year, response);
-        }
     }
 
     pub fn start_schedule_request(&mut self) -> u64 {

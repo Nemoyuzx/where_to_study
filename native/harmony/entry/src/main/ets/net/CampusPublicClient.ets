@@ -1,4 +1,4 @@
-import { Classroom, SlotMetadata } from '../common/Models';
+import { Classroom, HolidayDayState, SlotMetadata } from '../common/Models';
 import { DateParts, SHANGHAI_OFFSET_MS, StrictDates } from '../common/StrictDates';
 import { JsonUtil } from '../common/JsonUtil';
 import { FixedPublicJsonTransport } from './CalendarDailyInfoClient';
@@ -115,14 +115,14 @@ export class CampusServiceHours {
 
   private static regularDay(date: string): boolean {
     // 和官网的北邮校历常规供餐窗口一致。
-    const term: boolean = (date >= '2026-09-14' && date <= '2027-01-15') ||
+    return (date >= '2026-09-14' && date <= '2027-01-15') ||
       (date >= '2027-03-01' && date <= '2027-07-16');
-    return term && !date.endsWith('-01-01') &&
-      !(date >= '2026-09-25' && date <= '2026-09-27') && !(date >= '2026-10-01' && date <= '2026-10-07');
   }
 
-  static state(snapshot: CampusServicesSnapshot, entry: CampusService, date: string, minute: number, now: number): string {
-    if (!CampusServiceHours.regularDay(date) || minute < 0 || minute >= 1440 || entry.periods.length === 0) {
+  static state(snapshot: CampusServicesSnapshot, entry: CampusService, date: string, minute: number, now: number,
+    holidayState: HolidayDayState): string {
+    if (holidayState === HolidayDayState.unknown || holidayState === HolidayDayState.holiday ||
+      !CampusServiceHours.regularDay(date) || minute < 0 || minute >= 1440 || entry.periods.length === 0) {
       return '待确认';
     }
     if (entry.category === '食堂') {

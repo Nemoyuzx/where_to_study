@@ -382,6 +382,30 @@ enum ShuttleBusTodayLogic {
         let today = StrictContractDateParser.string(from: date, calendar: calendar)
         return holidays.contains { $0.date == today && $0.type == "holiday" }
     }
+
+    static func nextDeparture(
+        in departures: [ShuttleBusDeparture],
+        on date: Date,
+        holidayStatus: HolidayDisplayLogic.DayStatus,
+        calendar: Calendar = .shanghai
+    ) -> String? {
+        guard holidayStatus == .ordinary else { return nil }
+        let now = calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
+        return departures.first { departure in
+            AcademicTime.minute(departure.departureTime).map { $0 > now } ?? false
+        }?.departureTime
+    }
+
+    static func statusTitle(
+        holidayStatus: HolidayDisplayLogic.DayStatus,
+        hasSchedules: Bool,
+        hasDepartures: Bool
+    ) -> String {
+        if holidayStatus == .holiday { return "今日为法定节假日，请核实班车安排" }
+        if !hasSchedules { return "今日暂无生效班车时刻表" }
+        if !hasDepartures { return "今日没有计划班次" }
+        return holidayStatus == .unknown ? "节假日安排未确认，请查看班车通知" : "今日班车按时刻表运行"
+    }
 }
 
 @MainActor

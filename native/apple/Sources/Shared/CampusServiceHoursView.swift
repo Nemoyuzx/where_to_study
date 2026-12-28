@@ -281,12 +281,16 @@ struct CampusServiceHoursView: View {
         let selectedCategory = activeCategory(in: campus)
         let components = Calendar.shanghai.dateComponents([.hour, .minute], from: now)
         let minute = (components.hour ?? 0) * 60 + (components.minute ?? 0)
-        let holidays = Set(model.holidaysByYear.values.filter(HolidayDisplayLogic.isAuthoritativeRestDaySource)
-            .flatMap(\.items).filter { $0.type == "holiday" }.map(\.date))
+        let confirmed = model.holidaysByYear.values.filter(HolidayDisplayLogic.isUsable)
+        let holidays = Set(confirmed.flatMap(\.items).filter { $0.type == "holiday" }.map(\.date))
+        let confirmedYears = Set(confirmed.map(\.year))
+        let year = Calendar.shanghai.component(.year, from: date)
+        let holidayStatus = HolidayDisplayLogic.dayStatus(on: date, snapshot: model.holidaysByYear[year])
         let matches = entries.filter { CampusServiceHours.matches($0, campus: campus.campus, category: selectedCategory, query: search) }
             .map { entry in
                 (entry, CampusServiceHours.estimate(entry, campus: campus.campus, snapshot: snapshot,
-                    date: date, minute: minute, now: now, holidays: holidays, allowEstimates: !error))
+                    date: date, minute: minute, now: now, holidays: holidays,
+                    confirmedHolidayYears: confirmedYears, allowEstimates: !error))
             }
         let canFilter = matches.contains { $0.1.state != .pending }
         let visible = onlyOpen && canFilter ? matches.filter { $0.1.state == .open } : matches
@@ -317,7 +321,7 @@ struct CampusServiceHoursView: View {
                         dates
                     }
                 }
-                Text(model.localized("按常规时段估算，以现场和学校通知为准。"))
+                Text(model.localized(holidayStatus == .unknown ? "节假日安排未确认，仅供参考" : "按常规时段估算，以现场和学校通知为准。"))
                     .font(.caption).foregroundStyle(theme.secondaryText)
             }
         }

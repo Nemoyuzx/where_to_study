@@ -1891,6 +1891,17 @@ async fn fetch_holidays(
 ) -> Result<HolidaysResponse, String> {
     holidays::validate_fetch_year(payload.year).map_err(|error| error.message)?;
     let generation = LOCAL_DATA.begin();
+    let cached = LOCAL_DATA
+        .with_current(generation, || {
+            Ok(holidays::load_cache(&app, payload.year).ok().flatten())
+        })
+        .map_err(LocalDataAccessError::message)?;
+    if let Some(fresh) = cached
+        .as_ref()
+        .filter(|data| holidays::cache_is_fresh(data))
+    {
+        return Ok(fresh.clone());
+    }
 
     match holidays::fetch_remote(payload.year).await {
         Ok(response) => {
@@ -1899,22 +1910,14 @@ async fn fetch_holidays(
             });
             finish_remote_holiday_fetch(response, cache_attempt)
         }
-        Err(_) => {
-            let cached = LOCAL_DATA
-                .with_current(generation, || {
-                    Ok(holidays::load_cache(&app, payload.year).ok().flatten())
-                })
-                .map_err(LocalDataAccessError::message)?;
-            if let Some(cached) = cached {
-                return Ok(cached);
-            }
-
-            LOCAL_DATA
-                .with_current(generation, || {
-                    holidays::offline_response(payload.year).map_err(|error| error.message)
-                })
-                .map_err(LocalDataAccessError::message)
-        }
+        Err(_) => LOCAL_DATA
+            .with_current(generation, || {
+                if let Some(snapshot) = cached {
+                    return Ok(snapshot);
+                }
+                holidays::offline_response(payload.year).map_err(|error| error.message)
+            })
+            .map_err(LocalDataAccessError::message),
     }
 }
 

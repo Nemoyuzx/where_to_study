@@ -2,6 +2,7 @@ import { describe, it, expect } from '@ohos/hypium';
 import { ShuttleQueryLayout } from '../main/ets/view/ShuttleQueryLayout';
 import { PhoneNavigationLayout } from '../main/ets/common/DeviceState';
 import { AppLanguage, AppLocalization } from '../main/ets/common/AppLocalization';
+import { HolidayDayState } from '../main/ets/common/Models';
 import {
   ShuttleBusDailyView, ShuttleBusPeriod, ShuttleBusPeriodState, ShuttleBusRow,
   ShuttleBusSchedule, ShuttleBusService, ShuttleBusNotice, ShuttleBusStop
@@ -108,6 +109,17 @@ export default function shuttleQueryLayoutTest() {
       const empty: ShuttleBusDailyView = new ShuttleBusDailyView(daily.date, daily.weekdayKey,
         ShuttleBusPeriodState.active, null, [], null, null, false);
       expect(ShuttleQueryLayout.statusTitle(empty)).assertEqual('今日暂无生效的班车时刻表');
+    });
+
+    it('unknown_year_and_holiday_never_claim_the_next_shuttle', 0, () => {
+      expect(ShuttleQueryLayout.statusTitle(activeDaily(), HolidayDayState.unknown))
+        .assertEqual('节假日安排未确认，请查看班车通知');
+      expect(ShuttleQueryLayout.statusTitle(activeDaily(), HolidayDayState.holiday))
+        .assertEqual('法定节假日，班车安排以学校通知为准');
+      expect(ShuttleQueryLayout.allowsNextDeparture(HolidayDayState.unknown)).assertFalse();
+      expect(ShuttleQueryLayout.allowsNextDeparture(HolidayDayState.holiday)).assertFalse();
+      expect(ShuttleQueryLayout.allowsNextDeparture(HolidayDayState.ordinary)).assertTrue();
+      expect(ShuttleQueryLayout.allowsNextDeparture(HolidayDayState.workday)).assertTrue();
     });
 
     it('keeps_unmatched_departure_locations_available_in_the_status_notes', 0, () => {

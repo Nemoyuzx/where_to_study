@@ -36,6 +36,9 @@ export class UrlPolicy {
     const rest: string = base.substring(schemeEnd + 3);
     const slash: number = rest.indexOf('/');
     const authority: string = slash < 0 ? rest : rest.substring(0, slash);
+    if (location.startsWith('//')) {
+      return scheme + ':' + location;
+    }
     if (location.startsWith('/')) {
       return scheme + '://' + authority + location;
     }

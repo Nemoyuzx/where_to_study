@@ -329,9 +329,22 @@ struct HolidaysSnapshot: Codable, Equatable, Sendable {
 }
 
 enum HolidayDefaults {
-    static let source = "https://unpkg.com/holiday-calendar@1.3.3/data/CN"
-    static let supportedYears = 1900 ... 2100
+    static let source = "https://unpkg.com/holiday-calendar@1.5.0/data/CN"
+    static let latestSource = "https://unpkg.com/holiday-calendar@latest/data/CN"
+    static let legacySource = "https://unpkg.com/holiday-calendar@1.3.3/data/CN"
+    static let supportedYears = 2000 ... 2100
     static let refreshInterval: TimeInterval = 7 * 24 * 60 * 60
+    static let retryInterval: TimeInterval = 60 * 60
+    static let unpublishedRetryInterval: TimeInterval = 24 * 60 * 60
+
+    static func source(for year: Int) -> String {
+        year <= 2027 ? source : latestSource
+    }
+
+    static func currentAndNextYears(on date: Date) -> [Int] {
+        let year = Calendar.shanghai.component(.year, from: date)
+        return [year, year + 1].filter(supportedYears.contains)
+    }
 }
 
 enum ClassroomDefaults {

@@ -928,7 +928,12 @@ export class AppLocalization {
     '每节下课时间': 'Period end times',
     '第 {period} 节': 'Period {period}',
     '课间': 'Break',
-    '课间 · {time} 继续': 'Break · resumes {time}'
+    '课间 · {time} 继续': 'Break · resumes {time}',
+    '节假日数据暂不可用': 'Holiday data temporarily unavailable',
+    '节假日更新失败，正在使用内置数据': 'Holiday update failed. Using built-in data.',
+    '节假日更新失败，正在使用本地缓存': 'Holiday update failed. Using cached data.',
+    '节假日安排未确认，请查看班车通知': 'The holiday schedule is unconfirmed. Check the shuttle notice.',
+    '节假日安排未确认，仅供参考': 'The holiday schedule is unconfirmed. For reference only.'
   };
 
   static text(source: string, setting: AppLanguage, systemLanguage: string): string {

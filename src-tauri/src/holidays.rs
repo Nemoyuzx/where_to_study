@@ -1,18 +1,16 @@
-#[cfg(any(feature = "tauri-runtime", test))]
+use std::collections::{HashMap, HashSet};
 use std::fs;
-#[cfg(any(feature = "tauri-runtime", test))]
 use std::io::Write;
-#[cfg(any(feature = "tauri-runtime", test))]
 use std::path::Path;
 #[cfg(feature = "tauri-runtime")]
 use std::path::PathBuf;
+use std::sync::LazyLock;
 use std::time::Duration as StdDuration;
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, SecondsFormat};
 use serde::Deserialize;
 #[cfg(feature = "tauri-runtime")]
 use tauri::{AppHandle, Manager};
-#[cfg(any(feature = "tauri-runtime", test))]
 use tempfile::NamedTempFile;
 
 use crate::config::now_in_app_tz;
@@ -21,9 +19,18 @@ use crate::models::{HolidayItem, HolidaysResponse};
 
 #[cfg(feature = "tauri-runtime")]
 const HOLIDAY_CACHE_PREFIX: &str = "holidays";
-const HOLIDAY_DATA_SOURCE: &str = "https://unpkg.com/holiday-calendar@1.3.3/data/CN";
-const HOLIDAY_FALLBACK_SOURCE: &str =
-    "https://www.gov.cn/yaowen/liebiao/202511/content_7047099.htm";
+const HOLIDAY_DATA_SOURCE: &str = "https://unpkg.com/holiday-calendar@1.5.0/data/CN";
+const HOLIDAY_ANNUAL_SOURCE: &str = "https://unpkg.com/holiday-calendar@latest/data/CN";
+const LAST_PINNED_YEAR: i32 = 2027;
+
+fn data_source(year: i32) -> &'static str {
+    if year > LAST_PINNED_YEAR {
+        HOLIDAY_ANNUAL_SOURCE
+    } else {
+        HOLIDAY_DATA_SOURCE
+    }
+}
+
 const HOLIDAY_USER_AGENT: &str = concat!("WhereToStudyNative/", env!("CARGO_PKG_VERSION"));
 const MAX_HOLIDAY_RESPONSE_BYTES: usize = 256 * 1024;
 const MIN_HOLIDAY_YEAR: i32 = 1900;
@@ -54,7 +61,6 @@ struct SourceHoliday {
     kind: String,
 }
 
-#[cfg(any(feature = "tauri-runtime", test))]
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CachedHolidayItem {
@@ -64,7 +70,6 @@ struct CachedHolidayItem {
     kind: String,
 }
 
-#[cfg(any(feature = "tauri-runtime", test))]
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CachedHolidaysResponse {
@@ -263,7 +268,6 @@ fn decode_source(bytes: &[u8], year: i32) -> ServiceResult<Vec<HolidayItem>> {
     parse_source_payload(payload, year)
 }
 
-#[cfg(any(feature = "tauri-runtime", test))]
 fn decode_cache(bytes: &[u8], expected_year: i32) -> ServiceResult<Option<HolidaysResponse>> {
     validate_requested_year(expected_year)?;
     if bytes.len() > MAX_HOLIDAY_RESPONSE_BYTES {
@@ -293,7 +297,6 @@ fn decode_cache(bytes: &[u8], expected_year: i32) -> ServiceResult<Option<Holida
     Ok(Some(response))
 }
 
-#[cfg(any(feature = "tauri-runtime", test))]
 fn encode_cache(response: &HolidaysResponse) -> ServiceResult<Vec<u8>> {
     validate_holidays_response(response, None)?;
     let bytes = serde_json::to_vec_pretty(response)
@@ -304,8 +307,7 @@ fn encode_cache(response: &HolidaysResponse) -> ServiceResult<Vec<u8>> {
     Ok(bytes)
 }
 
-#[cfg(any(feature = "tauri-runtime", test))]
-fn load_cache_from_path(path: &Path, year: i32) -> ServiceResult<Option<HolidaysResponse>> {
+pub fn load_cache_from_path(path: &Path, year: i32) -> ServiceResult<Option<HolidaysResponse>> {
     validate_requested_year(year)?;
     if !path.exists() {
         return Ok(None);
@@ -318,7 +320,11 @@ fn load_cache_from_path(path: &Path, year: i32) -> ServiceResult<Option<Holidays
     }
     let bytes = fs::read(path)
         .map_err(|error| ServiceError::new(format!("无法读取本地节假日缓存：{error}")))?;
-    decode_cache(&bytes, year)
+    let cached = decode_cache(&bytes, year)?;
+    if let Some(response) = &cached {
+        validate_annual_cache(response)?;
+    }
+    Ok(cached)
 }
 
 #[cfg(feature = "tauri-runtime")]
@@ -326,9 +332,9 @@ pub(super) fn load_cache(app: &AppHandle, year: i32) -> ServiceResult<Option<Hol
     load_cache_from_path(&cache_path(app, year)?, year)
 }
 
-#[cfg(any(feature = "tauri-runtime", test))]
-pub(super) fn save_cache_to_path(path: &Path, response: &HolidaysResponse) -> ServiceResult<()> {
+pub fn save_cache_to_path(path: &Path, response: &HolidaysResponse) -> ServiceResult<()> {
     let bytes = encode_cache(response)?;
+    validate_annual_cache(response)?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|error| ServiceError::new(format!("无法创建本地节假日目录：{error}")))?;
@@ -369,68 +375,88 @@ pub fn validate_fetch_year(year: i32) -> ServiceResult<()> {
     Ok(())
 }
 
-const FALLBACK_2026_RANGES: &[(&str, &str, &str, &str)] = &[
-    ("元旦", "2026-01-01", "2026-01-03", "holiday"),
-    ("元旦补班", "2026-01-04", "2026-01-04", "workday"),
-    ("春节补班", "2026-02-14", "2026-02-14", "workday"),
-    ("春节", "2026-02-15", "2026-02-23", "holiday"),
-    ("春节补班", "2026-02-28", "2026-02-28", "workday"),
-    ("清明节", "2026-04-04", "2026-04-06", "holiday"),
-    ("劳动节", "2026-05-01", "2026-05-05", "holiday"),
-    ("劳动节补班", "2026-05-09", "2026-05-09", "workday"),
-    ("端午节", "2026-06-19", "2026-06-21", "holiday"),
-    ("中秋节", "2026-09-25", "2026-09-27", "holiday"),
-    ("国庆节补班", "2026-09-20", "2026-09-20", "workday"),
-    ("国庆节", "2026-10-01", "2026-10-07", "holiday"),
-    ("国庆节补班", "2026-10-10", "2026-10-10", "workday"),
-];
-
-pub(crate) fn is_offline_public_holiday(date: NaiveDate) -> bool {
-    if date.year() != 2026 {
-        return false;
-    }
-    let date = date.to_string();
-    FALLBACK_2026_RANGES
-        .iter()
-        .any(|(_, start, end, kind)| *kind == "holiday" && (*start..=*end).contains(&date.as_str()))
+#[derive(Deserialize)]
+struct OfflineYear {
+    source: String,
+    items: Vec<HolidayItem>,
 }
 
-fn fallback_2026_items() -> Vec<HolidayItem> {
-    let mut items = Vec::new();
-    for &(name, start, end, kind) in FALLBACK_2026_RANGES {
-        let (Ok(mut date), Ok(end)) = (parse_contract_date(start), parse_contract_date(end)) else {
-            continue;
-        };
-        while date <= end {
-            items.push(HolidayItem {
-                date: date.to_string(),
-                name: name.to_string(),
-                kind: kind.to_string(),
-            });
-            date += Duration::days(1);
-        }
-    }
-    items
+static OFFLINE: LazyLock<HashMap<i32, OfflineYear>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../contracts/v1/holiday-offline.json"))
+        .expect("invalid built-in holiday calendar")
+});
+
+pub fn is_offline_public_holiday(date: NaiveDate) -> bool {
+    let key = date.to_string();
+    OFFLINE.get(&date.year()).is_some_and(|year| {
+        year.items
+            .iter()
+            .any(|item| item.date == key && item.kind == "holiday")
+    })
 }
 
 pub fn offline_response(year: i32) -> ServiceResult<HolidaysResponse> {
-    let response = if year == 2026 {
-        HolidaysResponse {
-            year,
-            source: HOLIDAY_FALLBACK_SOURCE.to_string(),
-            fetched_at: now_contract_timestamp()?,
-            items: fallback_2026_items(),
+    validate_requested_year(year)?;
+    let calendar = OFFLINE.get(&year);
+    Ok(HolidaysResponse {
+        year,
+        source: calendar
+            .map(|c| c.source.clone())
+            .unwrap_or_else(|| format!("unavailable: {}", data_source(year))),
+        fetched_at: now_contract_timestamp()?,
+        items: calendar.map(|c| c.items.clone()).unwrap_or_default(),
+    })
+}
+
+// Apply completeness checks after decoding, both for live responses and old caches.
+// A partial year would otherwise turn undisclosed dates into ordinary workdays.
+fn validate_annual_coverage(response: &HolidaysResponse) -> ServiceResult<()> {
+    let mut dates = HashSet::new();
+    let mut days_off = HashSet::new();
+    for item in &response.items {
+        if !dates.insert(&item.date) {
+            return Err(ServiceError::new("节假日日期重复或冲突。"));
         }
+        if item.kind == "holiday" {
+            days_off.insert(item.date.as_str());
+        }
+    }
+    let complete = if let Some(expected) = OFFLINE.get(&response.year) {
+        response.items.len() == expected.items.len()
+            && expected.items.iter().all(|day| {
+                dates.contains(&day.date)
+                    && days_off.contains(day.date.as_str()) == (day.kind == "holiday")
+            })
+    } else if response.year > LAST_PINNED_YEAR {
+        days_off.len() >= 11
+            && ["01-01", "05-01", "10-01"]
+                .iter()
+                .all(|suffix| days_off.contains(format!("{}-{suffix}", response.year).as_str()))
     } else {
-        HolidaysResponse {
-            year,
-            source: format!("unavailable: {HOLIDAY_DATA_SOURCE}"),
-            fetched_at: now_contract_timestamp()?,
-            items: Vec::new(),
-        }
+        !days_off.is_empty()
     };
-    validate_holidays_response(&response, Some(year))?;
-    Ok(response)
+    if !complete {
+        return Err(ServiceError::new("节假日年度数据不完整。"));
+    }
+    Ok(())
+}
+
+fn validate_annual_cache(response: &HolidaysResponse) -> ServiceResult<()> {
+    let legacy = "https://unpkg.com/holiday-calendar@1.3.3/data/CN";
+    if response.source != data_source(response.year)
+        && !(response.year <= 2026 && response.source == legacy)
+    {
+        return Err(ServiceError::new("本地节假日缓存来源不匹配。"));
+    }
+    validate_annual_coverage(response)
+}
+
+pub fn cache_is_fresh(response: &HolidaysResponse) -> bool {
+    response.source == data_source(response.year)
+        && parse_contract_timestamp(&response.fetched_at).is_ok_and(|fetched| {
+            let age = chrono::Utc::now().signed_duration_since(fetched);
+            age >= Duration::zero() && age < Duration::days(7)
+        })
 }
 
 fn validate_holiday_redirect_target(
@@ -443,7 +469,7 @@ fn validate_holiday_redirect_target(
     if url.scheme() != "https" {
         return Err(ServiceError::new("节假日数据源不得降级为明文传输。"));
     }
-    if url.host_str() != Some(HOLIDAY_HOST) {
+    if url.host_str() != Some(HOLIDAY_HOST) || url.port_or_known_default() != Some(443) {
         return Err(ServiceError::new("节假日数据源重定向目标不受信任。"));
     }
     if !url.username().is_empty() || url.password().is_some() {
@@ -462,7 +488,9 @@ fn holiday_redirect_policy() -> reqwest::redirect::Policy {
 }
 
 pub async fn fetch_remote(year: i32) -> ServiceResult<HolidaysResponse> {
-    let url = format!("{HOLIDAY_DATA_SOURCE}/{year}.json");
+    validate_fetch_year(year)?;
+    let source = data_source(year);
+    let url = format!("{source}/{year}.json");
     let client = reqwest::Client::builder()
         .connect_timeout(StdDuration::from_secs(15))
         .timeout(StdDuration::from_secs(20))
@@ -495,12 +523,14 @@ pub async fn fetch_remote(year: i32) -> ServiceResult<HolidaysResponse> {
         }
         body.extend_from_slice(&chunk);
     }
-    Ok(HolidaysResponse {
+    let result = HolidaysResponse {
         year,
-        source: HOLIDAY_DATA_SOURCE.to_string(),
+        source: source.to_string(),
         fetched_at: now_contract_timestamp()?,
         items: decode_source(&body, year)?,
-    })
+    };
+    validate_annual_coverage(&result)?;
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -698,7 +728,7 @@ mod tests {
     fn transport_metadata_uses_licensed_https_source_and_package_version() {
         assert_eq!(
             HOLIDAY_DATA_SOURCE,
-            "https://unpkg.com/holiday-calendar@1.3.3/data/CN"
+            "https://unpkg.com/holiday-calendar@1.5.0/data/CN"
         );
         assert_eq!(
             HOLIDAY_USER_AGENT,
@@ -709,7 +739,7 @@ mod tests {
     #[test]
     fn holiday_redirects_allow_same_host_https_and_reject_downgrades() {
         for target in [
-            "https://unpkg.com/holiday-calendar@1.3.3/data/CN/2026.json",
+            "https://unpkg.com/holiday-calendar@1.5.0/data/CN/2026.json",
             "https://unpkg.com:443/other",
         ] {
             assert!(
@@ -717,7 +747,7 @@ mod tests {
             );
         }
         for target in [
-            "http://unpkg.com/holiday-calendar@1.3.3/data/CN/2026.json",
+            "http://unpkg.com/holiday-calendar@1.5.0/data/CN/2026.json",
             "https://evil.example.com/2026.json",
             "https://user:password@unpkg.com/2026.json",
         ] {
@@ -839,7 +869,8 @@ mod tests {
     fn cache_save_atomically_replaces_existing_file() {
         let directory = tempdir().unwrap();
         let path = directory.path().join("holidays_2026.json");
-        let original = valid_cache_response();
+        let mut original = valid_cache_response();
+        original.items = offline_response(2026).unwrap().items;
         save_cache_to_path(&path, &original).unwrap();
 
         let mut invalid = original.clone();
@@ -847,8 +878,9 @@ mod tests {
         assert!(save_cache_to_path(&path, &invalid).is_err());
         assert_eq!(load_cache_from_path(&path, 2026).unwrap(), Some(original));
 
-        let mut replacement = valid_cache_response();
-        replacement.source = "replacement".to_string();
+        let mut replacement = offline_response(2026).unwrap();
+        replacement.source = HOLIDAY_DATA_SOURCE.to_string();
+        replacement.fetched_at = "2026-08-04T12:34:56+08:00".to_string();
         replacement.items[0].name = "替换后".to_string();
         save_cache_to_path(&path, &replacement).unwrap();
         assert_eq!(
@@ -863,12 +895,60 @@ mod tests {
     #[test]
     fn offline_responses_remain_inside_the_cache_contract() {
         let fallback = offline_response(2026).unwrap();
-        assert_eq!(fallback.source, HOLIDAY_FALLBACK_SOURCE);
+        assert_eq!(fallback.source, OFFLINE[&2026].source);
         assert!(!fallback.items.is_empty());
 
-        let unavailable = offline_response(2027).unwrap();
+        let next = offline_response(2027).unwrap();
+        assert_eq!(next.items.len(), 34);
+        assert_eq!(
+            next.items
+                .iter()
+                .filter(|item| item.kind == "workday")
+                .count(),
+            5
+        );
+        assert_eq!(next.source, OFFLINE[&2027].source);
+        assert!(!cache_is_fresh(&next));
+        assert!(is_offline_public_holiday(
+            parse_contract_date("2027-06-09").unwrap()
+        ));
+        assert!(!is_offline_public_holiday(
+            parse_contract_date("2027-05-08").unwrap()
+        ));
+        let unavailable = offline_response(2028).unwrap();
         assert!(unavailable.source.starts_with("unavailable: https://"));
         assert!(unavailable.items.is_empty());
+    }
+
+    #[test]
+    fn later_years_need_a_complete_same_year_download_before_replacing_cache() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("holidays_2028.json");
+        let mut future = offline_response(2027).unwrap();
+        future.year = 2028;
+        future.source = data_source(2028).to_owned();
+        assert!(future.source.contains("@latest/"));
+        assert!(data_source(2027).contains("@1.5.0/"));
+        assert!(save_cache_to_path(&path, &future).is_err());
+        for item in &mut future.items {
+            item.date = item.date.replace("2027-", "2028-");
+        }
+        save_cache_to_path(&path, &future).unwrap();
+        assert!(cache_is_fresh(&future));
+        let mut missing = future.clone();
+        missing.items.retain(|item| item.date != "2028-10-01");
+        assert!(save_cache_to_path(&path, &missing).is_err());
+        let mut duplicate = future.clone();
+        duplicate.items.push(duplicate.items[0].clone());
+        assert!(save_cache_to_path(&path, &duplicate).is_err());
+        duplicate.items.last_mut().unwrap().kind = "workday".to_string();
+        assert!(save_cache_to_path(&path, &duplicate).is_err());
+        assert!(save_cache_to_path(&path, &offline_response(2028).unwrap()).is_err());
+        assert_eq!(load_cache_from_path(&path, 2028).unwrap().unwrap(), future);
+        future.fetched_at = "2099-01-01T00:00:00+08:00".to_string();
+        assert!(!cache_is_fresh(&future));
+        future.fetched_at = "2000-01-01T00:00:00+08:00".to_string();
+        assert!(!cache_is_fresh(&future));
     }
 
     #[test]

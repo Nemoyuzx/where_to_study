@@ -135,6 +135,8 @@ class MainActivity : Activity() {
         private set
     private var currentFoldingFeature: FoldingFeature? = null
     private var applicationContentStarted = false
+    private var holidayRefreshForeground = false
+    private val holidayRefreshTask = Runnable(::refreshHolidayYears)
     private var privacyConsentDialog: AlertDialog? = null
     private var newAssignmentsDialog: AlertDialog? = null
     private var newAssignmentsDialogBatchID: Long? = null
@@ -262,6 +264,7 @@ class MainActivity : Activity() {
             shuttleBusRepository.load()
         }
         updateAdaptiveLayout(force = true)
+        refreshHolidayYears()
         activitySession.ensureClassroomRefreshScheduled()
         if (firstSessionStart) {
             refreshScheduleAtStartup()
@@ -298,7 +301,9 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        holidayRefreshForeground = true
         if (!applicationContentStarted) return
+        refreshHolidayYears()
         showNewAssignmentNotices()
         updates.check()
         updateCheckDidChange()
@@ -336,6 +341,8 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        holidayRefreshForeground = false
+        if (::adaptiveRoot.isInitialized) adaptiveRoot.removeCallbacks(holidayRefreshTask)
         qmWarmRefreshForeground = false
         languageResourceRevision.incrementAndGet()
         languageTransition.finishImmediately()
@@ -344,6 +351,15 @@ class MainActivity : Activity() {
             windowLayoutListenerRegistered = false
         }
         super.onStop()
+    }
+
+    private fun refreshHolidayYears() {
+        if (!holidayRefreshForeground || !applicationContentStarted || !::adaptiveRoot.isInitialized ||
+            DailyCourseNotificationRuntimeMode.isUiTesting || !isCurrentUiOwner()) return
+        adaptiveRoot.removeCallbacks(holidayRefreshTask)
+        val now = System.currentTimeMillis()
+        holidayRepository.ensureCurrentAndNextYears(now)
+        adaptiveRoot.postDelayed(holidayRefreshTask, HolidayRefreshClock.nextForegroundRefreshDelay(now))
     }
 
     internal fun updateCheckDidChange() {

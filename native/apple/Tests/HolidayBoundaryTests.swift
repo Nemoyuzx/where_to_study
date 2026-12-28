@@ -31,8 +31,34 @@ final class HolidayBoundaryTests: XCTestCase {
     func testTransportMetadataUsesLicensedHTTPSSource() {
         XCTAssertEqual(
             HolidayDefaults.source,
-            "https://unpkg.com/holiday-calendar@1.3.3/data/CN"
+            "https://unpkg.com/holiday-calendar@1.5.0/data/CN"
         )
+        XCTAssertEqual(HolidayDefaults.source(for: 2000), HolidayDefaults.source)
+        XCTAssertEqual(HolidayDefaults.source(for: 2027), HolidayDefaults.source)
+        XCTAssertEqual(HolidayDefaults.source(for: 2028),
+                       "https://unpkg.com/holiday-calendar@latest/data/CN")
+    }
+
+    func testLatestRedirectAllowsOnlyUnauthenticatedHTTPSOnTheSameHost() throws {
+        let requestURL = try XCTUnwrap(URL(string: "\(HolidayDefaults.latestSource)/2028.json"))
+        let redirected = try XCTUnwrap(URL(string: "/holiday-calendar@1.5.1/data/CN/2028.json",
+                                          relativeTo: requestURL)).absoluteURL
+        let response = try XCTUnwrap(HTTPURLResponse(url: requestURL, statusCode: 302, httpVersion: nil,
+            headerFields: ["Location": "/holiday-calendar@1.5.1/data/CN/2028.json"]))
+        let session = URLSession(configuration: .ephemeral)
+        let task = session.dataTask(with: requestURL)
+        HolidayRedirectDelegate().urlSession(session, task: task, willPerformHTTPRedirection: response,
+                                            newRequest: URLRequest(url: redirected)) { request in
+            XCTAssertEqual(request?.url, redirected)
+        }
+        for address in ["http://unpkg.com/a", "https://unpkg.com:444/a", "https://unpkg.com.example.org/a",
+                        "https://name:password@unpkg.com/a", "https://other.example/a"] {
+            let target = try XCTUnwrap(URL(string: address))
+            HolidayRedirectDelegate().urlSession(session, task: task, willPerformHTTPRedirection: response,
+                                                newRequest: URLRequest(url: target)) { request in
+                XCTAssertNil(request, address)
+            }
+        }
     }
 
     func testRejectedRemotePayloadDoesNotReplaceValidCache() throws {
@@ -90,7 +116,82 @@ final class HolidayBoundaryTests: XCTestCase {
         try store.save(fallback)
         XCTAssertEqual(try store.load(year: 2026), fallback)
         XCTAssertNil(HolidayOfflineFallback.snapshot(year: 2025))
-        XCTAssertNil(HolidayOfflineFallback.snapshot(year: 2027))
+        XCTAssertNil(HolidayOfflineFallback.snapshot(year: 2028))
+    }
+
+    func test2027OfflineFallbackHasOfficialCoverageAndDoesNotPretendToBeFetched() throws {
+        let fallback = try XCTUnwrap(HolidayOfflineFallback.snapshot(year: 2027))
+        XCTAssertEqual(fallback.source, "https://www.gov.cn/zhengce/zhengceku/202611/content_7085102.htm")
+        XCTAssertTrue(fallback.fetchedAt.isEmpty)
+        let holidays = Set(fallback.items.filter { $0.type == "holiday" }.map(\.date))
+        let workdays = Set(fallback.items.filter { $0.type == "workday" }.map(\.date))
+        XCTAssertEqual(holidays.count, 29)
+        XCTAssertTrue(["2027-01-03", "2027-02-05", "2027-02-13", "2027-04-05", "2027-05-05",
+                       "2027-06-09", "2027-09-15", "2027-10-07"].allSatisfy(holidays.contains))
+        XCTAssertEqual(workdays, ["2027-01-31", "2027-02-14", "2027-05-08", "2027-09-26", "2027-10-09"])
+        XCTAssertTrue(HolidayAnnualCoverage.isComplete(fallback))
+        let partial = snapshot(year: 2027, items: [fallback.items[0]])
+        XCTAssertFalse(HolidayDisplayLogic.isUsable(partial))
+        let tomorrow = try XCTUnwrap(StrictContractDateParser.date(from: "2027-01-03"))
+        XCTAssertEqual(HolidayDisplayLogic.dayStatus(on: tomorrow, snapshot: partial), .holiday)
+
+        let recent = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-28T00:00:00Z"))
+        let oldSource = snapshot(year: 2027, source: HolidayDefaults.legacySource,
+                                 fetchedAt: "2026-12-28T00:00:00Z", items: fallback.items)
+        let fresh = snapshot(year: 2027, fetchedAt: oldSource.fetchedAt, items: fallback.items)
+        XCTAssertFalse(HolidayDisplayLogic.isUsable(oldSource))
+        let offline2026 = try XCTUnwrap(HolidayOfflineFallback.snapshot(year: 2026))
+        let legacy2026 = snapshot(year: 2026, source: HolidayDefaults.legacySource, items: offline2026.items)
+        XCTAssertTrue(HolidayDisplayLogic.isUsable(legacy2026))
+        XCTAssertFalse(HolidayDisplayLogic.isFresh(oldSource, now: recent))
+        XCTAssertFalse(HolidayDisplayLogic.isFresh(fallback, now: recent))
+        XCTAssertTrue(HolidayDisplayLogic.isFresh(fresh, now: recent))
+        XCTAssertFalse(HolidayDisplayLogic.isFresh(fresh, now: recent.addingTimeInterval(7 * 86_400 + 1)))
+    }
+
+    func testModernCoverageRequiresElevenDistinctRestDaysAndThreeAnchorDates() throws {
+        let dates = ["01-01", "02-10", "02-11", "02-12", "02-13", "02-14",
+                     "05-01", "05-02", "10-01", "10-02", "10-03"]
+        let days = dates.map { HolidayItem(date: "2028-\($0)", name: "测试", type: "holiday") }
+        let complete = snapshot(year: 2028, source: HolidayDefaults.latestSource, items: days)
+        XCTAssertTrue(HolidayAnnualCoverage.isComplete(complete))
+        XCTAssertTrue(HolidayDisplayLogic.isUsable(complete))
+        XCTAssertFalse(HolidayAnnualCoverage.isComplete(snapshot(year: 2028, items: Array(days.dropLast()))))
+        XCTAssertFalse(HolidayAnnualCoverage.isComplete(snapshot(year: 2028, items: days + [days[0]])))
+        XCTAssertFalse(HolidayAnnualCoverage.isComplete(snapshot(year: 2028, items: days + [
+            HolidayItem(date: days[0].date, name: "冲突", type: "workday")
+        ])))
+        let lacksAnchor = Array(days.dropFirst()) + [HolidayItem(date: "2028-01-02", name: "测试", type: "holiday")]
+        XCTAssertFalse(HolidayAnnualCoverage.isComplete(snapshot(year: 2028, items: lacksAnchor)))
+        let newYear = try XCTUnwrap(StrictContractDateParser.date(from: "2028-01-01"))
+        XCTAssertEqual(HolidayDisplayLogic.dayStatus(on: newYear, snapshot: nil), .unknown)
+        XCTAssertEqual(HolidayDisplayLogic.dayStatus(on: newYear, snapshot: complete), .holiday)
+        for source in ["https://others.example/holidays", HolidayDefaults.source, HolidayDefaults.legacySource,
+                       HolidayOfflineFallback.source2027, DeviceCalendarHolidayLogic.sourceLabel, "review-demo"] {
+            let forged = snapshot(year: 2028, source: source, items: days)
+            XCTAssertTrue(HolidayAnnualCoverage.isComplete(forged), source)
+            XCTAssertFalse(HolidayDisplayLogic.isUsable(forged), source)
+            XCTAssertEqual(HolidayDisplayLogic.dayStatus(on: newYear, snapshot: forged), .unknown, source)
+        }
+    }
+
+    func testBeijingRolloverAndPerYearRetryLimits() throws {
+        let clock = ISO8601DateFormatter()
+        let before = try XCTUnwrap(clock.date(from: "2026-12-31T15:59:59Z"))
+        let after = before.addingTimeInterval(1)
+        XCTAssertEqual(HolidayDefaults.currentAndNextYears(on: before), [2026, 2027])
+        XCTAssertEqual(HolidayDefaults.currentAndNextYears(on: after), [2027, 2028])
+        var loads = HolidayLoadState()
+        let failed = try XCTUnwrap(loads.begin(year: 2027, now: before))
+        loads.recordFailure(year: 2027, token: failed, now: before, interval: HolidayDefaults.retryInterval)
+        loads.finish(year: 2027, token: failed)
+        XCTAssertNil(loads.begin(year: 2027, now: after))
+        let future = try XCTUnwrap(loads.begin(year: 2028, now: after))
+        loads.recordFailure(year: 2028, token: future, now: after, interval: HolidayDefaults.unpublishedRetryInterval)
+        loads.finish(year: 2028, token: future)
+        XCTAssertNotNil(loads.begin(year: 2027, now: before.addingTimeInterval(3_600)))
+        XCTAssertNil(loads.begin(year: 2028, now: after.addingTimeInterval(86_399)))
+        XCTAssertNotNil(loads.begin(year: 2028, now: after.addingTimeInterval(86_400)))
     }
 
     func testMismatchedYearAndMalformedEnvelopeAreRejected() {

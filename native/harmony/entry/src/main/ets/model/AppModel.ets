@@ -5,7 +5,7 @@ import { SharedScheduleStore } from '../store/SharedScheduleStore';
 import { PersonalActivityStore } from '../store/PersonalActivityStore';
 import { PersonalActivity, PersonalActivityDraft } from '../common/PersonalActivity';
 import { AppSection } from '../common/AppSection';
-import { CampusClassrooms, Classroom, ClassroomDefaults, ClassroomsCache, Course, HolidayItem,
+import { CampusClassrooms, Classroom, ClassroomDefaults, ClassroomsCache, Course, HolidayDayState, HolidayDefaults, HolidayItem,
   HolidaysSnapshot, ScheduleDefaults, ScheduleSnapshot, SlotMetadata } from '../common/Models';
 import { ScheduleLogic } from '../common/ScheduleLogic';
 import { AcademicTerm, AcademicTime, ExamSchedule, GradeOptions, GradeSnapshot } from '../common/AcademicModels';
@@ -44,7 +44,8 @@ import {
 import {
   AssignmentDeadlineFetching, AssignmentCatalogPublicationSink, UCloudAssignmentClient, UCloudCourse
 } from '../net/UCloudAssignmentClient';
-import { HolidayOfflineFallback } from '../net/parsers/HolidaySourceParser';
+import { HolidayAnnualCoverage, HolidayOfflineFallback } from '../net/parsers/HolidaySourceParser';
+import { HolidayYearUnpublishedError } from '../net/SjdErrors';
 import { CalendarImporting, HarmonyCalendarImporter } from '../calendar/CalendarImporter';
 import { CalendarImportError, CalendarImportLogic, CalendarImportResult } from '../calendar/CalendarImportLogic';
 import { HarmonyReminderScheduler } from '../notify/DailyCourseNotifications';
@@ -179,15 +180,24 @@ class CachedRoomForecast {
 
 class HolidayLoadState {
   private tokensByYear: Map<number, number> = new Map<number, number>();
+  private retryByYear: Map<number, number> = new Map<number, number>();
+  private nextToken: number = 0;
 
-  begin(year: number): number | null {
-    if (this.tokensByYear.has(year)) {
+  begin(year: number, nowMillis: number): number | null {
+    const wait: number = (this.retryByYear.get(year) ?? 0) - nowMillis;
+    if (this.tokensByYear.has(year) || (wait > 0 && wait <= 24 * HolidayDefaults.failureRetryMs)) {
       return null;
     }
-    const token: number = Date.now();
+    const token: number = ++this.nextToken;
     this.tokensByYear.set(year, token);
     return token;
   }
+
+  owns(year: number, token: number): boolean { return this.tokensByYear.get(year) === token; }
+
+  retryAfter(year: number, deadline: number): void { this.retryByYear.set(year, deadline); }
+
+  success(year: number): void { this.retryByYear.delete(year); }
 
   finish(year: number, token: number): void {
     const current: number | undefined = this.tokensByYear.get(year);
@@ -199,6 +209,7 @@ class HolidayLoadState {
 
   reset(): void {
     this.tokensByYear.clear();
+    this.retryByYear.clear();
   }
 }
 
@@ -319,6 +330,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
   private liveClassroomBuildings: Set<string> = new Set<string>();
   private liveClassroomCampus: string = '';
   @Trace holidaysByYear: Map<number, HolidaysSnapshot> = new Map<number, HolidaysSnapshot>();
+  @Trace holidayToday: DateParts = StrictDates.todayParts();
   @Trace weatherByCampus: Map<string, CampusWeather> = new Map<string, CampusWeather>();
   @Trace weatherErrors: Map<string, string> = new Map<string, string>();
   @Trace loadingWeatherCampuses: Set<string> = new Set<string>();
@@ -394,6 +406,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
   private readonly preferences: PreferencesStore;
   private readonly supportsRuntimeModeSwitching: boolean;
   private readonly holidayLoads: HolidayLoadState = new HolidayLoadState();
+  private readonly holidayWrites: Set<Promise<void>> = new Set<Promise<void>>();
   private localDataGeneration: number = 0;
   private scheduleRefreshToken: number = 0;
   private classroomRefreshToken: number = 0;
@@ -628,7 +641,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
       this.loadCloudCourseDirectory(true).catch(() => {});
       this.loadAssignmentCatalog(true).catch(() => {});
     }
-    this.ensureHolidays(StrictDates.todayParts().year, false);
+    this.refreshHolidayYears();
     // 冷启动总是对账一次，即使开关已关闭也能移除旧批次。
     this.reconcileDailyCourseNotifications(false);
   }
@@ -1297,8 +1310,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
     this.synchronizeSelectedSlots();
     this.localHydrationReady = dataGeneration === this.localDataGeneration && this.localDataClearWork === null &&
       SemesterLogic.isValidTermID(this.termID);
-    const year: number = StrictDates.todayParts().year;
-    this.ensureHolidays(year, false);
+    this.refreshHolidayYears();
     this.loadWeather(this.queryCampusID);
     this.reconcileDailyCourseNotifications(false);
   }
@@ -2423,10 +2435,11 @@ export class AppModel implements CalendarViewportPreloadTarget {
     }
 
     try {
+      this.holidayLoads.reset();
+      for (const write of this.holidayWrites) { await write.catch((): void => {}); }
       await this.holidayStore.clear();
       this.holidaysByYear.clear();
       this.holidayStatusByYear.clear();
-      this.holidayLoads.reset();
     } catch (e) {
       failures.push('节假日缓存');
     }
@@ -3534,76 +3547,108 @@ export class AppModel implements CalendarViewportPreloadTarget {
     return snapshot === undefined ? [] : snapshot.items;
   }
 
-  ensureHolidays(year: number, force: boolean = false): void {
-    if (year < 1900 || year > 2100) {
-      return;
-    }
+  holidayDayState(date: DateParts): HolidayDayState {
+    const snapshot: HolidaysSnapshot | undefined = this.holidaysByYear.get(date.year);
+    if (snapshot === undefined) { return HolidayDayState.unknown; }
+    const day: string = StrictDates.formatDateParts(date);
+    const item: HolidayItem | undefined = snapshot.items.find((value: HolidayItem): boolean => value.date === day);
+    if (item === undefined) { return HolidayDayState.ordinary; }
+    return item.type === 'holiday' ? HolidayDayState.holiday : HolidayDayState.workday;
+  }
+
+  refreshHolidayYears(nowMillis: number = Date.now()): void {
+    const today: DateParts = StrictDates.todayParts(nowMillis);
+    if (!today.equals(this.holidayToday)) { this.holidayToday = today; }
+    void this.ensureHolidays(today.year, false, nowMillis);
+    void this.ensureHolidays(today.year + 1, false, nowMillis);
+  }
+
+  async ensureHolidays(year: number, force: boolean = false, nowMillis: number = Date.now()): Promise<void> {
+    if (!HolidayDefaults.supportsYear(year) || this.localDataClearWork !== null) { return; }
     if (this.isSampleMode()) {
       if (!this.holidaysByYear.has(year)) {
         const sample: HolidaysSnapshot | null = SampleData.holidaysOrNull(year);
-        if (sample !== null) {
-          this.holidaysByYear.set(year, sample);
-        }
+        if (sample !== null) { this.holidaysByYear.set(year, sample); }
       }
       return;
     }
-    if (!this.holidaysByYear.has(year)) {
-      const loadWork: Promise<void> = (async (): Promise<void> => {
-        try {
-          const cached: HolidaysSnapshot | null = await this.holidayStore.load(year);
-          if (cached !== null) {
-            this.holidaysByYear.set(year, cached);
-          }
-        } catch (e) {
-          this.holidayStatusByYear.set(year, '本地节假日读取失败');
-        }
-      })();
-      loadWork.catch(() => {
-        // 已在内部处理。
-      });
-    }
-    const cachedSnapshot: HolidaysSnapshot | undefined = this.holidaysByYear.get(year);
-    if (!force && cachedSnapshot !== undefined && AppModel.isFreshHolidaySnapshot(cachedSnapshot)) {
-      return;
-    }
-    const loadToken: number | null = this.holidayLoads.begin(year);
-    if (loadToken === null) {
-      return;
-    }
-    const cached: HolidaysSnapshot | undefined = this.holidaysByYear.get(year);
+    const current: HolidaysSnapshot | undefined = this.holidaysByYear.get(year);
+    if (!force && current !== undefined && AppModel.isFreshHolidaySnapshot(current, nowMillis)) { return; }
+    const token: number | null = this.holidayLoads.begin(year, nowMillis);
+    if (token === null) { return; }
     const generation: number = this.localDataGeneration;
+    const ownsRequest: () => boolean = (): boolean => this.holidayLoads.owns(year, token) &&
+      generation === this.localDataGeneration && this.localDataClearWork === null;
 
-    const work: Promise<void> = (async (): Promise<void> => {
-      try {
-        const fetched: HolidaysSnapshot = await this.holidayClient.fetch(year);
-        if (generation !== this.localDataGeneration) {
-          return;
+    const fallback: HolidaysSnapshot | null = HolidayOfflineFallback.snapshot(year);
+    try {
+      if (current === undefined) {
+        let cached: HolidaysSnapshot | null = null;
+        try {
+          cached = await this.holidayStore.load(year);
+        } catch (e) {
+          // Invalid or missing disk data must not stop a remote refresh.
         }
-        await this.holidayStore.save(fetched);
-        this.holidaysByYear.set(year, fetched);
-        this.holidayStatusByYear.delete(year);
-      } catch (e) {
-        if (generation !== this.localDataGeneration) {
-          return;
-        }
-        if (cached !== undefined) {
-          this.holidayStatusByYear.set(year, '节假日更新失败，正在使用本地缓存');
-        } else {
-          const fallback: HolidaysSnapshot | null = HolidayOfflineFallback.snapshot(year);
-          if (fallback !== null) {
-            this.holidaysByYear.set(year, fallback);
-            this.holidayStatusByYear.set(year, '节假日更新失败，正在使用内置 2026 年数据');
-          } else {
-            this.holidayStatusByYear.set(year, '节假日数据暂不可用');
+        if (!ownsRequest()) { return; }
+        if (cached !== null && cached.year === year && AppModel.isTrustedHolidayCacheSource(cached) &&
+          HolidayAnnualCoverage.isComplete(cached)) {
+          this.holidaysByYear.set(year, cached);
+          if (!force && AppModel.isFreshHolidaySnapshot(cached, nowMillis)) {
+            this.holidayStatusByYear.delete(year);
+            return;
           }
+        } else if (fallback !== null) {
+          this.holidaysByYear.set(year, fallback);
         }
-      } finally {
-        this.holidayLoads.finish(year, loadToken);
       }
-    })();
-    work.catch(() => {
-      // 已在内部处理。
-    });
+
+      let retryAt: number | null = null;
+      try { retryAt = await this.holidayStore.loadRetryAt?.(year) ?? null; } catch (e) {}
+      if (!ownsRequest()) { return; }
+      if (retryAt !== null && retryAt > nowMillis && retryAt - nowMillis <= 24 * HolidayDefaults.failureRetryMs) {
+        this.holidayLoads.retryAfter(year, retryAt);
+        this.showHolidayFailure(year, fallback);
+        return;
+      }
+
+      const fetched: HolidaysSnapshot = await this.holidayClient.fetch(year);
+      if (!ownsRequest()) { return; }
+      if (fetched.year !== year || !HolidayAnnualCoverage.isComplete(fetched)) {
+        throw new Error('节假日数据暂不可用');
+      }
+      this.holidaysByYear.set(year, fetched);
+      this.holidayStatusByYear.delete(year);
+      this.holidayLoads.success(year);
+      // A disk failure must not discard a valid response already shown in memory.
+      try { await this.trackHolidayWrite(this.holidayStore.save(fetched)); } catch (e) {}
+    } catch (e) {
+      if (!ownsRequest()) { return; }
+      const retryDelay: number = e instanceof HolidayYearUnpublishedError ?
+        StrictDates.millisecondsUntilNextBeijingDay(nowMillis) : HolidayDefaults.failureRetryMs;
+      const deadline: number = nowMillis + retryDelay;
+      this.holidayLoads.retryAfter(year, deadline);
+      this.showHolidayFailure(year, fallback);
+      try { await this.trackHolidayWrite(this.holidayStore.saveRetryAt?.(year, deadline)); } catch (e) {}
+    } finally {
+      this.holidayLoads.finish(year, token);
+    }
+  }
+
+  private showHolidayFailure(year: number, fallback: HolidaysSnapshot | null): void {
+    const displayed: HolidaysSnapshot | undefined = this.holidaysByYear.get(year);
+    if (displayed === undefined) {
+      this.holidayStatusByYear.set(year, '节假日数据暂不可用');
+    } else if (fallback !== null && displayed.source === fallback.source) {
+      this.holidayStatusByYear.set(year, '节假日更新失败，正在使用内置数据');
+    } else {
+      this.holidayStatusByYear.set(year, '节假日更新失败，正在使用本地缓存');
+    }
+  }
+
+  private async trackHolidayWrite(write: Promise<void> | undefined): Promise<void> {
+    if (write === undefined) { return; }
+    this.holidayWrites.add(write);
+    try { await write; } finally { this.holidayWrites.delete(write); }
   }
 
   // ---------- 内部实现 ----------
@@ -3911,12 +3956,16 @@ export class AppModel implements CalendarViewportPreloadTarget {
     return StrictDates.formatDateParts(this.classroomToday());
   }
 
-  private static isFreshHolidaySnapshot(snapshot: HolidaysSnapshot): boolean {
+  private static isFreshHolidaySnapshot(snapshot: HolidaysSnapshot, nowMillis: number): boolean {
+    if (snapshot.source !== HolidayDefaults.sourceForYear(snapshot.year)) { return false; }
     const fetchedAt: number | null = StrictDates.parseFetchedAt(snapshot.fetchedAt);
-    if (fetchedAt === null) {
-      return false;
-    }
-    const age: number = Date.now() - fetchedAt;
-    return age >= 0 && age <= 7 * 24 * 60 * 60 * 1000;
+    if (fetchedAt === null) { return false; }
+    const age: number = nowMillis - fetchedAt;
+    return age >= 0 && age <= HolidayDefaults.refreshIntervalMs;
+  }
+
+  private static isTrustedHolidayCacheSource(snapshot: HolidaysSnapshot): boolean {
+    return snapshot.source === HolidayDefaults.sourceForYear(snapshot.year) ||
+      (snapshot.year <= 2026 && snapshot.source === 'https://unpkg.com/holiday-calendar@1.3.3/data/CN');
   }
 }

@@ -8,6 +8,7 @@ import semesterLogicTest from './SemesterLogic.test';
 import scheduleLogicTest from './ScheduleLogic.test';
 import sjdEncodingTest from './SjdEncoding.test';
 import parsersContractTest from './ParsersContract.test';
+import holidaySourcesTest from './HolidaySources.test';
 import teachingCalendarLogicTest from './TeachingCalendarLogic.test';
 import calendarImportLogicTest from './CalendarImportLogic.test';
 import dailyCoursePlanningTest from './DailyCoursePlanning.test';
@@ -54,6 +55,7 @@ export default function testsuite() {
   scheduleLogicTest();
   sjdEncodingTest();
   parsersContractTest();
+  holidaySourcesTest();
   teachingCalendarLogicTest();
   calendarImportLogicTest();
   dailyCoursePlanningTest();

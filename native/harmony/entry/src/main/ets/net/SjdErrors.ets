@@ -37,6 +37,10 @@ export class HolidayClientError extends Error {
   }
 }
 
+export class HolidayYearUnpublishedError extends HolidayClientError {
+  constructor() { super('节假日数据暂不可用'); }
+}
+
 export class HolidaySourceLimits {
   static readonly maximumPayloadBytes: number = 256 * 1024;
   static readonly maximumRecords: number = 128;

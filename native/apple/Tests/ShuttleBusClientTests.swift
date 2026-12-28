@@ -61,6 +61,20 @@ final class ShuttleBusClientTests: XCTestCase {
         XCTAssertFalse(ShuttleBusTodayLogic.isStatutoryHoliday(on: workday, holidays: entries))
     }
 
+    func testUpcomingDepartureRequiresConfirmedOrdinaryDay() throws {
+        let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2027-12-31T23:00:00Z"))
+        let bus = ShuttleBusService(vehicle: "大巴", count: 1)
+        let departures = ["06:50", "08:30"].map { ShuttleBusDeparture(departureTime: $0, service: bus) }
+        XCTAssertEqual(HolidayDisplayLogic.dayStatus(on: date, snapshot: nil), .unknown)
+        XCTAssertEqual(ShuttleBusTodayLogic.statusTitle(holidayStatus: .unknown, hasSchedules: true, hasDepartures: true),
+                       "节假日安排未确认，请查看班车通知")
+        XCTAssertEqual(ShuttleBusTodayLogic.statusTitle(holidayStatus: .ordinary, hasSchedules: true, hasDepartures: true),
+                       "今日班车按时刻表运行")
+        XCTAssertNil(ShuttleBusTodayLogic.nextDeparture(in: departures, on: date, holidayStatus: .unknown))
+        XCTAssertNil(ShuttleBusTodayLogic.nextDeparture(in: departures, on: date, holidayStatus: .holiday))
+        XCTAssertEqual(ShuttleBusTodayLogic.nextDeparture(in: departures, on: date, holidayStatus: .ordinary), "08:30")
+    }
+
     func testTodayLogicDoesNotPresentExpiredScheduleAsCurrent() throws {
         let snapshot = try ShuttleBusClient.parse(data: fixtureData)
         let day = try XCTUnwrap(Calendar.shanghai.date(

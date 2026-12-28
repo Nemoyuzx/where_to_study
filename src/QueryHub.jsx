@@ -181,7 +181,7 @@ export default function QueryHub({
   hasAcademicAccount = false,
   onOpenAccount,
   examSnapshot,
-  holidayItems = [],
+  holidayDataByYear = {},
   t,
 }) {
   const text = (zh, english) => uiText(language, zh, english)
@@ -241,7 +241,9 @@ export default function QueryHub({
   }, [])
 
   const today = shanghaiDateString(now)
-  const isPublicHoliday = isLegalShuttleHoliday(holidayItems, today)
+  const holidayItems = holidayDataByYear[today.slice(0, 4)]?.items
+  const hasHolidayData = Boolean(holidayItems?.length)
+  const isPublicHoliday = hasHolidayData && isLegalShuttleHoliday(holidayItems, today)
   const currentWeekday = shanghaiWeekdayKey(now)
   const shuttleTimetable = useMemo(
     () => buildShuttleTimetable(shuttle || {}, today),
@@ -259,9 +261,9 @@ export default function QueryHub({
     today,
     weekday: selectedWeekday,
     currentWeekday,
-    nowMinutes: isPublicHoliday ? null : shanghaiClockMinutes(now),
+    nowMinutes: !hasHolidayData || isPublicHoliday ? null : shanghaiClockMinutes(now),
     selectedPeriod,
-  }), [currentWeekday, isPublicHoliday, now, selectedPeriod, selectedWeekday, shuttle, today])
+  }), [currentWeekday, hasHolidayData, isPublicHoliday, now, selectedPeriod, selectedWeekday, shuttle, today])
   const eventCatalog = useMemo(
     () => mergeImportantEventCatalog(importantEvents?.items || [], favoriteItems),
     [favoriteItems, importantEvents],
@@ -379,11 +381,11 @@ export default function QueryHub({
                 <a href={shuttleView.latest?.source_url || shuttle.source?.page_url} target="_blank" rel="noreferrer">{t('后勤部原文')}<ExternalLink size={14} /></a>
               </section>
 
-              {isPublicHoliday ? <aside className="shuttle-holiday-notice" role="note">
+              {!hasHolidayData || isPublicHoliday ? <aside className="shuttle-holiday-notice" role="note">
                 <BusFront size={18} aria-hidden="true" />
                 <div>
                   <strong>{text('节假日班车提示', 'Public holiday shuttle notice')}</strong>
-                  <p>{text('今日为法定节假日，不一定有班车。请以学校放假安排为准，放假期间无班车。',
+                  <p>{!hasHolidayData ? t('节假日安排未确认，请查看班车通知') : text('今日为法定节假日，不一定有班车。请以学校放假安排为准，放假期间无班车。',
                     'Today is a public holiday; shuttle service may be unavailable. Follow the university holiday arrangements. Shuttle buses do not run during the holiday closure.')}</p>
                   {shuttleTimetable.holidayNotice?.source?.source_url ? (
                     <a href={shuttleTimetable.holidayNotice.source.source_url} target="_blank" rel="noreferrer">

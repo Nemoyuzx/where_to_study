@@ -1,8 +1,10 @@
 package com.nemoyu.wheretostudy.nativeapp
 
 import java.io.File
+import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.time.Instant
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -44,10 +46,29 @@ class HolidaySourceBoundaryTest {
     @Test
     fun transportMetadataUsesLicensedHttpsSourceAndBuildVersion() {
         assertEquals(
-            "https://unpkg.com/holiday-calendar@1.3.3/data/CN",
+            "https://unpkg.com/holiday-calendar@1.5.0/data/CN",
             HolidayMetadata.source,
         )
         assertEquals("WhereToStudyNative/${BuildConfig.VERSION_NAME}", HolidayUserAgent.value)
+    }
+
+    @Test
+    fun fixedAndDynamicSourcesUseOnlySameHostSameYearRedirects() {
+        val fixed = HolidayRequestPolicy.request(2027)
+        val dynamic = HolidayRequestPolicy.request(2028)
+        assertEquals(URI("https://unpkg.com/holiday-calendar@1.5.0/data/CN/2027.json"), fixed)
+        assertEquals(URI("https://unpkg.com/holiday-calendar@latest/data/CN/2028.json"), dynamic)
+        assertEquals(URI("https://unpkg.com/holiday-calendar@1.5.0/data/CN/2028.json"),
+            HolidayRequestPolicy.redirect(dynamic, "/holiday-calendar@1.5.0/data/CN/2028.json", 2028))
+        listOf(
+            "//example.org/holiday-calendar@1.5.0/data/CN/2028.json",
+            "http://unpkg.com/holiday-calendar@1.5.0/data/CN/2028.json",
+            "https://other@unpkg.com/holiday-calendar@1.5.0/data/CN/2028.json",
+            "https://unpkg.com:8443/holiday-calendar@1.5.0/data/CN/2028.json",
+            "/other-package@1.5.0/data/CN/2028.json",
+            "/holiday-calendar@1.5.0/data/CN/2027.json",
+        ).forEach { assertEquals(null, HolidayRequestPolicy.redirect(dynamic, it, 2028)) }
+        assertEquals(null, HolidayRequestPolicy.redirect(fixed, "/holiday-calendar@1.6.0/data/CN/2027.json", 2027))
     }
 
     @Test
@@ -224,9 +245,61 @@ class HolidayOfflineFallbackTest {
     }
 
     @Test
-    fun fallbackIsUnavailableOutside2026() {
+    fun fallbackIsUnavailableOutsideBothEmbeddedYears() {
         assertEquals(null, HolidayOfflineFallback.snapshot(2025))
-        assertEquals(null, HolidayOfflineFallback.snapshot(2027))
+        assertEquals(null, HolidayOfflineFallback.snapshot(2028))
+    }
+
+    @Test
+    fun fallback2027IncludesAllPublishedRestAndMakeupDates() {
+        val snapshot = requireNotNull(HolidayOfflineFallback.snapshot(2027))
+        assertEquals(HolidayMetadata.fallbackSource2027, snapshot.source)
+        assertEquals(29, snapshot.items.count { it.type == "holiday" })
+        assertEquals(listOf("2027-01-31", "2027-02-14", "2027-05-08", "2027-09-26", "2027-10-09"),
+            snapshot.items.filter { it.type == "workday" }.map { it.date })
+        assertEquals(HolidayDayStatus.HOLIDAY, HolidayDayLogic.status("2027-06-09"))
+        assertEquals(HolidayDayStatus.WORKDAY, HolidayDayLogic.status("2027-09-26"))
+        assertEquals(HolidayDayStatus.REGULAR, HolidayDayLogic.status("2027-09-25"))
+        assertEquals(HolidayDayStatus.UNKNOWN, HolidayDayLogic.status("2028-06-09"))
+        val remote = snapshot.copy(source = HolidayMetadata.source)
+        assertTrue(HolidayCoverage.acceptsRemote(remote, 2027))
+        assertFalse(HolidayCoverage.acceptsRemote(remote.copy(items = remote.items.dropLast(1)), 2027))
+    }
+
+    @Test
+    fun embeddedYearsRejectExtraRemoteHolidayDates() {
+        for (year in listOf(2026, 2027)) {
+            val remote = requireNotNull(HolidayOfflineFallback.snapshot(year)).copy(source = HolidayMetadata.source)
+            val extra = HolidayItem("$year-12-25", "额外放假日", "holiday")
+            assertTrue(HolidayCoverage.acceptsRemote(remote, year))
+            assertFalse(HolidayCoverage.acceptsRemote(remote.copy(items = remote.items + extra), year))
+        }
+    }
+
+    @Test
+    fun legacyRemoteCacheIsAcceptedOnlyThrough2026() {
+        val legacySource = "https://unpkg.com/holiday-calendar@1.3.3/data/CN"
+        val legacy2026 = requireNotNull(HolidayOfflineFallback.snapshot(2026)).copy(source = legacySource)
+        val legacy2027 = requireNotNull(HolidayOfflineFallback.snapshot(2027)).copy(source = legacySource)
+        assertTrue(HolidayCoverage.acceptsRemote(legacy2026, 2026))
+        assertFalse(HolidayCoverage.acceptsRemote(legacy2027, 2027))
+    }
+
+    @Test
+    fun futureYearsRequireUniqueCoverageAndCoreDatesEvenWithoutMakeupDays() {
+        val dates = listOf("01-01", "02-01", "02-02", "02-03", "02-04", "05-01", "05-02", "06-09",
+            "10-01", "10-02", "10-03")
+        val snapshot = HolidaysSnapshot(2028, HolidayMetadata.latestSource, "2027-11-01T00:00:00+08:00",
+            dates.map { HolidayItem("2028-$it", "示例假期", "holiday") })
+        assertTrue(HolidayCoverage.acceptsRemote(snapshot, 2028))
+        assertFalse(HolidayCoverage.acceptsRemote(snapshot.copy(items = snapshot.items.drop(1)), 2028))
+        assertFalse(HolidayCoverage.acceptsRemote(snapshot.copy(items = snapshot.items + snapshot.items.first()), 2028))
+        assertFalse(HolidayCoverage.acceptsRemote(snapshot.copy(items = snapshot.items.drop(1) +
+            HolidayItem("2028-01-04", "示例假期", "holiday")), 2028))
+        val start = Instant.parse("2027-12-31T15:59:00Z").toEpochMilli()
+        assertEquals(listOf(2027, 2028), HolidayRefreshClock.activeYears(start))
+        assertEquals(60_000L, HolidayRefreshClock.nextForegroundRefreshDelay(start))
+        assertEquals(listOf(2028, 2029), HolidayRefreshClock.activeYears(start + 60_000L))
     }
 
     private companion object {

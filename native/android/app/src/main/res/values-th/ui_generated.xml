@@ -1089,4 +1089,9 @@
     <string name="ui_generated_c88ceefa69f00e">"เลือกหลายกิจกรรม"</string>
     <string name="ui_generated_ba0ff3d41932ea">"กดกิจกรรมค้างไว้เพื่อเลือกและแชร์หลายกิจกรรม"</string>
     <string name="ui_generated_70df2fae382ccc">"เวลาสิ้นสุดของแต่ละคาบ"</string>
+    <string name="ui_generated_0294dbf7bf6d90">"ข้อมูลวันหยุดยังไม่พร้อมใช้งานชั่วคราว"</string>
+    <string name="ui_generated_15f803d0f61c41">"อัปเดตข้อมูลวันหยุดไม่สำเร็จ กำลังใช้ข้อมูลที่มากับแอป"</string>
+    <string name="ui_generated_5bb9d08d199b83">"อัปเดตข้อมูลวันหยุดไม่สำเร็จ กำลังใช้ข้อมูลในแคชของอุปกรณ์"</string>
+    <string name="ui_generated_7e9a0ba8160091">"ยังไม่ได้ยืนยันกำหนดการวันหยุด โปรดดูประกาศรถรับส่ง"</string>
+    <string name="ui_generated_f73fb1292c4a2a">"ยังไม่ได้ยืนยันกำหนดการวันหยุด ข้อมูลนี้ใช้เพื่ออ้างอิงเท่านั้น"</string>
 </resources>

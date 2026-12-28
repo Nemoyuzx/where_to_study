@@ -1,8 +1,11 @@
+use chrono::Datelike;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Borders, Cell, Paragraph, Row, Table, TableState, Tabs, Wrap};
 use ratatui::Frame;
+use where_to_study_lib::config::now_in_app_clock;
+use where_to_study_lib::public_queries::{shuttle_at, terminal_holidays};
 
 use crate::app::{App, QuerySection};
 use crate::theme::Theme;
@@ -415,12 +418,21 @@ fn draw_grades(frame: &mut Frame, chunks: &[Rect], app: &App, theme: &Theme) {
 }
 
 fn draw_shuttle(frame: &mut Frame, chunks: &[Rect], app: &App, theme: &Theme) {
-    let summary = match app.shuttle.as_ref() {
-        Some(response) => {
-            let today = where_to_study_lib::public_queries::shuttle_today(response);
+    let now = now_in_app_clock();
+    let day =
+        terminal_holidays::ShuttleDay::on(now.date_naive(), app.holidays.response(now.year()));
+    let reference_only = day.reference_only();
+    let presentation = app.shuttle.as_ref().map(|response| {
+        let mut today = shuttle_at(response, now.with_timezone(&chrono::Utc));
+        terminal_holidays::guard_shuttle_status(&mut today, day);
+        today
+    });
+    let summary = match presentation.as_ref() {
+        Some(today) if !reference_only => {
             let next = today.next_departure.as_deref().unwrap_or("没有待发班次");
             format!("{} · {} · {}", today.date, today.status, next)
         }
+        Some(today) => format!("{} · {}", today.date, today.status),
         None if app.loading => "正在后台获取班车状态与当前生效时刻表…".to_string(),
         None => "尚未加载班车数据，按 r 重试。".to_string(),
     };
@@ -432,9 +444,8 @@ fn draw_shuttle(frame: &mut Frame, chunks: &[Rect], app: &App, theme: &Theme) {
     );
 
     let mut lines = Vec::new();
-    if let Some(response) = app.shuttle.as_ref() {
-        let today = where_to_study_lib::public_queries::shuttle_today(response);
-        if let Some(title) = today.notice_title {
+    if let Some(today) = &presentation {
+        if let Some(title) = &today.notice_title {
             lines.push(Line::from(Span::styled(
                 format!("生效通知：{title}"),
                 theme.strong_text(),
@@ -446,10 +457,16 @@ fn draw_shuttle(frame: &mut Frame, chunks: &[Rect], app: &App, theme: &Theme) {
                 theme.primary_text(),
             )));
             if route.departures.is_empty() {
-                lines.push(Line::from("  今日无发车安排"));
+                lines.push(Line::from(if reference_only {
+                    "  周表未列出该日班次"
+                } else {
+                    "  今日无发车安排"
+                }));
             }
             for departure in &route.departures {
-                let marker = if departure.next {
+                let marker = if reference_only {
+                    "  时刻参考"
+                } else if departure.next {
                     "▶ 下一班"
                 } else if departure.departed {
                     "  已发车"
@@ -477,12 +494,13 @@ fn draw_shuttle(frame: &mut Frame, chunks: &[Rect], app: &App, theme: &Theme) {
     }
     frame.render_widget(
         Paragraph::new(lines)
-            .block(
-                theme
-                    .card_block()
-                    .borders(Borders::ALL)
-                    .title("当前生效时刻表（↑↓ / PgUp PgDn 滚动）"),
-            )
+            .block(theme.card_block().borders(Borders::ALL).title(
+                if presentation.is_some() && reference_only {
+                    "班车周表参考（↑↓ / PgUp PgDn 滚动）"
+                } else {
+                    "当前生效时刻表（↑↓ / PgUp PgDn 滚动）"
+                },
+            ))
             .scroll((app.query_scroll.min(u16::MAX as usize) as u16, 0))
             .wrap(Wrap { trim: false }),
         chunks[2],
@@ -736,6 +754,69 @@ mod tests {
         assert!(text.contains("班车查询"));
         assert!(text.contains("重要事件查询"));
         assert!(text.contains("当前生效时刻表"));
+    }
+
+    #[test]
+    fn shuttle_table_keeps_reference_departures_on_holidays_and_unknown_days() {
+        use std::time::Instant;
+        use where_to_study_lib::models::{HolidayItem, HolidaysResponse};
+
+        let mut app = App::new(false);
+        let today = now_in_app_clock().date_naive();
+        let weekday = [
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+            "sunday",
+        ][today.weekday().num_days_from_monday() as usize];
+        app.shuttle = Some(serde_json::from_value(serde_json::json!({
+            "schema_version": "1.0", "generated_at": "", "status": "healthy",
+            "source": {"name": "合成班车", "page_url": ""},
+            "stats": {"notices": 1, "images": 0, "parsed_schedules": 1, "needs_review": 0},
+            "items": [{
+                "id": "fixture", "title": "班车周表", "published_at": today.to_string(),
+                "source_url": "", "parse_status": "parsed",
+                "schedules": [{
+                    "period": {"label": "学期", "start_date": today.to_string()},
+                    "from": "西土城", "to": "沙河", "parse_status": "parsed",
+                    "parse_confidence": 1.0, "parse_engine": "fixture",
+                    "rows": [{"departure_time": "08:00", "services": {(weekday): {"vehicle": "大巴", "count": 1}}}]
+                }]
+            }]
+        })).unwrap());
+        for (kind, message) in [(None, "班车运行状态待确认"), (Some("holiday"), "今日放假")]
+        {
+            if let Some(kind) = kind {
+                let now = Instant::now();
+                assert!(app.holidays.start(today.year(), now, true));
+                app.holidays.finish(
+                    today.year(),
+                    Some(HolidaysResponse {
+                        year: today.year(),
+                        source: "合成数据".into(),
+                        fetched_at: String::new(),
+                        items: vec![HolidayItem {
+                            date: today.to_string(),
+                            name: "合成假日".into(),
+                            kind: kind.into(),
+                        }],
+                    }),
+                    now,
+                );
+            }
+            let text = rendered_text(&mut app);
+            assert!(text.contains(message), "{text}");
+            assert!(
+                text.contains("08:00") && text.contains("时刻参考"),
+                "{text}"
+            );
+            for marker in ["下一班", "待发车", "已发车", "没有待发班次"] {
+                assert!(!text.contains(marker), "{text}");
+            }
+        }
     }
 
     #[test]

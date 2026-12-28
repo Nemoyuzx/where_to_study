@@ -531,10 +531,6 @@ fn regular_term(date: &str) -> bool {
         .any(|(start, end)| (*start..=*end).contains(&date))
 }
 
-fn holiday(date: NaiveDate) -> bool {
-    (date.month() == 1 && date.day() == 1) || crate::holidays::is_offline_public_holiday(date)
-}
-
 fn dining_warning(
     data: &DiningSnapshot,
     campus: &str,
@@ -565,7 +561,7 @@ fn dining_warning(
     if !regular_term(&key) || key < data.published {
         return Some("该日期在已核对的常规学期范围之外，请以学校通知为准。");
     }
-    if holiday(date) {
+    if crate::holidays::is_offline_public_holiday(date) {
         return Some("节假日可能调整开放时间，请查看后勤通知。");
     }
     None
@@ -719,7 +715,7 @@ fn service_status(
     } else {
         date.succ_opt().and_then(|day| {
             let key = day.to_string();
-            if !regular_term(&key) || holiday(day) {
+            if !regular_term(&key) || crate::holidays::is_offline_public_holiday(day) {
                 return None;
             }
             service
@@ -757,7 +753,8 @@ fn campus_service_hours(
         .find(|row| row.campus == campus)
         .ok_or(INVALID_DINING)?;
     let warning = dining_warning(data, campus, date, now, refresh_failed);
-    let normal_day = !refresh_failed && regular_term(&key) && !holiday(date);
+    let normal_day =
+        !refresh_failed && regular_term(&key) && !crate::holidays::is_offline_public_holiday(date);
     let mut entries: Vec<_> = current
         .rows
         .iter()
@@ -1085,6 +1082,38 @@ mod tests {
         cache.last_error = Some("更新失败".into());
         cache.attempted = Some(completed - Duration::from_secs(61));
         assert!(cache.needs_refresh(completed, false));
+    }
+
+    #[test]
+    fn campus_service_hours_use_the_full_year_including_spring_and_new_year_breaks() {
+        for date in ["2027-01-02", "2027-04-05", "2027-05-04", "2027-06-09"] {
+            let mut data = dining();
+            let stamp = format!("{date}T00:00:00Z");
+            data.checked_at.clone_from(&stamp);
+            let report = campus_service_hours(
+                &data,
+                "西土城",
+                None,
+                None,
+                parse_timestamp(&stamp).unwrap(),
+                false,
+            )
+            .unwrap();
+            assert!(report.warning.as_deref().unwrap().contains("节假日"));
+            assert!(report
+                .entries
+                .iter()
+                .all(|row| row.status.state == ServiceState::Pending && row.status.next.is_none()));
+        }
+        // A new term must not be enabled without a verified annual calendar.
+        for (start, end) in DINING_TERMS {
+            for year in parse_date(start).unwrap().year()..=parse_date(end).unwrap().year() {
+                assert!(!crate::holidays::offline_response(year)
+                    .unwrap()
+                    .items
+                    .is_empty());
+            }
+        }
     }
 
     #[test]

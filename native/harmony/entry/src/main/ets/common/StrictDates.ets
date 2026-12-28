@@ -106,9 +106,15 @@ export class StrictDates {
   }
 
   // 上海时区“今天”的墙上日历日。
-  static todayParts(): DateParts {
-    const shifted: Date = new Date(Date.now() + SHANGHAI_OFFSET_MS);
+  static todayParts(nowMillis: number = Date.now()): DateParts {
+    const shifted: Date = new Date(nowMillis + SHANGHAI_OFFSET_MS);
     return new DateParts(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, shifted.getUTCDate());
+  }
+
+  static millisecondsUntilNextBeijingDay(nowMillis: number): number {
+    const dayMs: number = 24 * 60 * 60 * 1000;
+    const shifted: number = nowMillis + SHANGHAI_OFFSET_MS;
+    return (Math.floor(shifted / dayMs) + 1) * dayMs - shifted;
   }
 
   static addDays(parts: DateParts, delta: number): DateParts {

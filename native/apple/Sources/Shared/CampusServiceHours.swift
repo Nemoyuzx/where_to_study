@@ -190,8 +190,6 @@ enum CampusServiceHours {
     private static let pending = Estimate(state: .pending, next: nil)
     // The public service-hours page uses these conservative BUPT term windows.
     private static let terms = ["2026-09-14"..."2027-01-15", "2027-03-01"..."2027-07-16"]
-    private static let publishedHolidays = Set(HolidayOfflineFallback.snapshot(year: 2026)?.items
-        .filter { $0.type == "holiday" }.map(\.date) ?? [])
     private static let localClockAnchor = Date()
     private static let monotonicAnchor = ContinuousClock.now
 
@@ -227,13 +225,16 @@ enum CampusServiceHours {
 
     static func estimate(
         _ entry: CampusServiceSnapshot.Entry, campus: String, snapshot: CampusServiceSnapshot,
-        date: Date, minute: Int, now: Date, holidays: Set<String> = [], allowEstimates: Bool = true
+        date: Date, minute: Int, now: Date, holidays: Set<String> = [],
+        confirmedHolidayYears: Set<Int> = [], allowEstimates: Bool = true
     ) -> Estimate {
         let key = StrictContractDateParser.string(from: date)
         let isDining = entry.category == "食堂"
         func dayIsConfirmed(_ key: String) -> Bool {
-            guard terms.contains(where: { $0.contains(key) }), !publishedHolidays.contains(key),
-                  !holidays.contains(key), !key.hasSuffix("-01-01") else { return false }
+            guard let year = Int(key.prefix(4)),
+                  HolidayOfflineFallback.years.contains(year) || confirmedHolidayYears.contains(year),
+                  terms.contains(where: { $0.contains(key) }), !HolidayOfflineFallback.restDates.contains(key),
+                  !holidays.contains(key) else { return false }
             guard isDining else { return true }
             guard snapshot.status == "healthy", let checkedAt = QMplusSnapshotPolicy.utcDate(snapshot.checkedAt),
                   (-300...10_800).contains(now.timeIntervalSince(checkedAt)), key >= snapshot.published,

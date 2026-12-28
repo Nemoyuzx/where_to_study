@@ -84,25 +84,6 @@ export const CAMPUS_BUILDINGS = Object.freeze({
   '04': Object.freeze(['综合教学楼N', '综合教学楼S', '教学实验综合楼N', '教学实验综合楼S', '智慧教学楼']),
 })
 
-const FALLBACK_HOLIDAY_PERIODS_2026 = [
-  { name: '元旦', start: '2026-01-01', end: '2026-01-03' },
-  { name: '春节', start: '2026-02-15', end: '2026-02-23' },
-  { name: '清明节', start: '2026-04-04', end: '2026-04-06' },
-  { name: '劳动节', start: '2026-05-01', end: '2026-05-05' },
-  { name: '端午节', start: '2026-06-19', end: '2026-06-21' },
-  { name: '中秋节', start: '2026-09-25', end: '2026-09-27' },
-  { name: '国庆节', start: '2026-10-01', end: '2026-10-07' },
-]
-
-const FALLBACK_WORKDAY_ADJUSTMENTS_2026 = [
-  { name: '元旦', date: '2026-01-04' },
-  { name: '春节', date: '2026-02-14' },
-  { name: '春节', date: '2026-02-28' },
-  { name: '劳动节', date: '2026-05-09' },
-  { name: '国庆节', date: '2026-09-20' },
-  { name: '国庆节', date: '2026-10-10' },
-]
-
 export function localDateString(date = new Date()) {
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, '0')
@@ -138,32 +119,7 @@ export function addDays(dateString, days) {
   return localDateString(date)
 }
 
-function dateRange(startDate, endDate) {
-  const days = []
-  let current = startDate
-  while (current <= endDate) {
-    days.push(current)
-    current = addDays(current, 1)
-  }
-  return days
-}
-
-export function fallbackHolidayItems(year) {
-  if (year !== 2026) return []
-  const items = []
-
-  FALLBACK_HOLIDAY_PERIODS_2026.forEach((holiday) => {
-    dateRange(holiday.start, holiday.end).forEach((dateString) => {
-      items.push({ date: dateString, name: holiday.name, type: 'holiday' })
-    })
-  })
-
-  FALLBACK_WORKDAY_ADJUSTMENTS_2026.forEach((workday) => {
-    items.push({ date: workday.date, name: workday.name, type: 'workday' })
-  })
-
-  return items
-}
+export {fallbackHolidayItems} from './holiday-calendar.js'
 
 export function buildCalendarDayMap(items) {
   const map = new Map()

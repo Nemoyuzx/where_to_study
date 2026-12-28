@@ -70,15 +70,9 @@ struct CampusPublicDataClient: PublicClassroomFetching {
 enum RoomForecastCalendar {
     // The published BUPT teaching weeks shared by the supported campus groups.
     private static let teachingWindows = ["2026-09-21"..."2027-01-03", "2027-03-01"..."2027-06-20"]
-    // State Council holiday schedules for 2026 and 2027. These overlaps with
-    // teaching weeks also apply when the device is offline.
-    private static let publicHolidays = ["2026-09-25"..."2026-09-27", "2026-10-01"..."2026-10-07",
-        "2027-01-01"..."2027-01-03", "2027-04-03"..."2027-04-05",
-        "2027-05-01"..."2027-05-05", "2027-06-09"..."2027-06-09"]
-
     static func permitsForecast(from today: String, to date: String, additionalHolidays: Set<String> = []) -> Bool {
         teachingWindows.contains { $0.contains(today) && $0.contains(date) }
-            && !publicHolidays.contains { $0.contains(today) || $0.contains(date) }
+            && !HolidayOfflineFallback.restDates.contains(today) && !HolidayOfflineFallback.restDates.contains(date)
             && !additionalHolidays.contains(today) && !additionalHolidays.contains(date)
     }
 }

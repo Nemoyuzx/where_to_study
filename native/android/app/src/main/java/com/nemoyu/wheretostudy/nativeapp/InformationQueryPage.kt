@@ -469,7 +469,6 @@ internal class InformationQueryPage(
                 if (activity.allowsAutomaticPageLoads()) {
                     if (InformationQueryMode.SHUTTLE in modes) {
                         shuttleRepository.load()
-                        holidayRepository?.ensure(Calendar.getInstance(shanghai).get(Calendar.YEAR))
                         holidayRepository?.ensureAuthoritative(Calendar.getInstance(shanghai).get(Calendar.YEAR))
                     }
                     if (InformationQueryMode.IMPORTANT_EVENTS in modes) dailyInfoRepository.loadImportantEvents()
@@ -1479,13 +1478,13 @@ internal class InformationQueryPage(
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply {
             timeZone = shanghai
         }.format(now.time)
-        val isHoliday = ShuttleBusLogic.isPublicHoliday(
-            holidaySnapshotForYear(now.get(Calendar.YEAR)), today,
-        )
-        val presentation = ShuttleBusLogic.today(snapshot, now, isHoliday)
+        val holidayStatus = HolidayDayLogic.status(today, holidaySnapshotForYear(now.get(Calendar.YEAR)))
+        val isHoliday = holidayStatus == HolidayDayStatus.HOLIDAY
+        val presentation = ShuttleBusLogic.today(snapshot, now, holidayStatus)
         val departureCount = presentation.routes.sumOf { it.departures.size }
         val statusTitle = when {
             isHoliday -> "法定节假日，班车安排以学校通知为准"
+            holidayStatus == HolidayDayStatus.UNKNOWN -> "节假日安排未确认，请查看班车通知"
             presentation.routes.isEmpty() -> "今日暂无生效班车时刻表"
             departureCount == 0 -> "今日没有计划班次"
             else -> "今日班车按时刻表运行"
@@ -1599,7 +1598,7 @@ internal class InformationQueryPage(
             activity.dp(ShuttleQueryLayoutLogic.ROUTE_MIN_WIDTH_DP),
             activity.dp(ShuttleQueryLayoutLogic.ROUTE_SPACING_DP),
             maximumColumns = 2,
-        ) { route -> shuttleRouteCard(route, currentTime, !isHoliday, presentation.stops.filter { (campus, _) ->
+        ) { route -> shuttleRouteCard(route, currentTime, holidayStatus.permitsRegularService, presentation.stops.filter { (campus, _) ->
             shuttleStopMatches(campus, route.from)
         }.map { it.second }) }.apply {
             id = R.id.information_query_shuttle_routes

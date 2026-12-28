@@ -1089,4 +1089,9 @@
     <string name="ui_generated_c88ceefa69f00e">"予定を複数選択"</string>
     <string name="ui_generated_ba0ff3d41932ea">"予定を長押しすると、複数選択して共有できます"</string>
     <string name="ui_generated_70df2fae382ccc">"各時限の終了時刻"</string>
+    <string name="ui_generated_0294dbf7bf6d90">"祝日データを現在利用できません"</string>
+    <string name="ui_generated_15f803d0f61c41">"祝日データを更新できなかったため、内蔵データを使用しています。"</string>
+    <string name="ui_generated_5bb9d08d199b83">"祝日データを更新できなかったため、キャッシュ済みのデータを使用しています。"</string>
+    <string name="ui_generated_7e9a0ba8160091">"祝日の予定は未確定です。シャトルバスのお知らせを確認してください。"</string>
+    <string name="ui_generated_f73fb1292c4a2a">"祝日の予定は未確定です。参考情報としてご利用ください。"</string>
 </resources>

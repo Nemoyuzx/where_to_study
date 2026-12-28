@@ -3,12 +3,12 @@
 import { HolidayDefaults, HolidayItem, HolidaysSnapshot } from '../../common/Models';
 import { StrictDates, DateParts } from '../../common/StrictDates';
 import { JsonUtil } from '../../common/JsonUtil';
-import { HolidayClientError, HolidaySourceLimits } from '../SjdErrors';
+import { HolidayClientError, HolidaySourceLimits, HolidayYearUnpublishedError } from '../SjdErrors';
 import { Utf8 } from '../../common/Utf8';
 
 export class HolidaySourceParser {
   static parse(data: string, year: number, source: string, fetchedAt: string): HolidaysSnapshot {
-    if (year < HolidayDefaults.supportedYearsStart || year > HolidayDefaults.supportedYearsEnd) {
+    if (!HolidayDefaults.supportsYear(year)) {
       throw HolidayClientError.service('节假日年份不在支持范围内。');
     }
     if (Utf8.bytes(data).length > HolidaySourceLimits.maximumPayloadBytes) {
@@ -26,11 +26,15 @@ export class HolidaySourceParser {
     if (region !== 'CN') {
       throw HolidayClientError.service('节假日数据区域不正确。');
     }
+    if (!Array.isArray(payload['dates'])) {
+      throw HolidayClientError.service('节假日数据格式不正确。');
+    }
     const dates: Object[] = JsonUtil.array(payload['dates']);
     if (dates.length > HolidaySourceLimits.maximumRecords) {
       throw HolidayClientError.service('节假日数据记录过多。');
     }
     const items: HolidayItem[] = [];
+    const seen: Set<string> = new Set<string>();
     for (const rawItem of dates) {
       const item: Record<string, Object> = JsonUtil.record(rawItem);
       // date 与 type 为必填字段（对应 Swift Codable 的非可选属性）。
@@ -54,6 +58,11 @@ export class HolidaySourceParser {
       if (dateParts.year !== year) {
         throw HolidayClientError.service('节假日数据包含其他年份的日期。');
       }
+      const date: string = StrictDates.formatDateParts(dateParts);
+      if (year >= HolidayDefaults.firstLatestYear && seen.has(date)) {
+        throw HolidayClientError.service('节假日数据格式不正确。');
+      }
+      seen.add(date);
       const type: string | null = HolidaySourceParser.normalizedType(JsonUtil.string(item['type']));
       if (type === null) {
         continue;
@@ -61,9 +70,10 @@ export class HolidaySourceParser {
       if (items.length >= HolidaySourceLimits.maximumExpandedItems) {
         throw HolidayClientError.service('节假日展开记录过多。');
       }
-      items.push(new HolidayItem(StrictDates.formatDateParts(dateParts), name, type));
+      items.push(new HolidayItem(date, name, type));
     }
     if (items.length === 0) {
+      if (year >= HolidayDefaults.firstLatestYear) { throw new HolidayYearUnpublishedError(); }
       throw HolidayClientError.service('节假日数据没有可识别的法定节假日或调休记录。');
     }
     items.sort((lhs: HolidayItem, rhs: HolidayItem) => {
@@ -117,17 +127,17 @@ class FallbackRange {
   }
 }
 
-// 2026 年兜底日期（对应国务院办公厅通知，仅用于首次离线展示；
-// 远端或本地缓存可用后使用自动获取的数据）。
+// 国务院办公厅公布的年度放假和调休日期。
 export class HolidayOfflineFallback {
   static readonly source: string = 'https://www.gov.cn/yaowen/liebiao/202511/content_7047099.htm';
+  static readonly source2027: string = 'https://www.gov.cn/zhengce/zhengceku/202611/content_7085102.htm';
 
   static snapshot(year: number, fetchedAt?: string): HolidaysSnapshot | null {
-    if (year !== 2026) {
+    if (year !== 2026 && year !== 2027) {
       return null;
     }
-    const at: string = fetchedAt === undefined ? StrictDates.formatFetchedAt(Date.now()) : fetchedAt;
-    const ranges: FallbackRange[] = [
+    const at: string = fetchedAt ?? (year === 2026 ? '2025-11-04T00:00:00+08:00' : '2026-11-05T00:00:00+08:00');
+    const ranges: FallbackRange[] = year === 2026 ? [
       new FallbackRange('元旦', '2026-01-01', '2026-01-03', 'holiday'),
       new FallbackRange('元旦补班', '2026-01-04', '2026-01-04', 'workday'),
       new FallbackRange('春节补班', '2026-02-14', '2026-02-14', 'workday'),
@@ -141,6 +151,19 @@ export class HolidayOfflineFallback {
       new FallbackRange('国庆节补班', '2026-09-20', '2026-09-20', 'workday'),
       new FallbackRange('国庆节', '2026-10-01', '2026-10-07', 'holiday'),
       new FallbackRange('国庆节补班', '2026-10-10', '2026-10-10', 'workday')
+    ] : [
+      new FallbackRange('元旦', '2027-01-01', '2027-01-03', 'holiday'),
+      new FallbackRange('春节补班', '2027-01-31', '2027-01-31', 'workday'),
+      new FallbackRange('春节', '2027-02-05', '2027-02-13', 'holiday'),
+      new FallbackRange('春节补班', '2027-02-14', '2027-02-14', 'workday'),
+      new FallbackRange('清明节', '2027-04-03', '2027-04-05', 'holiday'),
+      new FallbackRange('劳动节', '2027-05-01', '2027-05-05', 'holiday'),
+      new FallbackRange('劳动节补班', '2027-05-08', '2027-05-08', 'workday'),
+      new FallbackRange('端午节', '2027-06-09', '2027-06-09', 'holiday'),
+      new FallbackRange('中秋节', '2027-09-15', '2027-09-15', 'holiday'),
+      new FallbackRange('国庆节补班', '2027-09-26', '2027-09-26', 'workday'),
+      new FallbackRange('国庆节', '2027-10-01', '2027-10-07', 'holiday'),
+      new FallbackRange('国庆节补班', '2027-10-09', '2027-10-09', 'workday')
     ];
     const items: HolidayItem[] = [];
     for (const range of ranges) {
@@ -159,6 +182,31 @@ export class HolidayOfflineFallback {
         items.push(new HolidayItem(StrictDates.formatDateParts(parts), range.name, range.type));
       }
     }
-    return new HolidaysSnapshot(year, HolidayOfflineFallback.source, at, items);
+    return new HolidaysSnapshot(year, year === 2026 ? HolidayOfflineFallback.source : HolidayOfflineFallback.source2027,
+      at, items);
+  }
+}
+
+export class HolidayAnnualCoverage {
+  static isComplete(snapshot: HolidaysSnapshot): boolean {
+    if (!HolidayDefaults.supportsYear(snapshot.year) || snapshot.items.length === 0) { return false; }
+    if (snapshot.year < 2026) { return true; }
+    const types: Map<string, string> = new Map<string, string>();
+    let holidays: number = 0;
+    for (const item of snapshot.items) {
+      const day: DateParts | null = StrictDates.parseDateString(item.date);
+      if (day === null || day.year !== snapshot.year || types.has(item.date) ||
+        (item.type !== 'holiday' && item.type !== 'workday')) { return false; }
+      types.set(item.date, item.type);
+      if (item.type === 'holiday') { holidays++; }
+    }
+    const baseline: HolidaysSnapshot | null = HolidayOfflineFallback.snapshot(snapshot.year);
+    if (baseline !== null) {
+      return types.size === baseline.items.length && baseline.items.every((item: HolidayItem): boolean =>
+        types.get(item.date) === item.type);
+    }
+    const prefix: string = snapshot.year.toString() + '-';
+    return holidays >= 11 && ['01-01', '05-01', '10-01'].every((day: string): boolean =>
+      types.get(prefix + day) === 'holiday');
   }
 }

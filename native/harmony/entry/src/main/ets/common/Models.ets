@@ -370,6 +370,8 @@ export class HolidayItem {
   }
 }
 
+export enum HolidayDayState { unknown, ordinary, holiday, workday }
+
 export class HolidaysSnapshot {
   readonly year: number;
   readonly source: string;
@@ -426,10 +428,22 @@ export class ScheduleDefaults {
 }
 
 export class HolidayDefaults {
-  static readonly source: string = 'https://unpkg.com/holiday-calendar@1.3.3/data/CN';
-  static readonly supportedYearsStart: number = 1900;
+  static readonly source: string = 'https://unpkg.com/holiday-calendar@1.5.0/data/CN';
+  static readonly latestSource: string = 'https://unpkg.com/holiday-calendar@latest/data/CN';
+  static readonly firstLatestYear: number = 2028;
+  static readonly supportedYearsStart: number = 2000;
   static readonly supportedYearsEnd: number = 2100;
   static readonly refreshIntervalMs: number = 7 * 24 * 60 * 60 * 1000;
+  static readonly failureRetryMs: number = 60 * 60 * 1000;
+
+  static supportsYear(year: number): boolean {
+    return Number.isInteger(year) && year >= HolidayDefaults.supportedYearsStart &&
+      year <= HolidayDefaults.supportedYearsEnd;
+  }
+
+  static sourceForYear(year: number): string {
+    return year < HolidayDefaults.firstLatestYear ? HolidayDefaults.source : HolidayDefaults.latestSource;
+  }
 }
 
 export class ClassroomDefaults {

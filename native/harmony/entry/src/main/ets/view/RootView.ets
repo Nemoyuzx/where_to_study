@@ -9,7 +9,8 @@ import { vibrator } from '@kit.SensorServiceKit';
 import { SharedScheduleStore } from '../store/SharedScheduleStore';
 import { ScheduleSharingView } from './ScheduleSharingView';
 import { CalendarSelectionPayload } from '../common/CalendarCourseSelection';
-import { ScheduleSnapshot } from '../common/Models';
+import { HolidayDefaults, ScheduleSnapshot } from '../common/Models';
+import { StrictDates } from '../common/StrictDates';
 import { AppModel } from '../model/AppModel';
 import { AppLaunchConfiguration } from '../model/LaunchSupport';
 import { AppSection, AppSectionInfo } from '../common/AppSection';
@@ -89,6 +90,7 @@ export struct RootView {
   @Local phoneNavigationGlobalTop: number = -1;
   @Local phoneNavigationGlobalBottom: number = -1;
   private deadlineRefreshTimer: number = -1;
+  private holidayRefreshTimer: number = -1;
   private readonly assignmentNotices: NewAssignmentNoticeQueue = new NewAssignmentNoticeQueue();
   private assignmentModelEpoch: number = 0;
   private assignmentQMEpoch: number = 0;
@@ -144,6 +146,19 @@ export struct RootView {
   refreshReleaseUpdateContext(): void {
     this.model.releaseUpdates.setContext(this.navigationAvoidanceActive && this.releaseChecksAllowed &&
       !this.model.isSampleMode(), this.appVisibility.foreground);
+  }
+
+  @Monitor('appVisibility.foreground', 'model.runtimeMode')
+  refreshHolidayCalendarContext(): void {
+    if (this.holidayRefreshTimer >= 0) {
+      clearTimeout(this.holidayRefreshTimer);
+      this.holidayRefreshTimer = -1;
+    }
+    if (!this.navigationAvoidanceActive || !this.appVisibility.foreground || this.model.isSampleMode()) { return; }
+    const now: number = Date.now();
+    this.model.refreshHolidayYears(now);
+    const next: number = Math.min(HolidayDefaults.failureRetryMs, StrictDates.millisecondsUntilNextBeijingDay(now));
+    this.holidayRefreshTimer = setTimeout(() => this.refreshHolidayCalendarContext(), next);
   }
 
   @Monitor('model.schedule', 'model.runtimeMode', 'model.account', 'model.termStartDate',
@@ -269,6 +284,7 @@ export struct RootView {
     }
     this.navigationAvoidanceActive = true;
     this.refreshReleaseUpdateContext();
+    this.refreshHolidayCalendarContext();
     this.collectAssignmentNotices();
     this.attachPhoneNavigationAvoidance();
     if (!this.model.isSampleMode()) {
@@ -300,6 +316,7 @@ export struct RootView {
     this.cancelLanguageTransition(true);
     this.navigationAvoidanceActive = false;
     this.refreshReleaseUpdateContext();
+    this.refreshHolidayCalendarContext();
     this.querySession.dispose();
     this.qmPlusSession.dispose();
     this.detachPhoneNavigationAvoidance();
@@ -316,6 +333,7 @@ export struct RootView {
     this.model.refreshDailyCourseNotificationAuthorization();
     this.model.refreshSystemLanguage();
     this.model.prewarmPublicDeadlines();
+    this.refreshHolidayCalendarContext();
     if (this.navigationWindow !== null) {
       this.refreshPhoneNavigationBottomMargin(this.navigationWindow);
     }

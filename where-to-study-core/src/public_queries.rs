@@ -21,6 +21,9 @@ use crate::models::{
 };
 use crate::terminal_data::{config_root, ensure_private_directory, write_atomically};
 
+#[path = "terminal_holidays.rs"]
+pub mod terminal_holidays;
+
 const SHUTTLE_URL: &str = "https://where-to-study.cn/api/shuttle-bus";
 const CONTEST_PRIMARY_URL: &str = "https://nemoyuzx.github.io/contest-ddl/data/competitions.json";
 const CONTEST_MIRROR_URL: &str = "https://where-to-study.cn/contest-ddl/data/competitions.json";

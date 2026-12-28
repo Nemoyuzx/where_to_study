@@ -128,12 +128,27 @@ object AppMetadata {
 }
 
 object HolidayMetadata {
-    const val source = "https://unpkg.com/holiday-calendar@1.3.3/data/CN"
+    const val source = "https://unpkg.com/holiday-calendar@1.5.0/data/CN"
+    const val latestSource = "https://unpkg.com/holiday-calendar@latest/data/CN"
     const val fallbackSource =
         "https://www.gov.cn/yaowen/liebiao/202511/content_7047099.htm"
-    const val minimumYear = 1900
+    const val fallbackSource2027 =
+        "https://www.gov.cn/zhengce/zhengceku/202611/content_7085102.htm"
+    const val minimumYear = 2000
     const val maximumYear = 2100
+    const val lastPinnedYear = 2027
     const val refreshIntervalMillis = 7L * 24L * 60L * 60L * 1_000L
+
+    fun sourceFor(year: Int): String = if (year <= lastPinnedYear) source else latestSource
+
+    fun fallbackSourceFor(year: Int): String? = when (year) {
+        2026 -> fallbackSource
+        2027 -> fallbackSource2027
+        else -> null
+    }
+
+    fun isRemoteSource(year: Int, value: String): Boolean = value == sourceFor(year) ||
+        (year <= 2026 && value == "https://unpkg.com/holiday-calendar@1.3.3/data/CN")
 }
 
 object ScheduleLogic {

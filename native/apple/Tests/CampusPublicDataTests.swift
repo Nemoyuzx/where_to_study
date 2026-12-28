@@ -272,6 +272,12 @@ final class CampusPublicDataTests: XCTestCase {
         XCTAssertEqual(estimate(adjusted, 8 * 60, serverNow: now).state, .pending)
         let holiday = try XCTUnwrap(StrictContractDateParser.date(from: "2027-01-01"))
         XCTAssertEqual(estimate(holiday, 8 * 60, serverNow: now).state, .pending)
+        let dragonBoat = try XCTUnwrap(StrictContractDateParser.date(from: "2027-06-09"))
+        let previousDay = try XCTUnwrap(StrictContractDateParser.date(from: "2027-06-08"))
+        XCTAssertEqual(CampusServiceHours.estimate(shop, campus: campus.campus, snapshot: snapshot,
+            date: dragonBoat, minute: 12 * 60, now: now).state, .pending)
+        XCTAssertEqual(CampusServiceHours.estimate(shop, campus: campus.campus, snapshot: snapshot,
+            date: previousDay, minute: 12 * 60, now: now).state, .open)
         XCTAssertEqual(CampusServiceHours.minute("24:00"), 1440)
         XCTAssertNil(CampusServiceHours.minute("24:01"))
     }

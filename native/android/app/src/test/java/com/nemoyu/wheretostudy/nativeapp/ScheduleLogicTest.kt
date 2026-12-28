@@ -469,6 +469,17 @@ class ScheduleLogicTest {
         cooldown.recordFailure(2026)
         cooldown.clear()
         assertTrue(cooldown.shouldAttempt(2026, force = false))
+
+        cooldown.recordFailure(2028, unpublished = true)
+        assertFalse(cooldown.shouldAttempt(2028, force = true))
+        now += HolidayFailureCooldown.UNPUBLISHED_COOLDOWN_MILLIS - 1L
+        assertFalse(cooldown.shouldAttempt(2028, force = false))
+        now += 1L
+        assertTrue(cooldown.shouldAttempt(2028, force = false))
+
+        cooldown.recordFailure(2028, unpublished = true)
+        now -= 1L
+        assertTrue(cooldown.shouldAttempt(2028, force = false))
     }
 
     @Test

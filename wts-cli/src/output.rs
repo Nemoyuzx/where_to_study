@@ -325,11 +325,21 @@ pub fn print_classrooms(
     Ok(())
 }
 
-pub fn print_holidays(response: &HolidaysResponse) -> ServiceResult<()> {
+pub fn print_holidays(response: &HolidaysResponse, cached: bool) -> ServiceResult<()> {
+    if response.items.is_empty() {
+        println!(
+            "{} 年节假日数据暂不可用，可能尚未发布，请稍后重试。",
+            response.year
+        );
+        return Ok(());
+    }
     println!(
         "{} 年节假日（{}，来源 {}）",
         response.year, response.fetched_at, response.source
     );
+    if cached {
+        println!("线上更新暂不可用，显示最近一次成功获取的本地缓存。");
+    }
     let mut holiday_dates: Vec<&where_to_study_lib::models::HolidayItem> = response
         .items
         .iter()
@@ -356,14 +366,23 @@ pub fn print_holidays(response: &HolidaysResponse) -> ServiceResult<()> {
     Ok(())
 }
 
-fn print_shuttle_route(route: &TodayShuttleRoute) {
+fn print_shuttle_route(route: &TodayShuttleRoute, reference_only: bool) {
     println!("  {} → {} · {}", route.from, route.to, route.period_label);
     if route.departures.is_empty() {
-        println!("    今日无发车安排");
+        println!(
+            "    {}",
+            if reference_only {
+                "周表未列出该日班次"
+            } else {
+                "今日无发车安排"
+            }
+        );
         return;
     }
     for departure in &route.departures {
-        let marker = if departure.next {
+        let marker = if reference_only {
+            "时刻参考"
+        } else if departure.next {
             "下一班"
         } else if departure.departed {
             "已发车"
@@ -380,6 +399,7 @@ fn print_shuttle_route(route: &TodayShuttleRoute) {
 pub fn print_shuttle(
     response: &where_to_study_lib::models::ShuttleBusResponse,
     today: &TodayShuttlePresentation,
+    reference_only: bool,
 ) -> ServiceResult<()> {
     println!("{} · {}", today.date, today.status);
     if let Some(next) = &today.next_departure {
@@ -392,7 +412,7 @@ pub fn print_shuttle(
         println!("生效通知：{title}");
     }
     for route in &today.routes {
-        print_shuttle_route(route);
+        print_shuttle_route(route, reference_only);
     }
     if !today.stops.is_empty() {
         println!("发车地点：");

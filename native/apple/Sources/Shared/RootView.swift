@@ -339,6 +339,18 @@ struct RootView: View {
                 owner: owner, courses: services.teachingCloudCourses, deadlines: calendarDeadlines
             )
         }
+        .task(id: scenePhase == .active && !model.isSampleMode) {
+            guard scenePhase == .active, !model.isSampleMode else { return }
+            while !Task.isCancelled {
+                model.ensureCurrentAndNextYearHolidays()
+                let now = Date.now
+                let calendar = Calendar.shanghai
+                guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
+                else { return }
+                let delay = min(HolidayDefaults.retryInterval, max(1, tomorrow.timeIntervalSince(now)))
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            }
+        }
         .task(id: Calendar.shanghai.component(
             .year,
             from: teachingCalendarSession.selectedDate

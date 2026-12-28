@@ -166,12 +166,24 @@ enum AppSection: String, CaseIterable, Identifiable {
 
 struct HolidayLoadState {
     private var tokensByYear = [Int: UUID]()
+    private var failuresByYear = [Int: (failedAt: Date, retryAt: Date)]()
 
-    mutating func begin(year: Int) -> UUID? {
+    mutating func begin(year: Int, now: Date = .now) -> UUID? {
         guard tokensByYear[year] == nil else { return nil }
+        if let failure = failuresByYear[year], now >= failure.failedAt, now < failure.retryAt { return nil }
         let token = UUID()
         tokensByYear[year] = token
         return token
+    }
+
+    mutating func recordFailure(year: Int, token: UUID, now: Date, interval: TimeInterval) {
+        guard tokensByYear[year] == token else { return }
+        failuresByYear[year] = (now, now.addingTimeInterval(interval))
+    }
+
+    mutating func recordSuccess(year: Int, token: UUID) {
+        guard tokensByYear[year] == token else { return }
+        failuresByYear.removeValue(forKey: year)
     }
 
     mutating func finish(year: Int, token: UUID) {
@@ -181,6 +193,7 @@ struct HolidayLoadState {
 
     mutating func reset() {
         tokensByYear.removeAll()
+        failuresByYear.removeAll()
     }
 }
 
@@ -199,8 +212,38 @@ enum AutomaticScheduleRefreshLogic {
 }
 
 enum HolidayDisplayLogic {
+    enum DayStatus: Equatable {
+        case holiday
+        case ordinary
+        case unknown
+    }
+
     static func isAuthoritativeRestDaySource(_ snapshot: HolidaysSnapshot) -> Bool {
-        snapshot.source != DeviceCalendarHolidayLogic.sourceLabel
+        guard HolidayDefaults.supportedYears.contains(snapshot.year) else { return false }
+        return snapshot.source == HolidayDefaults.source(for: snapshot.year)
+            || snapshot.source == HolidayOfflineFallback.officialSource(for: snapshot.year)
+            || (snapshot.year <= 2026 && snapshot.source == HolidayDefaults.legacySource)
+    }
+
+    static func isUsable(_ snapshot: HolidaysSnapshot) -> Bool {
+        isAuthoritativeRestDaySource(snapshot) && HolidayAnnualCoverage.isComplete(snapshot)
+    }
+
+    static func isFresh(_ snapshot: HolidaysSnapshot, now: Date) -> Bool {
+        guard isUsable(snapshot), snapshot.source == HolidayDefaults.source(for: snapshot.year),
+              let fetchedAt = ISO8601DateFormatter().date(from: snapshot.fetchedAt) else { return false }
+        let age = now.timeIntervalSince(fetchedAt)
+        return age >= 0 && age <= HolidayDefaults.refreshInterval
+    }
+
+    static func dayStatus(on date: Date, snapshot: HolidaysSnapshot?) -> DayStatus {
+        let year = Calendar.shanghai.component(.year, from: date)
+        let key = StrictContractDateParser.string(from: date)
+        if let snapshot, snapshot.year == year, isUsable(snapshot) {
+            return snapshot.items.contains { $0.date == key && $0.type == "holiday" } ? .holiday : .ordinary
+        }
+        guard HolidayOfflineFallback.years.contains(year) else { return .unknown }
+        return HolidayOfflineFallback.restDates.contains(key) ? .holiday : .ordinary
     }
 }
 
@@ -2286,7 +2329,13 @@ final class AppModel: ObservableObject {
         // Only the statutory-holiday dataset is authoritative for 休/班.
         // Device holiday calendars also contain ordinary festivals, so using
         // them here incorrectly labels every festival as a rest day on iOS.
-        return try await holidayClient.fetch(year: year)
+        let snapshot = try await holidayClient.fetch(year: year)
+        guard snapshot.year == year, HolidayDisplayLogic.isUsable(snapshot) else { throw HolidayClientError.unpublished }
+        return snapshot
+    }
+
+    func ensureCurrentAndNextYearHolidays() {
+        HolidayDefaults.currentAndNextYears(on: now()).forEach { ensureHolidays(for: $0) }
     }
 
     func ensureHolidays(for year: Int, force: Bool = false) {
@@ -2297,10 +2346,10 @@ final class AppModel: ObservableObject {
             }
             return
         }
-        if !force, let cached = holidaysByYear[year], Self.isFreshHolidaySnapshot(cached) {
+        if !force, let cached = holidaysByYear[year], HolidayDisplayLogic.isFresh(cached, now: now()) {
             return
         }
-        guard let loadToken = holidayLoads.begin(year: year) else { return }
+        guard let loadToken = holidayLoads.begin(year: year, now: now()) else { return }
         let generation = localDataGeneration
 
         Task {
@@ -2311,26 +2360,33 @@ final class AppModel: ObservableObject {
                 guard generation == localDataGeneration else { return }
                 applyCachedHolidays(result, year: year)
             }
-            if !force, let cached = holidaysByYear[year], Self.isFreshHolidaySnapshot(cached) {
+            if !force, let cached = holidaysByYear[year], HolidayDisplayLogic.isFresh(cached, now: now()) {
                 return
             }
-            let cached = holidaysByYear[year]
+            if holidaysByYear[year] == nil {
+                holidaysByYear[year] = HolidayOfflineFallback.snapshot(year: year)
+            }
             do {
                 let fetched = try await fetchHolidaySnapshot(year: year)
                 guard generation == localDataGeneration else { return }
-                let saved = try await localDataPersistence.saveHolidays(
-                    fetched, to: holidayStore, generation: generation
-                )
-                guard saved, generation == localDataGeneration else { return }
                 holidaysByYear[year] = fetched
                 holidayStatusByYear.removeValue(forKey: year)
+                holidayLoads.recordSuccess(year: year, token: loadToken)
+                // A disk failure must not prevent this session from using a verified response.
+                _ = try? await localDataPersistence.saveHolidays(fetched, to: holidayStore, generation: generation)
             } catch {
                 guard generation == localDataGeneration else { return }
-                if cached != nil {
-                    holidayStatusByYear[year] = "节假日更新失败，正在使用本地缓存"
-                } else if let fallback = HolidayOfflineFallback.snapshot(year: year) {
-                    holidaysByYear[year] = fallback
-                    holidayStatusByYear[year] = "节假日更新失败，正在使用内置 2026 年数据"
+                let interval: TimeInterval
+                if case .unpublished? = error as? HolidayClientError {
+                    interval = HolidayDefaults.unpublishedRetryInterval
+                } else {
+                    interval = HolidayDefaults.retryInterval
+                }
+                holidayLoads.recordFailure(year: year, token: loadToken, now: now(), interval: interval)
+                if let cached = holidaysByYear[year] {
+                    holidayStatusByYear[year] = cached.source == HolidayOfflineFallback.officialSource(for: year)
+                        ? "节假日更新失败，正在使用内置数据"
+                        : "节假日更新失败，正在使用本地缓存"
                 } else {
                     holidayStatusByYear[year] = "节假日数据暂不可用"
                 }
@@ -2505,7 +2561,7 @@ final class AppModel: ObservableObject {
     }
 
     private func loadInitialLocalData() {
-        let year = Calendar.shanghai.component(.year, from: .now)
+        let year = Calendar.shanghai.component(.year, from: now())
         if !deferLocalDataLoading || isSampleMode {
             applyCachedSchedule(LocalDataLoading.schedule(from: scheduleStore))
             applyCachedClassrooms(LocalDataLoading.classrooms(from: classroomStore))
@@ -2513,7 +2569,7 @@ final class AppModel: ObservableObject {
                 applyCachedHolidays(LocalDataLoading.holidays(from: holidayStore, year: year), year: year)
             }
             synchronizeSelectedSlots()
-            ensureHolidays(for: year)
+            ensureCurrentAndNextYearHolidays()
             reconcileDailyCourseNotifications(requestPermissionIfNeeded: false)
             return
         }
@@ -2542,7 +2598,7 @@ final class AppModel: ObservableObject {
             self.initialLocalDataTask = nil
             self.reconcileDailyCourseNotifications(requestPermissionIfNeeded: false)
         }
-        ensureHolidays(for: year)
+        ensureCurrentAndNextYearHolidays()
         // Reconcile enabled notifications after their cached courses arrive.
         // A disabled setting can clear an old batch immediately on launch.
         if !dailyCourseNotificationsEnabled && !preClassNotificationsEnabled {
@@ -2552,7 +2608,7 @@ final class AppModel: ObservableObject {
 
     private func applyCachedHolidays(_ result: Result<HolidaysSnapshot?, Error>, year: Int) {
         do {
-            if let stored = try result.get(), HolidayDisplayLogic.isAuthoritativeRestDaySource(stored) {
+            if let stored = try result.get(), stored.year == year, HolidayDisplayLogic.isUsable(stored) {
                 holidaysByYear[year] = stored
             }
         } catch {
@@ -2825,13 +2881,6 @@ final class AppModel: ObservableObject {
 
     private static var todayString: String {
         StrictContractDateParser.string(from: .now)
-    }
-
-    private static func isFreshHolidaySnapshot(_ snapshot: HolidaysSnapshot, now: Date = .now) -> Bool {
-        guard HolidayDisplayLogic.isAuthoritativeRestDaySource(snapshot) else { return false }
-        guard let fetchedAt = ISO8601DateFormatter().date(from: snapshot.fetchedAt) else { return false }
-        let age = now.timeIntervalSince(fetchedAt)
-        return age >= 0 && age <= HolidayDefaults.refreshInterval
     }
 
     private static let dailyCourseNotificationsKey = DailyCourseNotificationSettings.enabledKey

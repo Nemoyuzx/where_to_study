@@ -139,6 +139,7 @@ import {
   yearCourseOpacity,
 } from './planner-domain.js'
 import QueryHub from './QueryHub.jsx'
+import {bundledHolidayYears, createHolidayLoader, holidayYearsForView} from './holiday-calendar.js'
 import {overlayLookup,readShared,writeShared,updateShared,SHARED_STORAGE_KEY} from './schedule-share.js'
 import {ClassroomResults, ClassroomWeekdays, useRoomForecast, useTodayClassrooms} from './CampusQueries.jsx'
 import {forecastMatch, matchesCampusWeather, pastClassroomSlots} from './campus-domain.js'
@@ -534,7 +535,7 @@ const PRIVACY_SECTIONS = [
   },
   {
     title: '节假日数据 / Holiday data',
-    body: '应用可能通过 unpkg 获取固定版本 holiday-calendar 的中国法定节假日和调休数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”，不会把所有节日名称都当作休息日。\n\nThe app may retrieve pinned holiday-calendar data through unpkg; Android may also read the OS holiday calendar when permitted. Requests contain only CN and year. iOS marks rest days only from authoritative rest-day data, not from every festival name.',
+    body: '应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。\n\nThe app retrieves China’s public holiday and adjusted workday data from holiday-calendar through unpkg and automatically refreshes it by year. Requests contain only CN and the year. The app does not read the device calendar to determine days off.',
   },
   {
     title: '课表分享 / Schedule sharing',
@@ -1771,14 +1772,14 @@ function App() {
   const [todayPersonalSchedule, setTodayPersonalSchedule] = useState(true)
   const [forecastPersonalSchedule, setForecastPersonalSchedule] = useState(true)
   const [calendarPopover, setCalendarPopover] = useState(null)
-  const [holidayDataByYear, setHolidayDataByYear] = useState(() => ({
-    2026: {
-      year: 2026,
-      source: 'fallback',
-      fetched_at: '',
-      items: fallbackHolidayItems(2026),
-    },
-  }))
+  const [holidayDataByYear, setHolidayDataByYear] = useState(bundledHolidayYears)
+  const [holidayLoader] = useState(() => createHolidayLoader(
+    year => command('fetch_holidays', {year}),
+    (year, response) => setHolidayDataByYear(current => {
+      if (!response && current[year]?.items?.length) return current
+      return {...current, [year]: response ?? {year, items: []}}
+    }),
+  ))
   const [now, setNow] = useState(() => new Date())
   const [loadingTasks, setLoadingTasks] = useState([])
   const [error, setError] = useState('')
@@ -1832,10 +1833,10 @@ function App() {
   const monthExpansionEpochRef = useRef(0)
   const suppressCalendarClickUntilRef = useRef(0)
   const pageContentRef = useRef(null)
-  const requestedHolidayYears = useRef(new Set())
   const savedCredentialState = useRef({ account: '', hasSavedPassword: false })
   const credentialStateRevision = useRef(0)
   const localDataClearRevision = useRef(0)
+  const clearingDataRef = useRef(false)
   const qmplusFeatureRevision = useRef(0)
   const qmplusFeatureWork = useRef(null)
   const privacyTriggerRef = useRef(null)
@@ -2475,15 +2476,29 @@ function App() {
     let observedDate = ''
     let pendingTimer = 0
 
+    const refreshHolidays = (targetYear) => {
+      if (stopped || clearingDataRef.current) return
+      const currentYear = Number(shanghaiDateString().slice(0, 4))
+      for (const year of holidayYearsForView(targetYear, currentYear)) {
+        void holidayLoader.load(year, currentYear)
+      }
+    }
+    const resumeHolidays = () => {
+      if (document.visibilityState !== 'visible') return
+      setNow(new Date())
+      refreshHolidays(Number(calendarDateRef.current.slice(0, 4)))
+    }
+    window.addEventListener('focus', resumeHolidays)
+    window.addEventListener('online', resumeHolidays)
+    document.addEventListener('visibilitychange', resumeHolidays)
+
     const refreshTarget = async (periodic = false) => {
       if (stopped) return
       const targetDate = calendarDateRef.current
       const target = dateFromString(targetDate)
       if (Number.isNaN(target.getTime())) return
       const targetYear = target.getFullYear()
-      ;[targetYear - 1, targetYear, targetYear + 1, Number(todayYear)].forEach((year) => {
-        void loadHolidayYear(year)
-      })
+      refreshHolidays(targetYear)
       if (settings.almanacEnabled) void loadAlmanac(targetDate, periodic)
 
       const startDate = `${targetYear}-01-01`
@@ -2517,6 +2532,9 @@ function App() {
       window.clearTimeout(pendingTimer)
       window.clearInterval(observer)
       window.clearInterval(periodicRefresh)
+      window.removeEventListener('focus', resumeHolidays)
+      window.removeEventListener('online', resumeHolidays)
+      document.removeEventListener('visibilitychange', resumeHolidays)
     }
   }, [
     calendarSupplementRevision,
@@ -3787,29 +3805,6 @@ function App() {
     }
   }
 
-  async function loadHolidayYear(year) {
-    if (!Number.isInteger(year) || requestedHolidayYears.current.has(year)) return
-    requestedHolidayYears.current.add(year)
-    try {
-      const data = await command('fetch_holidays', { year })
-      setHolidayDataByYear((current) => ({ ...current, [data.year]: data }))
-    } catch {
-      requestedHolidayYears.current.delete(year)
-      setHolidayDataByYear((current) => {
-        if (current[year]) return current
-        return {
-          ...current,
-          [year]: {
-            year,
-            source: 'fallback',
-            fetched_at: '',
-            items: fallbackHolidayItems(year),
-          },
-        }
-      })
-    }
-  }
-
   async function loadAlmanac(date = calendarDate, force = false) {
     if (!force && almanacByDateRef.current[date]) return
     const revision = almanacRevisionRef.current + 1
@@ -4097,6 +4092,8 @@ function App() {
     let desktopUpdateDataCleared = false
     if (desktopUpdatesSupported) desktopUpdates.pause()
     setDesktopReleaseLinkError(null)
+    clearingDataRef.current = true
+    holidayLoader.clear()
     await runTask('clear-local-data', async () => {
       todayAvailability.reset()
       const previousSavedCredential = { ...savedCredentialState.current }
@@ -4111,6 +4108,7 @@ function App() {
         await qmplusFeatureWork.current?.catch(() => {})
         const result = await command('clear_local_data')
         if (result !== true && result?.cleared !== true) throw new Error(t('清除本地数据失败。'))
+        setHolidayDataByYear(bundledHolidayYears())
         desktopUpdateDataCleared = true
         restartRequired = result?.restart_required === true
       } catch (clearError) {
@@ -4162,6 +4160,7 @@ function App() {
       setClearConfirmationOpen(false)
       if (restartRequired) setError(current => [current, t('QMplus 网页会话需要清理，请重新启动应用。')].filter(Boolean).join(' '))
     }).finally(() => {
+      clearingDataRef.current = false
       if (desktopUpdatesSupported) desktopUpdates.resume({ clear: desktopUpdateDataCleared })
     })
   }
@@ -4394,7 +4393,7 @@ function App() {
               onToggleFavorite={toggleFavoriteDeadline}
               hasAcademicAccount={!hasTauriRuntime() || settings.hasSavedPassword}
               examSnapshot={schedule?.exam_schedule}
-              holidayItems={calendarHolidayItems}
+              holidayDataByYear={holidayDataByYear}
               onOpenAccount={() => setActivePage('settings')}
               t={t}
             />
@@ -4680,6 +4679,9 @@ function App() {
                   </>}
                 </div>
               </div>
+              {holidayDataByYear[calendarDate.slice(0, 4)]?.items?.length === 0 && (
+                <p className="calendar-export-note" role="status">{t('节假日数据暂不可用')}</p>
+              )}
               {calendarImportedPath ? (
                 <p className="calendar-export-note">{t('已生成日历文件并打开苹果日历：')}{calendarImportedPath}</p>
               ) : null}

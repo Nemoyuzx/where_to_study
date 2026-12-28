@@ -1,6 +1,6 @@
 // Browser preview has no Rust host. Keep the same demo boundary as the
 // preview timetable and never silently mix demonstration rows with live IPC.
-import {addDays, shanghaiDateString} from './planner-domain.js'
+import {addDays, shanghaiDateString, fallbackHolidayItems} from './planner-domain.js'
 
 export function campusPreview(command, {campus, date, time}) {
   const today = shanghaiDateString()
@@ -20,6 +20,10 @@ export function campusPreview(command, {campus, date, time}) {
     return {today,date,campus_name:campus,demo:true,is_holiday:false,observed_slots:[],sample_dates:samples,rooms}
   }
   const day = new Date(date+'T00:00:00Z').getUTCDay()
+  const calendar = fallbackHolidayItems(Number(date.slice(0,4)))
+  const holiday = calendar.some(item => item.date === date && item.type === 'holiday')
+  const warning = !calendar.length ? '节假日安排未确认，仅供参考'
+    : holiday ? '节假日可能调整开放时间，请查看后勤通知。' : null
   const meals = [{meal:'早餐',start:'07:00',end:'09:00'},{meal:'午餐',start:'11:00',end:'13:00'},{meal:'晚餐',start:'17:00',end:'18:30'}]
   const entries = [
     ['食堂',west?'学生食堂':'沙河食堂','一层',meals],
@@ -30,8 +34,8 @@ export function campusPreview(command, {campus, date, time}) {
     const active=periods.find(p=>time>=p.start && time<p.end)
     const next=periods.find(p=>p.start>time)
     return {category,group:category==='食堂'?place:category,place,room,periods,reference:true,
-      status:{state:active?'open':'closed',label:active?'开放中':'未开放',
+      status:warning ? {state:'pending',label:'待确认',next:null} : {state:active?'open':'closed',label:active?'开放中':'未开放',
         next:active?{date,time:active.end,action:'关门'}:next?{date,time:next.start,action:'开门'}:null}}
   })
-  return {campus,today,date,time,checked_at:new Date().toISOString(),entries,notices:[],demo:true}
+  return {campus,today,date,time,checked_at:new Date().toISOString(),warning,entries,notices:[],demo:true}
 }

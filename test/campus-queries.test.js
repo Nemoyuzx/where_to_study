@@ -148,14 +148,21 @@ test('weekday strip has only the next occurrence of each day and disappears outs
 
 test('campus clients share confirmed teaching windows and holiday exclusions',()=>{
   const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8')
-  const windows=['windows','breaks'].flatMap(suffix=>
-    JSON.parse(read('contracts/v1/classroom-teaching-'+suffix+'.json')))
-  for (const path of ['native/apple/Sources/Shared/CampusPublicDataClient.swift',
-    'native/android/app/src/main/java/com/nemoyu/wheretostudy/nativeapp/CampusPublicQueries.kt',
+  const windows=JSON.parse(read('contracts/v1/classroom-teaching-windows.json'))
+  const breaks=JSON.parse(read('contracts/v1/classroom-teaching-breaks.json'))
+  for (const path of ['native/android/app/src/main/java/com/nemoyu/wheretostudy/nativeapp/CampusPublicQueries.kt',
     'native/harmony/entry/src/main/ets/net/CampusPublicClient.ets']) {
     const source=read(path)
-    for (const [first,last] of windows) assert.match(source,new RegExp(first+'[^0-9]{1,10}'+last),path+' '+first)
+    for (const [first,last] of [...windows,...breaks]) assert.match(source,new RegExp(first+'[^0-9]{1,10}'+last),path+' '+first)
   }
+  const apple=read('native/apple/Sources/Shared/CampusPublicDataClient.swift')
+  for (const [first,last] of windows) assert.match(apple,new RegExp(first+'[^0-9]{1,10}'+last))
+  for (const day of ['today','date']) assert.ok(apple.includes('!HolidayOfflineFallback.restDates.contains('+day+')'))
+  const restDays=Object.values(JSON.parse(read('contracts/v1/holiday-offline.json'))).flatMap(year=>year.items)
+    .filter(item=>item.type==='holiday' && windows.some(([a,b])=>a<=item.date&&item.date<=b))
+    .map(item=>item.date)
+  const days=breaks.flatMap(([start,end])=>campusDates(start,Math.round((Date.parse(end)-Date.parse(start))/86400000)))
+  assert.deepEqual(restDays,days)
 })
 
 test('past-period selection uses Beijing end times, keeps ongoing periods and never affects a future query',()=>{

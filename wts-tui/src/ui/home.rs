@@ -110,11 +110,13 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     );
 
     // Holiday today
-    let holiday = app.holiday_on(today_in_app_tz());
+    let holiday = app.holiday_on(today);
     let holiday_kind = holiday.as_ref().map(|(kind, _)| *kind);
     let holiday_text = match &holiday {
         Some((kind, name)) => format!("今天：{kind} {name}"),
-        None => "今天无节假日安排".to_string(),
+        None if app.holidays.response(today.year()).is_some() => "今天无节假日安排".to_string(),
+        None if app.holidays.loading(today.year()) => "正在获取节假日安排".to_string(),
+        None => "节假日数据暂不可用".to_string(),
     };
     let holiday_para = Paragraph::new(holiday_text)
         .block(theme.card_block().borders(Borders::ALL).title("节假日"))

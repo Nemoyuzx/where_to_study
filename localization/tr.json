@@ -621,7 +621,7 @@
   "平均学分绩点：%1$s": "Ortalama not puanı: %1$s",
   "年": "Yıl",
   "年视图": "Yıl görünümü",
-  "应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。": "Uygulama unpkg üzerinden sabit sürümlü holiday-calendar verilerini alabilir; Android izin verildiğinde sistemin tatil takvimini okuyabilir. İsteklerde yalnızca CN ve yıl bulunur. iOS, dinlenme günlerini yalnızca güvenilir verilere göre işaretler.",
+  "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。": "Uygulama Çin’deki resmî tatil ve telafi çalışma günü verilerini unpkg üzerinden holiday-calendar paketinden alır ve yıla göre otomatik olarak günceller. İsteklerde yalnızca CN ve yıl bilgisi bulunur. Uygulama, tatil günlerini belirlemek için cihaz takvimini okumaz.",
   "应用导航": "Uygulama gezinmesi",
   "应用自定义配色": "Özel renkleri uygula",
   "应用自定义颜色": "Özel renkleri uygula",
@@ -1729,5 +1729,10 @@
   "课间": "Ara",
   "课间 · %1$s 继续": "Ara · Devam saati %1$s",
   "课间 · %@ 继续": "Ara · Devam saati %@",
-  "课间 · {time} 继续": "Ara · Devam saati {time}"
+  "课间 · {time} 继续": "Ara · Devam saati {time}",
+  "节假日数据暂不可用": "Tatil verileri geçici olarak kullanılamıyor",
+  "节假日更新失败，正在使用内置数据": "Tatil verileri güncellenemedi. Yerleşik veriler kullanılıyor.",
+  "节假日更新失败，正在使用本地缓存": "Tatil verileri güncellenemedi. Yerel önbellekteki veriler kullanılıyor.",
+  "节假日安排未确认，请查看班车通知": "Tatil takvimi doğrulanmadı. Servis duyurusuna bakın.",
+  "节假日安排未确认，仅供参考": "Tatil takvimi doğrulanmadı. Yalnızca bilgi amaçlıdır."
 }

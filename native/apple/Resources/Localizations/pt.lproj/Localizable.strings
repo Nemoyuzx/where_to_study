@@ -716,6 +716,11 @@
 "自定义来源：%@" = "Fonte personalizada: %@";
 "自定义源只发送不带凭据的 HTTPS GET；普通条目随开关隐藏，收藏快照始终保留在本机。" = "A fonte personalizada envia apenas solicitações HTTPS GET sem credenciais. Itens comuns seguem o interruptor; as cópias de favoritos permanecem neste dispositivo.";
 "自定义颜色" = "Cores personalizadas";
+"节假日安排未确认，仅供参考" = "O calendário de feriados ainda não foi confirmado e serve apenas como referência.";
+"节假日安排未确认，请查看班车通知" = "O calendário de feriados ainda não foi confirmado. Consulte o aviso do ônibus circular.";
+"节假日数据暂不可用" = "Dados de feriados temporariamente indisponíveis";
+"节假日更新失败，正在使用内置数据" = "Não foi possível atualizar os feriados. Usando os dados incluídos no app.";
+"节假日更新失败，正在使用本地缓存" = "Não foi possível atualizar os feriados. Usando os dados do cache local.";
 "节次" = "Períodos de aula";
 "节次筛选" = "Filtro de períodos";
 "获取/刷新个人课表" = "Obter/atualizar horário pessoal";

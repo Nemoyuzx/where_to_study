@@ -250,14 +250,8 @@ internal object ShuttleBusLogic {
             row.services[weekday]?.let { TodayShuttleDeparture(row.departureTime, it.vehicle, it.count) }
         }
 
-    fun isPublicHoliday(snapshot: HolidaysSnapshot?, date: String): Boolean {
-        val year = date.take(4).toIntOrNull() ?: return false
-        val authoritative = snapshot?.takeIf {
-            it.year == year && it.source in setOf(HolidayMetadata.source, HolidayMetadata.fallbackSource)
-        } ?: HolidayOfflineFallback.snapshot(year)
-        val sameDay = authoritative?.items.orEmpty().filter { it.date == date }
-        return sameDay.any { it.type == "holiday" } && sameDay.none { it.type == "workday" }
-    }
+    fun isPublicHoliday(snapshot: HolidaysSnapshot?, date: String): Boolean =
+        HolidayDayLogic.status(date, snapshot) == HolidayDayStatus.HOLIDAY
 
     fun periodStatus(period: ShuttleBusPeriod, today: String): TimetablePeriodStatus = when {
         period.endDate != null && today > period.endDate -> TimetablePeriodStatus.PAST
@@ -271,6 +265,13 @@ internal object ShuttleBusLogic {
         snapshot: ShuttleBusSnapshot,
         now: Calendar,
         isPublicHoliday: Boolean = false,
+    ): TodayShuttlePresentation = today(snapshot, now,
+        if (isPublicHoliday) HolidayDayStatus.HOLIDAY else HolidayDayStatus.REGULAR)
+
+    fun today(
+        snapshot: ShuttleBusSnapshot,
+        now: Calendar,
+        holidayStatus: HolidayDayStatus,
     ): TodayShuttlePresentation {
         val localNow = Calendar.getInstance(shanghai).apply { timeInMillis = now.timeInMillis }
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply {
@@ -298,7 +299,8 @@ internal object ShuttleBusLogic {
         val departureCount = routes.sumOf { it.departures.size }
         val vehicleCount = routes.sumOf { route -> route.departures.sumOf { it.count } }
         val status = when {
-            isPublicHoliday -> "法定节假日，班车安排以学校通知为准"
+            holidayStatus == HolidayDayStatus.HOLIDAY -> "法定节假日，班车安排以学校通知为准"
+            holidayStatus == HolidayDayStatus.UNKNOWN -> "节假日安排未确认，请查看班车通知"
             notice == null -> "未找到当前生效的班车时刻表"
             departureCount == 0 -> "今日暂无已安排班车"
             else -> "今日安排 $departureCount 个发车时刻 · $vehicleCount 辆车"
@@ -317,7 +319,7 @@ internal object ShuttleBusLogic {
             }
         return TodayShuttlePresentation(
             status = status,
-            nextDeparture = if (isPublicHoliday) null else
+            nextDeparture = if (!holidayStatus.permitsRegularService) null else
                 (next ?: if (departureCount > 0) "今日班车已结束" else null),
             noticeTitle = notice?.title,
             noticeURL = notice?.sourceURL,

@@ -103,11 +103,11 @@ internal data class ServiceEstimate(val service: CampusService, val periods: Lis
 internal object CampusServiceHours {
     // Published BUPT teaching windows used by the public service dashboard.
     private val terms = listOf("2026-09-14".."2027-01-15", "2027-03-01".."2027-07-16")
-    private val publishedHolidays = listOf("2026-09-25".."2026-09-27", "2026-10-01".."2026-10-07")
     private val floors = Regex("([一二三四五六七八九0-9])(?:层|楼|F)", RegexOption.IGNORE_CASE)
 
     fun select(snapshot: CampusServiceSnapshot, campus: String, category: String, search: String, onlyOpen: Boolean,
-        date: String, minute: Int, now: Long, isHoliday: (String) -> Boolean = { false }): List<ServiceEstimate> {
+        date: String, minute: Int, now: Long,
+        holidayStatus: (String) -> HolidayDayStatus = { HolidayDayLogic.status(it) }): List<ServiceEstimate> {
         val words = searchKey(search).split(Regex("\\s+")).filter(String::isNotBlank)
         val matches = snapshot.campuses[campus].orEmpty().asSequence()
             .filter { category == "全部" || it.category == category }
@@ -117,7 +117,7 @@ internal object CampusServiceHours {
                     .joinToString(" "))
                 words.all(text::contains)
             }
-            .map { estimate(snapshot, campus, it, date, minute, now, isHoliday) }
+            .map { estimate(snapshot, campus, it, date, minute, now, holidayStatus) }
             .toList()
         return filterOpen(matches, onlyOpen)
     }
@@ -128,12 +128,11 @@ internal object CampusServiceHours {
         if (onlyOpen && canFilterOpen(matches)) matches.filter { it.state == ServiceState.OPEN } else matches
 
     fun estimate(snapshot: CampusServiceSnapshot, campus: String, service: CampusService, date: String,
-        minute: Int, now: Long, isHoliday: (String) -> Boolean): ServiceEstimate {
+        minute: Int, now: Long, holidayStatus: (String) -> HolidayDayStatus): ServiceEstimate {
         val periods = periodsOn(service, date)
         val dining = service.category == "食堂"
         fun confirmed(day: String): Boolean {
-            if (terms.none { day in it } || publishedHolidays.any { day in it } ||
-                day.endsWith("-01-01") || isHoliday(day)) return false
+            if (terms.none { day in it } || !holidayStatus(day).permitsRegularService) return false
             if (!dining) return true
             val age = snapshot.checkedAt?.let { now - it } ?: return false
             return day >= snapshot.published && snapshot.healthy && age in -300_000L..(3 * 60 * 60_000L) &&

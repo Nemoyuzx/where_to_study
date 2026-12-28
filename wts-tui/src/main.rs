@@ -7,6 +7,7 @@ mod course_manager;
 mod custom_calendar;
 mod daily_panel;
 mod file_credentials;
+mod holiday_calendar;
 mod personal_activities;
 mod sharing;
 mod theme;
@@ -19,7 +20,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use app::{App, ClassroomRequest, QuerySection, Tab, TAB_LABELS};
-use chrono::Datelike;
+use chrono::{Datelike, NaiveDate};
 use crossterm::cursor::Show;
 use crossterm::event::{
     self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyCode, KeyEvent, KeyEventKind,
@@ -35,6 +36,7 @@ use theme::Theme;
 use where_to_study_lib::classrooms::{self, ClassroomOrigin};
 use where_to_study_lib::config::today_in_app_tz;
 use where_to_study_lib::error::{ServiceError, ServiceResult};
+use where_to_study_lib::public_queries::terminal_holidays;
 use zeroize::{Zeroize, Zeroizing};
 
 type AppTerminal = Terminal<CrosstermBackend<Stdout>>;
@@ -61,7 +63,7 @@ enum Message {
     },
     Holidays {
         year: i32,
-        result: ServiceResult<where_to_study_lib::models::HolidaysResponse>,
+        response: Option<where_to_study_lib::models::HolidaysResponse>,
     },
     Shuttle {
         request_id: u64,
@@ -208,7 +210,6 @@ fn main() -> io::Result<()> {
 
     personal_activities::reload(&mut app);
     let (tx, rx) = mpsc::channel::<Message>();
-    ensure_holidays(&mut app, &tx, today_in_app_tz().year());
     refresh_events(&mut app, &tx, false);
 
     let mut session = TerminalSession::new()?;
@@ -250,18 +251,50 @@ pub fn date_today_label() -> String {
     format!("{} {}", today.format("%Y-%m-%d"), weekday)
 }
 
-fn ensure_holidays(app: &mut App, tx: &mpsc::Sender<Message>, year: i32) {
-    if !app.request_holidays_for(year) {
-        return;
+fn ensure_holidays(
+    app: &mut App,
+    tx: &mpsc::Sender<Message>,
+    year: i32,
+    now: Instant,
+    force: bool,
+) -> bool {
+    if !app.holidays.start(year, now, force) {
+        return false;
     }
     let tx = tx.clone();
     thread::spawn(move || {
-        let result = match block_on(where_to_study_lib::holidays::fetch_remote(year)) {
-            Ok(response) => Ok(response),
-            Err(_) => where_to_study_lib::holidays::offline_response(year),
-        };
-        let _ = tx.send(Message::Holidays { year, result });
+        let response = block_on(terminal_holidays::refresh(year)).ok();
+        let _ = tx.send(Message::Holidays { year, response });
     });
+    true
+}
+
+fn prefetch_holidays(
+    app: &mut App,
+    tx: &mpsc::Sender<Message>,
+    day: NaiveDate,
+    now: Instant,
+) -> bool {
+    let year = day.year();
+    let current = ensure_holidays(app, tx, year, now, false);
+    let next = ensure_holidays(app, tx, year + 1, now, false);
+    let viewed = app.calendar_month.year();
+    let visible = matches!(app.tab, Tab::Calendar)
+        && viewed != year
+        && viewed != year + 1
+        && ensure_holidays(app, tx, viewed, now, false);
+    current || next || visible
+}
+
+fn follow_calendar_day(app: &mut App, previous: NaiveDate, day: NaiveDate) {
+    if let (Some(previous_month), Some(month)) = (previous.with_day(1), day.with_day(1)) {
+        if previous_month != month
+            && app.calendar_month == previous_month
+            && app.calendar_focus.is_none()
+        {
+            set_calendar_month(app, month);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -291,8 +324,14 @@ fn run(
     tx: &mpsc::Sender<Message>,
 ) -> io::Result<()> {
     let mut redraw = TerminalRedraw::default();
+    let mut previous_day = today_in_app_tz();
     loop {
         let day = today_in_app_tz();
+        if day != previous_day {
+            follow_calendar_day(app, previous_day, day);
+            previous_day = day;
+        }
+        redraw.pending |= prefetch_holidays(app, tx, day, Instant::now());
         redraw.pending |= app.synchronize_classroom_day(day);
         if let Some(request) = app.next_automatic_classroom_request(day, Instant::now()) {
             dispatch_classroom_request(app, tx, request);
@@ -361,13 +400,9 @@ fn run(
                         Instant::now(),
                     );
                 }
-                Message::Holidays { year, result } => match result {
-                    Ok(response) => app.finish_holidays(year, Some(response)),
-                    Err(error) => {
-                        app.finish_holidays(year, None);
-                        app.set_error(error.message);
-                    }
-                },
+                Message::Holidays { year, response } => {
+                    app.holidays.finish(year, response, Instant::now())
+                }
                 Message::Shuttle { request_id, result } => {
                     if !app.finish_shuttle_request(request_id) {
                         continue;
@@ -618,7 +653,7 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
             {
                 set_calendar_month(app, date.with_day(1).unwrap_or(date));
                 app.calendar_focus = Some(date);
-                ensure_holidays(app, tx, date.year());
+                ensure_holidays(app, tx, date.year(), Instant::now(), false);
             }
         }
         KeyCode::Char(ch @ ('a' | 'v'))
@@ -709,6 +744,14 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
             app.clear_error();
             match app.selected_tab_index {
                 0 | 1 | 3 => {
+                    if app.selected_tab_index == 0 {
+                        let year = today_in_app_tz().year();
+                        let now = Instant::now();
+                        ensure_holidays(app, tx, year, now, true);
+                        ensure_holidays(app, tx, year + 1, now, true);
+                    } else if app.selected_tab_index == 3 {
+                        ensure_holidays(app, tx, app.calendar_month.year(), Instant::now(), true);
+                    }
                     refresh_schedule(app, tx);
                     if app.credentials_saved && app.cloud.has_requested() {
                         refresh_assignments(app, tx, false);
@@ -769,7 +812,7 @@ fn handle_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) -> bool 
                 let month = chrono::NaiveDate::from_ymd_opt(today.year(), today.month(), 1)
                     .unwrap_or(today);
                 set_calendar_month(app, month);
-                ensure_holidays(app, tx, today.year());
+                ensure_holidays(app, tx, today.year(), Instant::now(), false);
             }
             _ => {}
         },
@@ -842,7 +885,10 @@ fn handle_query_key(app: &mut App, key: KeyEvent, tx: &mpsc::Sender<Message>) ->
             app.query_scroll = 0;
         }
         KeyCode::Char('r') => match app.query_section {
-            QuerySection::Shuttle => refresh_shuttle(app, tx, true),
+            QuerySection::Shuttle => {
+                ensure_holidays(app, tx, today_in_app_tz().year(), Instant::now(), true);
+                refresh_shuttle(app, tx, true);
+            }
             QuerySection::Events => refresh_events(app, tx, true),
             QuerySection::Grades => refresh_grades(app, tx, true),
             QuerySection::Exams => refresh_exams(app, tx),
@@ -1271,7 +1317,7 @@ fn shift_calendar_month(app: &mut App, tx: &mpsc::Sender<Message>, delta: i32) {
     let month_number = zero_based.rem_euclid(12) as u32 + 1;
     if let Some(next) = chrono::NaiveDate::from_ymd_opt(year, month_number, 1) {
         set_calendar_month(app, next);
-        ensure_holidays(app, tx, year);
+        ensure_holidays(app, tx, year, Instant::now(), false);
     }
 }
 
@@ -1684,7 +1730,7 @@ mod tests {
         app.personal_activity_store = Some(PersonalActivityStore::at(path.clone()));
         switch_tab(&mut app, 3);
         app.calendar_month = chrono::NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
-        app.holiday_requests.insert(2026);
+        app.holidays.start(2026, Instant::now(), true);
         handle_key(
             &mut app,
             KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT),
@@ -2094,7 +2140,24 @@ mod tests {
             app.calendar_month,
             chrono::NaiveDate::from_ymd_opt(2025, 12, 1).unwrap()
         );
-        assert!(app.holiday_requests.contains(&2025));
+        assert!(app.holidays.loading(2025) || app.holidays.response(2025).is_some());
+    }
+
+    #[test]
+    fn calendar_follows_the_beijing_year_boundary_without_resetting_a_chosen_date() {
+        let utc = chrono::DateTime::parse_from_rfc3339("2026-12-31T16:00:00Z").unwrap();
+        let local_tz = where_to_study_lib::config::now_in_app_clock().timezone();
+        let january = utc.with_timezone(&local_tz).date_naive();
+        let december = january.pred_opt().unwrap();
+        assert_eq!(january.to_string(), "2027-01-01");
+        let mut app = App::new(false);
+        app.calendar_month = december.with_day(1).unwrap();
+        app.calendar_focus = Some(december);
+        follow_calendar_day(&mut app, december, january);
+        assert_eq!(app.calendar_month.month(), 12);
+        app.calendar_focus = None;
+        follow_calendar_day(&mut app, december, january);
+        assert_eq!(app.calendar_month, january);
     }
 
     #[test]

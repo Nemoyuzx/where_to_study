@@ -625,7 +625,7 @@
   "平均学分绩点：%1$s": "Média de pontos (GPA): %1$s",
   "年": "Ano",
   "年视图": "Vista anual",
-  "应用可能通过 unpkg 获取固定版本 holiday-calendar 数据；Android 在已有权限时也可能读取系统节假日日历。请求仅含 CN 与年份。iOS 只依据权威休息日数据显示“休”。": "O aplicativo pode obter pelo unpkg dados do holiday-calendar com versão fixa; o Android também pode ler o calendário de feriados do sistema quando houver permissão. As solicitações incluem apenas CN e o ano. O iOS exibe “休” somente com base em dados oficiais de dias de descanso.",
+  "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。": "O app obtém do holiday-calendar, por meio do unpkg, os dados de feriados e dias de trabalho compensatórios da China e os atualiza automaticamente por ano. As solicitações incluem apenas CN e o ano. O app não lê o calendário do dispositivo para identificar os dias de descanso.",
   "应用导航": "Navegação do aplicativo",
   "应用自定义配色": "Aplicar cores personalizadas",
   "应用自定义颜色": "Aplicar cores personalizadas",
@@ -1729,5 +1729,10 @@
   "课间": "Intervalo",
   "课间 · %1$s 继续": "Intervalo · Retoma às %1$s",
   "课间 · %@ 继续": "Intervalo · Retoma às %@",
-  "课间 · {time} 继续": "Intervalo · Retoma às {time}"
+  "课间 · {time} 继续": "Intervalo · Retoma às {time}",
+  "节假日数据暂不可用": "Dados de feriados temporariamente indisponíveis",
+  "节假日更新失败，正在使用内置数据": "Não foi possível atualizar os feriados. Usando os dados incluídos no app.",
+  "节假日更新失败，正在使用本地缓存": "Não foi possível atualizar os feriados. Usando os dados do cache local.",
+  "节假日安排未确认，请查看班车通知": "O calendário de feriados ainda não foi confirmado. Consulte o aviso do ônibus circular.",
+  "节假日安排未确认，仅供参考": "O calendário de feriados ainda não foi confirmado e serve apenas como referência."
 }

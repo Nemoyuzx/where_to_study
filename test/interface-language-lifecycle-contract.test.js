@@ -43,7 +43,7 @@ test('Harmony query session retains only UI state and a bounded scoped public sh
   assert.equal(queryViews.length, 3)
   for (const [, parameters] of queryViews) assert.match(parameters, /\bsession: this\.querySession\b/)
   assert.match(query, /@Param session: QuerySession = new QuerySession\(\)/)
-  assert.match(query, /private loadShuttle\(force: boolean = false\): void \{\s*void this\.session\.loadShuttle\(this\.shuttleClient, this\.model\.isSampleMode\(\), force\)/)
+  assert.match(query, /private loadShuttle\(force: boolean = false\): void \{\s*this\.model\.refreshHolidayYears\(\);\s*void this\.session\.loadShuttle\(this\.shuttleClient, this\.model\.isSampleMode\(\), force\)/)
   assert.match(query, /\.onClick\(\(\) => this\.loadShuttle\(true\)\)/)
   assert.match(session, /shuttleCacheLifetimeMs: number = 5 \* 60 \* 1000/)
   assert.match(session, /activateScope\(sampleMode: boolean\)/)

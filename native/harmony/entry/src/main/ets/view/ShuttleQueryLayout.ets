@@ -2,6 +2,7 @@
 import {
   ShuttleBusDailyView, ShuttleBusLogic, ShuttleBusPeriodState, ShuttleBusStop
 } from '../net/ShuttleBusClient';
+import { HolidayDayState } from '../common/Models';
 
 export class ShuttleQueryLayout {
   static readonly maximumPageWidthVp: number = 1180;
@@ -88,12 +89,18 @@ export class ShuttleQueryLayout {
     return count;
   }
 
-  static statusTitle(daily: ShuttleBusDailyView): string {
+  static statusTitle(daily: ShuttleBusDailyView, holidayState: HolidayDayState = HolidayDayState.ordinary): string {
+    if (holidayState === HolidayDayState.unknown) { return '节假日安排未确认，请查看班车通知'; }
+    if (holidayState === HolidayDayState.holiday) { return '法定节假日，班车安排以学校通知为准'; }
     if (daily.state !== ShuttleBusPeriodState.active || daily.schedules.length === 0) {
       return '今日暂无生效的班车时刻表';
     }
     return ShuttleQueryLayout.departureCount(daily) === 0 ?
       '今日没有计划班次' : '今日班车按时刻表运行';
+  }
+
+  static allowsNextDeparture(holidayState: HolidayDayState): boolean {
+    return holidayState === HolidayDayState.ordinary || holidayState === HolidayDayState.workday;
   }
 
   static unmatchedStops(daily: ShuttleBusDailyView): ShuttleBusStop[] {

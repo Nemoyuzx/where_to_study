@@ -170,7 +170,7 @@ export default function parsersContractTest() {
         '{"year":2026,"region":"CN","dates":[{"date":"2025-12-31","name":"跨年假期","type":"public_holiday"}]}';
       let threw: boolean = false;
       try {
-        HolidaySourceParser.parse(mismatchedYear, 2026, 'https://unpkg.com/holiday-calendar@1.3.3/data/CN',
+        HolidaySourceParser.parse(mismatchedYear, 2026, 'https://unpkg.com/holiday-calendar@1.5.0/data/CN',
           '2026-01-01T00:00:00+08:00');
       } catch (e) {
         threw = true;
@@ -181,7 +181,7 @@ export default function parsersContractTest() {
         '{"year":2026,"region":"CN","dates":[{"date":"2026-1-01","name":"测试","type":"public_holiday"}]}';
       threw = false;
       try {
-        HolidaySourceParser.parse(malformedDate, 2026, 'https://unpkg.com/holiday-calendar@1.3.3/data/CN',
+        HolidaySourceParser.parse(malformedDate, 2026, 'https://unpkg.com/holiday-calendar@1.5.0/data/CN',
           '2026-01-01T00:00:00+08:00');
       } catch (e) {
         threw = true;
@@ -191,7 +191,7 @@ export default function parsersContractTest() {
       const malformedEnvelope: string = '{"year":2026,"region":"CN","dates":{}}';
       threw = false;
       try {
-        HolidaySourceParser.parse(malformedEnvelope, 2026, 'https://unpkg.com/holiday-calendar@1.3.3/data/CN',
+        HolidaySourceParser.parse(malformedEnvelope, 2026, 'https://unpkg.com/holiday-calendar@1.5.0/data/CN',
           '2026-01-01T00:00:00+08:00');
       } catch (e) {
         threw = true;
@@ -202,7 +202,7 @@ export default function parsersContractTest() {
         '{"year":2026,"region":"US","dates":[{"date":"2026-01-01","name":"测试","type":"public_holiday"}]}';
       threw = false;
       try {
-        HolidaySourceParser.parse(wrongRegion, 2026, 'https://unpkg.com/holiday-calendar@1.3.3/data/CN',
+        HolidaySourceParser.parse(wrongRegion, 2026, 'https://unpkg.com/holiday-calendar@1.5.0/data/CN',
           '2026-01-01T00:00:00+08:00');
       } catch (e) {
         threw = true;
@@ -215,7 +215,7 @@ export default function parsersContractTest() {
       }
       threw = false;
       try {
-        HolidaySourceParser.parse(oversized, 2026, 'https://unpkg.com/holiday-calendar@1.3.3/data/CN',
+        HolidaySourceParser.parse(oversized, 2026, 'https://unpkg.com/holiday-calendar@1.5.0/data/CN',
           '2026-01-01T00:00:00+08:00');
       } catch (e) {
         threw = true;
@@ -228,7 +228,7 @@ export default function parsersContractTest() {
         '{"year":2026,"region":"CN","dates":[{"date":"2026-01-01","name":"元旦","type":"public_holiday"},' +
         '{"date":"2026-01-02","name":"未知类型","type":"custom_type"}]}';
       const parsed: HolidaysSnapshot = HolidaySourceParser.parse(
-        source, 2026, 'https://unpkg.com/holiday-calendar@1.3.3/data/CN',
+        source, 2026, 'https://unpkg.com/holiday-calendar@1.5.0/data/CN',
         '2026-01-01T00:00:00+08:00');
       expect(parsed.items.length).assertEqual(1);
       expect(parsed.items[0].name).assertEqual('元旦');

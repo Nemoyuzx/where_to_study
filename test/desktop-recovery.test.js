@@ -25,12 +25,18 @@ test('local clear distinguishes a pending WebView restart from failures before a
         resume({clear}){state.updatesPaused=false;state.updateDataCleared=clear},
       },
       todayAvailability:{reset(){state.classroomsRetired=true}},
+      clearingDataRef:{current:false},
+      holidayLoader:{clear(){state.holidayRequestsCleared=true}},
+      bundledHolidayYears:()=>({2026:{},2027:{}}),
+      setHolidayDataByYear:years=>{state.holidayYears=Object.keys(years)},
       runTask:async (_,action)=>action(),savedCredentialState:{current:{account:'fixture',hasSavedPassword:true}},
       credentialStateRevision:{current:0},localDataClearRevision:{current:0},qmplusFeatureRevision:{current:0},
       setSettings:noop,autoFetchedScheduleKey:{current:''},qmplusFeatureWork:{current:null},
       command:async name=>{
         assert.equal(name,'clear_local_data')
         assert.equal(state.classroomsRetired,true)
+        assert.equal(state.holidayRequestsCleared,true)
+        assert.equal(env.clearingDataRef.current,true)
         assert.equal(state.updatesPaused,true)
         if (['before','after'].includes(outcome)) throw Object.assign(new Error('failure'),{accountScopeCleared:outcome==='after'})
         return {cleared:true,restart_required:outcome==='restart'}
@@ -50,6 +56,8 @@ test('local clear distinguishes a pending WebView restart from failures before a
     else await assert.rejects(work,/failure/)
     assert.equal(state.classroomsRetired,true)
     assert.equal(Boolean(state.activitiesCleared),success)
+    assert.equal(env.clearingDataRef.current,false)
+    assert.deepEqual(state.holidayYears,success?['2026','2027']:undefined)
     assert.equal(env.savedCredentialState.current.hasSavedPassword,outcome==='before')
     assert.deepEqual([state.cleared,state.removed,state.reset],[outcome!=='before',success,success])
     assert.deepEqual([state.updatesPaused,state.updateDataCleared],[false,success])

@@ -7,6 +7,26 @@ import XCTest
 
 final class AppModelLoadingTests: XCTestCase {
     @MainActor
+    func testVerifiedFutureHolidaysRemainAvailableWhenSavingFails() async throws {
+        let fixture = try LoadingFixture()
+        defer { fixture.cleanUp() }
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2027-12-31T04:00:00Z"))
+        let dates = ["2028-01-01", "2028-05-01"] + (1...9).map { "2028-10-0\($0)" }
+        let snapshot = HolidaysSnapshot(
+            year: 2028, source: HolidayDefaults.latestSource, fetchedAt: "2027-12-31T04:00:00Z",
+            items: dates.map { HolidayItem(date: $0, name: "测试假期", type: "holiday") }
+        )
+        let store = FailedHolidaySaveStore()
+        let model = fixture.makeModel(holidayStore: store, holidayClient: VerifiedHolidayClient(snapshot: snapshot),
+                                      now: { now })
+        fixture.scheduleStore.releaseLoad()
+        try await waitUntil { store.didAttemptSave && model.holidaysByYear[2028] == snapshot }
+        XCTAssertNil(model.holidayStatusByYear[2028])
+        let newYear = try XCTUnwrap(StrictContractDateParser.date(from: "2028-01-01"))
+        XCTAssertEqual(HolidayDisplayLogic.dayStatus(on: newYear, snapshot: model.holidaysByYear[2028]), .holiday)
+    }
+
+    @MainActor
     func testLanguageNoOpDoesNotPublishAndLanguageChangeKeepsDataOwners() async throws {
         let fixture = try LoadingFixture()
         defer { fixture.cleanUp() }
@@ -320,17 +340,21 @@ private struct LoadingFixture {
         classroomClient = LoadingClassroomClient(snapshot: try XCTUnwrap(classroomStore.cache))
     }
 
-    func makeModel(widgetDefaults: UserDefaults? = nil, reloadWidgetTheme: @escaping @MainActor () -> Void = {}) -> AppModel {
+    func makeModel(
+        widgetDefaults: UserDefaults? = nil, reloadWidgetTheme: @escaping @MainActor () -> Void = {},
+        holidayStore: (any HolidayStoring)? = nil, holidayClient: any HolidayFetching = LoadingHolidayClient(),
+        now: @escaping @Sendable () -> Date = { Date(timeIntervalSince1970: 1_788_595_200) }
+    ) -> AppModel {
         AppModel(
             credentialStore: LoadingCredentialStore(),
             scheduleStore: scheduleStore,
             scheduleClient: scheduleClient,
             classroomStore: classroomStore,
             classroomClient: classroomClient,
-            holidayStore: holidayStore,
-            holidayClient: LoadingHolidayClient(),
+            holidayStore: holidayStore ?? self.holidayStore,
+            holidayClient: holidayClient,
             dailyCourseNotificationScheduler: LoadingNotificationScheduler(),
-            now: { Date(timeIntervalSince1970: 1_788_595_200) },
+            now: now,
             defaults: defaults,
             themeWidgetDefaults: widgetDefaults,
             reloadWidgetTheme: reloadWidgetTheme,
@@ -465,6 +489,28 @@ private final class LoadingCredentialStore: CredentialStoring, @unchecked Sendab
 
 private struct LoadingHolidayClient: HolidayFetching {
     func fetch(year _: Int) async throws -> HolidaysSnapshot { throw CocoaError(.fileReadUnknown) }
+}
+
+private struct VerifiedHolidayClient: HolidayFetching {
+    let snapshot: HolidaysSnapshot
+
+    func fetch(year: Int) async throws -> HolidaysSnapshot {
+        guard year == snapshot.year else { throw HolidayClientError.unpublished }
+        return snapshot
+    }
+}
+
+private final class FailedHolidaySaveStore: HolidayStoring, @unchecked Sendable {
+    private let lock = NSLock()
+    private var attempted = false
+    var didAttemptSave: Bool { lock.withLock { attempted } }
+
+    func load(year _: Int) throws -> HolidaysSnapshot? { nil }
+    func save(_: HolidaysSnapshot) throws {
+        lock.withLock { attempted = true }
+        throw CocoaError(.fileWriteNoPermission)
+    }
+    func clear() throws {}
 }
 
 private struct LoadingNotificationScheduler: DailyCourseNotificationScheduling {

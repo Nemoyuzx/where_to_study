@@ -712,7 +712,12 @@ export class AppLocalizationCatalog {
     "每节下课时间": "每節下課時間",
     "第 {period} 节": "第 {period} 節",
     "课间": "課間",
-    "课间 · {time} 继续": "課間 · {time} 繼續"
+    "课间 · {time} 继续": "課間 · {time} 繼續",
+    "节假日数据暂不可用": "節假日資料暫時無法取得",
+    "节假日更新失败，正在使用内置数据": "節假日更新失敗，正在使用內建資料",
+    "节假日更新失败，正在使用本地缓存": "節假日更新失敗，正在使用本機快取",
+    "节假日安排未确认，请查看班车通知": "節假日安排尚未確認，請查看接駁車公告",
+    "节假日安排未确认，仅供参考": "節假日安排尚未確認，僅供參考"
   },
   "ja": {
     "空教室暂时无法获取，请稍后重试。": "空き教室の情報を一時的に取得できません。しばらくしてからもう一度お試しください。",
@@ -1425,7 +1430,12 @@ export class AppLocalizationCatalog {
     "每节下课时间": "各時限の終了時刻",
     "第 {period} 节": "{period}時限",
     "课间": "休憩",
-    "课间 · {time} 继续": "休憩 · {time} 再開"
+    "课间 · {time} 继续": "休憩 · {time} 再開",
+    "节假日数据暂不可用": "祝日データを現在利用できません",
+    "节假日更新失败，正在使用内置数据": "祝日データを更新できなかったため、内蔵データを使用しています。",
+    "节假日更新失败，正在使用本地缓存": "祝日データを更新できなかったため、キャッシュ済みのデータを使用しています。",
+    "节假日安排未确认，请查看班车通知": "祝日の予定は未確定です。シャトルバスのお知らせを確認してください。",
+    "节假日安排未确认，仅供参考": "祝日の予定は未確定です。参考情報としてご利用ください。"
   },
   "es": {
     "空教室暂时无法获取，请稍后重试。": "La disponibilidad de las aulas no se puede consultar por el momento. Inténtalo de nuevo en unos instantes.",
@@ -2138,7 +2148,12 @@ export class AppLocalizationCatalog {
     "每节下课时间": "Hora de fin de cada periodo",
     "第 {period} 节": "Franja {period}",
     "课间": "Pausa",
-    "课间 · {time} 继续": "Pausa · Continúa a las {time}"
+    "课间 · {time} 继续": "Pausa · Continúa a las {time}",
+    "节假日数据暂不可用": "Datos de festivos temporalmente no disponibles",
+    "节假日更新失败，正在使用内置数据": "No se pudieron actualizar los festivos. Se usan los datos integrados.",
+    "节假日更新失败，正在使用本地缓存": "No se pudieron actualizar los festivos. Se usan los datos de la caché local.",
+    "节假日安排未确认，请查看班车通知": "El calendario de festivos está sin confirmar. Consulta el aviso del autobús lanzadera.",
+    "节假日安排未确认，仅供参考": "El calendario de festivos está sin confirmar y se muestra solo como referencia."
   },
   "pt": {
     "空教室暂时无法获取，请稍后重试。": "Não foi possível consultar as salas livres no momento. Tente novamente em instantes.",
@@ -2851,7 +2866,12 @@ export class AppLocalizationCatalog {
     "每节下课时间": "Horários de término de cada período",
     "第 {period} 节": "Período {period}",
     "课间": "Intervalo",
-    "课间 · {time} 继续": "Intervalo · Retoma às {time}"
+    "课间 · {time} 继续": "Intervalo · Retoma às {time}",
+    "节假日数据暂不可用": "Dados de feriados temporariamente indisponíveis",
+    "节假日更新失败，正在使用内置数据": "Não foi possível atualizar os feriados. Usando os dados incluídos no app.",
+    "节假日更新失败，正在使用本地缓存": "Não foi possível atualizar os feriados. Usando os dados do cache local.",
+    "节假日安排未确认，请查看班车通知": "O calendário de feriados ainda não foi confirmado. Consulte o aviso do ônibus circular.",
+    "节假日安排未确认，仅供参考": "O calendário de feriados ainda não foi confirmado e serve apenas como referência."
   },
   "ar": {
     "空教室暂时无法获取，请稍后重试。": "يتعذر عرض القاعات الشاغرة مؤقتًا. حاول مرة أخرى بعد قليل.",
@@ -3564,7 +3584,12 @@ export class AppLocalizationCatalog {
     "每节下课时间": "أوقات انتهاء الحصص",
     "第 {period} 节": "الحصة {period}",
     "课间": "استراحة",
-    "课间 · {time} 继续": "استراحة · تُستأنف الحصة الساعة {time}"
+    "课间 · {time} 继续": "استراحة · تُستأنف الحصة الساعة {time}",
+    "节假日数据暂不可用": "بيانات العطلات غير متاحة مؤقتًا",
+    "节假日更新失败，正在使用内置数据": "تعذّر تحديث بيانات العطلات. تُستخدم البيانات المضمّنة.",
+    "节假日更新失败，正在使用本地缓存": "تعذّر تحديث بيانات العطلات. تُستخدم البيانات المخزّنة مؤقتًا على الجهاز.",
+    "节假日安排未确认，请查看班车通知": "جدول العطلات غير مؤكد. راجع إشعار الحافلة المكوكية.",
+    "节假日安排未确认，仅供参考": "جدول العطلات غير مؤكد ويُعرض للرجوع إليه فقط."
   },
   "ru": {
     "空教室暂时无法获取，请稍后重试。": "Сведения о свободных аудиториях временно недоступны. Повторите попытку чуть позже.",
@@ -4277,7 +4302,12 @@ export class AppLocalizationCatalog {
     "每节下课时间": "Время окончания каждого периода",
     "第 {period} 节": "Период {period}",
     "课间": "Перемена",
-    "课间 · {time} 继续": "Перемена · Продолжение в {time}"
+    "课间 · {time} 继续": "Перемена · Продолжение в {time}",
+    "节假日数据暂不可用": "Данные о праздничных днях временно недоступны",
+    "节假日更新失败，正在使用内置数据": "Не удалось обновить праздничные дни. Используются встроенные данные.",
+    "节假日更新失败，正在使用本地缓存": "Не удалось обновить праздничные дни. Используются данные из локального кеша.",
+    "节假日安排未确认，请查看班车通知": "График праздничных дней не подтверждён. Проверьте объявление о шаттле.",
+    "节假日安排未确认，仅供参考": "График праздничных дней не подтверждён и приведён для справки."
   },
   "tr": {
     "空教室暂时无法获取，请稍后重试。": "Boş derslik bilgileri geçici olarak alınamıyor. Lütfen biraz sonra tekrar deneyin.",
@@ -4990,7 +5020,12 @@ export class AppLocalizationCatalog {
     "每节下课时间": "Her ders saatinin bitişi",
     "第 {period} 节": "Ders saati {period}",
     "课间": "Ara",
-    "课间 · {time} 继续": "Ara · Devam saati {time}"
+    "课间 · {time} 继续": "Ara · Devam saati {time}",
+    "节假日数据暂不可用": "Tatil verileri geçici olarak kullanılamıyor",
+    "节假日更新失败，正在使用内置数据": "Tatil verileri güncellenemedi. Yerleşik veriler kullanılıyor.",
+    "节假日更新失败，正在使用本地缓存": "Tatil verileri güncellenemedi. Yerel önbellekteki veriler kullanılıyor.",
+    "节假日安排未确认，请查看班车通知": "Tatil takvimi doğrulanmadı. Servis duyurusuna bakın.",
+    "节假日安排未确认，仅供参考": "Tatil takvimi doğrulanmadı. Yalnızca bilgi amaçlıdır."
   },
   "th": {
     "空教室暂时无法获取，请稍后重试。": "ไม่สามารถเรียกดูข้อมูลห้องเรียนว่างได้ชั่วคราว โปรดลองอีกครั้งในอีกสักครู่",
@@ -5703,7 +5738,12 @@ export class AppLocalizationCatalog {
     "每节下课时间": "เวลาสิ้นสุดของแต่ละคาบ",
     "第 {period} 节": "คาบที่ {period}",
     "课间": "พักระหว่างคาบ",
-    "课间 · {time} 继续": "พักระหว่างคาบ · เรียนต่อ {time}"
+    "课间 · {time} 继续": "พักระหว่างคาบ · เรียนต่อ {time}",
+    "节假日数据暂不可用": "ข้อมูลวันหยุดยังไม่พร้อมใช้งานชั่วคราว",
+    "节假日更新失败，正在使用内置数据": "อัปเดตข้อมูลวันหยุดไม่สำเร็จ กำลังใช้ข้อมูลที่มากับแอป",
+    "节假日更新失败，正在使用本地缓存": "อัปเดตข้อมูลวันหยุดไม่สำเร็จ กำลังใช้ข้อมูลในแคชของอุปกรณ์",
+    "节假日安排未确认，请查看班车通知": "ยังไม่ได้ยืนยันกำหนดการวันหยุด โปรดดูประกาศรถรับส่ง",
+    "节假日安排未确认，仅供参考": "ยังไม่ได้ยืนยันกำหนดการวันหยุด ข้อมูลนี้ใช้เพื่ออ้างอิงเท่านั้น"
   },
   "ms": {
     "空教室暂时无法获取，请稍后重试。": "Maklumat bilik kuliah kosong tidak dapat diperoleh buat sementara waktu. Sila cuba lagi sebentar lagi.",
@@ -6416,7 +6456,12 @@ export class AppLocalizationCatalog {
     "每节下课时间": "Masa tamat setiap sesi kelas",
     "第 {period} 节": "Waktu kelas {period}",
     "课间": "Rehat",
-    "课间 · {time} 继续": "Rehat · Sambung pada {time}"
+    "课间 · {time} 继续": "Rehat · Sambung pada {time}",
+    "节假日数据暂不可用": "Data cuti umum tidak tersedia buat sementara waktu",
+    "节假日更新失败，正在使用内置数据": "Data cuti umum gagal dikemas kini. Menggunakan data terbina dalam.",
+    "节假日更新失败，正在使用本地缓存": "Data cuti umum gagal dikemas kini. Menggunakan data daripada cache setempat.",
+    "节假日安排未确认，请查看班车通知": "Jadual cuti umum belum disahkan. Semak notis bas ulang-alik.",
+    "节假日安排未确认，仅供参考": "Jadual cuti umum belum disahkan dan hanya untuk rujukan."
   },
   "vi": {
     "空教室暂时无法获取，请稍后重试。": "Tạm thời không thể lấy thông tin phòng học trống. Vui lòng thử lại sau ít phút.",
@@ -7129,7 +7174,12 @@ export class AppLocalizationCatalog {
     "每节下课时间": "Giờ kết thúc từng tiết",
     "第 {period} 节": "Tiết {period}",
     "课间": "Giờ nghỉ",
-    "课间 · {time} 继续": "Giờ nghỉ · Học tiếp lúc {time}"
+    "课间 · {time} 继续": "Giờ nghỉ · Học tiếp lúc {time}",
+    "节假日数据暂不可用": "Dữ liệu ngày nghỉ lễ tạm thời không khả dụng",
+    "节假日更新失败，正在使用内置数据": "Không thể cập nhật dữ liệu ngày nghỉ lễ. Đang dùng dữ liệu tích hợp.",
+    "节假日更新失败，正在使用本地缓存": "Không thể cập nhật dữ liệu ngày nghỉ lễ. Đang dùng dữ liệu trong bộ nhớ đệm cục bộ.",
+    "节假日安排未确认，请查看班车通知": "Lịch nghỉ lễ chưa được xác nhận. Hãy xem thông báo xe đưa đón.",
+    "节假日安排未确认，仅供参考": "Lịch nghỉ lễ chưa được xác nhận và chỉ để tham khảo."
   },
   "id": {
     "空教室暂时无法获取，请稍后重试。": "Informasi ruang kelas kosong untuk sementara tidak dapat diambil. Silakan coba lagi sebentar lagi.",
@@ -7842,7 +7892,12 @@ export class AppLocalizationCatalog {
     "每节下课时间": "Waktu selesai tiap jam kuliah",
     "第 {period} 节": "Jam kuliah {period}",
     "课间": "Jeda",
-    "课间 · {time} 继续": "Jeda · Lanjut pukul {time}"
+    "课间 · {time} 继续": "Jeda · Lanjut pukul {time}",
+    "节假日数据暂不可用": "Data hari libur untuk sementara tidak tersedia",
+    "节假日更新失败，正在使用内置数据": "Data hari libur gagal diperbarui. Menggunakan data bawaan.",
+    "节假日更新失败，正在使用本地缓存": "Data hari libur gagal diperbarui. Menggunakan data dari cache lokal.",
+    "节假日安排未确认，请查看班车通知": "Jadwal hari libur belum dikonfirmasi. Lihat pengumuman bus kampus.",
+    "节假日安排未确认，仅供参考": "Jadwal hari libur belum dikonfirmasi dan hanya untuk referensi."
   }
 };
   static text(source: string, language: string): string | undefined {
