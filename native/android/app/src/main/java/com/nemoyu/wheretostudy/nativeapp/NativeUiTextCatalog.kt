@@ -302,7 +302,7 @@ internal object NativeUiTextCatalog {
         "已归档" to R.string.ui_chrome_82395d423099,
         "将删除保存的账号、密码、个人课表、空教室缓存和设置。此操作无法撤销。" to R.string.ui_chrome_8271f0165688,
         "展开当前日期课程" to R.string.ui_chrome_82b4db0da138,
-        "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。" to R.string.ui_chrome_8387adc19d38,
+        "应用通过 unpkg 按年自动更新 holiday-calendar 的中国节假日和调休数据。请求仅含 CN 和年份。Android 已获日历读取权限时，优先采用系统中国节假日日历中明确的休息日和补班日，缺失日期由年度数据补充。日历内容仅在本机处理。" to R.string.ui_chrome_8387adc19d38,
         "打开教学云平台" to R.string.ui_chrome_8471b32f81ca,
         "沙河" to R.string.ui_chrome_85003ea7af20,
         "日" to R.string.ui_chrome_85217f7aff77,

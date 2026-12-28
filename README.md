@@ -215,7 +215,9 @@ Android、iPhone、iPad、Mac、鸿蒙和 Windows / Linux 图形客户端支持�
 
 **节假日与调休**来自 [holiday-calendar 中国年度数据](https://github.com/cg-zhou/holiday-calendar/tree/main/data/CN)。2027 年及以前使用 [1.5.0](https://unpkg.com/holiday-calendar@1.5.0/data/CN/2027.json)，2028 年起按年份获取上游最新版。图形客户端和 TUI 在使用期间按北京时间检查当年和下一年，CLI 在查询时更新。上游收录新年度后，无需升级应用即可获取。
 
-断网时优先使用同年的已验证缓存。应用也内置了国务院办公厅公布的 [2026 年](https://www.beijing.gov.cn/zhengce/zhengcefagui/202511/t20251104_4258873.html)和 [2027 年](https://www.forestry.gov.cn/lyj/1/szxx/20261105/695102.html)安排。「休」表示放假，「班」表示补班。应用不会根据设备日历里的普通节日推断放假。新年度尚未收录且没有可用数据时，请以学校通知为准。
+安卓在已有日历读取权限时，优先采用系统中国节假日日历里明确的放假、补班标记。普通节日、同日标记冲突或缺失的日期由年度数据补充。没有授权或撤销授权时，直接使用年度数据，不为此弹窗申请权限。
+
+年度数据断网时优先使用同年的已验证缓存。应用也内置了国务院办公厅公布的 [2026 年](https://www.beijing.gov.cn/zhengce/zhengcefagui/202511/t20251104_4258873.html)和 [2027 年](https://www.forestry.gov.cn/lyj/1/szxx/20261105/695102.html)安排。「休」表示放假，「班」表示补班。新年度尚未收录且没有可用数据时，请以学校通知为准。
 
 上述公开查询不附带教务凭据或个人课表。活动可能延期，班车和食堂也可能临时调整，出发或报名前请核对学校和主办方的最新通知。
 

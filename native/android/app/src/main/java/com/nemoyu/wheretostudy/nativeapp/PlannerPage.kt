@@ -280,7 +280,7 @@ internal class PlannerPage(
 
     private fun isForecastHoliday(anchor: String, day: String): Boolean =
         publicQueries.forecastReportedHoliday(anchor, day) ||
-            HolidayDayLogic.status(day, holidayRepository.authoritativeSnapshot(day.take(4).toInt())) == HolidayDayStatus.HOLIDAY
+            holidayRepository.dayStatus(day) == HolidayDayStatus.HOLIDAY
 
     private fun availableForecastDays(anchor: String): List<String> =
         ClassroomForecastCalendar.forecastDays(anchor) { isForecastHoliday(anchor, it) }

@@ -44,9 +44,13 @@ Manually added events contain a name, date and optional times, location and note
 
 ## 节假日数据 / Holiday data
 
-应用通过 unpkg 按年获取 holiday-calendar 的中国节假日与调休数据。2027 年及以前使用 1.5.0，之后按年度获取上游最新版。请求路径包含地区 CN 和年份，不发送账号、课表、空教室记录或设备日历内容。年度数据在本机缓存。节假日判断不读取设备日历，用户主动将课程写入系统日历的功能保持不变。
+应用通过 unpkg 按年获取 holiday-calendar 的中国节假日与调休数据。2027 年及以前使用 1.5.0，之后按年度获取上游最新版。请求路径包含地区 CN 和年份，不发送账号、课表、空教室记录或设备日历内容。年度数据在本机缓存。用户主动将课程写入系统日历的功能保持不变。
 
-The app retrieves and caches Chinese public holidays and adjusted workdays from holiday-calendar through unpkg. It uses version 1.5.0 through 2027 and checks the latest release for later years. Requests include the region CN and year, and exclude account details, course schedules, classroom records and device calendar contents. The app does not read device calendars to determine holidays. You can still choose to export courses to your calendar.
+Android 已有日历读取权限时，应用在本机识别中国节假日专用日历，读取事件标题、起止时间和全天标记。明确的休息日与补班日优先，缺失或冲突的日期用年度数据补充。设备日历内容仅在本机内存中处理，不上传或写入年度缓存。未授权或撤销授权后直接使用年度数据。
+
+The app retrieves and caches Chinese public holidays and adjusted workdays from holiday-calendar through unpkg. It uses version 1.5.0 through 2027 and checks the latest release for later years. Requests include the region CN and year, and exclude account details, course schedules, classroom records and device calendar contents. You can still choose to export courses to your calendar.
+
+On Android, if calendar read access has already been granted, the app identifies dedicated Chinese holiday calendars on the device and reads event titles, start and end times, and all-day flags. Explicit days off and make-up workdays take precedence. Annual data fills missing or conflicting dates. Device calendar entries are processed in memory only and never uploaded or added to the annual cache. If access is unavailable or revoked, the app uses annual data directly.
 
 ## 天气、黄历与公开活动 / Weather, almanac, and public events
 

@@ -30,7 +30,7 @@
 - 错误信息面向用户时不得回显凭据。
 - 教务请求只使用 `jwglweixin.bupt.edu.cn` 的 HTTPS 端点；客户端不得为该数据源开放明文传输例外。
 - 个人课表请求失败时必须原样返回移动教务链路的错误，不得自动切换到旧教务或其他数据源。
-- 节假日数据通过 HTTPS 从 unpkg.com 读取。2027 年及以前固定使用 `holiday-calendar@1.5.0/data/CN/{year}.json`，后续年份使用同一包的 `@latest` 年度 JSON，限制重定向主机、响应大小与条数。仅解析日期数据，不加载包内代码。核对地区、年份、日期和休班类型，拒绝重复日期、冲突和不符合年度覆盖要求的响应。保留同年的有效缓存。离线内置 2026、2027 年，未知年份不推断普通日。设备日历不作为放假依据。MIT 许可文本与归属见 `THIRD_PARTY_NOTICES.md`。
+- 节假日数据通过 HTTPS 从 unpkg.com 读取。2027 年及以前固定使用 `holiday-calendar@1.5.0/data/CN/{year}.json`，后续年份使用同一包的 `@latest` 年度 JSON，限制重定向主机、响应大小与条数。仅解析日期数据，不加载包内代码。核对地区、年份、日期和休班类型，拒绝重复日期、冲突和不符合年度覆盖要求的响应。保留同年的有效缓存。离线内置 2026、2027 年，未知年份不推断普通日。Android 在已有读取权限时仅从匹配的中国节假日专用日历读取明确的休班安排，优先用于相应日期。普通节日、缺失或冲突的日期仍由已校验的年度数据判断。系统日历内容仅在本机内存中使用，不写入联网年表缓存，也不上传。MIT 许可文本与归属见 `THIRD_PARTY_NOTICES.md`。
 - 天气与黄历数据：只向 `https://uapis.cn` 发送固定 HTTPS 请求；天气仅提交西土城对应海淀区或沙河对应昌平区的公开行政区划代码，基础黄历仅提交所选日期换算的时间戳与 `Asia/Shanghai` 时区。宜忌增强信息只向 `https://api.timelessq.com` 提交所选日期。响应大小受限，不得携带教务凭据、Cookie、token、课表或空教室数据；Timeless 不可用时必须保留 UAPI 基础黄历并降级显示。
 - 公开 DDL：GitHub 主源为 `https://nemoyuzx.github.io/contest-ddl/data/competitions.json`，镜像为 `https://where-to-study.cn/contest-ddl/data/competitions.json`。两者通过 Schema 1.4、Asia/Shanghai 时区和 RFC3339 `generated_at` 验证后比较实际更新时间，镜像严格更新时才优先采用；同时间使用 GitHub。两者都失败才使用 `https://where-to-study.cn/api/contest-events`。竞赛响应上限 4 MiB、条目上限 5000，成功整表缓存 5 分钟；校内竞赛通知固定为 `https://where-to-study.cn/api/contest-notices`。请求只能是不含凭据、Cookie、token、课表、教室或作业数据的 HTTPS `GET`，拒绝重定向。校内通知详情链接只接受 HTTPS，任何平台都不得开放明文传输例外。
 - 班车：只允许从固定的 `https://where-to-study.cn/api/shuttle-bus` 获取 Schema 1.0 JSON，拒绝 `www` 跳转和任何其他重定向，限制响应体并验证后勤部原文主机、运行日期、星期、`HH:mm`、车型与车辆数量。客户端只展示 `parse_status=parsed` 的结构化班次；最新通知未安全解析时可明确标注并回退上一份完整表，但不得把低置信度结果当作当前班次。请求不得携带凭据、Cookie、token、课表、校区选择或位置数据。

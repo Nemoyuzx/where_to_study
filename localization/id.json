@@ -625,7 +625,7 @@
   "平均学分绩点：%1$s": "IPK rata-rata: %1$s",
   "年": "Tahun",
   "年视图": "Tampilan tahun",
-  "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。": "Aplikasi mengambil data hari libur nasional dan hari kerja pengganti di Tiongkok dari holiday-calendar melalui unpkg dan memperbaruinya secara otomatis menurut tahun. Permintaan hanya memuat CN dan tahun. Aplikasi tidak membaca kalender perangkat untuk menentukan hari libur.",
+  "应用通过 unpkg 按年自动更新 holiday-calendar 的中国节假日和调休数据。请求仅含 CN 和年份。Android 已获日历读取权限时，优先采用系统中国节假日日历中明确的休息日和补班日，缺失日期由年度数据补充。日历内容仅在本机处理。": "Aplikasi secara otomatis memperbarui data hari libur nasional dan hari kerja pengganti di Tiongkok dari holiday-calendar melalui unpkg menurut tahun. Permintaan hanya memuat CN dan tahun. Jika izin membaca kalender sudah diberikan di Android, aplikasi mengutamakan hari libur dan hari kerja pengganti yang ditandai dengan jelas dalam kalender hari libur Tiongkok pada sistem. Data tahunan melengkapi tanggal yang belum tercantum. Isi kalender hanya diproses di perangkat.",
   "应用导航": "Navigasi aplikasi",
   "应用自定义配色": "Terapkan warna khusus",
   "应用自定义颜色": "Terapkan warna khusus",

@@ -625,7 +625,7 @@
   "平均学分绩点：%1$s": "GPA medio: %1$s",
   "年": "Año",
   "年视图": "Vista anual",
-  "应用通过 unpkg 获取 holiday-calendar 的中国节假日与调休数据，按年自动更新。请求仅包含 CN 和年份，不读取设备日历来判断休息日。": "La aplicación obtiene de holiday-calendar, a través de unpkg, los datos de los festivos y los días laborables compensatorios de China y los actualiza automáticamente por año. Las solicitudes solo incluyen CN y el año. La aplicación no lee el calendario del dispositivo para determinar los días de descanso.",
+  "应用通过 unpkg 按年自动更新 holiday-calendar 的中国节假日和调休数据。请求仅含 CN 和年份。Android 已获日历读取权限时，优先采用系统中国节假日日历中明确的休息日和补班日，缺失日期由年度数据补充。日历内容仅在本机处理。": "La aplicación actualiza automáticamente por año los datos de los festivos y días laborables compensatorios de China de holiday-calendar a través de unpkg. Las solicitudes solo incluyen CN y el año. Si en Android ya se ha concedido permiso de lectura del calendario, la aplicación da prioridad a los días de descanso y días laborables compensatorios indicados expresamente en el calendario de festivos chinos del sistema. Los datos anuales completan las fechas que falten. El contenido del calendario solo se procesa en el dispositivo.",
   "应用导航": "Navegación de la aplicación",
   "应用自定义配色": "Aplicar colores personalizados",
   "应用自定义颜色": "Aplicar colores personalizados",

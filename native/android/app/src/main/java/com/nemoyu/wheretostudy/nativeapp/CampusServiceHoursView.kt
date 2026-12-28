@@ -298,7 +298,7 @@ internal class CampusServiceHoursView(
         refreshButton.isEnabled = !current.loading
         val statuses = mutableMapOf<String, HolidayDayStatus>()
         fun holidayStatus(day: String): HolidayDayStatus = statuses.getOrPut(day) {
-            HolidayDayLogic.status(day, day.take(4).toIntOrNull()?.let { holidayRepository?.authoritativeSnapshot(it) })
+            holidayRepository?.dayStatus(day) ?: HolidayDayLogic.status(day)
         }
         if (content.isAttachedToWindow && activity.allowsAutomaticPageLoads()) {
             (listOf(date) + CampusPublicDay.nextDays(date, 7)).mapNotNull { it.take(4).toIntOrNull() }.distinct()

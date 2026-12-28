@@ -237,17 +237,34 @@ class HolidayRepository(
     )
     private val observers = HolidayObserverRegistry()
     private val closed = AtomicBoolean(false)
+    private val deviceHolidays = DeviceHolidayOverlay(context.applicationContext) { notifyObservers() }
 
     fun snapshot(year: Int): HolidaysSnapshot? =
         cachedRemote(year, LocalDataCoordinator.snapshot()) ?: HolidayOfflineFallback.snapshot(year)
 
-    fun items(year: Int): List<HolidayItem> = snapshot(year)?.items.orEmpty()
+    fun items(year: Int): List<HolidayItem> {
+        val annualItems = snapshot(year)?.items.orEmpty()
+        val deviceItems = deviceHolidays.items(year)
+        if (deviceItems.isEmpty()) return annualItems
+        return (annualItems.filterNot { it.date in deviceItems } + deviceItems.values).sortedBy(HolidayItem::date)
+    }
+
+    internal fun dayStatus(date: String): HolidayDayStatus {
+        val year = date.take(4).toIntOrNull() ?: return HolidayDayStatus.UNKNOWN
+        return when (deviceHolidays.items(year)[date]?.type) {
+            "holiday" -> HolidayDayStatus.HOLIDAY
+            "workday" -> HolidayDayStatus.WORKDAY
+            else -> HolidayDayLogic.status(date, authoritativeSnapshot(year))
+        }
+    }
 
     fun authoritativeSnapshot(year: Int): HolidaysSnapshot? = snapshot(year)
 
     fun ensureAuthoritative(year: Int) = ensure(year)
 
     fun ensureCurrentAndNextYears(nowMillis: Long) = HolidayRefreshClock.activeYears(nowMillis).forEach { ensure(it) }
+
+    fun refreshDeviceHolidays() = deviceHolidays.refreshRequested()
 
     private fun cachedRemote(year: Int, generation: Long): HolidaysSnapshot? = runCatching {
         LocalDataCoordinator.withCurrent(generation) {
@@ -270,9 +287,14 @@ class HolidayRepository(
 
     internal fun clearUiObservers() = observers.clear()
 
+    private fun notifyObservers() {
+        if (!closed.get()) observers.snapshot().forEach { it() }
+    }
+
     fun ensure(year: Int, force: Boolean = false) {
         val generation = LocalDataCoordinator.snapshot()
         if (closed.get() || year !in HolidayMetadata.minimumYear..HolidayMetadata.maximumYear) return
+        deviceHolidays.request(year, force, generation)
         val cached = cachedRemote(year, generation)
         if (!LocalDataCoordinator.isCurrent(generation)) return
         if (!force && cached != null && isFresh(cached)) return
@@ -304,9 +326,7 @@ class HolidayRepository(
                 }
                 mainHandler.post {
                     inFlightYears.remove(year, generation)
-                    if (!closed.get() && LocalDataCoordinator.isCurrent(generation)) {
-                        observers.snapshot().forEach { observer -> observer() }
-                    }
+                    if (LocalDataCoordinator.isCurrent(generation)) notifyObservers()
                 }
             }
         } catch (_: RejectedExecutionException) {
@@ -333,6 +353,7 @@ class HolidayRepository(
     fun clearLocalData() = LocalDataCoordinator.clear(::clearLocalDataCoordinated)
 
     internal fun clearLocalDataCoordinated() {
+        deviceHolidays.clear()
         store.clear()
         authoritativeStore.clear()
         snapshots.clear()
@@ -344,6 +365,7 @@ class HolidayRepository(
 
     fun close() {
         if (!closed.compareAndSet(false, true)) return
+        deviceHolidays.close()
         mainHandler.removeCallbacksAndMessages(null)
         observers.clear()
         inFlightYears.clear()

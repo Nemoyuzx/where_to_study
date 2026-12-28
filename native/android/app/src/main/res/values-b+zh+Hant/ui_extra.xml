@@ -15,7 +15,7 @@
     <string name="ui_chrome_63fb443d8deb">"強調資訊"</string>
     <string name="ui_chrome_6c4174ecc9fd">"密碼僅通過 HTTPS 提交給 auth.bupt.edu.cn，一次性票據換取內存令牌後從 apiucloud.bupt.edu.cn 讀取作業。可單獨設定教學雲平台密碼，並儲存在同一受保護憑據存儲中；未設定時使用教務密碼。應用不讀取瀏覽器 Cookie，不向 UCloud API 發送密碼，也不把票據、Cookie、令牌或作業寫入磁盤；結果最多在內存復用 10 分鐘。"</string>
     <string name="ui_chrome_822eb432b858">"選中日期"</string>
-    <string name="ui_chrome_8387adc19d38">"應用程式透過 unpkg 取得 holiday-calendar 的中國節假日與調班資料，並按年份自動更新。請求只包含 CN 和年份，應用程式不讀取裝置日曆來判斷休息日。"</string>
+    <string name="ui_chrome_8387adc19d38">"應用程式透過 unpkg 按年份自動更新 holiday-calendar 的中國節假日與調班資料。請求只包含 CN 和年份。Android 已授予日曆讀取權限時，優先採用系統中國節假日日曆中明確標示的休息日與補班日，缺少的日期由年度資料補足。日曆內容僅在此裝置上處理。"</string>
     <string name="ui_chrome_85e2f87b9f51">"UAPI 按校區行政區提供天氣與基礎黃曆，不讀取 GPS；Timeless 可補充宜忌。公開活動優先讀取 GitHub 上的 Contest DDL，where-to-study.cn 鏡像僅在數據更新時間較新時使用，兩者不可用時改用原有備用 API；校內競賽通知另有來源。這些公開請求均不附帶個人憑據。自定義日程只向用戶填寫的 HTTPS 地址發送無憑據 GET，拒絕重定向、本機和私有/保留 IP 字面量，響應上限 2 MiB。所有顯示數據僅供參考。"</string>
     <string name="ui_chrome_8e5c672defaa">"學號和密碼儲存在操作系統的受保護憑據存儲中。儲存有效憑據且開啓自動學期檢測後，啓動時會自動刷新一次個人課表，用於校驗學期號和第一周週一。你主動請求課表、空教室或作業時也會按對應用途通過 HTTPS 使用憑據。課表和空教室請求發送到 jwglweixin.bupt.edu.cn；平台允許時還可能自動刷新當天空教室。維護者無法讀取憑據，設定接口也不會返回密碼。"</string>
     <string name="ui_chrome_9832e5677a6d">"本項目只運營用於整理公開班車與活動數據的固定接口，不提供用戶帳戶、雲端同步、廣告、分析或行為跟蹤服務，也不收集 GPS 位置、聯繫人、廣告標識符、診斷或使用行為。北郵服務、unpkg、UAPI、Timeless、GitHub Pages、Where To Study 固定公開接口和用戶選擇的自定義日程服務器可能依據各自政策處理 IP 地址、請求時間等普通網絡元數據。"</string>

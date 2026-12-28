@@ -303,6 +303,7 @@ class MainActivity : Activity() {
         super.onResume()
         holidayRefreshForeground = true
         if (!applicationContentStarted) return
+        if (!DailyCourseNotificationRuntimeMode.isUiTesting) holidayRepository.refreshDeviceHolidays()
         refreshHolidayYears()
         showNewAssignmentNotices()
         updates.check()
@@ -1583,6 +1584,10 @@ class MainActivity : Activity() {
             return
         }
         if (requestCode != CALENDAR_PERMISSION_REQUEST_CODE) return
+        if (applicationContentStarted && !DailyCourseNotificationRuntimeMode.isUiTesting) {
+            holidayRepository.refreshDeviceHolidays()
+            refreshHolidayYears()
+        }
         val pending = pendingCalendarImport
         pendingCalendarImport = null
         val shouldResume = calendarPermissionRequestPending

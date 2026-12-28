@@ -1478,7 +1478,8 @@ internal class InformationQueryPage(
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply {
             timeZone = shanghai
         }.format(now.time)
-        val holidayStatus = HolidayDayLogic.status(today, holidaySnapshotForYear(now.get(Calendar.YEAR)))
+        val holidayStatus = holidayRepository?.dayStatus(today)
+            ?: HolidayDayLogic.status(today, holidaySnapshotForYear(now.get(Calendar.YEAR)))
         val isHoliday = holidayStatus == HolidayDayStatus.HOLIDAY
         val presentation = ShuttleBusLogic.today(snapshot, now, holidayStatus)
         val departureCount = presentation.routes.sumOf { it.departures.size }
