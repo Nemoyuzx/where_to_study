@@ -68,6 +68,11 @@ class ScheduleLogicTest {
         assertFalse(state.dayWeekAgendaExpanded)
         state.dayWeekAgendaExpanded = true
         assertTrue(state.dayWeekAgendaExpanded)
+        state.updateAllDayScrollX("2026-09-18", 156)
+        assertEquals(156, state.savedAllDayScrollX("2026-09-18"))
+        assertEquals(0, state.savedAllDayScrollX("2026-09-19"))
+        state.updateAllDayScrollX("2026-09-19", -15)
+        assertEquals(0, state.savedAllDayScrollX("2026-09-19"))
         state.updateMonthDetailsScroll("2026-09-18", 320)
         assertEquals(320, state.savedMonthDetailsScrollY("2026-09-18"))
         assertEquals(0, state.savedMonthDetailsScrollY("2026-09-19"))
@@ -1266,6 +1271,15 @@ class ScheduleLogicTest {
         assertEquals(3, TeachingCalendarLogic.agendaVisibleItemCount(5, compactWeek = false))
         assertEquals(2, TeachingCalendarLogic.agendaHiddenItemCount(5, compactWeek = false))
         assertEquals(8, TeachingCalendarLogic.dayWeekVisibleCourseCount(8))
+    }
+
+    @Test
+    fun weekAllDayLabelsFitTheMeasuredColumnWithoutShrinkingShortTitles() {
+        assertEquals(10f, TeachingCalendarLogic.allDayLabelSizePx(10f, 28f, 44), 0.001f)
+        assertEquals(8f, TeachingCalendarLogic.allDayLabelSizePx(10f, 50f, 40), 0.001f)
+        assertEquals(7.2f, TeachingCalendarLogic.allDayLabelSizePx(10f, 100f, 40), 0.001f)
+        assertEquals(14.4f, TeachingCalendarLogic.allDayLabelSizePx(20f, 84f, 0), 0.001f)
+        assertEquals(20f, TeachingCalendarLogic.allDayLabelSizePx(20f, 0f, 0), 0.001f)
     }
 
     @Test

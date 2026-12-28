@@ -599,6 +599,8 @@ class MainNavigationSmokeTest {
                     val allDay = activity.findViewById<ViewGroup>(R.id.calendar_all_day_strip)
                     assertFalse("Week all-day layout must use seven fixed columns", allDay is HorizontalScrollView)
                     assertEquals(2, allDay.childCount)
+                    assertEquals("The all-day heading spans exactly the event rows", allDay.height, allDay.getChildAt(0).height)
+                    assertEquals(3 * activity.dp(26), allDay.height)
                     val dayRow = allDay.getChildAt(1) as ViewGroup
                     assertEquals("Week all-day layout must expose Monday through Sunday", 7, dayRow.childCount)
                     val columns = List(dayRow.childCount) { index ->
@@ -654,7 +656,7 @@ class MainNavigationSmokeTest {
                         courseSummaryTitle(activity),
                     )
                 }
-                device.findObject(By.text("完成")).click()
+                device.findObject(By.desc("关闭全天日程")).click()
                 instrumentation.waitForIdleSync()
 
                 click(device, "calendar_mode_day")
@@ -677,12 +679,27 @@ class MainNavigationSmokeTest {
                     val capsules = itemViews.filterNot { it.text.toString().startsWith("+") }
                     assertEquals("Day all-day layout must expose at most the first three independent capsules", 3, capsules.size)
                     assertNotNull("Sample all-day data must expose a +N overflow control", overflow)
-                    assertTrue(capsules.all { it.isClickable && it.background != null && it.maxLines == 2 })
+                    assertTrue(capsules.all { it.isClickable && it.background != null && it.maxLines == 1 })
+                    capsules.forEach(::assertTextIsNotEllipsized)
                     assertTrue(
                         "Independent day capsules must retain per-kind accent colors",
                         capsules.map { it.currentTextColor }.distinct().size >= 2,
                     )
-                    assertTrue(checkNotNull(overflow).performClick())
+                }
+                val selectedBeforePan = activityText(scenario, R.id.calendar_period_label)
+                var canPan = false
+                scenario.onActivity { activity ->
+                    canPan = activity.findViewById<View>(R.id.calendar_all_day_strip).canScrollHorizontally(1)
+                }
+                if (canPan) {
+                    swipeResource(device, "calendar_all_day_strip", horizontalDirection = 1)
+                    assertEquals(selectedBeforePan, activityText(scenario, R.id.calendar_period_label))
+                }
+                scenario.onActivity { activity ->
+                    val strip = activity.findViewById<HorizontalScrollView>(R.id.calendar_all_day_strip)
+                    if (canPan) assertTrue("The strip must scroll without changing dates", strip.scrollX > 0)
+                    val row = strip.getChildAt(0) as ViewGroup
+                    assertTrue(row.getChildAt(row.childCount - 1).performClick())
                 }
                 val dayDialogBounds = checkNotNull(
                     device.wait(
@@ -698,14 +715,14 @@ class MainNavigationSmokeTest {
                     "Day all-day dialog must be vertically centered",
                     abs(dayDialogBounds.centerY() - device.displayHeight / 2) <= 80,
                 )
-                device.findObject(By.text("完成")).click()
+                device.findObject(By.desc("关闭全天日程")).click()
                 instrumentation.waitForIdleSync()
 
                 click(device, "calendar_mode_month")
                 SystemClock.sleep(700L)
                 instrumentation.waitForIdleSync()
                 val monthOverflow = checkNotNull(
-                    device.wait(Until.findObject(By.textStartsWith("+")), UI_TIMEOUT_MILLIS),
+                    device.wait(Until.findObject(By.res(TARGET_PACKAGE, "calendar_month_entry").textStartsWith("+")), UI_TIMEOUT_MILLIS),
                 )
                 assertFalse("Month +N must remain display-only", monthOverflow.isClickable)
                 monthOverflow.click()
@@ -1351,8 +1368,9 @@ class MainNavigationSmokeTest {
                     }
                     val allDay = activity.findViewById<ViewGroup>(R.id.calendar_all_day_strip)
                     assertTrue(
-                        "English assignment labels must be read from the always-visible all-day strip",
-                        descendantText(allDay).contains("Assignments"),
+                        "Event names stay visible and the translated category remains accessible",
+                        descendantText(allDay).contains("示例课程作业") &&
+                            uiDescendants(allDay).any { it.contentDescription?.contains("Assignments") == true },
                     )
                     val dayColumn = (allDay.getChildAt(1) as ViewGroup).getChildAt(0) as ViewGroup
                     assertTrue(dayColumn.getChildAt(dayColumn.childCount - 1).performClick())

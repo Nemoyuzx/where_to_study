@@ -615,7 +615,7 @@ test('Android and Harmony mobile day-week chrome follows the iOS presentation co
   assert.doesNotMatch(androidAgendaSection, /TransitionManager\.beginDelayedTransition/)
   assert.match(androidAgendaSection, /addView\(compactCourseArea\(selectedDay\.date, compact\)\)/)
   assert.ok(
-    androidAgendaSection.indexOf('addView(allDayStrip(days, compact))') >
+    androidAgendaSection.indexOf('addView(allDayStrip(days, allDayItems, compact))') >
       androidAgendaSection.indexOf('calendar_day_week_agenda_content'),
     'Android all-day events must remain outside the course-only collapsed container',
   )
@@ -628,8 +628,9 @@ test('Android and Harmony mobile day-week chrome follows the iOS presentation co
     /private fun allDayStrip\([\s\S]*?private fun singleDayAllDayStrip/,
   )?.[0] ?? ''
   assert.match(androidAllDaySection, /if \(days\.size == 1\)/)
-  assert.match(androidAllDaySection, /days\.forEach \{ day ->/)
-  assert.match(androidAllDaySection, /val compactWeek = compact && days\.size > 1/)
+  assert.match(androidAllDaySection, /days\.forEachIndexed \{ index, day ->/)
+  assert.match(androidAllDaySection, /val items = itemsByDay\[index\]/)
+  assert.match(androidAgendaSection, /allDayItems\.any \{ it\.isNotEmpty\(\) \}/)
   assert.match(
     androidCalendarSource,
     /fun agendaVisibleItemCount\([^)]*\): Int =\s*if \(compactWeek && itemCount > 3\) 2 else itemCount\.coerceIn\(0, 3\)/,

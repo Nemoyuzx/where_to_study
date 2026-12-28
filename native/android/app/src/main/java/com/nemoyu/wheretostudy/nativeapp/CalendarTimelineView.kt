@@ -861,7 +861,9 @@ private class CalendarTimelineCanvas(
                 val contentLeft = left + contentInset
                 val availableWidth = right - contentLeft - contentInset
                 val maximumBaseline = bottom - max(dp(2).toFloat(), boldPaint.descent())
-                var baseline = if (singleDay) top + dp(17) else top + dp(12)
+                // Keep large glyphs below the clipped top edge, including the first course under all-day events.
+                val topInset = dp(if (singleDay) 17 else 12).toFloat()
+                var baseline = top + max(topInset, dp(2) - boldPaint.ascent())
                 val textSpans = if (block.breakMinutes.isEmpty()) null else mutableListOf<TimelineCourseTextSpan>()
                 fun drawCourseText(line: String, paint: Paint) {
                     canvas.drawText(line, contentLeft, baseline, paint)
@@ -881,11 +883,8 @@ private class CalendarTimelineCanvas(
                     }
                 }
                 val titleStep = boldPaint.textSize * 1.15f
-                val timeStep = if (singleDay) {
-                    dp(16).toFloat()
-                } else {
-                    max(dp(11).toFloat(), textPaint.textSize * 1.2f)
-                }
+                val minimumStep = dp(if (singleDay) 16 else 11).toFloat()
+                val timeStep = max(minimumStep, textPaint.textSize * 1.2f)
                 val timeLines = CalendarTimelineLogic.timeRangeLines(
                     timeRange = course.timeRange,
                     prefix = if (course.eventKind == "exam") context.uiText("考试") + " · " else "",
@@ -904,11 +903,8 @@ private class CalendarTimelineCanvas(
                     baseline += timeStep
                 }
                 textPaint.textSize = sp(10f)
-                val placeStep = if (singleDay) {
-                    dp(16).toFloat()
-                } else {
-                    max(dp(11).toFloat(), textPaint.textSize * 1.15f)
-                }
+                val placeStep = max(minimumStep, textPaint.textSize * 1.15f)
+                if (timeLines.isNotEmpty()) baseline += (placeStep - timeStep).coerceAtLeast(0f)
                 if (singleDay) {
                     if (course.room.isNotEmpty()) {
                         drawWrapped(course.room, textPaint, 3, placeStep)

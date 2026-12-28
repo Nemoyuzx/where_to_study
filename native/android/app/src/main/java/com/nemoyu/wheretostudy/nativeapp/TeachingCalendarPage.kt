@@ -97,6 +97,16 @@ internal class TeachingCalendarSessionState(
     var monthDetailsScrollY: Int = initialMonthDetailsScrollY.coerceAtLeast(0)
         private set
     var dayWeekAgendaExpanded: Boolean = initialDayWeekAgendaExpanded
+    private var allDayScrollDate: String? = null
+    private var allDayScrollX = 0
+
+    fun savedAllDayScrollX(date: String): Int = if (date == allDayScrollDate) allDayScrollX else 0
+
+    fun updateAllDayScrollX(date: String, offset: Int) {
+        allDayScrollDate = date
+        allDayScrollX = offset.coerceAtLeast(0)
+    }
+
     var preferredDayOfMonth: Int = selectedDate.get(Calendar.DAY_OF_MONTH)
     val shareSelection = CalendarEventSelection()
 
@@ -142,7 +152,10 @@ private data class CalendarSupplementaryItem(
     val courseDetailKey: String? = null,
     val selectionItem: CalendarShareItem? = null,
     val personalActivity: PersonalActivity? = null,
-)
+    val category: String? = null,
+) {
+    val detail: String? get() = listOfNotNull(category, subtitle).joinToString(" · ").ifEmpty { null }
+}
 
 private enum class MonthCalendarEntryKind {
     HOLIDAY,
@@ -586,6 +599,11 @@ object TeachingCalendarLogic {
     fun agendaHiddenItemCount(itemCount: Int, compactWeek: Boolean): Int =
         (itemCount - agendaVisibleItemCount(itemCount, compactWeek)).coerceAtLeast(0)
 
+    fun allDayLabelSizePx(preferredPx: Float, textWidthPx: Float, availablePx: Int): Float {
+        if (textWidthPx <= 0f) return preferredPx
+        return preferredPx * (availablePx / textWidthPx).coerceIn(0.72f, 1f)
+    }
+
     fun dayWeekVisibleCourseCount(courseCount: Int): Int = courseCount.coerceAtLeast(0)
 
     fun shouldShowDayWeekCourseContent(courseCount: Int, expanded: Boolean): Boolean =
@@ -691,6 +709,20 @@ internal data class CalendarPageTransitionOffsets(
     val incomingStartX: Float,
     val outgoingEndX: Float,
 )
+
+private class WeekAgendaLabel(context: Context) : TextView(context) {
+    private val preferredSize by lazy { textSize }
+    private val naturalWidth by lazy { android.text.Layout.getDesiredWidth(text, paint) }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+            val available = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+            val size = TeachingCalendarLogic.allDayLabelSizePx(preferredSize, naturalWidth, available)
+            if (textSize != size) setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size)
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+}
 
 private class CalendarSwipeContainer(
     context: MainActivity,
@@ -825,7 +857,12 @@ private class CalendarSwipeContainer(
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
                 downY = event.y
-                gestureEligible = swipeEnabled
+                // A drag that starts on a scrollable all-day row belongs to that row,
+                // even at its ends. The page must not steal it and change the date.
+                val strip = findViewById<View?>(R.id.calendar_all_day_strip)
+                val scrollsAllDay = strip is HorizontalScrollView && containsTouch(strip, downX, downY) &&
+                    (strip.canScrollHorizontally(-1) || strip.canScrollHorizontally(1))
+                gestureEligible = swipeEnabled && !scrollsAllDay
                 claimedGesture = 0
                 childCancelled = false
                 monthDragStartPosition = monthSheetPosition
@@ -2276,9 +2313,14 @@ internal class TeachingCalendarPage(
                 }
             },
         )
-        val hasSupplementaryItems = days.any { supplementaryItemsOn(it.date).isNotEmpty() }
-        if (hasSupplementaryItems) {
-            section.addView(allDayStrip(days, compact))
+        val allDayItems = days.map { supplementaryItemsOn(it.date) }
+        if (days.size == 1 && allDayItems.first().isEmpty()) {
+            sessionState.updateAllDayScrollX(contractDate().format(days.first().date.time), 0)
+        }
+        if (allDayItems.any { it.isNotEmpty() }) {
+            section.addView(allDayStrip(days, allDayItems, compact))
+            section.addView(View(activity).apply { setThemeBackgroundColor { Palette.border } },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
         }
         val timedActivities = personalActivitiesOn(selectedDay.date).filter { it.startMinute != null }
         if (timedActivities.isNotEmpty()) {
@@ -3621,53 +3663,51 @@ internal class TeachingCalendarPage(
 
     private fun allDayStrip(
         days: List<TimelineDay>,
+        itemsByDay: List<List<CalendarSupplementaryItem>>,
         compact: Boolean,
     ): View {
         if (days.size == 1) {
-            return singleDayAllDayStrip(days.first())
+            return singleDayAllDayStrip(days.first(), itemsByDay.first())
         }
         return LinearLayout(activity).apply {
             id = R.id.calendar_all_day_strip
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            isBaselineAligned = false
             setThemeBackgroundColor { Palette.surface }
             val axisWidth = CalendarTimelineLogic.axisWidthPx(activity, compact)
             addView(TextView(activity).apply {
                 text = activity.uiText("全天")
-                textSize = if (compact) 11f else 12f
+                textSize = 12f
                 gravity = Gravity.CENTER
                 setThemeTextColor { Palette.muted }
                 setTypeface(typeface, Typeface.BOLD)
                 includeFontPadding = false
+                maxLines = 1
                 fitAxisHeading(axisWidth)
-            }, LinearLayout.LayoutParams(axisWidth, activity.dp(40)))
+            }, LinearLayout.LayoutParams(axisWidth, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
-                days.forEach { day ->
-                    val items = supplementaryItemsOn(day.date)
-                    val compactWeek = compact && days.size > 1
+                isBaselineAligned = false
+                setPadding(1, 0, 0, 0)
+                setThemeBackgroundColor { Palette.border }
+                days.forEachIndexed { index, day ->
+                    val items = itemsByDay[index]
                     val visibleCount = TeachingCalendarLogic.agendaVisibleItemCount(items.size, compactWeek = true)
                     val hiddenCount = TeachingCalendarLogic.agendaHiddenItemCount(items.size, compactWeek = true)
+                    val inset = activity.dp(2)
+                    val rowHeight = activity.dp(26)
                     addView(LinearLayout(activity).apply {
                         orientation = LinearLayout.VERTICAL
+                        setThemeBackgroundColor { Palette.surface }
                         items.take(visibleCount).forEach { item ->
-                            addView(dayWeekAllDayBlock(day.date, item, items, compactWeek),
-                                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                                    if (compactWeek) activity.dp(26) else ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                    topMargin = activity.dp(1)
-                                    bottomMargin = activity.dp(1)
-                                })
+                            addView(dayWeekAllDayBlock(day.date, item, items, week = true),
+                                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowHeight - 2 * inset)
+                                    .apply { setMargins(inset, inset, inset, inset) })
                         }
-                        if (hiddenCount > 0) addView(dayWeekAllDayOverflow(day.date, items, hiddenCount, compactWeek),
-                            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                                if (compactWeek) activity.dp(26) else ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                topMargin = activity.dp(1)
-                                bottomMargin = activity.dp(1)
-                            })
-                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginStart = activity.dp(2)
-                        marginEnd = activity.dp(2)
-                    })
+                        if (hiddenCount > 0) addView(dayWeekAllDayOverflow(day.date, items, hiddenCount, week = true),
+                            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowHeight))
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
                 }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
@@ -3675,31 +3715,45 @@ internal class TeachingCalendarPage(
 
     private fun singleDayAllDayStrip(
         day: TimelineDay,
+        items: List<CalendarSupplementaryItem>,
     ): HorizontalScrollView = HorizontalScrollView(activity).apply {
         id = R.id.calendar_all_day_strip
+        val dateKey = contractDate().format(day.date.time)
+        val offset = sessionState.savedAllDayScrollX(dateKey)
+        setOnScrollChangeListener { _, x, _, _, _ ->
+            if (isAttachedToWindow && sameDay(day.date, selectedDate)) sessionState.updateAllDayScrollX(dateKey, x)
+        }
+        if (offset > 0) addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                v.removeOnLayoutChangeListener(this)
+                v.scrollTo(offset, 0)
+            }
+        })
         isHorizontalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
         setThemeBackgroundColor { Palette.surface }
         addView(LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            isBaselineAligned = false
             setPadding(activity.dp(16), activity.dp(8), activity.dp(16), activity.dp(8))
             addView(TextView(activity).apply {
-                text = "全天"
+                text = activity.uiText("全天")
                 textSize = 12f
                 setThemeTextColor { Palette.muted }
                 includeFontPadding = false
                 gravity = Gravity.CENTER_VERTICAL
+                contentDescription = activity.uiText("打开全天日程详情")
+                setOnClickListener { showDayWeekAllDayDialog(day.date, items) }
             })
-            val items = supplementaryItemsOn(day.date)
             items.take(3).forEach { item ->
-                addView(dayWeekAllDayBlock(day.date, item, items, compactWeek = false), LinearLayout.LayoutParams(
+                addView(dayWeekAllDayBlock(day.date, item, items, week = false), LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                 ).apply { marginStart = activity.dp(8) })
             }
-            val hiddenCount = (items.size - 3).coerceAtLeast(0)
-            if (hiddenCount > 0) addView(dayWeekAllDayOverflow(day.date, items, hiddenCount, compactWeek = false),
+            val hiddenCount = TeachingCalendarLogic.agendaHiddenItemCount(items.size, compactWeek = false)
+            if (hiddenCount > 0) addView(dayWeekAllDayOverflow(day.date, items, hiddenCount, week = false),
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                     .apply { marginStart = activity.dp(8) })
         })
@@ -3709,30 +3763,29 @@ internal class TeachingCalendarPage(
         day: Calendar,
         item: CalendarSupplementaryItem,
         items: List<CalendarSupplementaryItem>,
-        compactWeek: Boolean,
-    ): TextView = TextView(activity).apply {
-        text = listOfNotNull(item.title, item.subtitle?.takeIf(String::isNotBlank)).joinToString(if (compactWeek) " · " else "\n")
+        week: Boolean,
+    ): TextView = (if (week) WeekAgendaLabel(activity) else TextView(activity)).apply {
+        val title = item.title.lineSequence().joinToString(" ")
+        text = if (week || item.personalActivity != null) title else "${displayMonthDay(day)} · $title"
         UiText.preserveRawText(this)
-        textSize = if (compactWeek) 9.5f else 11f
-        setThemeTextColor { supplementaryAccent(item.kind) }
+        textSize = if (week) 9.5f else 12f
         setTypeface(typeface, Typeface.BOLD)
         includeFontPadding = false
         gravity = Gravity.CENTER
-        maxLines = if (compactWeek) 1 else 2
-        minHeight = activity.dp(if (compactWeek) 26 else 40)
-        ellipsize = TextUtils.TruncateAt.END
+        maxLines = 1
+        if (week) ellipsize = TextUtils.TruncateAt.END
         background = themedRoundedBackground(
             activity,
-            { blend(supplementaryAccent(item.kind), Palette.surface, 0.13f) },
-            { blend(supplementaryAccent(item.kind), Palette.border, 0.35f) },
-            radius = 10,
-            borderWidthDp = 0.75f,
+            { blend(supplementaryAccent(item.kind), Palette.surface, 0.10f) },
+            radius = if (week) 4 else 100,
         )
-        setPadding(activity.dp(if (compactWeek) 3 else 10), activity.dp(if (compactWeek) 3 else 5),
-            activity.dp(if (compactWeek) 3 else 10), activity.dp(if (compactWeek) 3 else 5))
+        setThemeTextColor { if (item.personalActivity != null) Palette.text else supplementaryAccent(item.kind) }
+        val horizontal = activity.dp(if (week) 1 else 10)
+        val vertical = if (week) 0 else activity.dp(5)
+        setPadding(horizontal, vertical, horizontal, vertical)
         isClickable = true
         isFocusable = true
-        contentDescription = listOfNotNull(displayMonthDay(day), activity.uiText("全天"), item.title, item.subtitle).joinToString("，")
+        contentDescription = listOfNotNull(displayMonthDay(day), activity.uiText("全天"), item.title, item.detail).joinToString("，")
         bindShareSelection(this, item.selectionItem) {
             if (item.personalActivity != null) {
                 openPersonalActivity(item.personalActivity)
@@ -3749,20 +3802,22 @@ internal class TeachingCalendarPage(
         day: Calendar,
         items: List<CalendarSupplementaryItem>,
         hiddenCount: Int,
-        compactWeek: Boolean,
-    ): TextView = TextView(activity).apply {
+        week: Boolean,
+    ): TextView = (if (week) WeekAgendaLabel(activity) else TextView(activity)).apply {
         text = "+$hiddenCount"
-        textSize = 11f
-        setThemeTextColor { Palette.primaryText }
-        setTypeface(typeface, Typeface.BOLD)
+        textSize = 12f
+        maxLines = 1
+        setThemeTextColor { if (week) Palette.text else Palette.primaryText }
         includeFontPadding = false
         gravity = Gravity.CENTER
-        minHeight = activity.dp(if (compactWeek) 26 else 40)
-        background = themedRoundedBackground(activity, { Palette.surfaceVariant }, { Palette.border }, radius = 7)
-        setPadding(activity.dp(5), activity.dp(3), activity.dp(5), activity.dp(3))
+        if (!week) {
+            setTypeface(typeface, Typeface.BOLD)
+            background = themedRoundedBackground(activity, { Palette.surfaceVariant }, radius = 7)
+            setPadding(activity.dp(8), activity.dp(5), activity.dp(8), activity.dp(5))
+        }
         isClickable = true
         isFocusable = true
-        contentDescription = "查看其余 $hiddenCount 项全天日程"
+        contentDescription = "${activity.uiText("打开全天日程详情")} · +$hiddenCount"
         setOnClickListener { showDayWeekAllDayDialog(day, items) }
     }
 
@@ -3771,11 +3826,13 @@ internal class TeachingCalendarPage(
         items: List<CalendarSupplementaryItem>,
     ) {
         showCenteredAgendaDialog(
-            title = "${activity.uiText("全天日程")} · ${displayMonthDayWithWeekday(day)}",
+            title = activity.uiText(if (selectedMode == Mode.WEEK) "周视图全天日程" else "全天日程"),
+            allDayDate = android.text.format.DateFormat.getBestDateTimePattern(displayLocale(), "yMMMMEEEEd")
+                .let { pattern -> SimpleDateFormat(pattern, displayLocale()).apply { timeZone = shanghai }.format(day.time) },
             rows = items.map { item ->
                 CenteredAgendaRow(
                     title = item.title,
-                    subtitle = item.subtitle,
+                    subtitle = item.personalActivity?.let { personalActivityUi.timingLabel(it) } ?: item.detail,
                     accent = supplementaryAccent(item.kind),
                     deadlineItem = item.deadlineItem,
                     courseDetailKey = item.courseDetailKey.takeIf { item.kind == CalendarSupplementaryKind.ASSIGNMENT },
@@ -3793,6 +3850,7 @@ internal class TeachingCalendarPage(
         title: String,
         rows: List<CenteredAgendaRow>,
         contentDescription: String,
+        allDayDate: String? = null,
     ) {
         performCalendarHaptic()
         val dialog = Dialog(activity).apply {
@@ -3804,24 +3862,45 @@ internal class TeachingCalendarPage(
             background = themedRoundedBackground(
                 activity, { Palette.elevated }, { Palette.border },
                 radius = 14)
-            setPadding(activity.dp(20), activity.dp(18), activity.dp(20), activity.dp(14))
-            addView(TextView(activity).apply {
-                text = title
-                textSize = 18f
-                setThemeTextColor { Palette.text }
-                setTypeface(typeface, Typeface.BOLD)
-                includeFontPadding = false
-                setPadding(0, 0, 0, activity.dp(12))
-            })
+            if (allDayDate != null) {
+                setPadding(activity.dp(16), activity.dp(16), activity.dp(16), activity.dp(16))
+                addView(allDayDialogHeader(title, allDayDate, dialog))
+                addView(View(activity).apply { setThemeBackgroundColor { Palette.border } },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                        topMargin = activity.dp(12)
+                        bottomMargin = activity.dp(12)
+                    })
+            } else {
+                setPadding(activity.dp(20), activity.dp(18), activity.dp(20), activity.dp(14))
+                addView(TextView(activity).apply {
+                    text = title
+                    textSize = 18f
+                    setThemeTextColor { Palette.text }
+                    setTypeface(typeface, Typeface.BOLD)
+                    includeFontPadding = false
+                    setPadding(0, 0, 0, activity.dp(12))
+                })
+            }
             addView(shareSelectionBar())
-            addView(ScrollView(activity).apply {
-                isVerticalScrollBarEnabled = false
+            val scroll = if (allDayDate == null) ScrollView(activity) else object : ScrollView(activity) {
+                override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                    val cap = activity.dp(360)
+                    val available = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) cap
+                        else minOf(MeasureSpec.getSize(heightMeasureSpec), cap)
+                    super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(available, MeasureSpec.AT_MOST))
+                }
+            }
+            addView(scroll.apply {
+                isVerticalScrollBarEnabled = allDayDate != null
                 overScrollMode = View.OVER_SCROLL_NEVER
                 addView(LinearLayout(activity).apply {
                     orientation = LinearLayout.VERTICAL
-                    rows.forEach { row ->
+                    rows.forEachIndexed { index, row ->
+                        if (allDayDate != null && index > 0) addView(spacer(activity, 8))
                         addView(supplementaryDetailRow(
                             label = "•",
+                            allDay = allDayDate != null,
+                            personal = row.personalActivity != null,
                             title = row.title,
                             subtitle = row.subtitle.orEmpty(),
                             accent = row.accent,
@@ -3838,7 +3917,7 @@ internal class TeachingCalendarPage(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ))
-            addView(TextView(activity).apply {
+            if (allDayDate == null) addView(TextView(activity).apply {
                 text = activity.uiText("完成")
                 textSize = 15f
                 gravity = Gravity.CENTER
@@ -3870,11 +3949,48 @@ internal class TeachingCalendarPage(
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setGravity(Gravity.CENTER)
-            val maximumWidth = activity.dp(440)
-            val availableWidth = activity.resources.displayMetrics.widthPixels - activity.dp(32)
+            if (allDayDate != null) setDimAmount(0.34f)
+            val maximumWidth = activity.dp(if (allDayDate == null) 440 else 380)
+            val availableWidth = activity.resources.displayMetrics.widthPixels - activity.dp(if (allDayDate == null) 32 else 40)
             setLayout(minOf(maximumWidth, availableWidth), WindowManager.LayoutParams.WRAP_CONTENT)
         }
     }
+
+    private fun allDayDialogHeader(title: String, date: String, dialog: Dialog): View =
+        LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
+            addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(activity).apply {
+                    text = title
+                    textSize = 17f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setThemeTextColor { Palette.text }
+                    includeFontPadding = false
+                })
+                addView(TextView(activity).apply {
+                    text = date
+                    textSize = 12f
+                    setThemeTextColor { Palette.muted }
+                    setPadding(0, activity.dp(3), 0, 0)
+                    includeFontPadding = false
+                })
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(TextView(activity).apply {
+                text = "×"
+                contentDescription = activity.uiText("关闭全天日程")
+                minHeight = activity.dp(36)
+                textSize = 21f
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                setThemeTextColor { Palette.text }
+                isFocusable = true
+                setOnClickListener { dialog.dismiss() }
+            }, LinearLayout.LayoutParams(activity.dp(40), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = activity.dp(8)
+            })
+        }
 
     private fun supplementaryAccent(kind: CalendarSupplementaryKind): Int = when (kind) {
         CalendarSupplementaryKind.HOLIDAY -> Palette.holiday
@@ -3885,7 +4001,7 @@ internal class TeachingCalendarPage(
         CalendarSupplementaryKind.SUMMER_CAMP_OR_PRE_ADMISSION -> Palette.summerCampDeadline
         CalendarSupplementaryKind.HACKATHON -> Palette.hackathonDeadline
         CalendarSupplementaryKind.CUSTOM -> Palette.customDeadline
-        CalendarSupplementaryKind.PERSONAL_ACTIVITY -> Palette.conferenceDeadline
+        CalendarSupplementaryKind.PERSONAL_ACTIVITY -> Palette.accent
     }
 
     private fun monthEntryAccent(kind: MonthCalendarEntryKind): Int = when (kind) {
@@ -4489,37 +4605,57 @@ internal class TeachingCalendarPage(
         deadlineItem: PublicDeadlineItem? = null,
         selectionItem: CalendarShareItem? = null,
         normalAction: (() -> Unit)? = null,
+        allDay: Boolean = false,
+        personal: Boolean = false,
     ): LinearLayout = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.TOP
-        setPadding(0, activity.dp(4), 0, activity.dp(4))
-        addView(TextView(activity).apply {
-            text = label
-            textSize = 11f
-            gravity = Gravity.CENTER
-            setThemeTextColor { accent }
-            setTypeface(typeface, Typeface.BOLD)
-            background = themedRoundedBackground(
-                activity, { blend(accent, Palette.surface, 0.14f) },
-                radius = 5)
-        }, LinearLayout.LayoutParams(activity.dp(30), activity.dp(30)).apply {
-            marginEnd = activity.dp(9)
-        })
+        if (allDay) {
+            val inset = activity.dp(if (personal) 8 else 10)
+            setPadding(inset, inset, inset, inset)
+            background = themedRoundedBackground(activity, { blend(accent, Palette.elevated, 0.08f) }, radius = 8)
+            if (personal) {
+                addView(ImageView(activity).apply {
+                    setImageResource(R.drawable.ic_nav_calendar)
+                    bindTheme("imageTintList") { imageTintList = ColorStateList.valueOf(ColorThemeLogic.readableText(accent, Palette.elevated)) }
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, LinearLayout.LayoutParams(activity.dp(18), activity.dp(18)).apply { marginEnd = activity.dp(9) })
+            } else {
+                addView(View(activity).apply {
+                    background = themedRoundedBackground(activity, { accent }, radius = 4)
+                }, LinearLayout.LayoutParams(activity.dp(8), activity.dp(8)).apply {
+                    topMargin = activity.dp(5)
+                    marginEnd = activity.dp(9)
+                })
+            }
+        } else {
+            setPadding(0, activity.dp(4), 0, activity.dp(4))
+            addView(TextView(activity).apply {
+                text = label
+                textSize = 11f
+                gravity = Gravity.CENTER
+                setThemeTextColor { accent }
+                setTypeface(typeface, Typeface.BOLD)
+                background = themedRoundedBackground(activity, { blend(accent, Palette.surface, 0.14f) }, radius = 5)
+            }, LinearLayout.LayoutParams(activity.dp(30), activity.dp(30)).apply { marginEnd = activity.dp(9) })
+        }
         addView(LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             addView(TextView(activity).apply {
                 text = title
                 UiText.preserveRawText(this)
-                textSize = 13f
+                textSize = if (allDay) 15f else 13f
                 setThemeTextColor { Palette.text }
                 setTypeface(typeface, Typeface.BOLD)
+                includeFontPadding = !allDay
             })
-            addView(TextView(activity).apply {
+            if (subtitle.isNotBlank()) addView(TextView(activity).apply {
                 text = subtitle
                 UiText.preserveRawText(this)
-                textSize = 11f
+                textSize = if (allDay) 12f else 11f
                 setThemeTextColor { Palette.muted }
                 setPadding(0, activity.dp(2), 0, 0)
+                includeFontPadding = !allDay
             })
             deadlineItem?.officialURL?.let {
                 isClickable = true
@@ -5068,7 +5204,8 @@ internal class TeachingCalendarPage(
                 (assignment.courseName?.takeIf { it.isNotBlank() }?.trim()?.let { it == course.name?.trim() } == true) }
             add(CalendarSupplementaryItem(
                 kind = CalendarSupplementaryKind.ASSIGNMENT,
-                title = "${activity.uiText("作业 DDL")} · ${assignment.title}",
+                title = assignment.title,
+                category = activity.uiText("作业 DDL"),
                 subtitle = listOfNotNull(
                     assignment.courseName,
                     assignment.deadline.substringAfter(' ').take(5),
@@ -5090,16 +5227,18 @@ internal class TeachingCalendarPage(
                             "qmplus.course.${item.courseID}"))
                     }
                     add(CalendarSupplementaryItem(CalendarSupplementaryKind.ASSIGNMENT,
-                        activity.uiText(if (item.kind == "quiz") "测验" else "作业 DDL") + " · " + item.title,
+                        item.title,
                         java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("Asia/Shanghai") }
-                            .format(dueDate), courseDetailKey = "qmplus.course.${item.courseID}", selectionItem = selected))
+                            .format(dueDate), courseDetailKey = "qmplus.course.${item.courseID}", selectionItem = selected,
+                        category = activity.uiText(if (item.kind == "quiz") "测验" else "作业 DDL")))
                 }
             }
         }
         schoolNoticesOn(date).forEach { notice ->
             add(CalendarSupplementaryItem(
                 kind = CalendarSupplementaryKind.SCHOOL_NOTICE,
-                title = "${activity.uiText("校内竞赛通知")} · ${notice.name}",
+                title = notice.name,
+                category = activity.uiText("校内竞赛通知"),
                 subtitle = listOfNotNull(
                     deadlineTime(notice.deadline),
                     notice.organizer,
@@ -5110,7 +5249,8 @@ internal class TeachingCalendarPage(
         publicDeadlinesOn(date).forEach { deadline ->
             add(CalendarSupplementaryItem(
                 kind = calendarSupplementaryKind(deadline),
-                title = "${activity.uiText(deadlineKindTitle(deadline.kind))} · ${deadline.name}",
+                title = deadline.name,
+                category = activity.uiText(deadlineKindTitle(deadline.kind)),
                 subtitle = listOfNotNull(
                     deadlineTime(deadline.deadline),
                     deadline.organizer,
