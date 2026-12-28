@@ -2,7 +2,7 @@
 // 08:00–22:00，每小时 72vp，共 1008vp；左侧小时轴 + 网格线 + 课程块 +
 // 当前时间红线。用普通组件定位代替 Canvas，避免画布 API 的平台差异。
 import { Course, SlotMetadata } from '../../common/Models';
-import { CoursePeriodEnd, ScheduleLogic } from '../../common/ScheduleLogic';
+import { ScheduleLogic } from '../../common/ScheduleLogic';
 import { PersonalActivity } from '../../common/PersonalActivity';
 import { DateParts, StrictDates } from '../../common/StrictDates';
 import { AppTheme } from '../../common/AppTheme';
@@ -15,8 +15,9 @@ import { CalendarFormatters, CalendarTimelineActivity, CalendarTimelineDay, Cale
 import { CalendarCourseworkItem, CalendarDeadlineMoment, CalendarDeadlineBadge, CalendarDeadlineMoments } from './CalendarCourseworkProjection';
 import { SharedCalendarBlock, SharedCalendarCourse, SharedCalendarProjection } from './SharedCalendarProjection';
 import { SharedCalendarCourseList } from './SharedCalendarCourseList';
+import { CourseBreakAxisLayout, CourseBreakAxisMarker } from './CourseBreakAxisLayout';
 import { CoursePeriodEndList } from './CoursePeriodEndList';
-import { CoursePeriodGuideLayout, CoursePeriodGuideView } from './CoursePeriodGuideView';
+import { CoursePeriodGuideView } from './CoursePeriodGuideView';
 
 export class MobileCalendarTimelineLayout {
   static readonly startMinute: number = 8 * 60;
@@ -241,12 +242,12 @@ export struct ExpandedCalendarTimelineDayHeaderView {
 export class CoursePlacement {
   readonly course: Course;
   readonly track: number;
-  readonly periodEnds: CoursePeriodEnd[];
+  readonly breakMinutes: number[];
 
   constructor(course: Course, track: number) {
     this.course = course;
     this.track = track;
-    this.periodEnds = ScheduleLogic.coursePeriodEnds(course);
+    this.breakMinutes = ScheduleLogic.courseBreakMinutes(course);
   }
 }
 
@@ -312,6 +313,21 @@ export struct MobileCalendarTimelineView {
       result.push(hour);
     }
     return result;
+  }
+
+  @Computed
+  get axisBreakMarkers(): CourseBreakAxisMarker[] {
+    const minutes: number[] = [];
+    for (const day of this.days) {
+      for (const placement of this.placementsOf(day)) {
+        for (const minute of placement.breakMinutes) { minutes.push(minute); }
+      }
+      for (const block of day.sharedBlocks) {
+        for (const minute of block.breakMinutes) { minutes.push(minute); }
+      }
+    }
+    return CourseBreakAxisLayout.markers(minutes, this.axisStartMinute(), this.axisEndMinute(),
+      this.hourHeight(), this.bodyHeight(), this.isNowVisible() ? this.shanghaiMinuteOfDay() : null);
   }
 
   aboutToAppear(): void {
@@ -538,49 +554,40 @@ export struct MobileCalendarTimelineView {
           }, (minute: number) => 'axis-slot-line.' + minute.toString())
         }
 
-        // 小时轴
-        Column() {
+        // 整点、课中下课时间和当前时间共用左侧小时轴。
+        Stack({ alignContent: Alignment.TopStart }) {
           ForEach(this.hours(), (hour: number) => {
             if (!this.hourLabelObscured(hour)) {
-              if (this.expanded) {
+              Stack({ alignContent: Alignment.Center }) {
                 Text(CalendarFormatters.hourLabel(hour))
-                  .fontSize(CalendarTypography.fontSize(10, this.isPc))
+                  .fontSize(CalendarTypography.fontSize(this.expanded ? 10 : 9, this.isPc))
                   .fontColor(AppTheme.secondaryText())
-                  .width(this.hourAxisWidth() - 8)
-                  .textAlign(TextAlign.Center)
-                  .position({
-                    x: 0,
-                    y: this.yPos(hour * 60) + this.adjustedHourLabelY(hour)
-                  })
-              } else {
-                // 移动端把整点标签放进左侧留白，并垂直居中在对应的整点线上。
-                Stack({ alignContent: Alignment.Center }) {
-                  Text(CalendarFormatters.hourLabel(hour))
-                    .fontSize(CalendarTypography.fontSize(9, this.isPc))
-                    .fontColor(AppTheme.secondaryText())
-                }
-                .width(this.hourAxisWidth() - 8)
-                .height(18)
-                .position({ x: 0, y: this.compactHourLabelTop(hour) })
               }
+              .width(this.hourAxisWidth() - 8)
+              .height(CourseBreakAxisLayout.labelHeight)
+              .position({ x: 0, y: this.axisHourLabelCenter(hour) - CourseBreakAxisLayout.labelHeight / 2 })
             }
           }, (hour: number) => 'hour-label.' + hour.toString())
+          ForEach(this.axisBreakMarkers, (marker: CourseBreakAxisMarker) => {
+            this.breakAxisMarker(marker)
+          }, (marker: CourseBreakAxisMarker) => marker.minute.toString() + '|' + marker.tickY.toString() + '|' +
+            (marker.labelY ?? -1).toString() + '|' + AppTheme.colorKey())
           if (this.isNowVisible()) {
-            Text(this.timeLabel())
+            Text(this.timeLabel(this.shanghaiMinuteOfDay()))
               .fontSize(10)
               .fontWeight(FontWeight.Medium)
               .fontColor(AppTheme.onPrimary())
               .width(40)
-              .height(18)
+              .height(CourseBreakAxisLayout.clockHeight)
               .textAlign(TextAlign.Center)
               .borderRadius(9)
               .backgroundColor(AppTheme.nowIndicator())
-              .position({ x: 4, y: this.indicatorY() - 9 })
+              .position({ x: 4, y: this.axisClockCenter() - CourseBreakAxisLayout.clockHeight / 2 })
           }
         }
         .width(this.hourAxisWidth())
         .height(this.bodyHeight())
-        .alignItems(HorizontalAlign.Start)
+        .hitTestBehavior(HitTestMode.None)
 
         // 宽屏课程节次轴（对应 Android 96vp slot axis / Tauri .slot-time-labels）
         if (this.expanded) {
@@ -950,10 +957,12 @@ export struct MobileCalendarTimelineView {
       } else {
         this.courseBlockForDay(dayIndex, placement)
       }
-      if (placement.periodEnds.length > 1) {
+      if (placement.breakMinutes.length > 0) {
         CoursePeriodGuideView({
-          ends: placement.periodEnds,
+          breakMinutes: placement.breakMinutes,
           cardWidth: this.courseCardWidth(dayIndex, placement),
+          textAreaHeight: this.guideTextHeight(),
+          textAreaWidth: this.guideTextWidth(dayIndex, placement.course),
           cardTop: this.blockTop(placement.course),
           cardHeight: this.blockHeight(placement.course),
           axisStartMinute: this.axisStartMinute(),
@@ -972,10 +981,12 @@ export struct MobileCalendarTimelineView {
   sharedCourseBlock(dayIndex: number, date: DateParts, block: SharedCalendarBlock) {
     Stack({ alignContent: Alignment.TopStart }) {
       this.sharedCourseCard(dayIndex, date, block)
-      if (block.periodEnds.length > 1) {
+      if (block.breakMinutes.length > 0) {
         CoursePeriodGuideView({
-          ends: block.periodEnds,
+          breakMinutes: block.breakMinutes,
           cardWidth: this.sharedBlockWidth(dayIndex, block),
+          textAreaHeight: this.guideTextHeight(),
+          textAreaWidth: this.sharedBlockWidth(dayIndex, block),
           cardTop: this.yPos(block.startMinute) + 2,
           cardHeight: this.sharedBlockHeight(block),
           axisStartMinute: this.axisStartMinute(),
@@ -1008,9 +1019,7 @@ export struct MobileCalendarTimelineView {
     .width(this.sharedBlockWidth(dayIndex, block))
     .height(this.sharedBlockHeight(block))
     .padding({ left: this.sharedBlockInset(dayIndex, block), top: this.sharedBlockInset(dayIndex, block),
-      bottom: this.sharedBlockInset(dayIndex, block),
-      right: CoursePeriodGuideLayout.rightPadding(block.periodEnds, this.sharedBlockWidth(dayIndex, block),
-        this.sharedBlockInset(dayIndex, block)) })
+      bottom: this.sharedBlockInset(dayIndex, block), right: this.sharedBlockInset(dayIndex, block) })
     .alignItems(HorizontalAlign.Start)
     .border({ width: 1, radius: 5, color: AppTheme.selectedDate(), style: BorderStyle.Dashed })
     .borderRadius(5)
@@ -1126,9 +1135,7 @@ export struct MobileCalendarTimelineView {
       }
     }
     .alignItems(HorizontalAlign.Start)
-    .padding({ left: this.showsWeekColumns ? 4 : 5,
-      right: CoursePeriodGuideLayout.rightPadding(placement.periodEnds, this.blockExpandedWidth(dayIndex),
-        this.showsWeekColumns ? 4 : 5),
+    .padding({ left: this.showsWeekColumns ? 4 : 5, right: this.showsWeekColumns ? 4 : 5,
       top: this.courseVerticalPadding(placement.course, this.showsWeekColumns ? 4 : 5),
       bottom: this.courseVerticalPadding(placement.course, this.showsWeekColumns ? 4 : 5) })
     .width(this.blockExpandedWidth(dayIndex))
@@ -1188,8 +1195,7 @@ export struct MobileCalendarTimelineView {
       }
     }
     .alignItems(HorizontalAlign.Start)
-    .padding({ left: 6, right: CoursePeriodGuideLayout.rightPadding(placement.periodEnds,
-      this.blockDayWidth(dayIndex, placement), 6),
+    .padding({ left: 6, right: 6,
       top: this.courseVerticalPadding(placement.course, 6),
       bottom: this.courseVerticalPadding(placement.course, 6) })
     .width(this.blockDayWidth(dayIndex, placement))
@@ -1257,8 +1263,7 @@ export struct MobileCalendarTimelineView {
       }
     }
     .alignItems(HorizontalAlign.Start)
-    .padding({ left: 5, right: CoursePeriodGuideLayout.rightPadding(placement.periodEnds,
-      this.blockWeekWidth(dayIndex, placement), 5),
+    .padding({ left: 5, right: 5,
       top: this.courseVerticalPadding(placement.course, 5),
       bottom: this.courseVerticalPadding(placement.course, 5) })
     .width(this.blockWeekWidth(dayIndex, placement))
@@ -1309,7 +1314,7 @@ export struct MobileCalendarTimelineView {
   }
 
   private courseMetadataOf(course: Course): string {
-    return CalendarTimelineLogic.courseMetadata(course);
+    return CalendarTimelineLogic.courseMetadata(course, this.model.text('教师：'));
   }
 
   private showsCourseExamBadge(course: Course): boolean {
@@ -1351,6 +1356,28 @@ export struct MobileCalendarTimelineView {
   private timeRangeText(course: Course): string {
     // 正常宽度保持单行；空间不足时优先在连字符后断成两行。
     return course.timeRange.replace('-', '-\u200B');
+  }
+
+  private guideTextHeight(): number {
+    const ui = this.getUIContext();
+    const lines: number = this.showsWeekColumns && !this.expanded ? 11 : 7;
+    return 10 + ui.px2vp(ui.fp2px(lines * (this.courseTitleLineHeight() + 2)));
+  }
+
+  private guideTextWidth(dayIndex: number, course: Course): number {
+    if (this.showsWeekColumns && !this.expanded) { return this.dayWidthValue(); }
+    const ui = this.getUIContext();
+    const lines: string[] = [this.courseTitle(dayIndex, course), course.timeRange, course.room, course.teacher];
+    if (this.expanded) { lines.push(this.courseMetadataOf(course)); }
+    let width: number = 0;
+    for (const line of lines) {
+      if (line.length > 0) {
+        width = Math.max(width, ui.px2vp(ui.getMeasureUtils().measureText({
+          textContent: line, fontSize: '12fp', fontWeight: FontWeight.Medium
+        })));
+      }
+    }
+    return width + 12;
   }
 
   private blockTrackCount(dayIndex: number): number {
@@ -1456,35 +1483,54 @@ export struct MobileCalendarTimelineView {
     return this.includesToday();
   }
 
-  private timeLabel(): string {
-    const minute: number = this.shanghaiMinuteOfDay();
+  private timeLabel(minute: number): string {
     const hour: number = Math.floor(minute / 60);
     const rest: number = minute % 60;
     return (hour < 10 ? '0' + hour.toString() : hour.toString()) + ':' +
       (rest < 10 ? '0' + rest.toString() : rest.toString());
   }
 
-  private adjustedHourLabelY(hour: number): number {
-    if (hour === 8) {
-      return 8;
-    }
-    if (hour === 22) {
-      return -8;
-    }
-    return 0;
+  private axisClockCenter(): number {
+    return CourseBreakAxisLayout.labelCenter(this.indicatorY(), CourseBreakAxisLayout.clockHeight, this.bodyHeight());
   }
 
-  private compactHourLabelTop(hour: number): number {
-    const labelHeight: number = 18;
-    const rawTop: number = this.yPos(hour * 60) - labelHeight / 2;
-    return Math.min(Math.max(rawTop, 0), Math.max(this.bodyHeight() - labelHeight, 0));
+  private axisHourLabelCenter(hour: number): number {
+    return CourseBreakAxisLayout.labelCenter(this.yPos(hour * 60), CourseBreakAxisLayout.labelHeight, this.bodyHeight());
   }
 
   private hourLabelObscured(hour: number): boolean {
-    if (!this.isNowVisible()) {
-      return false;
+    return CourseBreakAxisLayout.hourLabelObscured(this.axisHourLabelCenter(hour), this.axisBreakMarkers,
+      this.isNowVisible() ? this.axisClockCenter() : null);
+  }
+
+  @Builder
+  breakAxisMarker(marker: CourseBreakAxisMarker) {
+    Divider()
+      .strokeWidth(1)
+      .color(AppTheme.primary())
+      .width(CourseBreakAxisLayout.tickWidth)
+      .position({ x: this.hourAxisWidth() - CourseBreakAxisLayout.tickWidth, y: marker.tickY })
+    if (marker.labelY !== null) {
+      if (marker.labelY !== marker.tickY) {
+        Divider()
+          .vertical(true)
+          .strokeWidth(1)
+          .color(AppTheme.primary())
+          .height(Math.abs(marker.tickY - marker.labelY))
+          .position({ x: this.hourAxisWidth() - CourseBreakAxisLayout.tickWidth,
+            y: Math.min(marker.tickY, marker.labelY) })
+      }
+      Stack({ alignContent: Alignment.Center }) {
+        Text(this.timeLabel(marker.minute))
+          .fontSize(CalendarTypography.fontSize(this.expanded ? 10 : 9, this.isPc))
+          .fontWeight(FontWeight.Bold)
+          .fontColor(AppTheme.primary())
+      }
+      .width(this.hourAxisWidth() - 8)
+      .height(CourseBreakAxisLayout.labelHeight)
+      .position({ x: 0, y: marker.labelY - CourseBreakAxisLayout.labelHeight / 2 })
+      .id('calendar.break-time.' + marker.minute.toString())
     }
-    return Math.abs(hour * 60 - this.shanghaiMinuteOfDay()) <= 12;
   }
 
   private dayKey(day: CalendarTimelineDay): string {

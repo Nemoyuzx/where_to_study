@@ -66,11 +66,14 @@ test('each bell changes the current class to a break or finished, independently 
     if (i === slots.length - 1) {
       assert.equal(after.statusText, '今日课程已结束')
       assert.equal(after.course1Highlighted, false)
+      assert.equal(calendarEnds[i].breakMinutes, null)
     } else {
       const next = slots[i + 1].start
+      const breakMinutes = parseTimeMinutes(next) - parseTimeMinutes(slot.end)
       assert.equal(after.statusText, `课间 · ${next} 继续`)
       assert.equal(binding(timeAt(next)-1).statusText, after.statusText)
-      assert.equal(widget.nextRefreshMinutes(timeAt(slot.end), all),parseTimeMinutes(next)-parseTimeMinutes(slot.end))
+      assert.equal(widget.nextRefreshMinutes(timeAt(slot.end), all), breakMinutes)
+      assert.equal(calendarEnds[i].breakMinutes, breakMinutes)
       assert.equal(after.course1Highlighted, true)
     }
   }

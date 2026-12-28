@@ -52,10 +52,13 @@ test('coursework calendar projections use due or quiz close only and current EBU
   assert.match(projection,/CourseQMPlusScope.currentActivities\(snapshot\)/)
   assert.match(projection,/item.kind === 'quiz' \? item.closesAt : item.dueAt/)
   assert.doesNotMatch(projection,/cutoffAt|opensAt|fetch\(|loadCourse/)
+  const agenda=read('view/calendar/CalendarAllDayAgenda.ets')
+  assert.match(agenda,/AppTheme.assignment\(\), AppTheme.assignmentSurface\(\)/)
+  assert.match(agenda,/CalendarCourseworkProjection.qm/)
   for(const name of ['MobileTeachingCalendarView','ExpandedTeachingCalendarView']){
     const view=read('view/calendar/'+name+'.ets')
     assert.match(view,/CalendarCourseworkProjection.qm/)
-    assert.match(view,/AppTheme.assignment\(\), AppTheme.assignmentSurface\(\)/)
+    assert.match(view,/CalendarAllDayItem\.forDay/)
     assert.match(view,/expandedHiddenAllDayEventCount/)
     assert.match(view,/coursework.courseID/)
   }

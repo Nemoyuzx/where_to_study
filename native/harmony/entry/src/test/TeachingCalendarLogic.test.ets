@@ -306,8 +306,18 @@ export default function teachingCalendarLogicTest() {
       expect(TeachingCalendarLogic.defaultCourseSummaryExpanded(320, 510)).assertFalse();
       expect(TeachingCalendarLogic.defaultCourseSummaryExpanded(320, 720)).assertTrue();
       expect(TeachingCalendarLogic.defaultCourseSummaryExpanded(780, 320)).assertFalse();
-      expect(TeachingCalendarLogic.usesCompactWeekAllDay(320, 700)).assertTrue();
-      expect(TeachingCalendarLogic.usesCompactWeekAllDay(410, 700)).assertFalse();
+    });
+
+    it('week_all_day_height_follows_actual_rows_even_on_small_phones', 0, () => {
+      expect(TeachingCalendarLogic.weekAgendaHeight(0)).assertEqual(0);
+      expect(TeachingCalendarLogic.weekAgendaHeight(1)).assertEqual(26);
+      expect(TeachingCalendarLogic.weekAgendaHeight(2)).assertEqual(52);
+      expect(TeachingCalendarLogic.weekAgendaHeight(3)).assertEqual(78);
+      expect(TeachingCalendarLogic.weekAgendaHeight(6)).assertEqual(78);
+      expect(MobileCalendarTimelineLayout.expandedVisibleAllDayEventCount(6)).assertEqual(2);
+      expect(MobileCalendarTimelineLayout.expandedHiddenAllDayEventCount(6)).assertEqual(4);
+      expect(TeachingCalendarLogic.timelinePreludeScrolls(220, 0, 0, TeachingCalendarLogic.weekAgendaHeight(1))).assertFalse();
+      expect(TeachingCalendarLogic.timelinePreludeScrolls(220, 0, 0, TeachingCalendarLogic.weekAgendaHeight(3))).assertTrue();
     });
 
     it('compact_calendar_popovers_respect_short_height_and_narrow_width', 0, () => {
@@ -541,11 +551,12 @@ export default function teachingCalendarLogicTest() {
 
     it('only_day_and_week_use_all_day_dialogs_while_month_stays_inline', 0, () => {
       expect(TeachingCalendarLogic.allDayDialogTitle(CalendarMode.week, false))
-        .assertEqual('周视图 · 全天');
+        .assertEqual('周视图全天日程');
+      expect(TeachingCalendarLogic.allDayDialogTitle(CalendarMode.day, false)).assertEqual('全天日程');
       expect(TeachingCalendarLogic.allDayDialogTitle(CalendarMode.week, true))
-        .assertEqual('Week View · All-day');
+        .assertEqual('Week All-day Events');
       expect(TeachingCalendarLogic.allDayDialogTitle(CalendarMode.week, AppLanguage.traditionalChinese))
-        .assertEqual('週視圖 · 全天');
+        .assertEqual('周視圖全天日程');
       expect(TeachingCalendarLogic.supportsAllDayDialog(CalendarMode.day)).assertTrue();
       expect(TeachingCalendarLogic.supportsAllDayDialog(CalendarMode.week)).assertTrue();
       expect(TeachingCalendarLogic.supportsAllDayDialog(CalendarMode.month)).assertFalse();
@@ -745,6 +756,8 @@ export default function teachingCalendarLogicTest() {
         [1], [], 1, 2, 4, '3-5节', '09:50-12:15');
       expect(CalendarTimelineLogic.courseMetadata(course))
         .assertEqual('教三楼-3-335 · 教师：徐思雅');
+      expect(CalendarTimelineLogic.courseMetadata(course, 'Instructor: '))
+        .assertEqual('教三楼-3-335 · Instructor: 徐思雅');
       const nonHourly: number[] = CalendarTimelineLogic.nonHourlyCourseBoundaryMinutes();
       expect(nonHourly.includes(13 * 60 + 45)).assertTrue();
       expect(nonHourly.includes(13 * 60)).assertFalse();

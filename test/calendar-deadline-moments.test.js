@@ -102,7 +102,8 @@ test('thin bars use the existing theme and red six-pixel indicators require expl
 test('actual shared day/week wiring preserves old all-day data and never routes QM point details through cloud refresh',()=>{
   const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8'),css=readFileSync(new URL('../src/App.css',import.meta.url),'utf8'),details=readFileSync(new URL('../src/CourseHub.jsx',import.meta.url),'utf8')
   assert.match(app,/courseDeadlineMomentGroups\(sharedCourseData\)/)
-  assert.match(app,/visibleDeadlineMoments\.filter\(group=>group.date===dateString\)/)
+  assert.match(app,/const dayDeadlines\s*=\s*visibleDeadlineMoments\.filter\(group\s*=>\s*group\.date\s*===\s*dateString\)/)
+  assert.match(app,/<CalendarDeadlineMarkers\b[^]*?groups=\{dayDeadlines\}/)
   assert.match(app,/calendarView === 'day' \|\| calendarView === 'week'/)
   assert.match(app,/summary = summarizeMonthEntries\(allDayEntriesFor\(dateString\), 2\)/)
   assert.doesNotMatch(css,/\.time-all-day-cell > \.time-all-day-item\.assignment\s*\{/)

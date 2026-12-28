@@ -173,6 +173,8 @@ export default function scheduleShareTest() {
       const blocks: SharedCalendarBlock[] = day.sharedBlocks;
       expect(blocks.length).assertEqual(2);
       expect(blocks[0].entries.length).assertEqual(2);
+      expect(blocks[0].breakMinutes.join(',')).assertEqual('525,575');
+      expect(blocks[1].breakMinutes.join(',')).assertEqual('735');
       expect(blocks[0].conflictsWithPersonal).assertTrue();
       expect(blocks[1].conflictsWithPersonal).assertFalse();
       expect(day.hasSharedConflict).assertTrue();

@@ -162,19 +162,13 @@ struct MobileCalendarTimelineView: View {
     }
 
     private var hourAxis: some View {
-        ZStack(alignment: .topLeading) {
+        let breakMinutes = CalendarTimelineLogic.axisBreakMinutes(days)
+        return ZStack(alignment: .topLeading) {
             theme.surface
-            ForEach(hourRange, id: \.self) { hour in
-                let y = yPosition(minute: hour * 60)
-                Text(String(format: "%02d:00", hour))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(theme.secondaryText)
-                    .accessibilityIdentifier(String(format: "calendar.mobile.hour.%02d", hour))
-                    .frame(width: MobileCalendarTimelineLayout.axisWidth - 8, alignment: .trailing)
-                    .position(
-                        x: (MobileCalendarTimelineLayout.axisWidth - 8) / 2,
-                        y: adjustedHourLabelY(hour: hour, rawY: y)
-                    )
+            TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                CalendarTimelineTimeAxis(bounds: bounds, breakMinutes: breakMinutes,
+                    currentMinute: currentMinuteIfVisible(timeline.date), width: MobileCalendarTimelineLayout.axisWidth,
+                    hourHeight: MobileCalendarTimelineLayout.hourHeight, isCompact: true)
             }
         }
         .frame(
@@ -427,11 +421,8 @@ struct MobileCalendarTimelineView: View {
 
     @ViewBuilder
     private func currentTimeIndicator(width: CGFloat, dayWidth: CGFloat, now: Date) -> some View {
-        let components = calendar.dateComponents([.hour, .minute], from: now)
-        let minute = (components.hour ?? 0) * 60 + (components.minute ?? 0)
         if let index = days.firstIndex(where: { calendar.isDate($0.date, inSameDayAs: now) }),
-           bounds
-            .contains(minute) {
+           let minute = currentMinuteIfVisible(now) {
             let y = yPosition(minute: minute)
             let left = showsWeekColumns ? CGFloat(index) * dayWidth : 0
             let lineWidth = showsWeekColumns ? dayWidth : width
@@ -447,16 +438,14 @@ struct MobileCalendarTimelineView: View {
                 .frame(width: 8, height: 8)
                 .position(x: left + 4, y: y)
 
-            if !showsWeekColumns {
-                Text(Self.timeFormatter.string(from: now))
-                    .font(.caption2.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(theme.onPrimary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(AppTheme.danger, in: Capsule())
-                    .position(x: left + 30, y: y - 13)
-            }
         }
+    }
+
+    private func currentMinuteIfVisible(_ now: Date) -> Int? {
+        guard days.contains(where: { calendar.isDate($0.date, inSameDayAs: now) }) else { return nil }
+        let components = calendar.dateComponents([.hour, .minute], from: now)
+        let minute = (components.hour ?? 0) * 60 + (components.minute ?? 0)
+        return bounds.contains(minute) ? minute : nil
     }
 
     private var initialVisibleHour: Int {
@@ -466,20 +455,6 @@ struct MobileCalendarTimelineView: View {
         )
     }
 
-    private func adjustedHourLabelY(hour: Int, rawY: CGFloat) -> CGFloat {
-        if hour == hourRange.lowerBound { return rawY + 8 }
-        if hour == hourRange.upperBound { return rawY - 8 }
-        return rawY
-    }
-
-    private static let timeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.calendar = .shanghai
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
-        formatter.dateFormat = "HH:mm"
-        return formatter
-    }()
 }
 
 struct MobileDirectionalScrollLock: UIViewRepresentable {

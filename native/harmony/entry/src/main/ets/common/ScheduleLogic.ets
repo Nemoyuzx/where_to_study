@@ -9,11 +9,13 @@ export class CoursePeriodEnd {
   readonly label: string;
   readonly time: string;
   readonly minute: number;
+  readonly breakMinutes: number | null;
 
-  constructor(label: string, time: string, minute: number) {
+  constructor(label: string, time: string, minute: number, breakMinutes: number | null) {
     this.label = label;
     this.time = time;
     this.minute = minute;
+    this.breakMinutes = breakMinutes;
   }
 }
 
@@ -26,7 +28,7 @@ export class ScheduleLogic {
   static coursePeriodEnds(course: Course, slots: SlotMetadata[] = SlotMetadata.defaults): CoursePeriodEnd[] {
     if (!ScheduleLogic.isRegularCourse(course) || !Number.isInteger(course.startSlot) ||
       !Number.isInteger(course.endSlot) || course.startSlot < 0 || course.endSlot >= slots.length ||
-      course.startSlot >= course.endSlot) {
+      course.startSlot > course.endSlot) {
       return [];
     }
 
@@ -41,10 +43,17 @@ export class ScheduleLogic {
         start < previousEnd || end <= start) {
         return [];
       }
-      ends.push(new CoursePeriodEnd(slot.label, slot.end, end));
+      const nextSlot: SlotMetadata | undefined = i < course.endSlot ? slots[i + 1] : undefined;
+      const nextStart: number | null = nextSlot === undefined ? null : AcademicTime.minute(nextSlot.start);
+      const breakMinutes: number | null = nextStart !== null && nextStart > end ? nextStart - end : null;
+      ends.push(new CoursePeriodEnd(slot.label, slot.end, end, breakMinutes));
       previousEnd = end;
     }
     return ends;
+  }
+
+  static courseBreakMinutes(course: Course, slots: SlotMetadata[] = SlotMetadata.defaults): number[] {
+    return ScheduleLogic.coursePeriodEnds(course, slots).slice(0, -1).map((end: CoursePeriodEnd) => end.minute);
   }
 
   static startTime(course: Course, slots: SlotMetadata[] = SlotMetadata.defaults): string {

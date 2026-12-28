@@ -30,6 +30,8 @@ export default function appLocalizationTest() {
           expect((AppLocalizationCatalog.text(key, language) ?? '').length > 0).assertTrue();
         }
       }
+      expect(AppLocalization.text('未提交', AppLanguage.english, 'en-US')).assertEqual('Not submitted');
+      expect(AppLocalization.text('课间', AppLanguage.english, 'en-US')).assertEqual('Break');
       expect(AppLocalization.text('推测', AppLanguage.english, 'en-US')).assertEqual('Estimated');
       expect(AppLocalization.text('真实数据', AppLanguage.english, 'en-US')).assertEqual('Observed');
     });

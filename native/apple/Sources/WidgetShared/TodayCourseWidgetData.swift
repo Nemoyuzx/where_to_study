@@ -636,6 +636,7 @@ enum TodayCourseWidgetData {
     }
 
     private static func standardPeriods(for course: ScheduleCourse) -> [CoursePeriodEnd] {
+        guard course.startSlot < course.endSlot else { return [] }
         // If a saved clock range is nonstandard, it does not establish any intermediate bell times.
         if let stored = storedInterval(course.timeRange), stored != course.minuteInterval { return [] }
         return course.periodEnds

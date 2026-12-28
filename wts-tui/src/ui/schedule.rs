@@ -8,7 +8,7 @@ use ratatui::Frame;
 use where_to_study_lib::config::{today_in_app_tz, SLOT_TIMES};
 use where_to_study_lib::models::Course;
 use where_to_study_lib::shared_timetables;
-use where_to_study_lib::terminal_schedule::{course_period_ends_label, period_ends_label};
+use where_to_study_lib::terminal_schedule::{course_period_end_lines, period_end_lines};
 
 use crate::app::App;
 use crate::theme::Theme;
@@ -239,16 +239,16 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
                 .flat_map(|entry| {
                     let (name, period_ends) = match entry.source {
                         EntrySource::Personal(course) => {
-                            (entry.name.to_owned(), course_period_ends_label(course))
+                            (entry.name.to_owned(), course_period_end_lines(course))
                         }
                         EntrySource::Friend(name) => (
                             format!("好友 {name} · {}", entry.name),
-                            period_ends_label(entry.first, entry.last),
+                            period_end_lines(entry.first, entry.last),
                         ),
                     };
                     [
-                        Some(name),
-                        Some(format!(
+                        name,
+                        format!(
                             "{} · {} · {}",
                             entry.time,
                             if entry.teacher.is_empty() {
@@ -261,11 +261,10 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
                             } else {
                                 entry.room
                             },
-                        )),
-                        period_ends,
+                        ),
                     ]
                     .into_iter()
-                    .flatten()
+                    .chain(period_ends)
                 })
                 .collect();
             if rows.is_empty() {
@@ -516,14 +515,14 @@ mod tests {
             assert!(visible.contains("友数学"), "{visible}");
         }
         key(&mut app, KeyCode::Enter);
-        let detail = render(&mut app, 42, 12);
+        let detail = render(&mut app, 42, 14);
         assert!(detail.contains("好友备注小林"));
         assert!(detail.contains("张老师") && detail.contains("教1"));
-        assert!(
-            detail.contains("每节下课时间·第1节08:45·第2节09:35"),
-            "{detail}"
-        );
-        assert_eq!(detail.matches("每节下课时间").count(), 1);
+        for line in ["第1节08:45·课间5分钟", "第2节09:35"] {
+            assert!(detail.contains(line), "{detail}");
+        }
+        assert_eq!(detail.matches("每节下课时间").count(), 2);
+        assert_eq!(detail.matches("课间").count(), 1);
         key(&mut app, KeyCode::Esc);
         app.shared_timetables[0].enabled = false;
         assert!(!render(&mut app, 100, 26).contains("数学"));
@@ -559,8 +558,12 @@ mod tests {
             key(&mut app, KeyCode::PageDown);
         }
         let bottom = render(&mut app, 32, 6);
-        assert!(bottom.contains("示例教师"));
-        assert!(bottom.contains("完整教室"));
+        assert!(bottom.contains("每节下课时间第14节20:55"), "{bottom}");
+        assert!(!bottom.contains("课间"));
+        key(&mut app, KeyCode::Up);
+        let metadata = render(&mut app, 32, 6);
+        assert!(metadata.contains("示例教师"));
+        assert!(metadata.contains("完整教室"));
         key(&mut app, KeyCode::Esc);
         key(&mut app, KeyCode::Char(' '));
         assert_eq!(app.schedule_view.slot, 0);
@@ -670,10 +673,9 @@ mod tests {
         key(&mut app, KeyCode::Down);
         key(&mut app, KeyCode::Enter);
         let detail = render(&mut app, 45, 9);
-        assert!(
-            detail.contains("每节下课时间·第3节10:35·第4节11:25"),
-            "{detail}"
-        );
+        for line in ["每节下课时间", "第3节10:35·课间5分钟", "第4节11:25"] {
+            assert!(detail.contains(line), "{detail}");
+        }
         assert!(!detail.contains("ExamX"));
     }
 }

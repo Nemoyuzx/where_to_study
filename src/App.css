@@ -2363,16 +2363,60 @@ button:disabled {
 .time-labels {
   color: var(--text-secondary);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
-.time-labels span {
-  border-top: 1px solid var(--border-subtle);
+.time-axis-label,
+.time-axis-clock {
   left: 0;
-  padding: 7px 7px 0 0;
+  line-height: 1.2;
+  margin-inline: auto;
   position: absolute;
   right: 0;
-  text-align: right;
+  text-align: center;
+  transform: translateY(-50%);
+  white-space: nowrap;
 }
+
+.time-axis-label {
+  background: var(--surface-subtle);
+  padding-inline: 2px;
+  width: max-content;
+}
+
+.time-axis-clock {
+  background: var(--current-time);
+  border-radius: 999px;
+  color: var(--on-primary);
+  font-weight: 760;
+  padding: 0.18em 0.36em;
+  width: max-content;
+}
+
+.time-axis-measure { visibility: hidden; }
+
+.time-axis-hour-line,
+.time-axis-break-tick,
+.time-axis-break-leader {
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+}
+
+.time-axis-hour-line {
+  border-top: 1px solid var(--border-subtle);
+  left: 0;
+}
+
+.time-axis-break,
+.time-axis-break-tick,
+.time-axis-break-leader {
+  color: var(--primary-text-strong);
+}
+
+.time-axis-break { font-weight: 760; }
+.time-axis-break-tick { border-top: 1px solid currentColor; width: 3px; }
+.time-axis-break-leader { border-right: 1px solid currentColor; right: 2px; }
 
 .slot-time-labels {
   border-left: 1px solid var(--border-subtle);
@@ -2553,19 +2597,6 @@ button:disabled {
   position: absolute;
   top: -5px;
   width: 8px;
-}
-
-.current-time-line span {
-  background: var(--current-time);
-  border-radius: 999px;
-  color: var(--on-primary);
-  font-size: 11px;
-  font-weight: 760;
-  left: 8px;
-  line-height: 1;
-  padding: 3px 6px;
-  position: absolute;
-  top: -11px;
 }
 
 .time-course-block {
@@ -4136,10 +4167,6 @@ button:disabled {
 
   .time-labels {
     font-size: 10.5px;
-  }
-
-  .time-labels span {
-    padding-right: 4px;
   }
 
   .slot-time-labels > span {
@@ -6645,6 +6672,8 @@ input:disabled {
     grid-template-columns: 35px 48px repeat(var(--day-count), minmax(0, 1fr));
   }
 
+  .week-calendar .time-axis-clock { padding-inline: 2px; }
+
   .week-calendar .slot-time-labels > span {
     justify-items: center;
     padding-inline: 1px;
@@ -7319,13 +7348,13 @@ input:disabled {
 .course-period-details h4 { font-size: 13px; font-weight: 650; margin: 0 0 7px; }
 .course-period-details dl {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(94px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(104px, 100%), 1fr));
   gap: 6px;
   margin: 0;
 }
 .course-period-details dl > div {
   display: grid;
-  align-content: space-between;
+  align-content: start;
   gap: 2px;
   padding: 7px 10px;
   border-radius: 8px;
@@ -7334,55 +7363,34 @@ input:disabled {
   overflow-wrap: anywhere;
 }
 .course-period-details dt { font-size: 12px; }
-.course-period-details dd { margin: 0; font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.course-period-details dd { display: grid; gap: 2px; margin: 0; }
+.course-period-details dd time { font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.course-period-break { font-size: 12px; line-height: 1.2; }
 .time-course-block[data-periods] .course-block-place {
-  position: absolute;
-  top: var(--period-top);
-  max-height: var(--period-space);
-  inset-inline: 8px;
+  max-height: var(--period-place-height, none);
+  transform: translateY(var(--period-place-shift, 0px));
   overflow: hidden;
   align-content: start;
 }
 .time-course-block > .course-period-marks {
   position: absolute;
   inset: 0;
+  width: auto;
   pointer-events: none;
   color: inherit;
-  text-align: end;
 }
 .time-course-block .course-period-mark {
   position: absolute;
-  inset-inline: 5px;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  transform: translateY(-50%);
-  gap: 4px;
-  height: 14px;
-}
-.course-period-mark::before {
-  content: '';
-  flex: 1;
+  left: clamp(5px, var(--period-line-start, 0px), calc(100% - 9px));
+  right: 5px;
+  width: auto;
   border-block-start: 1px dashed currentColor;
   opacity: 0.55;
 }
-.course-period-mark time {
-  font-size: 10px;
-  line-height: 14px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 650;
-  transform: translateY(var(--period-shift, 0px));
-}
-.course-period-mark[data-mode="tick"] time { display: none; }
-.time-course-block .course-period-mark:not([data-mode="full"])::before {
-  position: absolute;
-  inset-inline-end: -4px;
-  width: 4px;
-  border-block-start-style: solid;
-}
 @container calendar-card (max-width: 52px) {
   .time-course-block[data-periods] .course-block-place { display: none; }
-  .time-course-block .course-period-mark { inset-inline: 2px; gap: 2px; }
-  .course-period-mark time { font-size: 9px; }
-  .time-course-block .course-period-mark:not([data-mode="full"])::before { inset-inline-end: -1px; }
+  .time-course-block .course-period-mark {
+    left: clamp(1px, var(--period-line-start, 0px), calc(100% - 4px));
+    right: 1px;
+  }
 }

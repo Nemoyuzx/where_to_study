@@ -1,3 +1,4 @@
+import { LengthMetrics } from '@kit.ArkUI';
 import { AppLanguage, AppLocalization } from '../../common/AppLocalization';
 import { AppTheme } from '../../common/AppTheme';
 import { CoursePeriodEnd } from '../../common/ScheduleLogic';
@@ -15,18 +16,26 @@ export struct CoursePeriodEndList {
           .fontWeight(FontWeight.Bold)
           .fontColor(AppTheme.text())
         ForEach(this.ends, (end: CoursePeriodEnd) => {
-          Row({ space: 10 }) {
+          Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center,
+            space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(3) } }) {
             Text(AppLocalization.text('第 {period} 节', this.language, '').replace('{period}', end.label))
               .fontSize(12)
               .fontColor(AppTheme.secondaryText())
-              .layoutWeight(1)
+              .constraintSize({ minWidth: 46 })
             Text(end.time)
-              .fontSize(12)
+              .fontSize(14)
               .fontColor(AppTheme.text())
+              .constraintSize({ minWidth: 50 })
+            if (end.breakMinutes !== null) {
+              Text(AppLocalization.text('课间', this.language, '') + ' ' + end.breakMinutes.toString() + ' ' +
+                AppLocalization.text('分钟', this.language, ''))
+                .fontSize(12)
+                .fontColor(AppTheme.primary())
+            }
           }
           .width('100%')
           .accessibilityGroup(true)
-        }, (end: CoursePeriodEnd) => end.label)
+        }, (end: CoursePeriodEnd) => JSON.stringify([this.language, end.label, end.time, end.breakMinutes]))
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)

@@ -9,6 +9,7 @@ use where_to_study_lib::schedule_share::{read_text, CourseOccurrence, SharedTime
 use where_to_study_lib::shared_timetables::{
     courses_on, normalize_name, ConfirmedDeletion, SharedOccurrence, SharedTimetableStore,
 };
+use where_to_study_lib::terminal_schedule::period_end_lines;
 
 #[derive(Subcommand)]
 pub enum ShareCommands {
@@ -207,6 +208,9 @@ pub(crate) fn print_day(date: NaiveDate, rows: &[SharedOccurrence<'_>]) {
             "  {start}–{end} · {} · {} · {}",
             row.source, row.course.name, row.course.room
         );
+        for line in period_end_lines(row.course.start_slot.into(), row.course.end_slot.into()) {
+            println!("    {line}");
+        }
     }
 }
 

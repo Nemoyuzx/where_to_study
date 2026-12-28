@@ -18,6 +18,7 @@ use where_to_study_lib::schedule_share::{
 use where_to_study_lib::shared_timetables::{
     courses_on, normalize_name, ConfirmedDeletion, SharedSchedule, SharedTimetableStore,
 };
+use where_to_study_lib::terminal_schedule::period_end_lines;
 
 use crate::{app::App, calendar_sharing, theme::Theme};
 
@@ -888,12 +889,17 @@ impl SharingPanel {
             );
             self.scroll = 0;
         } else {
-            let lines = rows.into_iter().map(|row| {
-                let (start, end) = row.course.time_range();
-                format!(
+            let lines = rows.into_iter().flat_map(|row| {
+                let course = row.course;
+                let (start, end) = course.time_range();
+                let summary = format!(
                     "{start}–{end} · {} · {} · {}",
-                    row.source, row.course.name, row.course.room
-                )
+                    row.source, course.name, course.room
+                );
+                std::iter::once(summary).chain(period_end_lines(
+                    course.start_slot.into(),
+                    course.end_slot.into(),
+                ))
             });
             draw_scrolling_lines(frame, agenda, lines, &mut self.scroll);
         }
@@ -1429,6 +1435,11 @@ mod tests {
             let visible = draw(&mut panel, &app);
             assert!(visible.contains("显示·小林"));
             assert!(visible.contains("小林·数学"));
+            if height >= 24 {
+                for line in ["每节下课时间", "第1节08:45·课间5分钟", "第2节09:35"] {
+                    assert!(visible.contains(line), "{visible}");
+                }
+            }
             app.shared_timetables[0].enabled = false;
         }
     }

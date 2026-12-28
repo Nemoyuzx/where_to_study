@@ -145,6 +145,9 @@ fn list_and_show_keep_hidden_imports_out_until_explicitly_enabled() {
     run(&["enable", "小林"]);
     assert!(run(&["list"]).contains("小林 · 显示"));
     assert_eq!(rows()[0]["source"], "小林");
+    let text = run(&["show", "--date", "2026-09-21"]);
+    assert!(text.contains("每节下课时间\n    第1节 08:45 · 课间 5 分钟\n    第2节 09:35\n"));
+    assert_eq!(text.matches("课间").count(), 1);
     run(&["disable", "小林"]);
     assert_eq!(rows(), serde_json::json!([]));
     fs::remove_dir_all(root).unwrap();

@@ -467,13 +467,12 @@ export function courseTimeBounds(course, slotMeta) {
   }
 }
 
-// Only multi-period lessons have internal breaks. The timetable, not the
-// display string or a fixed duration, defines both the breaks and final bell.
+// The timetable defines both the breaks and each bell.
 export function coursePeriodEnds(course, slots) {
   if (!course || !Array.isArray(slots)) return []
   if (course.event_kind && !['course', 'shared-course'].includes(course.event_kind)) return []
   const { start_slot: first, end_slot: last } = course
-  if (!Number.isInteger(first) || !Number.isInteger(last) || first < 0 || last <= first || last >= slots.length) return []
+  if (!Number.isInteger(first) || !Number.isInteger(last) || first < 0 || last < first || last >= slots.length) return []
   const result = []
   const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/
   for (let index = first; index <= last; index++) {
@@ -481,50 +480,64 @@ export function coursePeriodEnds(course, slots) {
     if (!slot || slot.index !== index || typeof slot.start !== 'string' || typeof slot.end !== 'string' ||
         !clock.test(slot.start) || !clock.test(slot.end) ||
         slot.start >= slot.end || (index > first && slot.start < slots[index - 1].end)) return []
-    result.push({ index, label: String(slot.label || index + 1), end: slot.end, minute: parseTimeMinutes(slot.end) })
+    if (index > first) {
+      const previous = result.at(-1)
+      const gap = parseTimeMinutes(slot.start) - previous.minute
+      if (gap > 0) previous.breakMinutes = gap
+    }
+    result.push({ index, label: String(slot.label || index + 1), end: slot.end, minute: parseTimeMinutes(slot.end), breakMinutes: null })
   }
   return result
 }
 
-// A marker may yield to a wrapped heading, but never moves its boundary.
-// Prefer the first free gap that can show both the room and the teacher.
-export function periodMarkerLayout(periods, start, end, width, height, contentBottom, blocked = []) {
-  const marks = []
-  const half = 7
-  const contentStart = contentBottom + 2
-  let cursor = contentStart
-  const deadlines = blocked.slice().sort((a, b) => a.top - b.top)
-  const obstacles = deadlines.slice()
-  for (const period of periods.slice(0, -1)) {
-    const y = height * (period.minute - start) / (end - start)
-    let center = Math.max(y, cursor + half)
-    for (const box of deadlines) {
-      if (center + half + 2 <= box.top) break
-      if (center - half < box.bottom + 2) center = box.bottom + half + 2
+export function timelineBreakMinutes(breaksByCourse, start, end) {
+  const visible = new Set()
+  for (const breaks of breaksByCourse) {
+    for (const minute of breaks) {
+      if (minute > start && minute < end) visible.add(minute)
     }
-    const offset = center - y
-    if (width < 34 || center + half > height - 2 || offset > 36) {
-      marks.push({mode:'tick', offset:0})
-      continue
-    }
-    marks.push({mode: offset ? 'shift' : 'full', offset})
-    cursor = center + half + 2
-    obstacles.push({top: center - half, bottom: center + half})
   }
-  obstacles.sort((a, b) => a.top - b.top)
-  obstacles.push({top: height, bottom: height})
-  let placeTop = contentStart
-  let placeHeight = 0
-  cursor = contentStart
-  for (const box of obstacles) {
-    if (box.top - cursor - 2 > placeHeight) {
-      placeTop = cursor
-      placeHeight = box.top - cursor - 2
-      if (placeHeight >= 34) break
-    }
-    cursor = Math.max(cursor, box.bottom + 2)
+  return [...visible].sort((a, b) => a - b)
+}
+
+export function timelineAxisLayout({ start, end, breakMinutes, currentMinute, height, labelHeight, clockHeight }) {
+  const y = (minute) => (minute - start) / (end - start) * height
+  const clampCenter = (top, boxHeight) => Math.max(boxHeight / 2, Math.min(height - boxHeight / 2, top))
+  const clockCenter = currentMinute == null ? null : clampCenter(y(currentMinute), clockHeight)
+  const clearance = (labelHeight + clockHeight) / 2 + 2
+  const gap = labelHeight + 2
+  const allowedTop = labelHeight / 2
+  const allowedBottom = height - labelHeight / 2
+  const breaks = breakMinutes.map(minute => ({ minute, tick: y(minute), center: null }))
+
+  // From the clock outwards, leave room for each following label. Ticks stay
+  // at the bell even when a label needs to move or shares the clock's digits.
+  let above = (clockCenter ?? height + clearance) - clearance
+  let below = (clockCenter ?? -clearance) + clearance
+  for (const mark of breaks.slice().reverse()) {
+    if (currentMinute == null || mark.minute >= currentMinute) continue
+    const center = Math.min(mark.tick, allowedBottom, above)
+    if (center < allowedTop) continue
+    mark.center = center
+    above = center - gap
   }
-  return { marks, placeTop, placeHeight }
+  for (const mark of breaks) {
+    if (currentMinute != null && mark.minute <= currentMinute) continue
+    const center = Math.max(mark.tick, allowedTop, below)
+    if (center > allowedBottom) continue
+    mark.center = center
+    below = center + gap
+  }
+
+  const hours = []
+  for (let minute = start; minute <= end; minute += 60) {
+    const tick = y(minute)
+    const center = clampCenter(tick, labelHeight)
+    const blocked = (clockCenter != null && Math.abs(center - clockCenter) < clearance)
+      || breaks.some(mark => mark.minute === minute || (mark.center != null && Math.abs(center - mark.center) < gap))
+    hours.push({ minute, tick, center: blocked ? null : center })
+  }
+  return { breaks, hours, clockCenter }
 }
 
 export function courseTimeLabel(course, slotMeta, pending = '无时间') {

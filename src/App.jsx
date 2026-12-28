@@ -15,7 +15,7 @@ import {
 } from './personal-activities.js'
 import { useCalendarSelection } from './use-calendar-selection.js'
 import CalendarDeadlineMarkers from './CalendarDeadlineMarkers.jsx'
-import { CoursePeriodDetails, CoursePeriodMarks } from './CoursePeriods.jsx'
+import { CalendarTimeAxis, CoursePeriodDetails, CoursePeriodMarks } from './CoursePeriods.jsx'
 import {useCourseData} from './use-course-data.js'
 import LanguageCompletionMark from './LanguageCompletionMark.jsx'
 import {
@@ -90,6 +90,7 @@ import {
   contractTimestamp,
   courseTimeBounds,
   coursePeriodEnds,
+  timelineBreakMinutes,
   courseTimeLabel,
   examTimeNote,
   academicTimelineHours,
@@ -2766,13 +2767,19 @@ function App() {
     date, date === calendarDate ? calendarWeekState : scheduleLookup.stateFor(date),
   ])), [calendarDate, calendarWeekState, scheduleLookup, visibleCalendarDays])
   const periodsByCourse = useMemo(() => {
-    const periods = new Map()
+    const entries = new Map()
     if (calendarView === 'day' || calendarView === 'week') {
       for (const {dayCourses} of calendarDayStates.values()) {
-        for (const course of dayCourses) periods.set(course, coursePeriodEnds(course, slotMeta))
+        for (const course of dayCourses) {
+          const periods = coursePeriodEnds(course, slotMeta)
+          if (periods.length > 1) entries.set(course, {
+            breaks: periods.slice(0, -1).map(period => period.minute),
+            ends: periods.map(period => period.end),
+          })
+        }
       }
     }
-    return periods
+    return entries
   }, [calendarDayStates, calendarView, slotMeta])
   const calendarStateFor = (date) => calendarDayStates.get(date) || scheduleLookup.stateFor(date)
   const deadlineMomentGroups=useMemo(()=>courseDeadlineMomentGroups(sharedCourseData),[sharedCourseData.assignments,sharedCourseData.qm])
@@ -2814,6 +2821,9 @@ function App() {
     calendarTimeLayout(calendarDayStates, activitiesByDate, slotMeta, courseTimelineHours, visibleDeadlineMoments, narrowTimeline),
   [calendarDayStates, activitiesByDate, slotMeta, courseTimelineHours, visibleDeadlineMoments, narrowTimeline])
   const calendarHours = useMemo(() => Array.from({ length: timelineHours.end - timelineHours.start + 1 }, (_, i) => timelineHours.start + i), [timelineHours])
+  const calendarBreakMinutes = useMemo(() => timelineBreakMinutes(
+    [...periodsByCourse.values()].map(entry => entry.breaks), timelineHours.start * 60, timelineHours.end * 60,
+  ), [periodsByCourse, timelineHours])
   const calendarSlotBoundaryMinutes = useMemo(() => nonHourlyCourseBoundaryMinutes(slotMeta, timelineHours.start * 60, timelineHours.end * 60), [slotMeta, timelineHours])
   const calendarYear = dateFromString(calendarDate).getFullYear()
   const calendarYearMonths = useMemo(() => {
@@ -2854,7 +2864,7 @@ function App() {
     const visibleEnd = timelineHours.end * 60
     if (minutes < visibleStart || minutes > visibleEnd) return null
     return {
-      label: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+      minute: minutes,
       top: ((minutes - visibleStart) / (visibleEnd - visibleStart)) * 100,
     }
   }, [calendarDate, calendarView, now, todayDate, visibleCalendarDays, timelineHours])
@@ -4803,12 +4813,9 @@ function App() {
                         })}
                       </>
                     ) : null}
-                    <div className="time-labels" style={{ gridColumn: 1, gridRow: visibleAllDayItems ? 3 : 2 }}>
-                      {calendarHours.map((hour) => {
-                        const top = (((hour * 60) - timelineHours.start * 60) / ((timelineHours.end - timelineHours.start) * 60)) * 100
-                        return <span key={hour} style={{ top: `${top}%` }}>{String(hour).padStart(2, '0')}:00</span>
-                      })}
-                    </div>
+                    <CalendarTimeAxis start={timelineHours.start * 60} end={timelineHours.end * 60}
+                      breakMinutes={calendarBreakMinutes} currentMinute={currentTimeLine?.minute} language={uiLanguage}
+                      style={{ gridColumn: 1, gridRow: visibleAllDayItems ? 3 : 2 }} />
                     <div className="slot-time-labels" style={{ gridColumn: 2, gridRow: visibleAllDayItems ? 3 : 2 }}>
                       <div className="slot-axis-grid-lines" aria-hidden="true">
                         {calendarHours.map((hour) => {
@@ -4841,6 +4848,7 @@ function App() {
                       const visibleStart = timelineHours.start * 60
                       const visibleEnd = timelineHours.end * 60
                       const visibleRange = visibleEnd - visibleStart
+                      const dayDeadlines = visibleDeadlineMoments.filter(group => group.date === dateString)
                       return (
                         <div
                           key={`lane-${dateString}`}
@@ -4873,9 +4881,7 @@ function App() {
                           </div>
                           <div className="time-course-layer">
                             {currentTimeLine && dateString === todayDate ? (
-                              <div className="current-time-line" style={{ top: `${currentTimeLine.top}%` }}>
-                                <span>{currentTimeLine.label}</span>
-                              </div>
+                              <div className="current-time-line" style={{ top: `${currentTimeLine.top}%` }} aria-hidden="true" />
                             ) : null}
                             {lane.activities.map((activity, index) => {
                               const { startMinutes, endMinutes } = lane.bounds[index]
@@ -4906,8 +4912,7 @@ function App() {
                               const top = ((start - visibleStart) / visibleRange) * 100
                               const height = ((end - start) / visibleRange) * 100
                               const periods = periodsByCourse.get(course)
-                              const periodNote = periods?.length
-                                ? [t('每节下课时间'), ...periods.map(period => period.end)].join(' · ') : ''
+                              const periodNote = periods && [t('每节下课时间'), ...periods.ends].join(' · ')
                               return (
                                 <button
                                   key={`${dateString}-${course.id}-${index}`}
@@ -4915,9 +4920,9 @@ function App() {
                                   className={`time-course-block ${course.event_kind === 'exam' ? 'exam' : ''}`}
                                   {...pickProps({course}, dateString)}
                                   data-shared={course.sharedOwner ? 'true' : undefined}
-                                  data-periods={periodNote ? 'true' : undefined}
+                                  data-periods={periods ? 'true' : undefined}
                                   style={{ top: `${top}%`, height: `${height}%`, ...lane.styles[index] }}
-                                  title={[`${course.name} · ${bounds.start}-${bounds.end} · ${course.room || t('地点未标注')}`, periodNote].filter(Boolean).join('\n')}
+                                  title={`${course.name} · ${bounds.start}-${bounds.end} · ${course.room || t('地点未标注')}`}
                                   aria-label={[course.event_kind === 'exam' && t('考试'), course.name || t('课程名称未标注'),
                                     `${bounds.start}-${bounds.end}`, course.room || t('地点未标注'), course.teacher, periodNote].filter(Boolean).join(' · ')}
                                   onClick={(event) => {
@@ -4934,13 +4939,14 @@ function App() {
                                     <span>{course.room || t('地点未标注')}</span>
                                     {course.event_kind !== 'exam' ? <span>{course.teacher || t('教师未标注')}</span> : null}
                                   </small>
-                                  {periodNote && <CoursePeriodMarks periods={periods} start={start} end={end} deadlines={visibleDeadlineMoments} />}
+                                  {periods && <CoursePeriodMarks minutes={periods.breaks} timelineStart={visibleStart} timelineMinutes={visibleRange}
+                                    deadlines={dayDeadlines.length ? visibleDeadlineMoments : null} />}
                                 </button>
                               )
                             })}
                           </div>
                           <CalendarDeadlineMarkers pickProps={group => group.items.length === 1 ? pickProps(group.items[0], dateString) : {}}
-                            groups={visibleDeadlineMoments.filter(group=>group.date===dateString)}
+                            groups={dayDeadlines}
                             start={visibleStart} end={visibleEnd} language={uiLanguage}
                             courses={dayState.dayCourses.map(course=>courseTimeBounds(course,slotMeta)).concat(lane.bounds)}
                             pixelsPerMinute={(compactCalendarLayout?1200:896)/((courseTimelineHours.end-courseTimelineHours.start)*60)}

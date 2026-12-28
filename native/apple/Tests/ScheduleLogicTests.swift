@@ -814,14 +814,6 @@ final class ScheduleLogicTests: XCTestCase {
         XCTAssertEqual(CalendarTimelineLogic.position(minute: 22 * 60 + 1), 1)
         XCTAssertEqual(CalendarTimelineLogic.minute(of: "09:50"), 9 * 60 + 50)
         XCTAssertNil(CalendarTimelineLogic.minute(of: "24:00"))
-        XCTAssertTrue(CalendarTimelineLogic.hourLabelIsObscured(
-            hourMinute: 17 * 60,
-            currentMinute: 16 * 60 + 51
-        ))
-        XCTAssertFalse(CalendarTimelineLogic.hourLabelIsObscured(
-            hourMinute: 17 * 60,
-            currentMinute: 16 * 60 + 47
-        ))
         XCTAssertEqual(CalendarTimelineLogic.wholeHourMinutes.first, 8 * 60)
         XCTAssertEqual(CalendarTimelineLogic.wholeHourMinutes.last, 22 * 60)
         XCTAssertEqual(CalendarTimelineLogic.wholeHourMinutes.count, 15)
@@ -858,21 +850,59 @@ final class ScheduleLogicTests: XCTestCase {
     }
 
     func testCoursePeriodEndsUseSchoolBellTimesAndIncludeTheLastPeriod() {
-        let periods = periodFixture(start: 3, end: 5).periodEnds
-        XCTAssertEqual(periods.map(\.slot.label), ["4", "5", "6"])
-        XCTAssertEqual(periods.map(\.slot.end), ["11:25", "12:15", "13:45"])
-        XCTAssertEqual(periods.map(\.minute), [11 * 60 + 25, 12 * 60 + 15, 13 * 60 + 45])
-        XCTAssertEqual(periodFixture(start: 3, end: 5, kind: "shared-course").periodEnds, periods)
+        let periods = periodFixture(start: 0, end: 5).periodEnds
+        XCTAssertEqual(periods.map(\.slot.label), ["1", "2", "3", "4", "5", "6"])
+        XCTAssertEqual(periods.map(\.slot.end), ["08:45", "09:35", "10:35", "11:25", "12:15", "13:45"])
+        XCTAssertEqual(periods.map(\.breakMinutes), [5, 15, 5, 5, 45, nil])
+        XCTAssertEqual(periodFixture(start: 0, end: 5, kind: "shared-course").periodEnds, periods)
+
+        let single = periodFixture(start: 3, end: 3).periodEnds
+        XCTAssertEqual(single.map(\.slot.end), ["11:25"])
+        XCTAssertEqual(single.map(\.breakMinutes), [nil])
     }
 
-    func testCoursePeriodEndsOmitSingleInvalidAndNonCourseEvents() {
-        XCTAssertTrue(periodFixture(start: 3, end: 3).periodEnds.isEmpty)
+    func testCoursePeriodEndsOmitInvalidAndNonCourseEvents() {
         XCTAssertTrue(periodFixture(start: 5, end: 3).periodEnds.isEmpty)
         XCTAssertTrue(periodFixture(start: -1, end: 3).periodEnds.isEmpty)
         XCTAssertTrue(periodFixture(start: 3, end: SlotMetadata.defaults.count).periodEnds.isEmpty)
         XCTAssertTrue(periodFixture(start: 3, end: 5, kind: "exam").periodEnds.isEmpty)
         XCTAssertTrue(periodFixture(start: 3, end: 5, kind: "personal-activity").periodEnds.isEmpty)
         XCTAssertTrue(periodFixture(start: 3, end: 5, kind: "deadline").periodEnds.isEmpty)
+    }
+
+    func testTimelineAxisBreakMinutesDeduplicatePersonalAndSharedLessons() {
+        let days = [CalendarTimelineDay(date: Date(), courses: [periodFixture(start: 0, end: 2)], holidays: []),
+                    CalendarTimelineDay(date: Date().addingTimeInterval(86400), courses: [
+                        periodFixture(start: 2, end: 3), periodFixture(start: 0, end: 2, kind: "shared-course"),
+                        periodFixture(start: 5, end: 6, kind: "exam"), periodFixture(start: 7, end: 7)
+                    ], holidays: [])]
+        XCTAssertEqual(CalendarTimelineLogic.axisBreakMinutes(days), [525, 575, 635])
+    }
+
+    func testTimelineAxisKeepsBreaksClearOfTheClockAndHourLabels() throws {
+        let nearHour = 20 * 60 + 5
+        for (hourHeight, compact) in [(64.0, false), (72.0, true)] {
+            let bounds = 480 ... 1320
+            let normal = CalendarTimelineAxisLayout(bounds: bounds, breakMinutes: [nearHour],
+                currentMinute: nil, hourHeight: hourHeight, isCompact: compact)
+            let normalBreak = try XCTUnwrap(normal.breaks.first)
+            XCTAssertFalse(normal.hours.contains { $0.minute == 1200 })
+
+            for minute in [nearHour - 1, nearHour + 1] {
+                let nearby = CalendarTimelineAxisLayout(bounds: bounds, breakMinutes: [nearHour],
+                    currentMinute: minute, hourHeight: hourHeight, isCompact: compact)
+                let clock = try XCTUnwrap(nearby.clock)
+                let movedBreak = try XCTUnwrap(nearby.breaks.first)
+                XCTAssertGreaterThanOrEqual(abs(clock.y - movedBreak.y), 17)
+                XCTAssertEqual(movedBreak.y > normalBreak.y, minute < nearHour)
+                XCTAssertTrue(nearby.hours.allSatisfy { abs($0.y - movedBreak.y) >= 15 && abs($0.y - clock.y) >= 17 })
+            }
+
+            let same = CalendarTimelineAxisLayout(bounds: bounds, breakMinutes: [nearHour],
+                currentMinute: nearHour, hourHeight: hourHeight, isCompact: compact)
+            XCTAssertTrue(same.breaks.isEmpty)
+            XCTAssertEqual(same.clock?.minute, nearHour)
+        }
     }
 
     private func periodFixture(start: Int, end: Int, kind: String? = nil) -> Course {

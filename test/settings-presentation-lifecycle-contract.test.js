@@ -159,8 +159,7 @@ test('every Harmony favorite-add entry shows the specific limit reason in a toas
   const entries = [
     'view/QueryView.ets',
     'view/calendar/CalendarDailyInfoCards.ets',
-    'view/calendar/MobileTeachingCalendarView.ets',
-    'view/calendar/ExpandedTeachingCalendarView.ets',
+    'view/calendar/CalendarAllDayAgenda.ets',
   ]
   for (const entry of entries) {
     const source = read(`${harmony}${entry}`)
@@ -174,6 +173,10 @@ test('every Harmony favorite-add entry shows the specific limit reason in a toas
     assert.match(callback, /\}, \(\): void => \{\s*this\.model\.statusMessage = '无法保存收藏';\s*showFeedback\('无法保存收藏'\)/, entry)
   }
   assert.match(read(`${harmony}view/QueryView.ets`), /aboutToDisappear\(\): void \{\s*this\.saveCurrentTabScroll\(\);\s*this\.session\.detachView\(\);\s*this\.tabMotionGeneration\+\+/)
+  for (const view of ['MobileTeachingCalendarView', 'ExpandedTeachingCalendarView']) {
+    assert.match(read(`${harmony}view/calendar/${view}.ets`), /CalendarAllDayAgenda\(\{/)
+  }
+  assert.match(read(`${harmony}view/calendar/CalendarAllDayAgenda.ets`), /aboutToDisappear\(\): void \{\s*this\.feedbackRevision\+\+/)
   assert.match(read(`${harmony}view/calendar/CalendarDailyInfoCards.ets`), /aboutToDisappear\(\): void \{\s*this\.favoriteFeedbackRevision\+\+/)
   assert.match(read(`${harmony}view/calendar/MobileTeachingCalendarView.ets`), /aboutToDisappear\(\): void \{[\s\S]*?this\.presentedDayMotionGeneration\+\+/)
   assert.match(read(`${harmony}view/calendar/ExpandedTeachingCalendarView.ets`), /aboutToDisappear\(\): void \{[\s\S]*?this\.yearPopupMotionRevision\+\+/)

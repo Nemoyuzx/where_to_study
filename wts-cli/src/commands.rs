@@ -11,6 +11,7 @@ use where_to_study_lib::public_queries::first_remaining_classroom_slot;
 use where_to_study_lib::public_queries::terminal_holidays;
 use where_to_study_lib::shared_timetables::{courses_on, SharedSchedule, SharedTimetableStore};
 use where_to_study_lib::terminal_course_deletions;
+use where_to_study_lib::terminal_schedule::course_period_end_lines;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::credentials;
@@ -175,6 +176,9 @@ pub async fn courses(json: bool) -> ServiceResult<()> {
                 course.time_range,
                 course.room
             );
+            for line in course_period_end_lines(&course) {
+                println!("  {line}");
+            }
         }
     }
     Ok(())

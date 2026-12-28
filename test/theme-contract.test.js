@@ -665,23 +665,20 @@ test('Android and Harmony mobile day-week chrome follows the iOS presentation co
   assert.match(harmonyMobileCalendarSource, /dayAllDayItems\(renderDate:/)
   assert.match(harmonyMobileCalendarSource, /allDayItemsOn\(renderDate\)\.slice\(0, 3\)/)
   const harmonyWeekAllDay = harmonyMobileCalendarSource.match(
-    /weekAllDayItems\(renderDate:[\s\S]*?private weekAllDayLabel/,
+    /weekAllDayItems\(renderDate:[\s\S]*?private allDayItemsOn/,
   )?.[0] ?? ''
-  assert.match(harmonyWeekAllDay, /usesCompactWeekAllDay\(this\.rootWidth, this\.rootHeight\)/)
-  assert.match(harmonyWeekAllDay, /this\.compactWeekAllDayItems\(renderDate, interactive\)/)
-  assert.match(harmonyWeekAllDay, /this\.fullWeekAllDayItems\(renderDate, interactive\)/)
-  const compactHarmonyWeekAllDay = harmonyWeekAllDay.slice(
-    harmonyWeekAllDay.indexOf('  compactWeekAllDayItems('), harmonyWeekAllDay.indexOf('  fullWeekAllDayItems('),
-  )
-  assert.match(compactHarmonyWeekAllDay, /ForEach\(this\.weekDates\(renderDate\)/)
-  assert.match(compactHarmonyWeekAllDay, /\.fontSize\(CalendarTypography\.fontSize\(9\.5, this\.isPc\)\)/)
-  assert.match(compactHarmonyWeekAllDay, /\.height\(26\)/)
-  assert.match(compactHarmonyWeekAllDay, /this\.presentAllDayDialog\(day, CalendarMode\.week\)/)
-  const fullHarmonyWeekAllDay = harmonyWeekAllDay.slice(harmonyWeekAllDay.indexOf('  fullWeekAllDayItems('))
-  assert.match(fullHarmonyWeekAllDay, /ForEach\(this\.weekDates\(renderDate\)/)
-  assert.match(fullHarmonyWeekAllDay, /\.fontSize\(CalendarTypography\.fontSize\(9\.5, this\.isPc\)\)/)
-  assert.match(fullHarmonyWeekAllDay, /\.constraintSize\(\{ minHeight: 40 \}\)/)
-  assert.match(harmonyMobileCalendarSource, /this\.presentAllDayDialog\(day, CalendarMode\.week\)/)
+  assert.match(harmonyWeekAllDay, /ForEach\(this\.weekDates\(renderDate\)/)
+  assert.match(harmonyWeekAllDay, /MobileCalendarTimelineLayout\.expandedVisibleAllDayEventCount/)
+  assert.match(harmonyWeekAllDay, /MobileCalendarTimelineLayout\.expandedHiddenAllDayEventCount/)
+  assert.match(harmonyWeekAllDay, /\.height\(this\.weekAllDayHeight\(renderDate\)\)/)
+  assert.match(harmonyWeekAllDay, /\.height\(TeachingCalendarLogic\.weekAgendaRowHeight\)\.padding\(2\)/)
+  assert.match(harmonyWeekAllDay, /\.minFontSize\(CalendarTypography\.fontSize\(6\.84, this\.isPc\)\)/)
+  assert.match(harmonyWeekAllDay, /this\.presentAllDayDialog\(day, CalendarMode\.week\)/)
+  assert.doesNotMatch(harmonyWeekAllDay, /minHeight: 40|usesCompactWeekAllDay/)
+  for (const source of [harmonyMobileCalendarSource, harmonyExpandedCalendarSource]) {
+    assert.match(source, /CalendarAllDayAgenda\(\{/)
+    assert.match(source, /TeachingCalendarLogic\.agendaDialogChangesSelectedDate\(mode\)/)
+  }
   assert.match(
     harmonyCalendarLogicSource,
     /static agendaDialogChangesSelectedDate\(mode: CalendarMode\): boolean \{\s*return mode === CalendarMode\.day/,

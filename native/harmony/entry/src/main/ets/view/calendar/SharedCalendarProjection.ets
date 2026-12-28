@@ -12,6 +12,7 @@ export class SharedCalendarCourse {
   readonly course: Course;
   readonly startMinute: number;
   readonly endMinute: number;
+  readonly periodEnds: CoursePeriodEnd[];
 
   constructor(id: string, owner: string, course: Course, startMinute: number, endMinute: number) {
     this.id = id;
@@ -19,6 +20,7 @@ export class SharedCalendarCourse {
     this.course = course;
     this.startMinute = startMinute;
     this.endMinute = endMinute;
+    this.periodEnds = ScheduleLogic.coursePeriodEnds(course);
   }
 }
 
@@ -27,14 +29,18 @@ export class SharedCalendarBlock {
   readonly startMinute: number;
   readonly endMinute: number;
   readonly conflictsWithPersonal: boolean;
-  readonly periodEnds: CoursePeriodEnd[];
+  readonly breakMinutes: number[];
 
   constructor(entries: SharedCalendarCourse[], startMinute: number, endMinute: number, conflictsWithPersonal: boolean) {
     this.entries = entries;
     this.startMinute = startMinute;
     this.endMinute = endMinute;
     this.conflictsWithPersonal = conflictsWithPersonal;
-    this.periodEnds = entries.length === 1 ? ScheduleLogic.coursePeriodEnds(entries[0].course) : [];
+    const minutes: Set<number> = new Set<number>();
+    for (const entry of entries) {
+      for (const end of entry.periodEnds.slice(0, -1)) { minutes.add(end.minute); }
+    }
+    this.breakMinutes = Array.from(minutes).sort((left: number, right: number) => left - right);
   }
 }
 

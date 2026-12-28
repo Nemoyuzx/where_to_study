@@ -286,12 +286,14 @@ enum CalendarTimelineLogic {
         return min(max(raw, 0), 1)
     }
 
-    static func hourLabelIsObscured(
-        hourMinute: Int,
-        currentMinute: Int,
-        threshold: Int = 12
-    ) -> Bool {
-        abs(hourMinute - currentMinute) <= threshold
+    static func courseBreakMinutes(_ course: Course) -> [Int] {
+        course.periodEnds.compactMap { period in
+            period.breakMinutes == nil ? nil : period.minute
+        }
+    }
+
+    static func axisBreakMinutes(_ days: [CalendarTimelineDay]) -> [Int] {
+        Set(days.flatMap { $0.courses.flatMap(courseBreakMinutes) }).sorted()
     }
 
     static func mobileViewportHeight(
@@ -385,6 +387,136 @@ enum CalendarTimelineLogic {
     }
 }
 
+struct CalendarTimelineAxisLayout {
+    struct Label: Identifiable, Equatable {
+        let minute: Int
+        let y: CGFloat
+
+        var id: Int { minute }
+    }
+
+    static let labelHeight: CGFloat = 14
+    static let clockHeight: CGFloat = 18
+
+    let hours: [Label]
+    let breaks: [Label]
+    let clock: Label?
+
+    init(
+        bounds: ClosedRange<Int>, breakMinutes: [Int], currentMinute: Int?,
+        hourHeight: CGFloat, isCompact: Bool
+    ) {
+        let height = Self.position(bounds.upperBound, from: bounds.lowerBound, hourHeight: hourHeight)
+        func position(_ minute: Int) -> CGFloat {
+            Self.position(minute, from: bounds.lowerBound, hourHeight: hourHeight)
+        }
+        func clamped(_ y: CGFloat, halfHeight: CGFloat) -> CGFloat {
+            min(max(y, halfHeight), height - halfHeight)
+        }
+
+        let labelHalfHeight = Self.labelHeight / 2
+        let clockHalfHeight = Self.clockHeight / 2
+        let clockClearance = labelHalfHeight + clockHalfHeight + 1
+        let visibleClock = currentMinute.map {
+            Label(minute: $0, y: clamped(position($0), halfHeight: clockHalfHeight))
+        }
+        let breakLabels = breakMinutes.compactMap { minute -> Label? in
+            let y = position(minute)
+            guard let visibleClock else { return Label(minute: minute, y: y) }
+            // Keep the tick on the bell time and make room for the live clock.
+            guard minute != visibleClock.minute else { return nil }
+            let labelY = minute < visibleClock.minute
+                ? min(y, visibleClock.y - clockClearance)
+                : max(y, visibleClock.y + clockClearance)
+            return Label(minute: minute, y: labelY)
+        }
+        hours = stride(from: bounds.lowerBound, through: bounds.upperBound, by: 60).compactMap { minute in
+            let y = clamped(position(minute) - (isCompact ? 0 : 5), halfHeight: labelHalfHeight)
+            if let visibleClock, abs(visibleClock.y - y) < clockClearance { return nil }
+            if breakLabels.contains(where: { abs($0.y - y) < Self.labelHeight + 1 }) { return nil }
+            return Label(minute: minute, y: y)
+        }
+        breaks = breakLabels
+        clock = visibleClock
+    }
+
+    static func position(_ minute: Int, from start: Int, hourHeight: CGFloat) -> CGFloat {
+        CGFloat(minute - start) * hourHeight / 60
+    }
+}
+
+struct CalendarTimelineTimeAxis: View {
+    @Environment(\.appTheme) private var theme
+    let bounds: ClosedRange<Int>
+    let breakMinutes: [Int]
+    let currentMinute: Int?
+    let width: CGFloat
+    let hourHeight: CGFloat
+    let isCompact: Bool
+
+    var body: some View {
+        let layout = CalendarTimelineAxisLayout(bounds: bounds, breakMinutes: breakMinutes,
+            currentMinute: currentMinute, hourHeight: hourHeight, isCompact: isCompact)
+        let ticks = breakTicks(layout.breaks)
+        let labelWidth = width - (isCompact ? 8 : 4)
+        let alignment: Alignment = isCompact ? .trailing : .center
+        ZStack(alignment: .topLeading) {
+            ticks
+                .stroke(theme.primary, lineWidth: 1)
+                .accessibilityHidden(true)
+            ForEach(layout.hours) { label in
+                Text(clockText(label.minute))
+                    .font(.system(size: 10).monospacedDigit())
+                    .foregroundStyle(theme.secondaryText)
+                    .accessibilityIdentifier(String(format: "calendar.%@.hour.%02d", isCompact ? "mobile" : "regular", label.minute / 60))
+                    .frame(width: labelWidth, height: CalendarTimelineAxisLayout.labelHeight, alignment: alignment)
+                    .position(x: isCompact ? labelWidth / 2 : width / 2, y: label.y)
+            }
+            ForEach(layout.breaks) { label in
+                Text(clockText(label.minute))
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(theme.primary)
+                    .accessibilityIdentifier("calendar.timeline.break-time.\(label.minute)")
+                    .frame(width: labelWidth, height: CalendarTimelineAxisLayout.labelHeight, alignment: alignment)
+                    .position(x: isCompact ? labelWidth / 2 : width / 2, y: label.y)
+            }
+            if let label = layout.clock {
+                Text(clockText(label.minute))
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(theme.onPrimary)
+                    .padding(.horizontal, 5)
+                    .frame(height: CalendarTimelineAxisLayout.clockHeight)
+                    .background(AppTheme.danger, in: Capsule())
+                    .accessibilityIdentifier("calendar.timeline.current-time")
+                    .position(x: width / 2, y: label.y)
+            }
+        }
+        .frame(width: width, height: yPosition(bounds.upperBound), alignment: .topLeading)
+        .allowsHitTesting(false)
+    }
+
+    private func breakTicks(_ labels: [CalendarTimelineAxisLayout.Label]) -> Path {
+        Path { path in
+            for minute in breakMinutes {
+                let y = yPosition(minute)
+                path.move(to: CGPoint(x: width, y: y))
+                path.addLine(to: CGPoint(x: width - 3, y: y))
+                if let label = labels.first(where: { $0.minute == minute }), label.y != y {
+                    path.addLine(to: CGPoint(x: width - 3, y: label.y))
+                }
+            }
+        }
+    }
+
+    private func yPosition(_ minute: Int) -> CGFloat {
+        CalendarTimelineAxisLayout.position(minute, from: bounds.lowerBound, hourHeight: hourHeight)
+    }
+
+    private func clockText(_ minute: Int) -> String {
+        String(format: "%02d:%02d", minute / 60, minute % 60)
+    }
+}
+
 struct CalendarCourseBlockLabels: View {
     let title: String
     let timeRange: String
@@ -467,17 +599,17 @@ struct CalendarCoursePeriodContent<Labels: View, Metadata: View>: View {
     @ViewBuilder let metadata: () -> Metadata
 
     var body: some View {
-        let breaks = Array(course.periodEnds.dropLast())
+        let breaks = CalendarTimelineLogic.courseBreakMinutes(course)
         if breaks.isEmpty {
             VStack(alignment: .leading, spacing: spacing) {
                 labels().layoutPriority(1)
                 metadata()
             }
         } else {
-            CalendarCoursePeriodLayout(breakPositions: breaks.map { periodEndY($0.minute) }, spacing: spacing) {
+            CalendarCoursePeriodLayout(breakPositions: breaks.map(periodEndY), spacing: spacing) {
                 labels()
                 VStack(alignment: .leading, spacing: spacing, content: metadata)
-                ForEach(breaks) { _ in
+                ForEach(breaks, id: \.self) { _ in
                     Canvas { context, size in
                         let rule = Path { path in
                             path.move(to: CGPoint(x: 0, y: size.height / 2))
@@ -489,14 +621,6 @@ struct CalendarCoursePeriodContent<Labels: View, Metadata: View>: View {
                     .frame(height: 1)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-                }
-                ForEach(breaks) { period in
-                    Text(period.slot.end)
-                        .font(.system(size: 8, weight: .medium, design: .monospaced))
-                        .foregroundStyle(theme.onPrimary)
-                        .fixedSize()
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
                 }
             }
         }
@@ -520,26 +644,15 @@ private struct CalendarCoursePeriodLayout: Layout {
         var start = labels.sizeThatFits(cardSize).height + spacing
         var metadataBands: [Range<CGFloat>] = []
         let offscreen = bounds.height + 1
-        let rules = subviews.dropFirst(2).prefix(breakPositions.count)
-        let times = subviews.dropFirst(2 + breakPositions.count)
-        for (position, (rule, time)) in zip(breakPositions, zip(rules, times)) {
-            let timeSize = time.sizeThatFits(.unspecified)
+        for (position, rule) in zip(breakPositions, subviews.dropFirst(2)) {
             let ruleTop = position - 0.5
             let ruleBottom = position + 0.5
             let showsRule = ruleTop >= start && ruleBottom <= bounds.height
-            // The clock can sit slightly lower when the rule is close to the course text.
-            let timeTop = max(start, position - timeSize.height / 2)
-            let timeBottom = timeTop + timeSize.height
-            let showsTime = showsRule && bounds.width >= timeSize.width + 8 && timeBottom <= bounds.height
-            let ruleWidth = showsTime ? bounds.width - timeSize.width - 3 : bounds.width
             rule.place(at: CGPoint(x: bounds.minX, y: bounds.minY + (showsRule ? ruleTop : offscreen)),
-                       anchor: .topLeading, proposal: ProposedViewSize(width: ruleWidth, height: 1))
-            time.place(at: CGPoint(x: bounds.maxX, y: bounds.minY + (showsTime ? timeTop : offscreen)),
-                       anchor: .topTrailing, proposal: ProposedViewSize(timeSize))
+                       anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: 1))
             if showsRule {
-                let beforeBreak = showsTime ? min(ruleTop, timeTop) : ruleTop
-                metadataBands.append(start ..< beforeBreak)
-                start = (showsTime ? max(ruleBottom, timeBottom) : ruleBottom) + spacing
+                metadataBands.append(start ..< ruleTop)
+                start = ruleBottom + spacing
             }
         }
         if start < bounds.height { metadataBands.append(start ..< bounds.height) }
@@ -659,7 +772,8 @@ struct CalendarTimelineView: View {
     #endif
 
     private func axisContent(headerOffset: CGFloat) -> some View {
-        ZStack(alignment: .topLeading) {
+        let breakMinutes = CalendarTimelineLogic.axisBreakMinutes(days)
+        return ZStack(alignment: .topLeading) {
             theme.surface
             axisGrid
             #if !os(macOS)
@@ -667,11 +781,11 @@ struct CalendarTimelineView: View {
             #endif
             slotLabels
             TimelineView(.periodic(from: .now, by: 60)) { timeline in
-                ZStack(alignment: .topLeading) {
-                    hourLabels(now: timeline.date)
-                    currentTimeAxisLabel(now: timeline.date)
-                }
-                .frame(width: contentLeft, height: totalHeight, alignment: .topLeading)
+                CalendarTimelineTimeAxis(bounds: bounds, breakMinutes: breakMinutes,
+                    currentMinute: currentMinuteIfVisible(timeline.date), width: hourAxisWidth,
+                    hourHeight: hourHeight, isCompact: false)
+                    .offset(y: headerHeight)
+                    .frame(width: contentLeft, height: totalHeight, alignment: .topLeading)
             }
             .allowsHitTesting(false)
             #if os(macOS)
@@ -860,27 +974,6 @@ struct CalendarTimelineView: View {
             }
         }
         .foregroundStyle(theme.text)
-    }
-
-    private func hourLabels(now: Date) -> some View {
-        let currentMinute = currentMinuteIfVisible(now)
-        return ForEach(bounds.lowerBound / 60 ... bounds.upperBound / 60, id: \.self) { hour in
-            let hourMinute = hour * 60
-            let rawY = yPosition(minute: hourMinute)
-            let y = hour * 60 == bounds.lowerBound ? rawY + 10 : (hour * 60 == bounds.upperBound ? rawY - 7 : rawY - 5)
-            if currentMinute.map({
-                CalendarTimelineLogic.hourLabelIsObscured(
-                    hourMinute: hourMinute,
-                    currentMinute: $0
-                )
-            }) != true {
-                Text(String(format: "%02d:00", hour))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(theme.secondaryText)
-                    .frame(width: hourAxisWidth - 4)
-                    .position(x: hourAxisWidth / 2, y: y)
-            }
-        }
     }
 
     private var slotLabels: some View {
@@ -1167,10 +1260,7 @@ struct CalendarTimelineView: View {
     @ViewBuilder
     private func currentTimeLine(width: CGFloat, dayWidth: CGFloat, now: Date) -> some View {
         let todayIndex = days.firstIndex { calendar.isDate($0.date, inSameDayAs: now) }
-        let components = calendar.dateComponents([.hour, .minute], from: now)
-        let minute = (components.hour ?? 0) * 60 + (components.minute ?? 0)
-        if let todayIndex,
-           bounds.contains(minute) {
+        if let todayIndex, let minute = currentMinuteIfVisible(now) {
             let y = yPosition(minute: minute)
             let left = CGFloat(todayIndex) * dayWidth
             Path { path in
@@ -1182,21 +1272,6 @@ struct CalendarTimelineView: View {
                 .fill(Self.nowRed)
                 .frame(width: 8, height: 8)
                 .position(x: left, y: y)
-        }
-    }
-
-    @ViewBuilder
-    private func currentTimeAxisLabel(now: Date) -> some View {
-        if let minute = currentMinuteIfVisible(now) {
-            Text(timeFormatter.string(from: now))
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(theme.onPrimary)
-                .padding(.horizontal, 4)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(Self.nowRed))
-                .fixedSize()
-                .frame(width: hourAxisWidth)
-                .position(x: hourAxisWidth / 2, y: yPosition(minute: minute))
         }
     }
 
@@ -1240,10 +1315,6 @@ struct CalendarTimelineView: View {
 
     private var accessibleDateFormatter: DateFormatter {
         formatter(model.appLanguage.dateFormat(chinese: "yyyy年M月d日 EEEE", english: "EEEE, MMMM d, yyyy"))
-    }
-
-    private var timeFormatter: DateFormatter {
-        formatter("HH:mm")
     }
 
     private func formatter(_ format: String) -> DateFormatter {

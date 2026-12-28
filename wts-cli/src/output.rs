@@ -3,7 +3,7 @@ use where_to_study_lib::academic::{self, GradeReport};
 use where_to_study_lib::error::ServiceResult;
 use where_to_study_lib::models::{ClassroomsResponse, Course, HolidaysResponse, ScheduleResponse};
 use where_to_study_lib::public_queries::{TodayShuttlePresentation, TodayShuttleRoute};
-use where_to_study_lib::terminal_schedule::course_period_ends_label;
+use where_to_study_lib::terminal_schedule::course_period_end_lines;
 
 const WEEKDAY_LABELS: [&str; 7] = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
@@ -97,11 +97,11 @@ fn schedule_course_text(course: &Course, indent: &str, include_teacher: bool) ->
         text.push_str("  ");
         text.push_str(&course.teacher);
     }
-    if let Some(periods) = course_period_ends_label(course) {
+    for line in course_period_end_lines(course) {
         text.push('\n');
         text.push_str(indent);
         text.push_str("  ");
-        text.push_str(&periods);
+        text.push_str(&line);
     }
     text
 }
@@ -478,7 +478,7 @@ mod academic_tests {
     use where_to_study_lib::academic::GradeItem;
 
     #[test]
-    fn day_and_week_text_show_the_same_period_ends_without_repeating_single_periods() {
+    fn day_and_week_text_show_lesson_period_ends_and_actual_breaks() {
         let mut course = Course {
             name: "数学".into(),
             room: "教1".into(),
@@ -489,16 +489,16 @@ mod academic_tests {
         };
         assert_eq!(
             schedule_course_text(&course, "  ", true),
-            "  数学  08:00-09:35  教1  张老师\n    每节下课时间 · 第1节 08:45 · 第2节 09:35"
+            "  数学  08:00-09:35  教1  张老师\n    每节下课时间\n    第1节 08:45 · 课间 5 分钟\n    第2节 09:35"
         );
         assert_eq!(
             schedule_course_text(&course, "    ", false),
-            "    数学  08:00-09:35  教1\n      每节下课时间 · 第1节 08:45 · 第2节 09:35"
+            "    数学  08:00-09:35  教1\n      每节下课时间\n      第1节 08:45 · 课间 5 分钟\n      第2节 09:35"
         );
         course.end_slot = 0;
         assert_eq!(
             schedule_course_text(&course, "  ", true),
-            "  数学  08:00-08:45  教1  张老师"
+            "  数学  08:00-08:45  教1  张老师\n    每节下课时间\n    第1节 08:45"
         );
         course.end_slot = 1;
         course.event_kind = Some("exam".into());

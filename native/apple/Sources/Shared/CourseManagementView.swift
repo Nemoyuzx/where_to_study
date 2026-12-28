@@ -62,19 +62,23 @@ struct CoursePeriodEndsSection: View {
                     .font(.subheadline.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("calendar.course.period-ends")
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), alignment: .leading)],
-                          alignment: .leading, spacing: 6) {
-                    ForEach(periods) { period in
-                        HStack(spacing: 6) {
-                            Text(model.localizedFormat("第 %@ 节", period.slot.label))
+                ForEach(periods) { period in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(model.localizedFormat("第 %@ 节", period.slot.label))
+                            .foregroundStyle(theme.secondaryText)
+                        Text(period.slot.end)
+                            .monospacedDigit()
+                            .fixedSize(horizontal: true, vertical: false)
+                        if let minutes = period.breakMinutes {
+                            let label = model.localized("课间")
+                            let duration = model.localizedFormat("%d 分钟", minutes)
+                            Text(verbatim: "· \(label) \(duration)")
                                 .foregroundStyle(theme.secondaryText)
-                            Text(period.slot.end)
-                                .monospacedDigit()
                         }
-                        .font(.subheadline)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("calendar.course.period-end.\(period.slot.label)")
                     }
+                    .font(.subheadline)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("calendar.course.period-end.\(period.slot.label)")
                 }
             }
         }

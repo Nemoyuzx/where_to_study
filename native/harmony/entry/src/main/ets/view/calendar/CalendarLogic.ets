@@ -270,13 +270,13 @@ export class CalendarTimelineLogic {
     return result;
   }
 
-  static courseMetadata(course: Course): string {
+  static courseMetadata(course: Course, teacherLabel: string = '教师：'): string {
     const parts: string[] = [];
     if (course.room.length > 0) {
       parts.push(course.room);
     }
     if (course.teacher.length > 0) {
-      parts.push('教师：' + course.teacher);
+      parts.push(teacherLabel + course.teacher);
     }
     return parts.join(' · ');
   }
@@ -359,8 +359,11 @@ export class TeachingCalendarLogic {
     return height >= 420 && (width > 360 || height >= 660);
   }
 
-  static usesCompactWeekAllDay(width: number, height: number): boolean {
-    return width <= 360 || height < 420;
+  static readonly dayAgendaHeight: number = 42;
+  static readonly weekAgendaRowHeight: number = 26;
+
+  static weekAgendaHeight(maximumEventCount: number): number {
+    return Math.min(3, Math.max(0, Math.floor(maximumEventCount))) * TeachingCalendarLogic.weekAgendaRowHeight;
   }
 
   static panelLength(viewportLength: number, preferredLength: number): number {
@@ -449,18 +452,9 @@ export class TeachingCalendarLogic {
 
   static allDayDialogTitle(mode: CalendarMode, languageSetting: AppLanguage | boolean): string {
     const language: AppLanguage = CalendarFormatters.languageOf(languageSetting);
-    if (language === AppLanguage.english) {
-      if (mode === CalendarMode.day) {
-        return 'Day View · All-day';
-      }
-      if (mode === CalendarMode.month) {
-        return 'Month View · All-day';
-      }
-      return 'Week View · All-day';
-    }
-    const source: string = mode + '视图 · 全天';
-    return language === AppLanguage.simplifiedChinese ? source :
-      AppLocalization.text(source, language, language);
+    const source: string = mode === CalendarMode.week ? '周视图全天日程' :
+      (mode === CalendarMode.day ? '全天日程' : '月视图 · 全天');
+    return AppLocalization.text(source, language, language);
   }
 
   static showsTodayMarker(isToday: boolean): boolean {

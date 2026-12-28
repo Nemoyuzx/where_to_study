@@ -3,6 +3,7 @@ import { describe, it, expect } from '@ohos/hypium';
 import { Course, ClassroomDefaults, SlotMetadata } from '../main/ets/common/Models';
 import { CoursePeriodEnd, ScheduleLogic } from '../main/ets/common/ScheduleLogic';
 import { StrictDates, DateParts } from '../main/ets/common/StrictDates';
+import { CourseBreakAxisLayout, CourseBreakAxisMarker } from '../main/ets/view/calendar/CourseBreakAxisLayout';
 
 function course(weekday: number, startSlot: number, endSlot: number, weeks: number[]): Course {
   return new Course('c', '测试课程', '测试教师', '主楼-101', '1-18', weeks, [],
@@ -62,8 +63,24 @@ export default function scheduleLogicTest() {
         .assertEqual('19:15,20:05');
     });
 
-    it('course_period_ends_skip_single_periods_non_courses_and_invalid_slots', 0, () => {
-      expect(ScheduleLogic.coursePeriodEnds(course(1, 3, 3, [1])).length).assertEqual(0);
+    it('course_period_ends_measure_the_real_breaks_and_use_no_break_after_the_last_period', 0, () => {
+      const ends: CoursePeriodEnd[] = ScheduleLogic.coursePeriodEnds(course(1, 0, 3, [1]));
+      expect(ends.map((end: CoursePeriodEnd): number => end.breakMinutes ?? -1).join(',')).assertEqual('5,15,5,-1');
+      const lunch: CoursePeriodEnd[] = ScheduleLogic.coursePeriodEnds(course(1, 4, 5, [1]));
+      expect(lunch[0].breakMinutes).assertEqual(45);
+      expect(lunch[1].breakMinutes === null).assertTrue();
+      const single: CoursePeriodEnd[] = ScheduleLogic.coursePeriodEnds(course(1, 3, 3, [1]));
+      expect(single.length).assertEqual(1);
+      expect(single[0].time).assertEqual('11:25');
+      expect(single[0].breakMinutes === null).assertTrue();
+      expect(ScheduleLogic.courseBreakMinutes(course(1, 3, 3, [1])).length).assertEqual(0);
+      expect(ScheduleLogic.courseBreakMinutes(course(1, 0, 3, [1])).join(',')).assertEqual('525,575,635');
+      const consecutive: SlotMetadata[] = [new SlotMetadata(0, '1', '08:00', '08:45'),
+        new SlotMetadata(1, '2', '08:45', '09:30')];
+      expect(ScheduleLogic.coursePeriodEnds(course(1, 0, 1, [1]), consecutive)[0].breakMinutes === null).assertTrue();
+    });
+
+    it('course_period_ends_skip_non_courses_and_invalid_slots', 0, () => {
       expect(ScheduleLogic.coursePeriodEnds(course(1, 4, 2, [1])).length).assertEqual(0);
       expect(ScheduleLogic.coursePeriodEnds(course(1, -1, 1, [1])).length).assertEqual(0);
       expect(ScheduleLogic.coursePeriodEnds(course(1, 0, 1.5, [1])).length).assertEqual(0);
@@ -78,6 +95,36 @@ export default function scheduleLogicTest() {
         '', '08:00-09:35', '', 'assignment');
       expect(ScheduleLogic.coursePeriodEnds(exam).length).assertEqual(0);
       expect(ScheduleLogic.coursePeriodEnds(deadline).length).assertEqual(0);
+      expect(ScheduleLogic.courseBreakMinutes(exam).length).assertEqual(0);
+    });
+
+    it('break_axis_keeps_unique_ticks_and_moves_digits_clear_of_the_clock_and_hours', 0, () => {
+      for (const hourHeight of [64, 72]) {
+        const axisStart: number = 480;
+        const axisEnd: number = 1320;
+        const bodyHeight: number = 14 * hourHeight;
+        const sameTime: CourseBreakAxisMarker[] = CourseBreakAxisLayout.markers([575, 525, 525, 475], axisStart,
+          axisEnd, hourHeight, bodyHeight, 525);
+        expect(sameTime.map((marker: CourseBreakAxisMarker): number => marker.minute).join(',')).assertEqual('525,575');
+        expect(sameTime[0].tickY).assertEqual(45 / 60 * hourHeight);
+        expect(sameTime[0].labelY === null).assertTrue();
+
+        const clockBefore: number = 523;
+        const clockY: number = (clockBefore - axisStart) / 60 * hourHeight;
+        const adjacent: CourseBreakAxisMarker[] = CourseBreakAxisLayout.markers([525], axisStart, axisEnd,
+          hourHeight, bodyHeight, clockBefore);
+        expect(adjacent[0].tickY).assertEqual(sameTime[0].tickY);
+        expect(adjacent[0].labelY).assertEqual(clockY + 18);
+        expect(CourseBreakAxisLayout.hourLabelObscured(hourHeight, adjacent, clockY)).assertTrue();
+        expect(CourseBreakAxisLayout.hourLabelObscured(2 * hourHeight, adjacent, clockY)).assertFalse();
+
+        const clockAfter: number = 527;
+        const lowerClockY: number = (clockAfter - axisStart) / 60 * hourHeight;
+        const preceding: CourseBreakAxisMarker[] = CourseBreakAxisLayout.markers([525], axisStart, axisEnd,
+          hourHeight, bodyHeight, clockAfter);
+        expect(preceding[0].labelY).assertEqual(lowerClockY - 18);
+        expect(CourseBreakAxisLayout.labelCenter(0, CourseBreakAxisLayout.clockHeight, bodyHeight)).assertEqual(9);
+      }
     });
   });
 }

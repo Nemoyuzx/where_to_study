@@ -73,6 +73,7 @@ struct SlotMetadata: Codable, Identifiable, Equatable, Sendable {
 struct CoursePeriodEnd: Identifiable, Equatable {
     let slot: SlotMetadata
     let minute: Int
+    let breakMinutes: Int?
 
     var id: Int { slot.index }
 }
@@ -104,10 +105,14 @@ struct Course: Codable, Identifiable, Equatable, Sendable {
         let slots = SlotMetadata.defaults
         guard eventKind == nil || eventKind == "course" || isSharedSchedule,
               slots.indices.contains(startSlot), slots.indices.contains(endSlot),
-              startSlot < endSlot
+              startSlot <= endSlot
         else { return [] }
-        return slots[startSlot ... endSlot].compactMap { slot in
-            AcademicTime.minute(slot.end).map { CoursePeriodEnd(slot: slot, minute: $0) }
+        return (startSlot ... endSlot).compactMap { index in
+            let slot = slots[index]
+            guard let minute = AcademicTime.minute(slot.end) else { return nil }
+            let nextStart = index < endSlot ? AcademicTime.minute(slots[index + 1].start) : nil
+            let gap = nextStart.flatMap { $0 > minute ? $0 - minute : nil }
+            return CoursePeriodEnd(slot: slot, minute: minute, breakMinutes: gap)
         }
     }
 

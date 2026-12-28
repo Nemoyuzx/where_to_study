@@ -91,10 +91,11 @@ const expected={
   'view/PrivacyPolicyView.ets':['6'],
   'view/QueryView.ets':['10','10','10','10','10'],
   'view/calendar/CalendarDailyInfoCards.ets':['10','10','10'],
-  'view/calendar/ExpandedTeachingCalendarView.ets':['8','6','7','6','6','6','6','6','10','6'],
+  'view/calendar/ExpandedTeachingCalendarView.ets':['8','6','7','6','6','6','6','6','6'],
+  'view/calendar/CalendarAllDayAgenda.ets':['14'],
   'view/calendar/MobileCalendarTimelineView.ets':['9','5','5','6','6'],
   'view/calendar/PersonalActivityList.ets':['8'],
-  'view/calendar/MobileTeachingCalendarView.ets':['10','6','12','8','6','framed ? 10 : 0'],
+  'view/calendar/MobileTeachingCalendarView.ets':['10','8','6','framed ? 10 : 0'],
 }
 
 test('the audited round controls repeat their existing radius in the same BorderOptions',()=>{
