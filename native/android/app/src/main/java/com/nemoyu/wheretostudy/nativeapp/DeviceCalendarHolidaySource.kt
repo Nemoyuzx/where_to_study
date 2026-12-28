@@ -14,18 +14,37 @@ import java.util.TimeZone
 internal data class DeviceHolidayEvent(val title: String, val begin: Long, val end: Long, val allDay: Boolean)
 
 internal object DeviceCalendarHolidayLogic {
+    private const val ENGLISH_REST = "(?:public\\s+holiday|statutory\\s+holiday|day\\s+off)"
+    private const val ENGLISH_WORK = "(?:(?:make[\\p{Pd}\\s]?up\\s+)?workday|working\\s+day)"
+    private const val ENGLISH_STATE = "(?:$ENGLISH_REST|$ENGLISH_WORK)"
+    private const val ENGLISH_UNCERTAIN = "(?:cancell?ed|tentative|proposed|provisional|unconfirmed|pending(?:\\s+confirmation)?|" +
+        "not\\s+(?:yet\\s+)?confirmed|(?:subject\\s+to\\s+confirmation|to\\s+be\\s+confirmed)|tbc|tbd)"
+    private const val CHINESE_STATE_SUFFIX = "[\\s(\\[【:：·\\p{Pd}]*(?:取消|撤销|撤銷|待定|待确认|待確認|未定|未确认|未確認)"
     private val utc = TimeZone.getTimeZone("UTC")
     private val shanghai = TimeZone.getTimeZone("Asia/Shanghai")
     private val calendarNames = setOf(
         "中国大陆节假日", "中国节假日", "中国法定节假日", "中国大陆法定节假日",
         "中國大陸節假日", "中國節假日", "中國法定節假日", "中國大陸法定節假日",
         "chinese holidays", "china holidays", "holidays in china", "holidays in mainland china",
+        "中国(大陆)节假日", "中國(大陸)節假日", "中国(大陆)法定节假日", "中國(大陸)法定節假日",
+        "holidays in china(mainland)", "holidays in(mainland)china", "china(mainland)holidays", "chinese(mainland)holidays",
+        "china holidays(mainland)", "chinese holidays(mainland)", "holidays(mainland china)",
     )
+    private val calendarWhitespace = Regex("\\s+")
+    private val paddedOpenParen = Regex("\\s*\\(\\s*")
+    private val paddedCloseParen = Regex("\\s*\\)\\s*")
     private val googleCalendarID = Regex("(?:[a-z]{2,3}(?:[._-][a-z]{2,4})?\\.)?china#holiday@group\\.v\\.calendar\\.google\\.com")
     private val restMarker = Regex("(?:^|[\\s(【\\[:：·-])休(?:[\\s)】\\]:：·-]|$)")
     private val workMarker = Regex("(?:^|[\\s(【\\[:：·-])班(?:[\\s)】\\]:：·-]|$)")
-    private val englishRest = Regex("\\b(?:public holiday|statutory holiday|day off)\\b")
-    private val englishWork = Regex("\\b(?:make-?up workday|working day|workday)\\b")
+    private val englishRest = Regex("\\b$ENGLISH_REST\\b")
+    private val englishWork = Regex("\\b$ENGLISH_WORK\\b")
+    private val englishExcluded = Regex(
+        "\\b(?:(?:not(?:\\s+an?)?|no)\\s+(?:(?:official|regular)\\s+)?|$ENGLISH_UNCERTAIN\\s+|non[\\p{Pd}\\s]+)$ENGLISH_STATE\\b" +
+            "|\\b$ENGLISH_STATE\\b[\\s(\\p{Pd}:]*$ENGLISH_UNCERTAIN\\b" +
+            "|\\bday\\s+off\\s+for\\b[^,;，；.]*",
+    )
+    private val restSuffix = Regex("(?:放假|休假|补休|補休)$CHINESE_STATE_SUFFIX")
+    private val workSuffix = Regex("(?:补班|補班|上班|工作日)$CHINESE_STATE_SUFFIX")
     private val restTerms = listOf("放假", "休息日", "休假", "公休", "补休", "補休", "不上班", "不用上班", "非工作日")
     private val negatedWork = listOf("不上班", "不用上班", "不需要上班", "非工作日", "不补班", "不補班",
         "不用补班", "不用補班", "无需补班", "無需補班", "无须补班", "無須補班",
@@ -35,16 +54,18 @@ internal object DeviceCalendarHolidayLogic {
     private val workTerms = listOf("补班", "補班", "上班", "工作日")
 
     fun isTrustedCalendar(displayName: String?, accountType: String?, owner: String?, access: Int): Boolean {
-        if (normalize(displayName.orEmpty()) !in calendarNames) return false
+        val name = normalize(displayName.orEmpty()).replace(calendarWhitespace, " ")
+            .replace(paddedOpenParen, "(").replace(paddedCloseParen, ")")
+        if (name !in calendarNames) return false
         return access == CalendarContract.Calendars.CAL_ACCESS_READ ||
             (accountType == "com.google" && googleCalendarID.matches(normalize(owner.orEmpty())))
     }
 
     fun explicitType(title: String): String? {
-        val value = normalize(title)
+        val value = englishExcluded.replace(normalize(title), " ")
         // Remove phrases that negate a marker before matching its positive form.
-        val restText = negatedRest.fold(value) { text, phrase -> text.replace(phrase, " ") }
-        val workText = negatedWork.fold(value) { text, phrase -> text.replace(phrase, " ") }
+        val restText = restSuffix.replace(negatedRest.fold(value) { text, phrase -> text.replace(phrase, " ") }, " ")
+        val workText = workSuffix.replace(negatedWork.fold(value) { text, phrase -> text.replace(phrase, " ") }, " ")
         val rest = restTerms.any(restText::contains) || restMarker.containsMatchIn(restText) || englishRest.containsMatchIn(restText)
         val work = workTerms.any(workText::contains) || workMarker.containsMatchIn(workText) || englishWork.containsMatchIn(workText)
         return when {

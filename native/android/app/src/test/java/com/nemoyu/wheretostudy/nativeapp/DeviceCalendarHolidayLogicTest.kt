@@ -23,6 +23,21 @@ class DeviceCalendarHolidayLogicTest {
     }
 
     @Test
+    fun parenthesizedNamesRemainExactAndSubjectToTheTrustCheck() {
+        val read = CalendarContract.Calendars.CAL_ACCESS_READ
+        val owner = CalendarContract.Calendars.CAL_ACCESS_OWNER
+        listOf("中国（大陆）节假日", "中国 ( 大陆 ) 节假日", "中國（大陸）節假日", "中國 ( 大陸 ) 節假日",
+            "Holidays in China (Mainland)", "China（ Mainland ）Holidays", "Holidays in (Mainland) China").forEach { name ->
+            assertTrue(name, DeviceCalendarHolidayLogic.isTrustedCalendar(name, "LOCAL", "fixture", read))
+            assertFalse(name, DeviceCalendarHolidayLogic.isTrustedCalendar(name, "LOCAL", "fixture", owner))
+        }
+        assertTrue(DeviceCalendarHolidayLogic.isTrustedCalendar("Holidays in China (Mainland)", "com.google",
+            "en.china#holiday@group.v.calendar.google.com", owner))
+        assertFalse(DeviceCalendarHolidayLogic.isTrustedCalendar("我的中国（大陆）节假日", "LOCAL", "fixture", read))
+        assertFalse(DeviceCalendarHolidayLogic.isTrustedCalendar("Holidays in China (Mainland) & Personal", "LOCAL", "fixture", read))
+    }
+
+    @Test
     fun onlyExplicitHolidayOrWorkdayTitlesAreUsed() {
         assertEquals("holiday", DeviceCalendarHolidayLogic.explicitType("国庆节调休放假"))
         assertEquals("holiday", DeviceCalendarHolidayLogic.explicitType("【休】春节"))
@@ -33,6 +48,19 @@ class DeviceCalendarHolidayLogicTest {
         listOf("元宵节", "清明节调休", "周末", "不用补班", "放假及补班安排", "取消补班", "放假待定").forEach {
             assertNull(it, DeviceCalendarHolidayLogic.explicitType(it))
         }
+    }
+
+    @Test
+    fun negatedUnconfirmedAndGenericLeaveTitlesDoNotSetTheDayType() {
+        listOf("Not a public holiday", "non-working day", "non‑working day", "Day off for personal reasons",
+            "Day off for a public holiday", "Public holiday (not yet confirmed)", "Tentative working day", "Workday (cancelled)",
+            "补班取消", "補班（取消）", "放假取消", "放假（待確認）").forEach { title ->
+            assertNull(title, DeviceCalendarHolidayLogic.explicitType(title))
+        }
+        assertEquals("holiday", DeviceCalendarHolidayLogic.explicitType("Public holiday"))
+        assertEquals("workday", DeviceCalendarHolidayLogic.explicitType("Not a public holiday, working day"))
+        assertEquals("holiday", DeviceCalendarHolidayLogic.explicitType("放假，补班取消"))
+        assertEquals("workday", DeviceCalendarHolidayLogic.explicitType("放假（取消），照常上班"))
     }
 
     @Test
