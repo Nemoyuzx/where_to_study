@@ -28,7 +28,7 @@ jobs:
           targets: aarch64-apple-ios
 
       - name: Cache Rust artifacts
-        uses: swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
+        uses: swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
         with:
           workspaces: ./src-tauri
 
