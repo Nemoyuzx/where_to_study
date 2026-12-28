@@ -6,6 +6,7 @@ import android.animation.ValueAnimator
 import android.annotation.TargetApi
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
@@ -31,6 +32,7 @@ internal class LanguageChangeTransition(private val forceLegacyBlur: Boolean = f
     private var host = WeakReference<ViewGroup>(null)
     private var content = WeakReference<View>(null)
     private var cover: FrameLayout? = null
+    private var scrim: View? = null
     private var completionIcon: LanguageSuccessMark? = null
     private var progressLabel: TextView? = null
     private var completionDelay: Runnable? = null
@@ -65,7 +67,14 @@ internal class LanguageChangeTransition(private val forceLegacyBlur: Boolean = f
             tag = "overlay.language-transition"; isClickable = true; isFocusable = true
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             contentDescription = label
-            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            // Dim the whole decor, including the system-bar backgrounds, underneath the progress UI.
+            addView(View(context).apply {
+                tag = "scrim.language-transition"
+                scrim = this
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                setBackgroundColor(Color.argb(61, 0, 0, 0))
+                alpha = if (reducedMotion) 1f else 0f
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(TextView(context).apply {
                 text = "Switching…"; progressLabel = this; textSize = 15f; gravity = Gravity.CENTER
                 setTextColor(Palette.text); setPadding(24, 12, 24, 12)
@@ -144,6 +153,7 @@ internal class LanguageChangeTransition(private val forceLegacyBlur: Boolean = f
         animate(token, 0f, 1f, 120, update = { progress ->
             if (nativeBlur) setNativeBlur(progress)
             else cover?.getChildAt(0)?.alpha = progress
+            scrim?.alpha = progress
         }, completion = done@ {
             if (revision.get() != token) return@done
             phase = "waiting-layout"; applyPending(); awaitLayout(token)
@@ -237,7 +247,7 @@ internal class LanguageChangeTransition(private val forceLegacyBlur: Boolean = f
         if (nativeBlur && Build.VERSION.SDK_INT >= 31) content.get()?.setRenderEffect(null)
         cover?.let { (it.parent as? ViewGroup)?.removeView(it); it.removeAllViews() }; cover = null
         bitmap?.takeUnless(Bitmap::isRecycled)?.recycle(); bitmap = null
-        progressLabel = null; completionIcon = null
+        scrim = null; progressLabel = null; completionIcon = null
         content.clear(); host.clear(); phase = "idle"
     }
 

@@ -546,6 +546,7 @@ struct RootView: View {
             CourseCatalogDetailPresentationHost(session: coursesSession,
                 teachingCloud: modeServices.teachingCloudCourses, assignments: calendarDeadlines, qmplus: model.qmplus)
         }
+        .windowModalOverlayHost()
         #if DEBUG && os(iOS)
         .background {
             if (AppLaunchConfiguration.isUITesting || AppLaunchConfiguration.isReviewDemo),

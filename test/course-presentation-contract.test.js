@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs'
 import test from 'node:test'
 import {transformSync} from 'esbuild'
 import React from 'react'
+import * as reactDom from 'react-dom'
 import * as jsxRuntime from 'react/jsx-runtime'
 import * as icons from 'lucide-react'
 import * as courseDomain from '../src/course-domain.js'
@@ -14,7 +15,7 @@ const read=path=>readFileSync(new URL(`../${path}`,import.meta.url),'utf8')
 const courseSource=read('src/CourseHub.jsx')
 function load(source,extra={}) {
   const module={exports:{}}
-  const dependencies={'react':React,'react/jsx-runtime':jsxRuntime,'lucide-react':icons,
+  const dependencies={'react':React,'react-dom':reactDom,'react/jsx-runtime':jsxRuntime,'lucide-react':icons,
     './course-domain.js':courseDomain,'./ui-languages.js':locales,'./ui-text.js':labels,
     './use-course-data.js':{useCourseData:()=>({courses:null,assignments:null,qm:null})},
     './AnimatedDisclosure.jsx':({children})=>children,
@@ -101,9 +102,14 @@ test('calendar details resolve any original teaching class ID to the complete cu
 test('Teaching Cloud card, disclosure and info use one grouped projection with all teachers and assignments',()=>{
   const data={courses:[{id:'a',name:'Same',teacher_names:['First']},{id:'b',name:' Same ',teacher_names:['Second','First']}],
     assignments:[{id:'one',course_id:'a',status:'未提交'},{id:'two',course_id:'b',status:'已提交'}],qm:null}
+  const modalRoot={className:'app-shell'}
+  const portalTargets=[]
   const {default:Hub,CourseRow:Row,CourseDetail:Detail,CourseActivityBody:Body}=loadCourse(
     `${courseSource}\nexport {CourseRow,CourseActivityBody}`,
-    {'./use-course-data.js':{useCourseData:()=>data}})
+    {'./use-course-data.js':{useCourseData:()=>data}, 'react-dom':{createPortal:(children,target)=>{
+      portalTargets.push(target)
+      return children
+    }}})
   const internals=React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE
   const state=[],refs=[]
   function render(component,props) {
@@ -116,14 +122,17 @@ test('Teaching Cloud card, disclosure and info use one grouped projection with a
     },useRef:initial=>refs[refIndex++]||=( {current:initial} ),useEffect:()=>{},useMemo:fn=>fn(),useId:()=> 'merged-course'}
     try{return component(props)}finally{internals.H=previous}
   }
-  const props={command:()=>{throw Error('unexpected fetch')},language:'en',hasAcademicAccount:true,qmplusEnabled:false}
+  const props={command:()=>{throw Error('unexpected fetch')},language:'en',hasAcademicAccount:true,qmplusEnabled:false,
+    modalRootRef:{current:modalRoot}}
   const rows=descendants(render(Hub,props)).filter(node=>node.type===Row)
+  assert.equal(portalTargets.length,0)
   assert.equal(rows.length,1)
   assert.deepEqual(rows[0].props.course.teacher_names,['First','Second'])
   assert.deepEqual(rows[0].props.items,data.assignments)
   rows[0].props.onOpen()
   const detail=descendants(render(Hub,props)).find(node=>node.type===Detail)
   assert.ok(detail)
+  assert.equal(portalTargets.at(-1),modalRoot)
   assert.equal(detail.props.course.presentation_key,rows[0].props.course.presentation_key)
   assert.deepEqual(detail.props.items,data.assignments)
   const previous=internals.H
@@ -135,6 +144,8 @@ test('Teaching Cloud card, disclosure and info use one grouped projection with a
   }finally{internals.H=previous}
   data.courses=[...data.courses].reverse()
   assert.deepEqual(descendants(render(Hub,props)).find(node=>node.type===Detail).props.items,data.assignments)
+  detail.props.onClose()
+  assert.equal(descendants(render(Hub,props)).find(node=>node.type===Detail),undefined)
 })
 
 test('all-semester grade groups retain source order and unknown terms without inferring IDs',()=>{

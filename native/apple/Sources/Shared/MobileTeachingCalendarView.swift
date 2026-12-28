@@ -386,9 +386,11 @@ struct MobileTeachingCalendarView: View {
             detailSheet(selection)
                 .presentationDetents([.medium, .large])
         }
-        .overlay {
+        .background {
             if let selection = presentedWeekAgenda {
-                weekAgendaDialog(selection)
+                Color.clear.windowModalOverlay(opacity: 0.34, dismiss: { presentedWeekAgenda = nil }) {
+                    weekAgendaDialog(selection)
+                }
             }
         }
         .onAppear {
@@ -1759,56 +1761,49 @@ struct MobileTeachingCalendarView: View {
         dismiss: @escaping () -> Void,
         @ViewBuilder rows: () -> Rows
     ) -> some View {
-        ZStack {
-            Color.black.opacity(0.34)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture(perform: dismiss)
-
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(model.localized(titleKey))
-                            .font(.headline)
-                        Text(fullDateFormatter.string(from: date))
-                            .font(.caption)
-                            .foregroundStyle(theme.secondaryText)
-                    }
-                    Spacer(minLength: 8)
-                    Button(action: dismiss) {
-                        Image(systemName: "xmark")
-                            .font(.caption.weight(.bold))
-                            .frame(width: 30, height: 30)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(model.localized("关闭全天日程"))
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(model.localized(titleKey))
+                        .font(.headline)
+                    Text(fullDateFormatter.string(from: date))
+                        .font(.caption)
+                        .foregroundStyle(theme.secondaryText)
                 }
-
-                Divider()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
-                        rows()
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Spacer(minLength: 8)
+                Button(action: dismiss) {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.bold))
+                        .frame(width: 30, height: 30)
                 }
-                .frame(maxHeight: 360)
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel(model.localized("关闭全天日程"))
             }
-            .padding(16)
-            .frame(maxWidth: 380)
-            .background(theme.surface)
-            .overlay {
-                RoundedRectangle(cornerRadius: 14)
-                    .stroke(theme.border, lineWidth: 1)
+
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    rows()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .shadow(color: Color.black.opacity(0.24), radius: 20, y: 8)
-            .padding(20)
-            .contentShape(Rectangle())
-            .onTapGesture { }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier(accessibilityIdentifier)
+            .frame(maxHeight: 360)
         }
-        .zIndex(40)
+        .padding(16)
+        .frame(maxWidth: 380)
+        .background(theme.surface)
+        .overlay {
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(theme.border, lineWidth: 1)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .shadow(color: Color.black.opacity(0.24), radius: 20, y: 8)
+        .padding(20)
+        .contentShape(Rectangle())
+        .onTapGesture { }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(accessibilityIdentifier)
     }
 
     private func agendaRow(

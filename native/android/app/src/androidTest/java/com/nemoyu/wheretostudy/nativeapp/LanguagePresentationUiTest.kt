@@ -110,7 +110,8 @@ class LanguagePresentationUiTest {
                     await { transition.phase == "waiting-layout" }
                     scenario.onActivity {
                         val cover = host.findViewWithTag<ViewGroup>("overlay.language-transition")
-                        assertEquals("No snapshot layer is created for reduced motion", 2, cover.childCount)
+                        assertEquals("No snapshot layer is created for reduced motion", 3, cover.childCount)
+                        assertEquals(1f, cover.findViewWithTag<View>("scrim.language-transition").alpha, 0.01f)
                         ready = true
                     }
                     await { transition.phase == "complete" }

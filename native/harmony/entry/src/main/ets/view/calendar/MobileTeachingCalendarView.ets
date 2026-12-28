@@ -104,6 +104,7 @@ export struct MobileTeachingCalendarView {
   private darkModeProbe: DarkModeProbe = new DarkModeProbe();
   @Local rootGlobalX: number = 0;
   @Local rootGlobalY: number = 0;
+  @Local actionsCoverGlobalY: number = 0;
   @Local presentedDayAnchorX: number = 175;
   @Local presentedDayAnchorY: number = 240;
   @Local pageOffsetX: number = 0;
@@ -180,6 +181,7 @@ export struct MobileTeachingCalendarView {
 
   aboutToDisappear(): void {
     this.session.showingActions = false;
+    this.allDayDialogDay = null;
     this.contentAreaMeasured = false;
     this.finishCourseMotionForNavigation();
     this.darkModeProbe.unregister();
@@ -787,17 +789,22 @@ export struct MobileTeachingCalendarView {
       }
       .width('100%')
       .height('100%')
-
       if (this.presentedDay !== null) {
         this.dayDetailOverlay()
       }
-      if (this.allDayDialogDay !== null) {
-        this.weekAllDayDialogOverlay()
-      }
-      if (this.session.showingActions) {
-        this.actionsOverlay()
-      }
     }
+    // Window-level presentation keeps the mask independent of the calendar's
+    // height, the sidebar and any selection or update rows above this view.
+    .bindContentCover(this.session.showingActions || this.allDayDialogDay !== null, this.calendarCover(), {
+      modalTransition: ModalTransition.NONE,
+      backgroundColor: Color.Transparent,
+      enableSafeArea: true,
+      onWillDismiss: (action: DismissContentCoverAction): void => {
+        this.allDayDialogDay = null;
+        this.session.showingActions = false;
+        action.dismiss();
+      }
+    })
     .width('100%')
     .height('100%')
     .backgroundColor(AppTheme.background())
@@ -2382,8 +2389,12 @@ export struct MobileTeachingCalendarView {
   }
 
   @Builder
-  weekAllDayDialogOverlay() {
-    this.centeredAllDayDialog(this.allDayDialogDay as DateParts, CalendarModeInfo.fromRawValue(this.allDayDialogModeRawValue))
+  calendarCover() {
+    if (this.allDayDialogDay !== null) {
+      this.centeredAllDayDialog(this.allDayDialogDay as DateParts, CalendarModeInfo.fromRawValue(this.allDayDialogModeRawValue))
+    } else if (this.session.showingActions) {
+      this.actionsOverlay()
+    }
   }
 
   @Builder
@@ -2627,6 +2638,7 @@ export struct MobileTeachingCalendarView {
       Column()
         .width('100%').height('100%')
         .backgroundColor('#33000000')
+        .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT])
         .onClick(() => { this.session.showingActions = false; })
       Scroll() {
         Column({ space: 6 }) {
@@ -2656,11 +2668,14 @@ export struct MobileTeachingCalendarView {
       .constraintSize({ maxHeight: Math.max(0, this.safeRootHeight() - 56) })
       .edgeEffect(EdgeEffect.Fade, { alwaysEnabled: true }).scrollBar(BarState.Auto)
       .borderRadius(10).backgroundColor(AppTheme.elevated())
-      .margin({ top: 44, right: 12 })
+      .margin({ top: 44 + Math.max(0, this.rootGlobalY - this.actionsCoverGlobalY), right: 12 })
       .id('calendar.actions')
     }
     .width('100%')
     .height('100%')
+    .onAreaChange((_old: Area, area: Area) => {
+      this.actionsCoverGlobalY = Number(area.globalPosition.y);
+    })
   }
 
   private periodTitle(): string {

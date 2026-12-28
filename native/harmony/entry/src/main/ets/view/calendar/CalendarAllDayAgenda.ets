@@ -190,7 +190,9 @@ export struct CalendarAllDayAgenda {
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
-      Column().width('100%').height('100%').backgroundColor('#57000000').onClick(() => this.onClose())
+      Column().width('100%').height('100%').backgroundColor('#57000000')
+        .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT])
+        .onClick(() => this.onClose())
       Column({ space: 12 }) {
         Row({ space: 10 }) {
           Column({ space: 3 }) {

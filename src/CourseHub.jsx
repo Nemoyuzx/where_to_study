@@ -1,6 +1,7 @@
 import { uiText } from './ui-text.js'
 import { uiDateLocale } from './ui-languages.js'
 import {useEffect,useState,useRef,useId,useMemo} from 'react'
+import {createPortal} from 'react-dom'
 import {useCourseData} from './use-course-data.js'
 import AnimatedDisclosure from './AnimatedDisclosure.jsx'
 import QmplusSnapshotExport, {qmplusExportTitle} from './QmplusSnapshotExport.jsx'
@@ -132,7 +133,7 @@ export function CalendarAssignmentCourseDetail({item,language,courseDataOwner,ha
     busy={source==='ucloud'&&(data.cloudBusy||!hasAcademicAccount)} error={source==='ucloud'?data.cloudError:''} onRefresh={source==='ucloud'?refresh:undefined} onClose={onClose}/>
 }
 
-export default function CourseHub({command,language,hasAcademicAccount,onOpenAccount,examSnapshot,scheduleTermId,qmplusEnabled = false,courseDataOwner}) {
+export default function CourseHub({command,language,hasAcademicAccount,onOpenAccount,examSnapshot,scheduleTermId,qmplusEnabled = false,courseDataOwner,modalRootRef}) {
   const text=(zh,english,values)=>uiText(language,zh,english,values)
   const data=useCourseData(courseDataOwner)
   const {courses,qm,assignments:assignmentItems,cloudBusy:busy,cloudError:cloudError}=data
@@ -202,6 +203,11 @@ export default function CourseHub({command,language,hasAcademicAccount,onOpenAcc
       {qm&&<small>{text('最近同步', 'Last synchronized')}：{time(qm.fetched_at,language)} · QMplus</small>}
       </>}
     </>}
-    {selectedCourse&&<CourseDetail key={`${selection.source}:${selection.id}`} course={selectedCourse} source={selection.source} items={selection.source==='qmplus'?qmActivities(selectedCourse):cloudActivities(selectedCourse)} language={language} busy={detailBusy} error={detailError} onRefresh={refreshAssignments} onClose={closeDetail}/>}
+    {selectedCourse && createPortal(
+      <CourseDetail key={`${selection.source}:${selection.id}`} course={selectedCourse} source={selection.source}
+        items={selection.source==='qmplus'?qmActivities(selectedCourse):cloudActivities(selectedCourse)}
+        language={language} busy={detailBusy} error={detailError} onRefresh={refreshAssignments} onClose={closeDetail}/>,
+      modalRootRef.current,
+    )}
   </section>
 }

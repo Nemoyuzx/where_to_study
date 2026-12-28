@@ -18,7 +18,7 @@ function methods(source,start,end){
 }
 
 test('current window owner retires language work on background and detaches the exact registered listeners',async()=>{
-  const production='class WindowOwner {\n'+methods(root,'  private attachPhoneNavigationAvoidance(','  private reduceLanguageMotion(')+
+  const production='class WindowOwner {\n'+methods(root,'  private attachPhoneNavigationAvoidance(','  private readLanguageMotionScale(')+
     '\n}\nglobalThis.WindowOwner=WindowOwner'
   for(const event of ['inactive','hidden']){
     const listeners=new Map(),retired=[],offEvents=[]

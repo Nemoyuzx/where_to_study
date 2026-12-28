@@ -2,6 +2,8 @@ package com.nemoyu.wheretostudy.nativeapp
 
 import android.animation.ValueAnimator
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
@@ -45,6 +47,13 @@ class LanguageTransitionUiTest {
                         val cover = checkNotNull(host.findViewWithTag<View>("overlay.language-transition"))
                         assertEquals(host.width, cover.width); assertEquals(host.height, cover.height)
                         assertTrue(cover.isClickable)
+                        val scrim = checkNotNull(cover.findViewWithTag<View>("scrim.language-transition"))
+                        assertEquals(host.width, scrim.width)
+                        assertEquals(host.height, scrim.height)
+                        assertEquals(0, scrim.left)
+                        assertEquals(0, scrim.top)
+                        assertEquals(1f, scrim.alpha, 0.01f)
+                        assertTrue(Color.alpha((scrim.background as ColorDrawable).color) > 0)
                         assertEquals(1, commits.get()); assertEquals(0, transition.readyFrameCount)
                         assertEquals("waiting-layout", transition.phase)
                         ready.set(true)

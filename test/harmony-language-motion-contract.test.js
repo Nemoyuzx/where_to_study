@@ -12,9 +12,9 @@ const localization = read('common/AppLocalization.ets')
 const picker = read('view/LanguagePickerView.ets')
 const sessionSource = read('view/SettingsSession.ets')
 
-function transitionFixture({reducedMotion = false, rootSource = root, session = sessionSource} = {}) {
+function transitionFixture({reducedMotion = false, motionScale = 1, rootSource = root, session = sessionSource} = {}) {
   const root = normalizeSource(rootSource)
-  const start = root.indexOf('  private reduceLanguageMotion(')
+  const start = root.indexOf('  private readLanguageMotionScale(')
   const end = root.indexOf('  @Builder\n  languageCompletionMark(')
   assert.ok(start >= 0 && end > start, 'load the production transition coordinator')
   const callbackStart = root.indexOf('class LanguageLayoutFrameCallback extends FrameCallback')
@@ -48,7 +48,7 @@ function transitionFixture({reducedMotion = false, rootSource = root, session = 
     AppLanguageInfo: {normalize: value => value, systemLanguage: () => 'synthetic-system', all: ['zh', 'en', 'ar']},
     Curve: {EaseOut: 'ease-out'},
     settings: {display: {ANIMATOR_DURATION_SCALE: 'animator', TRANSITION_ANIMATION_SCALE: 'transition'},
-      getValueSync: () => reducedMotion ? '0' : '1'},
+      getValueSync: () => reducedMotion ? '0' : String(motionScale)},
     setTimeout: (work, delay) => {const id = ++sequence; timers.set(id, {work, delay}); return id},
     clearTimeout: id => timers.delete(id),
   }
@@ -76,9 +76,15 @@ function transitionFixture({reducedMotion = false, rootSource = root, session = 
   return {
     owner, card, target, otherCard, timers, frames, animations, writes,
     get language() {return language},
+    rollback: () => {language = 'zh'},
     setTargetPresent: value => {targetPresent = value},
     setAcknowledged: value => {acknowledged = value},
     nextFrame: () => {assert.ok(frames.length > 0); frames.shift().onFrame(0)},
+    drainRetiredFrames() {
+      const queued = frames.length
+      for (let i = 0; i < queued; i++) this.nextFrame()
+      assert.equal(frames.length, 0, 'a retired transition may not schedule more frames')
+    },
     finish: duration => {
       const animation = animations.find(item => item.duration === duration && !item.finished)
       assert.ok(animation, 'production animation exists: ' + duration)
@@ -99,7 +105,11 @@ function transitionFixture({reducedMotion = false, rootSource = root, session = 
       this.nextFrame()
       this.finish(reducedMotion ? 0 : 210)
       this.finish(reducedMotion ? 0 : 150)
-      this.deadline(100)
+      assert.equal(owner.languageCheckProgress, 1)
+      assert.equal(owner.languageOverlayOpacity, 1)
+      this.nextFrame()
+      assert.equal(owner.languageOverlayOpacity, 1)
+      this.deadline(250)
       this.finish(reducedMotion ? 0 : 190)
     },
   }
@@ -159,6 +169,8 @@ test('Harmony native-language picker keeps one root owner and Arabic layout with
   assert.match(picker, /\.id\('settings\.language\.option\.' \+ language\)/)
   assert.match(picker, /\.textDirection\(TextDirection\.AUTO\)/)
   assert.doesNotMatch(picker, /segmentedOptions/)
+  assert.match(picker, /Stack\(\{ alignContent: Alignment\.End \}\)[\s\S]*?\.textAlign\(TextAlign\.Center\)[\s\S]*?\.padding\(\{ left: 30, right: 30 \}\)[\s\S]*?sys\.symbol\.checkmark/)
+  assert.match(root, /languageCompletionMark\(\) \{[\s\S]*?sys\.symbol\.checkmark[\s\S]*?\.opacity\(this\.languageCheckProgress\)/)
 })
 
 test('Harmony picker selection reaches the settings language request after the independent cover is laid out', () => {
@@ -275,7 +287,7 @@ test('Harmony no-target and unapplied-language deadlines clean the cover without
     assert.equal(fixture.owner.settingsSession.requestedLanguageRawValue, '')
     assert.equal(fixture.language, 'en', 'timeout preserves the accepted choice')
     assert.equal(fixture.timers.size, 0)
-    while (fixture.frames.length > 0) fixture.nextFrame()
+    fixture.drainRetiredFrames()
     assert.equal(fixture.owner.languageOverlayVisible, false, 'retired frames cannot restore a mask')
   }
 })
@@ -294,14 +306,14 @@ test('Harmony rapid replacement and returning to current language retire every p
   assert.equal(fixture.owner.languageOverlayVisible, false)
   assert.equal(fixture.owner.settingsSession.requestedLanguageRawValue, '')
   assert.equal(fixture.timers.size, 0)
-  while (fixture.frames.length > 0) fixture.nextFrame()
+  fixture.drainRetiredFrames()
   assert.equal(fixture.language, 'zh')
   assert.equal(fixture.writes.length, 0)
 })
 
 test('Harmony cancellation preserves the last accepted choice and retires frame, timer, and window owners', () => {
   const disappear = root.slice(root.indexOf('  aboutToDisappear(): void'), root.indexOf('  onPageShow(): void'))
-  const windowOwner = root.slice(root.indexOf('  private attachPhoneNavigationAvoidance('), root.indexOf('  private reduceLanguageMotion('))
+  const windowOwner = root.slice(root.indexOf('  private attachPhoneNavigationAvoidance('), root.indexOf('  private readLanguageMotionScale('))
   const navigation = root.slice(root.indexOf('  selectSection('), root.indexOf('  private setSettingsPrivacyPolicyVisible('))
   assert.match(disappear, /this\.cancelLanguageTransition\(true\)/)
   assert.match(disappear, /this\.detachPhoneNavigationAvoidance\(\)/)
@@ -313,7 +325,7 @@ test('Harmony cancellation preserves the last accepted choice and retires frame,
   fixture.owner.beginLanguageTransition('en')
   fixture.owner.beginLanguageTransition('ar')
   fixture.owner.cancelLanguageTransition(true)
-  while (fixture.frames.length > 0) fixture.nextFrame()
+  fixture.drainRetiredFrames()
   assert.equal(fixture.language, 'ar')
   assert.deepEqual(fixture.writes, ['ar'])
   assert.equal(fixture.owner.languageOverlayVisible, false)
@@ -358,14 +370,14 @@ test('Harmony duplicate pending choices keep one frame and deadline, and a retir
   assert.equal(fixture.timers.size, 0)
 })
 
-test('Harmony a lost fade completion is bounded and its late completion cannot revive the overlay', () => {
+test('Harmony a missing first mark frame is bounded and cannot revive the overlay', () => {
   const fixture = transitionFixture()
   applyCoveredSelection(fixture)
   fixture.nextFrame()
   fixture.nextFrame()
   fixture.nextFrame()
   assert.equal(fixture.owner.languageOverlayFading, true)
-  fixture.deadline(1100)
+  fixture.deadline(1800)
   assert.equal(fixture.owner.languageOverlayVisible, false)
   assert.equal(fixture.timers.size, 0)
   assert.deepEqual(fixture.writes, ['en'])
@@ -373,4 +385,99 @@ test('Harmony a lost fade completion is bounded and its late completion cannot r
   assert.equal(fixture.owner.languageOverlayVisible, false)
   assert.equal(fixture.timers.size, 0)
   assert.deepEqual(fixture.writes, ['en'])
+})
+
+test('Harmony a late fade callback cannot dismiss a newer transition after timeout', () => {
+  const f = transitionFixture()
+  applyCoveredSelection(f)
+  for (let i = 0; i < 4; i++) f.nextFrame()
+  f.finish(210)
+  f.finish(150)
+  f.nextFrame()
+  f.deadline(250)
+  assert.equal(f.owner.languageOverlayVisible, true)
+  f.deadline(340)
+  assert.equal(f.owner.languageOverlayVisible, false)
+  assert.equal(f.timers.size, 0)
+  f.owner.beginLanguageTransition('ar')
+  f.finish(190)
+  assert.equal(f.owner.languageOverlayVisible, true)
+  assert.equal(f.owner.languageTransitionTarget, 'ar')
+  assert.equal(f.timers.size, 1)
+  assert.deepEqual(f.writes, ['en'])
+  f.owner.cancelLanguageTransition(true)
+  f.drainRetiredFrames()
+  assert.deepEqual(f.writes, ['en', 'ar'])
+})
+
+test('Harmony keeps the complete check visible for a frame and a hold, and cancels it on a new choice', () => {
+  const f = transitionFixture()
+  applyCoveredSelection(f)
+  for (let i = 0; i < 4; i++) f.nextFrame()
+  f.finish(210)
+  f.finish(150)
+  assert.equal(f.owner.languageCheckProgress, 1)
+  assert.equal(f.owner.languageOverlayOpacity, 1)
+  assert.ok(![...f.timers.values()].some(timer => timer.delay === 250))
+  f.nextFrame()
+  const hold = [...f.timers.values()].find(timer => timer.delay === 250)
+  assert.ok(hold)
+  assert.equal(f.animations.some(a => a.duration === 190), false)
+  f.owner.beginLanguageTransition('ar')
+  hold.work()
+  assert.equal(f.owner.languageCheckProgress, 0)
+  assert.equal(f.owner.languageCircleProgress, 0)
+  assert.equal(f.owner.languageOverlayOpacity, 1)
+  assert.equal(f.owner.languageTransitionTarget, 'ar')
+  f.owner.cancelLanguageTransition(false)
+  assert.equal(f.timers.size, 0)
+})
+
+for (const motionScale of [1, 2, 5, 10]) {
+  test(`Harmony at ${motionScale}x duration lets both the mark and fade finish before cleanup`, () => {
+    const f = transitionFixture({motionScale})
+    applyCoveredSelection(f)
+    for (let i = 0; i < 4; i++) f.nextFrame()
+    assert.equal(f.timers.size, 1)
+    assert.ok([...f.timers.values()][0].delay > motionScale * (210 + 150), 'drawing deadline must allow both animations')
+    f.finish(210)
+    f.finish(150)
+    f.nextFrame()
+    assert.equal(f.owner.languageOverlayOpacity, 1)
+    f.deadline(250)
+    assert.equal(f.timers.size, 1)
+    assert.ok([...f.timers.values()][0].delay > motionScale * 190, 'fade deadline must allow the entire fade')
+    f.finish(190)
+    assert.equal(f.owner.languageOverlayVisible, false)
+    assert.equal(f.timers.size, 0)
+  })
+}
+
+for (const exit of ['frame', 'deadline', 'background']) {
+  test(`Harmony keeps the last saved language after a failed write on ${exit}`, () => {
+    const f = transitionFixture()
+    applyCoveredSelection(f)
+    f.rollback()
+    if (exit === 'frame') f.nextFrame()
+    if (exit === 'deadline') f.deadline(5000)
+    if (exit === 'background') f.owner.cancelLanguageTransition(true)
+    f.drainRetiredFrames()
+    assert.deepEqual(f.writes, ['en'])
+    assert.equal(f.language, 'zh')
+    assert.equal(f.owner.languageOverlayVisible, false)
+    assert.equal(f.owner.languageOverlayCompleted, false)
+    assert.equal(f.timers.size, 0)
+  })
+}
+
+test('Harmony drops a superseded language request before Settings consumes it', () => {
+  const f = transitionFixture()
+  f.owner.beginLanguageTransition('en')
+  f.nextFrame()
+  f.finish(110)
+  f.owner.beginLanguageTransition('ar')
+  f.applyRequest()
+  assert.deepEqual(f.writes, [])
+  f.owner.cancelLanguageTransition(true)
+  assert.deepEqual(f.writes, ['ar'])
 })

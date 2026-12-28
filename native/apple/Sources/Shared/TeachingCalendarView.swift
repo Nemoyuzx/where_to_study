@@ -1195,13 +1195,17 @@ struct TeachingCalendarView: View {
             #if !os(macOS)
             yearPopoverOverlay
             #endif
+        }
+        .background {
             if let selection = presentedTimelineAgenda {
-                calendarAgendaDialog(
-                    selection,
-                    titleKey: mode == .week ? "周视图全天日程" : "全天日程",
-                    accessibilityIdentifier: "calendar.regular.week-agenda-dialog",
-                    dismiss: { presentedTimelineAgenda = nil }
-                )
+                Color.clear.windowModalOverlay(opacity: 0.28, dismiss: { presentedTimelineAgenda = nil }) {
+                    calendarAgendaDialog(
+                        selection,
+                        titleKey: mode == .week ? "周视图全天日程" : "全天日程",
+                        accessibilityIdentifier: "calendar.regular.week-agenda-dialog",
+                        dismiss: { presentedTimelineAgenda = nil }
+                    )
+                }
             }
         }
         .background(theme.background)
@@ -3462,11 +3466,6 @@ struct TeachingCalendarView: View {
             let bounds = CGRect(origin: .zero, size: proxy.size)
             let pane = calendarDialogPane(proxy)
             ZStack {
-                Color.black.opacity(0.28)
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture(perform: dismiss)
-
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .top, spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
@@ -3483,6 +3482,7 @@ struct TeachingCalendarView: View {
                                 .frame(width: 30, height: 30)
                         }
                         .buttonStyle(.plain)
+                        .keyboardShortcut(.cancelAction)
                         .accessibilityLabel(model.localized("关闭全天日程"))
                     }
 
@@ -3518,7 +3518,6 @@ struct TeachingCalendarView: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .center)
         }
-        .zIndex(40)
     }
 
     private func calendarDialogPane(_ proxy: GeometryProxy) -> CGRect {

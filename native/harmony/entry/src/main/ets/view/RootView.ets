@@ -105,7 +105,7 @@ export struct RootView {
   @Local languageCircleProgress: number = 0;
   @Local languageCheckProgress: number = 0;
   private languageLastTreeGeometry: number[] = [];
-  private languageReducedMotion: boolean = false;
+  private languageMotionScale: number = 1;
   private languageTransitionEpoch: number = 0;
   private languageAppliedRequestEpoch: number = 0;
   private languageTransitionTarget: AppLanguage | null = null;
@@ -398,17 +398,18 @@ export struct RootView {
     this.navigationAvoidAreaListener = null;
   }
 
-  private reduceLanguageMotion(): boolean {
-    // 只读系统公开动画比例，不写系统设置、也不请求 MANAGE_SETTINGS 权限。
+  private readLanguageMotionScale(): number {
+    // ArkUI 自己缩放动画时长。这里仅用于识别关闭动画和延长异常清理的等待时间。
     try {
       const context = this.getUIContext().getHostContext();
-      if (context === undefined) { return false; }
-      const animatorScale: string = settings.getValueSync(context, settings.display.ANIMATOR_DURATION_SCALE, '1');
-      const transitionScale: string = settings.getValueSync(context, settings.display.TRANSITION_ANIMATION_SCALE, '1');
-      return (animatorScale.length > 0 && Number(animatorScale) === 0) ||
-        (transitionScale.length > 0 && Number(transitionScale) === 0);
+      if (context === undefined) { return 1; }
+      const animator = Number(settings.getValueSync(context, settings.display.ANIMATOR_DURATION_SCALE, '1').trim() || '1');
+      const transition = Number(settings.getValueSync(context, settings.display.TRANSITION_ANIMATION_SCALE, '1').trim() || '1');
+      if (animator === 0 || transition === 0) { return 0; }
+      return Math.min(10, Math.max(1, Number.isFinite(animator) ? animator : 1,
+        Number.isFinite(transition) ? transition : 1));
     } catch (e) {
-      return false;
+      return 1;
     }
   }
 
@@ -442,8 +443,15 @@ export struct RootView {
     }
   }
 
+  private languageRequestPending(): boolean {
+    // SettingsView 取走请求时会同步调用 setLanguageSetting，由模型负责写入和回滚。
+    return this.languageAppliedRequestEpoch !== this.languageTransitionEpoch ||
+      this.settingsSession.requestedLanguageRawValue.length > 0;
+  }
+
   private cancelLanguageTransition(commitIntent: boolean): void {
     const target: AppLanguage | null = this.languageTransitionTarget;
+    const pending: boolean = this.languageRequestPending();
     this.languageTransitionEpoch++;
     this.clearLanguageTransitionTimer();
     this.languageTransitionTarget = null;
@@ -459,8 +467,8 @@ export struct RootView {
       // The accepted choice can be interrupted before SettingsView receives
       // its request. Dismiss that picker as well as the transition cover.
       this.settingsSession.showingLanguagePicker = false;
-      if (this.model.languageSetting() !== target ||
-        AppLanguageInfo.systemLanguage() !== this.model.systemLanguageID) {
+      if (pending && (this.model.languageSetting() !== target ||
+        AppLanguageInfo.systemLanguage() !== this.model.systemLanguageID)) {
         // 离页/后台不能吞掉已接受的最终选择；不启动动画或重新持有 SettingsView。
         void this.model.setLanguageSetting(target);
       }
@@ -476,9 +484,12 @@ export struct RootView {
       this.settingsSession.showingLanguagePicker = false;
       return;
     }
-    this.languageReducedMotion = this.reduceLanguageMotion();
+    this.languageMotionScale = this.readLanguageMotionScale();
     const epoch: number = ++this.languageTransitionEpoch;
     this.languageTransitionTarget = target;
+    this.settingsSession.requestedLanguageRawValue = '';
+    this.languageCircleProgress = 0;
+    this.languageCheckProgress = 0;
     this.languageOverlayCompleted = false;
     this.languageOverlayFading = false;
     this.resetLanguageLayoutSamples();
@@ -497,7 +508,7 @@ export struct RootView {
     }, 5000);
     // 先给独立模糊层一个实际布局帧，再覆盖内容；不能让文字变化跟随整页动画。
     this.postLanguageFrame(epoch, (): void => {
-      this.getUIContext().animateTo({ duration: this.languageReducedMotion ? 0 : 110, curve: Curve.EaseOut,
+      this.getUIContext().animateTo({ duration: this.languageMotionScale === 0 ? 0 : 110, curve: Curve.EaseOut,
         onFinish: (): void => {
           if (epoch !== this.languageTransitionEpoch) { return; }
           this.requestLanguageUnderOverlay(epoch);
@@ -529,7 +540,13 @@ export struct RootView {
       return;
     }
     let sampled: boolean = false;
-    if (this.languageAppliedRequestEpoch === epoch && this.model.languageChangeReady(target)) {
+    const delivered: boolean = !this.languageRequestPending();
+    if (delivered && this.model.languageSetting() !== target) {
+      // 偏好保存失败已回滚，或清除数据已使请求失效。不要在超时清理时再次写入。
+      this.cancelLanguageTransition(false);
+      return;
+    }
+    if (delivered && this.model.languageChangeReady(target)) {
       try {
         const card: FrameNode | null = this.getUIContext().getAttachedFrameNodeById('settings_language_surface');
         const targetNode: FrameNode | null = this.getUIContext().getAttachedFrameNodeById('settings.language.current.target.' + target);
@@ -595,21 +612,23 @@ export struct RootView {
     this.languageOverlayFading = true;
     this.languageOverlayCompleted = true;
     this.clearLanguageTransitionTimer();
+    const circleMs: number = this.languageMotionScale === 0 ? 0 : 210;
+    const checkMs: number = this.languageMotionScale === 0 ? 0 : 150;
     // Completion is reached only after task ACKs, target resources, restored
     // anchors and three stable frames. This deadline merely removes the mask
     // if a drawing callback disappears; it never manufactures completion.
     this.languageTransitionTimer = setTimeout((): void => {
       if (epoch === this.languageTransitionEpoch) { this.cancelLanguageTransition(true); }
-    }, 1100);
+    }, Math.max(1800, Math.ceil((circleMs + checkMs) * this.languageMotionScale) + 500));
     this.languageSuccessHaptic(epoch);
     this.postLanguageFrame(epoch, (): void => {
-      this.getUIContext().animateTo({ duration: this.languageReducedMotion ? 0 : 210, curve: Curve.EaseOut,
+      this.getUIContext().animateTo({ duration: circleMs, curve: Curve.EaseOut,
         onFinish: (): void => {
           if (epoch !== this.languageTransitionEpoch) { return; }
-          this.getUIContext().animateTo({ duration: this.languageReducedMotion ? 0 : 150, curve: Curve.EaseOut,
+          this.getUIContext().animateTo({ duration: checkMs, curve: Curve.EaseOut,
             onFinish: (): void => {
               if (epoch !== this.languageTransitionEpoch) { return; }
-              this.finishLanguageCompletion(epoch);
+              this.postLanguageFrame(epoch, (): void => this.finishLanguageCompletion(epoch));
             }
           }, (): void => { this.languageCheckProgress = 1; });
         }
@@ -630,13 +649,14 @@ export struct RootView {
     this.languageTransitionTimer = setTimeout((): void => {
       if (epoch !== this.languageTransitionEpoch) { return; }
       this.languageSuccessHaptic(epoch);
+      const fadeMs: number = this.languageMotionScale === 0 ? 0 : 190;
       this.languageTransitionTimer = setTimeout((): void => {
         if (epoch === this.languageTransitionEpoch) { this.cancelLanguageTransition(true); }
-      }, 340);
-      this.getUIContext().animateTo({ duration: this.languageReducedMotion ? 0 : 190, curve: Curve.EaseOut,
+      }, Math.max(340, Math.ceil(fadeMs * this.languageMotionScale) + 150));
+      this.getUIContext().animateTo({ duration: fadeMs, curve: Curve.EaseOut,
         onFinish: (): void => { if (epoch === this.languageTransitionEpoch) { this.cancelLanguageTransition(true); } }
       }, (): void => { this.languageOverlayOpacity = 0; });
-    }, 100);
+    }, 250);
   }
 
   @Builder
@@ -645,10 +665,11 @@ export struct RootView {
       Circle().width(36).height(36).fill(Color.Transparent).stroke(AppTheme.primary()).strokeWidth(2.5)
         .strokeDashArray([114, 114]).strokeDashOffset(114 * (1 - this.languageCircleProgress))
         .rotate({ angle: -90 })
-      Path().width(40).height(40).commands('M 11 20 L 17 26 L 29 13')
-        .fill(Color.Transparent).stroke(AppTheme.primary()).strokeWidth(2.5)
-        .strokeLineCap(LineCapStyle.Round).strokeLineJoin(LineJoinStyle.Round)
-        .strokeDashArray([27, 27]).strokeDashOffset(27 * (1 - this.languageCheckProgress))
+      SymbolGlyph($r('sys.symbol.checkmark'))
+        .fontSize('21vp').fontWeight(FontWeight.Bold).fontColor([AppTheme.primary()])
+        .opacity(this.languageCheckProgress)
+        .scale({ x: 0.72 + 0.28 * this.languageCheckProgress, y: 0.72 + 0.28 * this.languageCheckProgress })
+        .id('language_transition_check')
     }.width(40).height(40).accessibilityLevel('no')
   }
   private visibleBottomInsetVp(mainWindow: window.Window, type: window.AvoidAreaType): number {
@@ -788,6 +809,7 @@ export struct RootView {
           .direction(Direction.Ltr)
           .width('100%').height('100%')
           .backgroundBlurStyle(BlurStyle.Regular)
+          .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT])
           .opacity(this.languageOverlayOpacity)
           .hitTestBehavior(HitTestMode.Block)
           .id('language_transition_overlay')

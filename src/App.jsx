@@ -4420,6 +4420,7 @@ function App() {
             key={`courses:${localDataClearRevision.current}:${assignmentCredentialRevisionRef.current}`}
             command={command} language={uiLanguage} hasAcademicAccount={!hasTauriRuntime() || settings.hasSavedPassword}
             courseDataOwner={courseDataOwner.current}
+            modalRootRef={appShellRef}
             qmplusEnabled={settings.qmplusEnabled}
             examSnapshot={schedule?.exam_schedule} scheduleTermId={schedule?.term_id} onOpenAccount={()=>setActivePage('settings')}
           /> : null}

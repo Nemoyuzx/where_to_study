@@ -36,17 +36,21 @@ export struct LanguagePickerView {
       Scroll() {
         Column({ space: 0 }) {
           ForEach(AppLanguageInfo.all, (language: AppLanguage, index: number) => {
-            Row({ space: 10 }) {
+            Stack({ alignContent: Alignment.End }) {
               Text(AppLanguageInfo.label(language, this.model.resolvedLanguage()))
                 .fontSize(16)
                 .fontWeight(this.model.languageSetting() === language ? FontWeight.Bold : FontWeight.Regular)
                 .fontColor(AppTheme.text())
                 .textDirection(TextDirection.AUTO)
-                .layoutWeight(1)
+                .textAlign(TextAlign.Center)
+                .padding({ left: 30, right: 30 })
+                .width('100%')
               if (this.model.languageSetting() === language) {
                 SymbolGlyph($r('sys.symbol.checkmark'))
                   .fontSize(17)
+                  .width(24)
                   .fontColor([AppTheme.primary()])
+                  .accessibilityLevel('no')
               }
             }
             .width('100%')
@@ -75,6 +79,7 @@ export struct LanguagePickerView {
     .width('100%')
     .height('100%')
     .backgroundColor(AppTheme.background())
+    .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT])
     .id('settings.language.picker')
   }
 }

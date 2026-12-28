@@ -70,6 +70,8 @@ export struct ExpandedTeachingCalendarView {
   @Local rootHeight: number = DeviceState.screenHeightVp();
   @Local rootGlobalX: number = 0;
   @Local rootGlobalY: number = 0;
+  @Local coverGlobalX: number = 0;
+  @Local coverGlobalY: number = 0;
   @Local presentedDayAnchorX: number = 450;
   @Local presentedDayAnchorY: number = 240;
   @Local isDarkMode: boolean = false;
@@ -120,6 +122,7 @@ export struct ExpandedTeachingCalendarView {
   aboutToDisappear(): void {
     this.commitPendingContentMotion();
     this.cancelContentMotion();
+    this.allDayDialogDay = null;
     this.yearPopupMotionRevision++;
     if (this.yearPopupMountTimer >= 0) {
       clearTimeout(this.yearPopupMountTimer);
@@ -491,13 +494,19 @@ export struct ExpandedTeachingCalendarView {
         .edgeEffect(EdgeEffect.Fade, { alwaysEnabled: true })
       }
 
-      if (this.presentedDay !== null) {
-        this.jumpOverlay()
-      }
-      if (this.allDayDialogDay !== null) {
-        this.weekAllDayDialogOverlay()
-      }
     }
+    // Window-level presentation keeps the mask independent of the calendar's
+    // height, the sidebar and any selection or update rows above this view.
+    .bindContentCover(this.presentedDay !== null || this.allDayDialogDay !== null, this.calendarCover(), {
+      modalTransition: ModalTransition.NONE,
+      backgroundColor: Color.Transparent,
+      enableSafeArea: true,
+      onWillDismiss: (action: DismissContentCoverAction): void => {
+        this.allDayDialogDay = null;
+        this.dismissYearDay();
+        action.dismiss();
+      }
+    })
     .width('100%')
     .height('100%')
     .id('calendar.expanded.root')
@@ -1502,8 +1511,12 @@ export struct ExpandedTeachingCalendarView {
   }
 
   @Builder
-  weekAllDayDialogOverlay() {
-    this.centeredAllDayDialog(this.allDayDialogDay as DateParts, CalendarModeInfo.fromRawValue(this.allDayDialogModeRawValue))
+  calendarCover() {
+    if (this.allDayDialogDay !== null) {
+      this.centeredAllDayDialog(this.allDayDialogDay as DateParts, CalendarModeInfo.fromRawValue(this.allDayDialogModeRawValue))
+    } else if (this.presentedDay !== null) {
+      this.jumpOverlay()
+    }
   }
 
   @Builder
@@ -1524,6 +1537,7 @@ export struct ExpandedTeachingCalendarView {
         .width('100%')
         .height('100%')
         .backgroundColor('#33000000')
+        .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT])
         .onClick(() => {
           this.dismissYearDay();
         })
@@ -1582,6 +1596,10 @@ export struct ExpandedTeachingCalendarView {
     .width('100%')
     .height('100%')
     .opacity(this.presentedDayOpacity)
+    .onAreaChange((_old: Area, area: Area) => {
+      this.coverGlobalX = Number(area.globalPosition.x);
+      this.coverGlobalY = Number(area.globalPosition.y);
+    })
   }
 
   private yearDetailPanelHeight(): number {
@@ -1589,9 +1607,12 @@ export struct ExpandedTeachingCalendarView {
   }
 
   private yearDetailPosition(): CalendarPopoverPosition {
-    return TeachingCalendarLogic.expandedYearDetailPosition(
+    // Clamp to the calendar first, then translate past the sidebar and any header rows.
+    const local = TeachingCalendarLogic.expandedYearDetailPosition(
       this.presentedDayAnchorX, this.presentedDayAnchorY,
       this.rootWidth, this.rootHeight, 320, this.yearDetailPanelHeight());
+    return new CalendarPopoverPosition(local.x + this.rootGlobalX - this.coverGlobalX,
+      local.y + this.rootGlobalY - this.coverGlobalY);
   }
 
   private occurrenceAccessibilityLabel(course: Course, date: DateParts): string {

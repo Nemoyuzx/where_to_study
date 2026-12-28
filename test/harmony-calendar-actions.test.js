@@ -19,6 +19,24 @@ test('the only calendar-wide top row is for an active selection', () => {
   }
 })
 
+test('window covers shade the system bars without expanding the interactive panels', () => {
+  for (const view of [phone, wide]) {
+    const cover = view.match(/\.bindContentCover\(([\s\S]*?)\n    \}\)/)?.[1]
+    assert.ok(cover)
+    assert.match(cover, /this\.allDayDialogDay !== null/)
+    assert.match(cover, /backgroundColor: Color\.Transparent,\s*enableSafeArea: true/)
+    assert.match(cover, /onWillDismiss:[\s\S]*this\.allDayDialogDay = null;[\s\S]*action\.dismiss\(\)/)
+    assert.match(cover, view === phone ? /this\.session\.showingActions = false/ : /this\.dismissYearDay\(\)/)
+    assert.match(view, /calendarCover\(\) \{[\s\S]*?this\.centeredAllDayDialog\([\s\S]*?else if/)
+  }
+  for (const view of [phone, wide, read('view/calendar/CalendarAllDayAgenda')]) {
+    assert.match(view, /\.backgroundColor\('#(?:33|57)000000'\)\s*\.expandSafeArea\(\[SafeAreaType\.SYSTEM, SafeAreaType\.CUTOUT\]\)\s*\.onClick/)
+  }
+  assert.match(phone, /this\.rootGlobalY - this\.actionsCoverGlobalY/)
+  assert.match(wide, /local\.x \+ this\.rootGlobalX - this\.coverGlobalX/)
+  assert.match(wide, /local\.y \+ this\.rootGlobalY - this\.coverGlobalY/)
+})
+
 test('phone sharing lives in More and activity editing stays reachable on short and narrow screens', () => {
   const controls = phone.slice(phone.indexOf('  periodControls()'), phone.indexOf('  calendarModeStrip()'))
   assert.match(controls, /calendar\.more[\s\S]*?this\.session\.showingActions = true/)
