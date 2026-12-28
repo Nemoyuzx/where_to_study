@@ -560,6 +560,43 @@ class ScheduleLogicTest {
     }
 
     @Test
+    fun timelineBreaksFollowVisibleDaysAndDeduplicateSharedAndOverlappingCourses() {
+        val course = Course(
+            id = "breaks", name = "Course", teacher = "", room = "", weekText = "",
+            weekNumbers = listOf(1), examWeekNumbers = emptyList(), weekday = 1,
+            startSlot = 0, endSlot = 3, sectionText = "1-4", timeRange = "08:00-11:25",
+        )
+        val monday = TimelineDay(Calendar.getInstance(), listOf(course, course.copy(id = "overlap")), emptyList())
+        val tuesday = TimelineDay(
+            Calendar.getInstance().apply { add(Calendar.DATE, 1) },
+            listOf(course.copy(weekday = 2, startSlot = 2, endSlot = 4, eventKind = sharedTimetableCourseKind)),
+            emptyList(),
+        )
+        val morning = listOf(8 * 60 + 45, 9 * 60 + 35, 10 * 60 + 35)
+        assertEquals(morning, CalendarTimelineLogic.axisBreakMinutes(listOf(monday)))
+        assertEquals(morning + (11 * 60 + 25), CalendarTimelineLogic.axisBreakMinutes(listOf(tuesday, monday)))
+        val noBreaks = listOf(
+            course.copy(endSlot = 0), course.copy(eventKind = "exam"),
+            course.copy(startSlot = -1), course.copy(endSlot = AppMetadata.slots.size),
+        )
+        assertTrue(CalendarTimelineLogic.axisBreakMinutes(listOf(monday.copy(courses = noBreaks))).isEmpty())
+        assertTrue(CalendarTimelineLogic.axisBreakMinutes(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun timelineSharesAnExactClockAndOffsetsOnlyNearbyBreaksInChronologicalOrder() {
+        val end = 9 * 60 + 35
+        fun center(now: Int?, clockY: Float?, clearance: Float = 15f) =
+            CalendarTimelineLogic.breakLabelCenter(end, 114f, now, clockY, clearance)
+        assertEquals(114f, center(null, null))
+        assertEquals(114f, center(end + 30, 150f))
+        assertEquals(null, center(end, 114f))
+        assertEquals(101f, center(end + 2, 116f))
+        assertEquals(127f, center(end - 2, 112f))
+        assertEquals(91f, center(end + 2, 116f, clearance = 25f))
+    }
+
+    @Test
     fun timelinePeriodMarkersFindTrailingSpaceOutsideTheTitleAndTime() {
         val spans = listOf(
             TimelineCourseTextSpan(top = 12f, bottom = 23f, right = 56f),

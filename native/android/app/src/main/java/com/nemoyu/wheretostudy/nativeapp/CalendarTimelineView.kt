@@ -76,6 +76,28 @@ object CalendarTimelineLogic {
         clockHalfHeight: Float,
     ): Boolean = abs(hourCenterY - clockCenterY) < hourHalfHeight + clockHalfHeight
 
+    internal fun courseBreakMinutes(course: Course): List<Int> =
+        AcademicScheduleLogic.multiPeriodCourseSlots(course).dropLast(1)
+            .mapNotNull { minuteOfDay(it.end) }
+
+    internal fun axisBreakMinutes(days: List<TimelineDay>): List<Int> =
+        days.flatMap { day -> day.courses.flatMap(::courseBreakMinutes) }.distinct().sorted()
+
+    // The live clock stays on its line. Move only a conflicting break label, keeping
+    // its tick at the actual minute. An exact match uses the clock's own digits.
+    internal fun breakLabelCenter(
+        minute: Int,
+        y: Float,
+        currentMinute: Int?,
+        clockY: Float?,
+        clearance: Float,
+    ): Float? = when {
+        currentMinute == null || clockY == null -> y
+        minute == currentMinute -> null
+        minute < currentMinute -> min(y, clockY - clearance)
+        else -> max(y, clockY + clearance)
+    }
+
     fun dayColumnBounds(
         dayIndex: Int,
         dayWidth: Float,
@@ -364,8 +386,10 @@ private class CalendarTimelineCanvas(
         strokeWidth = (resources.displayMetrics.density * 0.6f).coerceAtLeast(1f)
         pathEffect = DashPathEffect(floatArrayOf(dp(3).toFloat(), dp(2).toFloat()), 0f)
     }
-    private val coursePeriodTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.RIGHT
+    private val breakMinutes = if (layer == TimelineLayer.AXIS) CalendarTimelineLogic.axisBreakMinutes(days) else emptyList()
+    private val breakTickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = resources.displayMetrics.density
+        strokeCap = Paint.Cap.ROUND
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Palette.muted
@@ -482,7 +506,7 @@ private class CalendarTimelineCanvas(
         linePaint.color = Palette.border
         slotLinePaint.color = CalendarTimelineLogic.courseSlotLineColor(Palette.muted)
         coursePeriodLinePaint.color = CalendarTimelineLogic.courseSlotLineColor(Palette.onPrimary)
-        coursePeriodTextPaint.color = Palette.onPrimary
+        breakTickPaint.color = Palette.primaryText
         slotLabelStrokePaint.color = Palette.border
         textPaint.color = Palette.muted
         boldPaint.color = Palette.text
@@ -598,6 +622,17 @@ private class CalendarTimelineCanvas(
         val labelHalfHeight = (textPaint.descent() - textPaint.ascent()) / 2f
         val labelBoundsTop = headerHeight + labelHalfHeight
         val labelBoundsBottom = totalHeight - labelHalfHeight
+        val breakLabels = breakMinutes.mapNotNull { minute ->
+            val y = yForMinute(minute)
+            val center = CalendarTimelineLogic.breakLabelCenter(
+                minute, y, currentMinute, clockY, labelHalfHeight + clockHalfHeight + dp(1),
+            )
+            val tickX = hourAxisWidth - dp(2)
+            canvas.drawLine(tickX, y, hourAxisWidth, y, breakTickPaint)
+            if (center == null) return@mapNotNull null
+            if (center != y) canvas.drawLine(tickX, y, tickX, center, breakTickPaint)
+            minute to center
+        }
         for (hour in hourBounds) {
             val hourMinute = hour * 60
             val y = yForMinute(hourMinute)
@@ -608,7 +643,15 @@ private class CalendarTimelineCanvas(
             if (clockY != null && CalendarTimelineLogic.hourLabelIsObscured(
                     labelY, clockY, labelHalfHeight, clockHalfHeight,
                 )) continue
+            if (breakLabels.any { (_, center) -> abs(center - labelY) < 2 * labelHalfHeight + dp(1) }) continue
             drawCenteredText(canvas, "%02d:00".format(hour), hourAxisWidth / 2f, labelY, textPaint)
+        }
+        boldPaint.color = Palette.primaryText
+        boldPaint.textAlign = Paint.Align.CENTER
+        boldPaint.textSize = textPaint.textSize
+        boldPaint.fontFeatureSettings = "tnum"
+        for ((minute, center) in breakLabels) {
+            drawCenteredText(canvas, clockText(minute), hourAxisWidth / 2f, center, boldPaint)
         }
 
         if (showCourseSlots) {
@@ -819,7 +862,7 @@ private class CalendarTimelineCanvas(
                 val availableWidth = right - contentLeft - contentInset
                 val maximumBaseline = bottom - max(dp(2).toFloat(), boldPaint.descent())
                 var baseline = if (singleDay) top + dp(17) else top + dp(12)
-                val textSpans = if (block.breakPeriods.isEmpty()) null else mutableListOf<TimelineCourseTextSpan>()
+                val textSpans = if (block.breakMinutes.isEmpty()) null else mutableListOf<TimelineCourseTextSpan>()
                 fun drawCourseText(line: String, paint: Paint) {
                     canvas.drawText(line, contentLeft, baseline, paint)
                     textSpans?.add(TimelineCourseTextSpan(
@@ -890,7 +933,7 @@ private class CalendarTimelineCanvas(
                     )
                 }
                 if (textSpans != null) {
-                    drawCoursePeriodEnds(canvas, block.breakPeriods, blockBounds, contentInset, textSpans, singleDay)
+                    drawCourseBreakLines(canvas, block.breakMinutes, blockBounds, contentInset, textSpans)
                 }
                 canvas.restore()
                 if (isCourseShareSelected?.invoke(day.date, course) == true) {
@@ -900,47 +943,26 @@ private class CalendarTimelineCanvas(
         }
     }
 
-    private fun drawCoursePeriodEnds(
+    private fun drawCourseBreakLines(
         canvas: Canvas,
-        periods: List<SlotMetadata>,
+        minutes: List<Int>,
         bounds: RectF,
         contentInset: Int,
         textSpans: List<TimelineCourseTextSpan>,
-        singleDay: Boolean,
     ) {
         val left = bounds.left + contentInset
         val right = bounds.right - contentInset
         val gap = dp(2).toFloat()
-        val textPaint = coursePeriodTextPaint
-        textPaint.textSize = sp(if (singleDay) 10f else 8f)
-        val ascent = textPaint.ascent()
-        val descent = textPaint.descent()
-        val labelClearance = descent - ascent + 2 * gap
-        fun trailingEdge(top: Float, bottom: Float): Float =
-            CalendarTimelineLogic.courseTextRight(textSpans, left - gap, top - gap, bottom + gap) + gap
-
-        periods.forEach { period ->
-            val minute = AcademicScheduleLogic.minute(period.end) ?: return@forEach
+        minutes.forEach { minute ->
             val y = yForMinute(minute)
             if (y <= bounds.top || y >= bounds.bottom) return@forEach
-            val lineStart = trailingEdge(y, y)
+            val lineStart = CalendarTimelineLogic.courseTextRight(textSpans, left - gap, y - gap, y + gap) + gap
             if (right - lineStart >= dp(3)) {
                 canvas.drawLine(lineStart, y, right, y, coursePeriodLinePaint)
             } else {
                 val accentEnd = bounds.left + dp(CalendarTimelineLogic.courseAccentWidthDp)
                 canvas.drawLine(accentEnd + dp(1), y, left, y, coursePeriodLinePaint)
             }
-
-            val labelLeft = right - textPaint.measureText(period.end)
-            val above = y - gap - descent
-            val below = y + gap - ascent
-            // Give the label one more row of clearance when the boundary passes through course text.
-            val labelBaseline = listOf(above, below, above - labelClearance, below + labelClearance).firstOrNull { baseline ->
-                val top = baseline + ascent
-                val bottom = baseline + descent
-                top >= bounds.top + gap && bottom <= bounds.bottom - gap && labelLeft >= trailingEdge(top, bottom)
-            }
-            if (labelBaseline != null) canvas.drawText(period.end, right, labelBaseline, textPaint)
         }
     }
 
@@ -1077,8 +1099,10 @@ private class CalendarTimelineCanvas(
         canvas.drawCircle(left, y, dp(4).toFloat(), fillPaint)
     }
 
+    private fun clockText(minute: Int): String = "%02d:%02d".format(minute / 60, minute % 60)
+
     private fun drawCurrentTimeAxisLabel(canvas: Canvas, minute: Int, y: Float, halfHeight: Float) {
-        val label = "%02d:%02d".format(minute / 60, minute % 60)
+        val label = clockText(minute)
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.textSize = CalendarTimelineLogic.clockTextSizePx(context)
         val margin = CalendarTimelineLogic.clockMarginPx(context).toFloat()
@@ -1188,6 +1212,10 @@ private class CalendarTimelineCanvas(
 
     private fun buildAxisContentDescription(): String = buildString {
         append(context.uiText("整点"))
+        if (breakMinutes.isNotEmpty()) {
+            append("; ${context.uiText("课间")} ")
+            append(breakMinutes.joinToString(", ", transform = ::clockText))
+        }
         if (showCourseSlots) {
             append("; ${context.uiText("课程节次")}; ")
             append(AppMetadata.slots.joinToString("; ") {
@@ -1279,7 +1307,7 @@ private class CalendarTimelineCanvas(
     private data class CourseBlock(val course: Course, override val start: Int, override val end: Int) : TimelineBlock {
         override val title get() = course.name
         override val minimumHeight = CalendarTimelineLogic.courseMinimumHeightDp
-        val breakPeriods = AcademicScheduleLogic.multiPeriodCourseSlots(course).dropLast(1)
+        val breakMinutes = CalendarTimelineLogic.courseBreakMinutes(course)
     }
     private data class ActivityBlock(val item: PersonalActivity, override val start: Int, override val end: Int) : TimelineBlock {
         override val title get() = item.title
