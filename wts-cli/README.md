@@ -2,7 +2,7 @@
 
 纯命令行版的北邮课表、成绩、考试、作业、空教室与校园信息查询工具，支持在 macOS 和 Linux 终端运行，与桌面版共享 Rust 核心逻辑。
 
-**0.4.4 开发版** 新增[个人活动](#个人活动)。**0.4.3** 的 CLI 包含免登录空教室、校园服务时间、指定日期空教室、`cloud-catalogue`、`qmplus`、`custom-calendar` 和 WTS1 课表分享。
+**[0.4.4 正式版](../docs/release-v0.4.4.md)** 新增[个人活动](#个人活动)。`schedule` 和 `week` 的文本输出会列出连堂课各节的下课时间。CLI 还支持免登录空教室、校园服务时间、指定日期空教室、`cloud-catalogue`、`qmplus`、`custom-calendar` 和 WTS1 课表分享。
 
 ## 功能
 
@@ -17,6 +17,7 @@
 | 当天班车、法定节假日与调休、公开活动和校内竞赛通知 | `shuttle`、`holidays [--year 年份]`、`events` |
 | 教学云当前课程与作业目录 | `cloud-catalogue` |
 | 指定日期空教室、校园服务开放时间 | `classroom-forecast`、`service-hours` |
+| [本机个人活动](#个人活动) | `activity` |
 | 自定义公开日程 | `custom-calendar --from YYYY-MM-DD --to YYYY-MM-DD [--json]` |
 | QMplus 本地课程、作业和测验快照 | `qmplus [--include-other] [--json]` |
 | WTS1 离线课表分享和好友课表 | `share` |
@@ -32,13 +33,13 @@
 
 ### Linux 预编译包
 
-从 [GitHub Release v0.4.3](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.3) 下载。下面以 x86_64 为例，ARM64 Linux 将文件名里的 `x86_64` 改为 `aarch64`。命令在新的临时目录解包，最后一步把可执行文件安装到 `~/.local/bin`。如果已有同名二进制或符号链接，下面的安装步骤会停在覆盖之前。
+从 [GitHub Release v0.4.4](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.4) 下载。下面以 x86_64 为例，ARM64 Linux 将文件名里的 `x86_64` 改为 `aarch64`。命令在新的临时目录解包，最后一步把可执行文件安装到 `~/.local/bin`。如果已有同名二进制或符号链接，下面的安装步骤会停在覆盖之前。
 
 ```bash
 (
   download_dir="$(mktemp -d)" || exit
   cd "$download_dir" || exit
-  curl -fLO https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/where-to-study-cli-linux-x86_64.tar.gz &&
+  curl -fLO https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.4/where-to-study-cli-linux-x86_64.tar.gz &&
     tar -xzf where-to-study-cli-linux-x86_64.tar.gz &&
     mkdir -p ~/.local/bin &&
     test ! -e ~/.local/bin/where-to-study-cli &&
@@ -61,16 +62,16 @@ cargo build --manifest-path wts-cli/Cargo.toml --release --locked
 初次从源码安装时，取用本文对应的正式版本标签。
 
 ```bash
-git clone --branch v0.4.3 https://github.com/Nemoyuzx/where_to_study.git &&
+git clone --branch v0.4.4 https://github.com/Nemoyuzx/where_to_study.git &&
   cd where_to_study &&
   cargo install --path wts-cli --locked
 ```
 
-源码版默认装到 `~/.cargo/bin`。更新已经安装的源码版时，在原先的仓库中获取并切换到目标版本标签。下例使用 `v0.4.3`，安装其它版本时请替换为相应标签。`--force` 会替换 Cargo 安装目录中的旧二进制。
+源码版默认装到 `~/.cargo/bin`。更新已经安装的源码版时，在原先的仓库中获取并切换到目标版本标签。下例使用 `v0.4.4`，安装其它版本时请替换为相应标签。`--force` 会替换 Cargo 安装目录中的旧二进制。
 
 ```bash
 git fetch --tags &&
-  git switch --detach v0.4.3 &&
+  git switch --detach v0.4.4 &&
   cargo install --path wts-cli --locked --force
 ```
 

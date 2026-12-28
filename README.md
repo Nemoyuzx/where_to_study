@@ -4,24 +4,24 @@
 
 [在线使用](https://where-to-study.cn/) · [下载正式版](https://github.com/Nemoyuzx/where_to_study/releases/latest) · [使用帮助](./SUPPORT.md) · [反馈问题](https://github.com/Nemoyuzx/where_to_study/issues) · [隐私说明](./PRIVACY.md)
 
-**0.4.4 开发版** 支持在教学日历里[手动添加个人活动](#个人活动)，优化了安卓近方形内屏的侧栏和月历详情展示，并增加[自动检查更新](#检查更新)。下方下载链接仍指向 [0.4.3 正式版](./docs/release-v0.4.3.md)。
+**[0.4.4 正式版](./docs/release-v0.4.4.md)** 支持在教学日历里[添加个人活动](#个人活动)。连堂课可以查看每节的下课时间和课间时长，图形客户端支持[自动检查更新](#检查更新)。安卓折叠屏展开后，侧栏和月历详情会根据内屏宽度调整。
 
-[0.4.2 更新说明](./docs/release-v0.4.2.md) · [免登录空教室与服务时间](#服务时间) · [课表分享与日程多选](#课表分享)
+[0.4.3 更新说明](./docs/release-v0.4.3.md) · [0.4.2 更新说明](./docs/release-v0.4.2.md) · [免登录空教室与服务时间](#服务时间) · [课表分享与日程多选](#课表分享)
 
 [首次使用](#第一次使用) · [主要功能](#主要功能) · [课表分享](#课表分享) · [课程提醒](#课程提醒与桌面小组件) · [数据安全](#数据来源与数据安全) · [终端与 MCP](#终端与-mcp) · [交流群](#反馈与交流群) · [开发与运行](#开发与运行)
 
 ## 下载与安装
 
-[v0.4.3 正式版](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.3) 提供下表中的预编译安装包。Arch Linux 用户还可以从源码构建。
+[v0.4.4 正式版](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.4) 提供下表中的预编译安装包。Arch Linux 用户还可以从源码构建。
 
 | 设备 | 下载或测试渠道 | 安装方式 |
 | --- | --- | --- |
-| Windows x64 | [安装程序](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-windows-x64-setup.exe) | 适用于 Intel 和 AMD 64 位电脑。双击运行安装程序。 |
-| macOS 13+ | [Universal DMG](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-native-macos-universal.dmg) | 打开 DMG，将应用拖入「应用程序」。兼容 Apple 芯片与 Intel。 |
-| Android | [Universal APK](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-native-android-universal.apk) | 在设备上打开 APK，按系统提示安装。也可在 vivo 或华为应用商店搜索应用名。 |
-| Ubuntu/Debian Linux | [x86_64 DEB](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-linux-x86_64.deb) · [aarch64 DEB](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-linux-aarch64.deb) | 按处理器架构选择，用系统软件安装器打开。 |
-| Arch Linux | [x86_64 安装包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/where-to-study-0.4.3-1-x86_64.pkg.tar.zst) · [社区 PKGBUILD](https://github.com/86zZh/where-to-study-arch) | [用 `pacman` 安装或从源码构建](#arch-linux)。 |
-| Linux 通用 | [x86_64 AppImage](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-linux-x86_64.AppImage) · [aarch64 AppImage](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/Where-To-Study-v0.4.3-linux-aarch64.AppImage) | 允许文件「作为程序执行」后打开。 |
+| Windows x64 | [安装程序](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.4/Where-To-Study-v0.4.4-windows-x64-setup.exe) | 适用于 Intel 和 AMD 64 位电脑。双击运行安装程序。 |
+| macOS 13+ | [Universal DMG](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.4/Where-To-Study-v0.4.4-native-macos-universal.dmg) | 打开 DMG，将应用拖入「应用程序」。兼容 Apple 芯片与 Intel。 |
+| Android | [Universal APK](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.4/Where-To-Study-v0.4.4-native-android-universal.apk) | 在设备上打开 APK，按系统提示安装。也可在 vivo 或华为应用商店搜索应用名。 |
+| Ubuntu/Debian Linux | [x86_64 DEB](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.4/Where-To-Study-v0.4.4-linux-x86_64.deb) · [aarch64 DEB](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.4/Where-To-Study-v0.4.4-linux-aarch64.deb) | 按处理器架构选择，用系统软件安装器打开。 |
+| Arch Linux | [x86_64 安装包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.4/where-to-study-0.4.4-1-x86_64.pkg.tar.zst) · [社区 PKGBUILD](https://github.com/86zZh/where-to-study-arch) | [用 `pacman` 安装或从源码构建](#arch-linux)。 |
+| Linux 通用 | [x86_64 AppImage](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.4/Where-To-Study-v0.4.4-linux-x86_64.AppImage) · [aarch64 AppImage](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.4/Where-To-Study-v0.4.4-linux-aarch64.AppImage) | 允许文件「作为程序执行」后打开。 |
 | iPhone/iPad（iOS/iPadOS 16+） | [TestFlight 公测邀请](https://testflight.apple.com/join/yuzpAtDJ) | 先安装 TestFlight。可安装版本以 Apple 页面为准。 |
 | HarmonyOS NEXT | 华为应用市场 | 搜索 Where To Study，安装适用于鸿蒙的版本。 |
 | Linux 终端 | [CLI 命令行](./wts-cli/README.md) · [TUI 交互界面](./wts-tui/README.md) | 下载对应架构的压缩包，解压后在终端使用。 |
@@ -32,10 +32,10 @@
 
 ### Arch Linux
 
-**安装正式版（x86_64）**　[下载安装包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/where-to-study-0.4.3-1-x86_64.pkg.tar.zst)后，在下载目录执行
+**安装正式版（x86_64）**　[下载安装包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.4/where-to-study-0.4.4-1-x86_64.pkg.tar.zst)后，在下载目录执行
 
 ```sh
-sudo pacman -U ./where-to-study-0.4.3-1-x86_64.pkg.tar.zst
+sudo pacman -U ./where-to-study-0.4.4-1-x86_64.pkg.tar.zst
 ```
 
 **从源码构建**　[86zZh 维护的社区 PKGBUILD](https://github.com/86zZh/where-to-study-arch) 会从本项目的 `main` 分支构建 `where-to-study-git`。它与正式版 `where-to-study` 使用同一个启动命令，请任选一种安装方式。
@@ -112,7 +112,7 @@ Android、Apple、鸿蒙、Tauri 和 TUI 在前台只向移动教务查询选中
 
 ## 课表分享
 
-在「教学日历」打开「课表分享」。Android 的入口在右上角更多菜单中。
+在「教学日历」打开「课表分享」。Android 和鸿蒙手机的入口在「更多」菜单中。
 
 1. **选课。** 可以分享整学期的普通课程，也可以只勾选几门课。分享前先核对预览。
 2. **发送。** 复制以 `WTS1:` 开头的整段文本，或在支持系统分享的设备上使用分享面板选择接收设备或应用。分享整学期时，应用会在本机压缩重复的课程名、教师、地点和周次信息，自动选择较短的二维码格式，保留每次排课及周次。接收方使用旧版、设备不支持大码或压缩后仍放不下时，请改用完整分享文本。附近设备的可用性由系统决定。
@@ -240,8 +240,8 @@ CLI 与 TUI 均支持服务时间、未来教学日空教室推测和自定义�
 
 | 架构 | 命令行 CLI | 交互界面 TUI |
 | --- | --- | --- |
-| x86_64 | [CLI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/where-to-study-cli-linux-x86_64.tar.gz) | [TUI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/where-to-study-tui-linux-x86_64.tar.gz) |
-| aarch64 | [CLI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/where-to-study-cli-linux-aarch64.tar.gz) | [TUI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/where-to-study-tui-linux-aarch64.tar.gz) |
+| x86_64 | [CLI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.4/where-to-study-cli-linux-x86_64.tar.gz) | [TUI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.4/where-to-study-tui-linux-x86_64.tar.gz) |
+| aarch64 | [CLI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.4/where-to-study-cli-linux-aarch64.tar.gz) | [TUI 压缩包](https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.4/where-to-study-tui-linux-aarch64.tar.gz) |
 
 解压后将对应的可执行文件放到 `~/.local/bin`，并确认该目录已加入 `PATH`。如需从当前源码运行，在仓库根目录执行
 
@@ -326,13 +326,13 @@ Android 主界面使用 `native/android` 下的原生工程，QMplus 官方登�
 <details>
 <summary>本地打包、签名和持续集成</summary>
 
-先核对项目版本和签名配置。下列脚本的版本参数用来命名和核对产物。示例使用 `v0.4.3`，构建其他版本时请替换为对应标签。
+先核对项目版本和签名配置。下列脚本的版本参数用来命名和核对产物。示例使用 `v0.4.4`，构建其他版本时请替换为对应标签。
 
 | 目标 | 在相应环境执行 | 产物 |
 | --- | --- | --- |
-| Android | `./scripts/native-android-package.sh v0.4.3` | 签名 APK 与 AAB，包含 Release 单测及 Lint |
-| macOS | `./scripts/native-macos-package.sh v0.4.3` | Universal ZIP 与经过校验的 DMG |
-| iOS | `./scripts/native-ios-package.sh v0.4.3` | 未签名的 arm64 真机归档，不能直接安装到手机 |
+| Android | `./scripts/native-android-package.sh v0.4.4` | 签名 APK 与 AAB，包含 Release 单测及 Lint |
+| macOS | `./scripts/native-macos-package.sh v0.4.4` | Universal ZIP 与经过校验的 DMG |
+| iOS | `./scripts/native-ios-package.sh v0.4.4` | 未签名的 arm64 真机归档，不能直接安装到手机 |
 
 Android 需要本地签名密钥。首次配置新项目可参考[初始化脚本](./scripts/native-android-signing-init.sh)，更新已有应用时要沿用对应的签名配置。Apple 商店签名可先运行 `./scripts/native-apple-app-store.sh preflight all`。正式归档、导出和上传各自独立，证书与描述文件要求见 [Apple 签名与提交清单](./native/apple/AppStore/submission-checklist.md)。不要提交密钥、密码或私有签名文件。
 

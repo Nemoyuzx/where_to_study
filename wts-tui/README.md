@@ -2,15 +2,17 @@
 
 在终端中浏览北邮个人课表、考试、作业、空教室、班车和校园服务。启动命令为 `where-to-study-tui`。TUI 复用图形客户端的 Rust 核心，无需图形桌面环境。
 
+**[0.4.4 正式版](../docs/release-v0.4.4.md)** 支持在月历里管理[个人活动](#个人活动)。在周课表选中连堂课后，按 `Enter` 可查看每节的下课时间。
+
 ## 安装
 
-**已发布版**　从 [GitHub Release v0.4.3](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.3) 下载 Linux 压缩包。以下以 x86_64 为例，ARM64 请将 `x86_64` 改为 `aarch64`。
+**正式版**　从 [GitHub Release v0.4.4](https://github.com/Nemoyuzx/where_to_study/releases/tag/v0.4.4) 下载 Linux 压缩包。以下以 x86_64 为例，ARM64 请将 `x86_64` 改为 `aarch64`。
 
 ```bash
 (
   download_dir="$(mktemp -d)" || exit
   cd "$download_dir" || exit
-  curl -fLO https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.3/where-to-study-tui-linux-x86_64.tar.gz &&
+  curl -fLO https://github.com/Nemoyuzx/where_to_study/releases/download/v0.4.4/where-to-study-tui-linux-x86_64.tar.gz &&
     tar -xzf where-to-study-tui-linux-x86_64.tar.gz &&
     mkdir -p ~/.local/bin &&
     test ! -e ~/.local/bin/where-to-study-tui &&
@@ -19,7 +21,7 @@
 )
 ```
 
-安装命令遇到同名文件会停止，避免覆盖已有版本。将 `~/.local/bin` 加入 `PATH`。下文的免登录空教室、服务时间、指定日期空教室、教学云同步、天气黄历、自定义日程和 WTS1 课表分享均适用于 0.4.3。
+安装命令遇到同名文件会停止，避免覆盖已有版本。将 `~/.local/bin` 加入 `PATH`。下文的免登录空教室、服务时间、指定日期空教室、教学云同步、天气黄历、自定义日程和 WTS1 课表分享均适用于 0.4.4。
 
 **源码版**　安装 Rust 1.89+ 及系统 C 构建工具，在仓库根目录执行 `cargo install --path wts-tui --locked`。默认安装到 `~/.cargo/bin`。如已装过预编译包，用 `command -v where-to-study-tui` 确认当前执行的是哪一份。
 
