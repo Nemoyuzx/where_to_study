@@ -48,8 +48,8 @@ test('Harmony restores the reference and account card spacing without changing t
   assert.match(content, /Column\(\{ space: 16 \}\) \{\s*this\.settingsTitle\(\)\s*this\.referenceNotice\(\)/)
   assert.match(notice, /\.padding\(12\)/)
   assert.match(account, /\.padding\(16\)/)
-  assert.match(account, /\.margin\(\{ bottom: 6 \}\)/)
-  assert.equal((content.match(/Column\(\{ space: 10 \}\) \{\s*this\.accountSurface\(\)\s*this\.qmPlusConnectionSurface\(\)/g) ?? []).length, 2)
+  assert.doesNotMatch(account, /\.margin\(\{ bottom:/)
+  assert.equal((content.match(/Column\(\{ space: 16 \}\) \{\s*this\.accountSurface\(\)\s*this\.qmPlusConnectionSurface\(\)/g) ?? []).length, 2)
   assert.doesNotMatch(title, /\.(?:padding|margin)\(/)
 })
 
@@ -164,17 +164,21 @@ test('Harmony settings actions use only one painted surface, including when disa
   assert.match(content, /\.fontColor\(AppTheme\.disabledText\(\)\)/)
 })
 
-test('Harmony keeps the remaining phone and wide settings cards compact', () => {
+test('Harmony restores card padding and vertical gaps across phone and wide settings', () => {
   const content = settings.slice(settings.indexOf('  settingsContent() {'), settings.indexOf('  settingsTitle() {'))
-  assert.equal((content.match(/Column\(\{ space: 10 \}\)/g) ?? []).length, 3)
+  assert.equal((content.match(/Column\(\{ space: 16 \}\)/g) ?? []).length, 4)
   assert.match(content, /PhoneNavigationLayout\.minimumContentBottomInsetVp/)
   for (const section of ['language', 'removedCourses', 'qmPlusConnection', 'semester',
     'widget', 'network', 'dailyInfo', 'notification', 'localData', 'about']) {
     const start = settings.indexOf('  ' + section + 'Surface() {')
     assert.ok(start >= 0, section)
     const card = settings.slice(start, closingDelimiter(settings, settings.indexOf('{', start)))
-    assert.match(card, /\.padding\(\{ left: 16, right: 16, top: 12, bottom: 12 \}\)/, section)
+    assert.match(card, /\n    \.padding\(16\)\s*\.width\('100%'\)/, section)
   }
+  assert.match(read('ColorThemeSettingsCard.ets'), /\n    \.padding\(16\)\s*\.width\('100%'\)/)
+  const favorites = settings.slice(settings.indexOf('  favoriteManagerView() {'), settings.indexOf('  private favoriteDeadlineSubtitle('))
+  assert.match(favorites, /Column\(\{ space: 14 \}\)[\s\S]*?List\(\{ space: 10 \}\)[\s\S]*?\.padding\(22\)/)
+  assert.match(favorites, /favoriteDeadlineRow\(item: PublicDeadlineItem\)[\s\S]*?\.padding\(13\)/)
   assert.match(settings, /this\.sectionTitle\('网络与流量', 0\)/)
   assert.match(settings, /this\.sectionTitle\('已删除课程', 0\)/)
   assert.match(settings, /languageSurface\(\) \{\s*Column\(\) \{\s*this\.sectionTitle\('语言'\)/)

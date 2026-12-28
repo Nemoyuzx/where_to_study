@@ -245,7 +245,7 @@ export struct SettingsView {
         this.referenceNotice()
         if (AdaptiveLayoutPolicy.useTwoColumn(this.contentWidth)) {
           Row({ space: 16 }) {
-            Column({ space: 10 }) {
+            Column({ space: 16 }) {
               this.accountSurface()
               this.qmPlusConnectionSurface()
               this.removedCoursesSurface()
@@ -254,7 +254,7 @@ export struct SettingsView {
             .layoutWeight(1)
             .alignItems(HorizontalAlign.Start)
 
-            Column({ space: 10 }) {
+            Column({ space: 16 }) {
               this.notificationSurface()
               this.dailyInfoSurface()
               this.networkSurface()
@@ -270,7 +270,7 @@ export struct SettingsView {
           .alignItems(VerticalAlign.Top)
           .width('100%')
         } else {
-          Column({ space: 10 }) {
+          Column({ space: 16 }) {
             this.accountSurface()
             this.qmPlusConnectionSurface()
             this.removedCoursesSurface()
@@ -457,7 +457,7 @@ export struct SettingsView {
         this.session.showingLanguagePicker = true;
       })
     }
-    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .padding(16)
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -508,7 +508,7 @@ export struct SettingsView {
         }, (record: CourseRemovalRecord): string => record.id)
       }
     }
-    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .padding(16)
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -719,7 +719,7 @@ export struct SettingsView {
         .enabled(this.session.qmplusDetailsExpanded)
       }
     }
-    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .padding(16)
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -916,8 +916,6 @@ export struct SettingsView {
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
     .alignItems(HorizontalAlign.Start)
-    // 账户卡下方与上方同为 16vp，其余卡片沿用父列的 10vp 间距。
-    .margin({ bottom: 6 })
   }
 
   @Builder
@@ -1033,7 +1031,7 @@ export struct SettingsView {
           });
         })
     }
-    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .padding(16)
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -1112,7 +1110,7 @@ export struct SettingsView {
 
       this.widgetPreview()
     }
-    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .padding(16)
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -1289,7 +1287,7 @@ export struct SettingsView {
         .fontColor(AppTheme.secondaryText())
         .width('100%')
     }
-    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .padding(16)
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -1368,7 +1366,7 @@ export struct SettingsView {
         .width('100%')
         .padding({ top: 5 })
     }
-    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .padding(16)
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -1640,7 +1638,7 @@ export struct SettingsView {
           .transition(TransitionEffect.OPACITY.animation({ duration: 160, curve: Curve.EaseOut }))
       }
     }
-    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .padding(16)
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -1706,7 +1704,7 @@ export struct SettingsView {
           });
         })
     }
-    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .padding(16)
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -1716,7 +1714,7 @@ export struct SettingsView {
 
   @Builder
   favoriteManagerView() {
-    Column({ space: 10 }) {
+    Column({ space: 14 }) {
       Row({ space: 10 }) {
         Button() {
           SymbolGlyph($r('sys.symbol.chevron_left'))
@@ -1758,7 +1756,7 @@ export struct SettingsView {
                 .textAlign(TextAlign.Center)
                 .width('100%')
             }
-            .padding(16)
+            .padding(22)
             .width('100%')
             .borderRadius(8)
             .backgroundColor(AppTheme.surface())
@@ -1829,7 +1827,7 @@ export struct SettingsView {
         });
       })
     }
-    .padding({ left: 13, right: 13, top: 9, bottom: 9 })
+    .padding(13)
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -1890,7 +1888,7 @@ export struct SettingsView {
         this.setPrivacyPolicyVisible(true);
       }, true, 'settings_privacy_policy')
     }
-    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .padding(16)
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())

@@ -271,7 +271,7 @@ export struct ColorThemeSettingsCard {
           .fontColor(AppTheme.danger())
       }
     }
-    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .padding(16)
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
