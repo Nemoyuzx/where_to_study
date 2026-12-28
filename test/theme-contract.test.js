@@ -634,7 +634,10 @@ test('Android and Harmony mobile day-week chrome follows the iOS presentation co
     androidCalendarSource,
     /fun agendaVisibleItemCount\([^)]*\): Int =\s*if \(compactWeek && itemCount > 3\) 2 else itemCount\.coerceIn\(0, 3\)/,
   )
-  assert.match(androidTimelineSource, /if \(compact\) return 56/)
+  assert.match(androidTimelineSource, /val axisWidth = CalendarTimelineLogic\.axisWidthPx\(context, compact\)/)
+  assert.match(androidTimelineSource, /hourAxisWidth: Float get\(\) = width - slotAxisWidth/)
+  assert.match(androidCalendarSource, /CalendarTimelineLogic\.axisWidthPx\(activity, compact = true\)/)
+  assert.match(androidAllDaySection, /CalendarTimelineLogic\.axisWidthPx\(activity, compact\)/)
   assert.match(androidCalendarSource, /const val bottomNavigationContentInsetDp = 78/)
   assert.match(
     androidCalendarSource,

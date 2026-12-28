@@ -2571,6 +2571,15 @@ internal class TeachingCalendarPage(
         return date
     }
 
+    // The timeline owns the column width. Longer localized headings must fit inside it.
+    private fun TextView.fitAxisHeading(columnPx: Int) {
+        val widest = text.lines().maxOf { paint.measureText(it) }
+        val available = (columnPx - activity.dp(2)).coerceAtLeast(1)
+        if (widest > available) {
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textSize * available / widest)
+        }
+    }
+
     private fun phoneDateStrip(onDateChanged: () -> Unit): LinearLayout =
         LinearLayout(activity).apply {
             id = R.id.calendar_date_strip
@@ -2578,7 +2587,7 @@ internal class TeachingCalendarPage(
             orientation = LinearLayout.HORIZONTAL
             val today = Calendar.getInstance(shanghai)
             val leadingWidth = if (selectedMode == Mode.WEEK) {
-                CalendarTimelineLogic.axisWidthDp(compact = true, showCourseSlots = false)
+                CalendarTimelineLogic.axisWidthPx(activity, compact = true)
             } else {
                 0
             }
@@ -2593,6 +2602,7 @@ internal class TeachingCalendarPage(
                     text = if (AppLocale.isEnglish(activity)) TeachingCalendarLogic.weekAxisLabel(calendarWeek, teachingWeek, true)
                         else activity.uiText(TeachingCalendarLogic.weekAxisLabel(calendarWeek, teachingWeek, false))
                     textSize = 9.5f
+                    fitAxisHeading(leadingWidth)
                     gravity = Gravity.CENTER
                     setThemeTextColor { Palette.muted }
                     includeFontPadding = false
@@ -2603,7 +2613,7 @@ internal class TeachingCalendarPage(
                         false,
                     ).let(activity::uiText)
                 }, LinearLayout.LayoutParams(
-                    activity.dp(leadingWidth),
+                    leadingWidth,
                     activity.dp(TeachingCalendarLogic.phoneDateStripHeightDp),
                 ))
             }
@@ -3606,18 +3616,16 @@ internal class TeachingCalendarPage(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setThemeBackgroundColor { Palette.surface }
-            val showCourseSlots = !compact || days.size == 1
+            val axisWidth = CalendarTimelineLogic.axisWidthPx(activity, compact)
             addView(TextView(activity).apply {
-            text = "全天"
-            textSize = if (compact) 11f else 12f
-            gravity = Gravity.CENTER
-            setThemeTextColor { Palette.muted }
-            setTypeface(typeface, Typeface.BOLD)
-            includeFontPadding = false
-            }, LinearLayout.LayoutParams(
-                activity.dp(CalendarTimelineLogic.axisWidthDp(compact, showCourseSlots)),
-                activity.dp(40),
-            ))
+                text = activity.uiText("全天")
+                textSize = if (compact) 11f else 12f
+                gravity = Gravity.CENTER
+                setThemeTextColor { Palette.muted }
+                setTypeface(typeface, Typeface.BOLD)
+                includeFontPadding = false
+                fitAxisHeading(axisWidth)
+            }, LinearLayout.LayoutParams(axisWidth, activity.dp(40)))
             addView(LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 days.forEach { day ->

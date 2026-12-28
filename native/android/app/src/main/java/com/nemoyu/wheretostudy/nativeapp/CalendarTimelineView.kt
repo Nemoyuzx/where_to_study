@@ -21,6 +21,7 @@ import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -50,7 +51,10 @@ object CalendarTimelineLogic {
     const val courseAccentWidthDp = 3
     const val courseMinimumHeightDp = 38
     const val activityMinimumHeightDp = 28
-    const val hourLineStartDp = 42
+    private const val currentTimeSp = 10f
+    private const val expandedSlotsDp = 96
+    private const val clockPaddingDp = 3
+    private const val clockMarginDp = 3
 
     fun minuteOfDay(value: String): Int? {
         val parts = value.split(':')
@@ -66,10 +70,11 @@ object CalendarTimelineLogic {
             .coerceIn(0f, 1f)
 
     fun hourLabelIsObscured(
-        hourMinute: Int,
-        currentMinute: Int,
-        threshold: Int = 12,
-    ): Boolean = abs(hourMinute - currentMinute) <= threshold
+        hourCenterY: Float,
+        clockCenterY: Float,
+        hourHalfHeight: Float,
+        clockHalfHeight: Float,
+    ): Boolean = abs(hourCenterY - clockCenterY) < hourHalfHeight + clockHalfHeight
 
     fun dayColumnBounds(
         dayIndex: Int,
@@ -135,12 +140,32 @@ object CalendarTimelineLogic {
 
     private val timeRangeSeparators = charArrayOf('-', '–', '—', '−', '~', '～', '－')
 
-    fun axisWidthDp(compact: Boolean, showCourseSlots: Boolean = true): Int {
-        if (compact) return 56
-        val hourWidth = if (compact) 42 else 48
-        val slotWidth = if (compact) 70 else 96
-        return hourWidth + if (showCourseSlots) slotWidth else 0
+    // Reserve the same space for today and other dates, including when the minute changes.
+    fun hourColumnPx(compact: Boolean, density: Float, clockWidthPx: Float): Int {
+        val minimum = if (compact) 36 else 48
+        val inset = (clockPaddingDp + clockMarginDp) * density
+        return ceil(max(minimum * density, clockWidthPx + 2 * inset)).toInt()
     }
+
+    fun clockTextSizePx(context: Context): Float =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, currentTimeSp, context.resources.displayMetrics)
+
+    fun slotColumnPx(context: Context, compact: Boolean): Int =
+        if (compact) 0 else context.dp(expandedSlotsDp)
+
+    fun axisWidthPx(context: Context, compact: Boolean): Int {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.DEFAULT
+            textSize = clockTextSizePx(context)
+            fontFeatureSettings = "tnum"
+        }
+        val widestDigit = (0..9).maxOf { paint.measureText("%d".format(it)) }
+        val clockWidth = 4 * widestDigit + paint.measureText(":")
+        return hourColumnPx(compact, context.resources.displayMetrics.density, clockWidth) +
+            slotColumnPx(context, compact)
+    }
+
+    fun clockMarginPx(context: Context): Int = context.dp(clockMarginDp)
 
     fun dayWidthDp(compact: Boolean): Int = if (compact) 132 else 156
 
@@ -234,8 +259,7 @@ class CalendarTimelineView(
             (hours.last - hours.first - 14) * CalendarTimelineLogic.hourHeightDp(compact) +
             (if (deadlines.isEmpty()) 0 else 24) +
             (if (activityMinutes.isEmpty()) 0 else CalendarTimelineLogic.activityMinimumHeightDp))
-        val showCourseSlots = !compact || days.size == 1
-        val showCourseSlotsInAxis = showCourseSlots && !compact
+        val axisWidth = CalendarTimelineLogic.axisWidthPx(context, compact)
         addView(
             CalendarTimelineCanvas(
                 context = context,
@@ -244,12 +268,9 @@ class CalendarTimelineView(
                 selectedDate = selectedDate,
                 compact = compact,
                 showDayHeader = showDayHeader,
-                showCourseSlots = showCourseSlotsInAxis,
+                showCourseSlots = !compact,
             ),
-            LayoutParams(
-                context.dp(CalendarTimelineLogic.axisWidthDp(compact, showCourseSlotsInAxis)),
-                totalHeight,
-            ),
+            LayoutParams(axisWidth, totalHeight),
         )
 
         val dayCanvas = CalendarTimelineCanvas(
@@ -360,10 +381,8 @@ private class CalendarTimelineCanvas(
         style = Paint.Style.STROKE
         strokeWidth = resources.displayMetrics.density * 0.75f
     }
-    private val hourAxisWidth = dp(48).toFloat()
-    private val slotAxisWidth = if (showCourseSlots && !compact) dp(96).toFloat() else 0f
-    private val axisWidth = hourAxisWidth + slotAxisWidth
-    private val hourLineStart = dp(CalendarTimelineLogic.hourLineStartDp).toFloat()
+    private val slotAxisWidth = CalendarTimelineLogic.slotColumnPx(context, compact).toFloat()
+    private val hourAxisWidth: Float get() = width - slotAxisWidth
     private val headerHeight = dp(if (showDayHeader) 72 else 0).toFloat()
     private val hourHeight = dp(CalendarTimelineLogic.hourHeightDp(compact)).toFloat()
     private val deadlineMinutes = days.flatMap(TimelineDay::deadlines).map { it.minute }
@@ -418,7 +437,7 @@ private class CalendarTimelineCanvas(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val preferredWidth = when (layer) {
-            TimelineLayer.AXIS -> axisWidth.toInt()
+            TimelineLayer.AXIS -> MeasureSpec.getSize(widthMeasureSpec)
             TimelineLayer.DAYS -> if (days.size > 1) {
                 dp(days.size * CalendarTimelineLogic.dayWidthDp(compact))
             } else {
@@ -535,6 +554,7 @@ private class CalendarTimelineCanvas(
     }
 
     private fun drawAxis(canvas: Canvas) {
+        val hourLineStart = hourAxisWidth - dp(4)
         if (showDayHeader) {
             fillPaint.color = Palette.surface
             canvas.drawRect(0f, 0f, width.toFloat(), headerHeight, fillPaint)
@@ -568,6 +588,12 @@ private class CalendarTimelineCanvas(
         val currentMinute = currentMinuteIfVisible()
         textPaint.color = Palette.muted
         textPaint.textAlign = Paint.Align.CENTER
+        textPaint.fontFeatureSettings = "tnum"
+        textPaint.textSize = CalendarTimelineLogic.clockTextSizePx(context)
+        val clockHalfHeight = max(dp(9).toFloat(), (textPaint.descent() - textPaint.ascent()) / 2f + dp(2))
+        val clockY = currentMinute?.let {
+            yForMinute(it).coerceIn(headerHeight + clockHalfHeight, totalHeight - clockHalfHeight)
+        }
         textPaint.textSize = sp(if (compact) 9f else 11f)
         val labelHalfHeight = (textPaint.descent() - textPaint.ascent()) / 2f
         val labelBoundsTop = headerHeight + labelHalfHeight
@@ -576,12 +602,12 @@ private class CalendarTimelineCanvas(
             val hourMinute = hour * 60
             val y = yForMinute(hourMinute)
             canvas.drawLine(hourLineStart, y, width.toFloat(), y, linePaint)
-            if (currentMinute != null && CalendarTimelineLogic.hourLabelIsObscured(hourMinute, currentMinute)) {
-                continue
-            }
             // Center the hour label on its line; only the first/last rows are clamped
             // so the glyphs never clip against the timeline edges.
             val labelY = y.coerceIn(labelBoundsTop, labelBoundsBottom)
+            if (clockY != null && CalendarTimelineLogic.hourLabelIsObscured(
+                    labelY, clockY, labelHalfHeight, clockHalfHeight,
+                )) continue
             drawCenteredText(canvas, "%02d:00".format(hour), hourAxisWidth / 2f, labelY, textPaint)
         }
 
@@ -616,7 +642,9 @@ private class CalendarTimelineCanvas(
             }
         }
 
-        if (currentMinute != null) drawCurrentTimeAxisLabel(canvas, currentMinute)
+        if (currentMinute != null && clockY != null) {
+            drawCurrentTimeAxisLabel(canvas, currentMinute, clockY, clockHalfHeight)
+        }
     }
 
     private fun drawDays(canvas: Canvas) {
@@ -1049,20 +1077,17 @@ private class CalendarTimelineCanvas(
         canvas.drawCircle(left, y, dp(4).toFloat(), fillPaint)
     }
 
-    private fun drawCurrentTimeAxisLabel(canvas: Canvas, minute: Int) {
-        val now = Calendar.getInstance(shanghai)
-        val label = "%02d:%02d".format(now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE))
-        val y = yForMinute(minute)
+    private fun drawCurrentTimeAxisLabel(canvas: Canvas, minute: Int, y: Float, halfHeight: Float) {
+        val label = "%02d:%02d".format(minute / 60, minute % 60)
         textPaint.textAlign = Paint.Align.CENTER
-        textPaint.textSize = sp(10f)
-        val labelWidth = max(dp(38).toFloat(), textPaint.measureText(label) + dp(8))
-        val halfHeight = dp(9).toFloat()
+        textPaint.textSize = CalendarTimelineLogic.clockTextSizePx(context)
+        val margin = CalendarTimelineLogic.clockMarginPx(context).toFloat()
         fillPaint.color = Palette.nowIndicator
         canvas.drawRoundRect(
             RectF(
-                hourAxisWidth / 2f - labelWidth / 2f,
+                margin,
                 y - halfHeight,
-                hourAxisWidth / 2f + labelWidth / 2f,
+                hourAxisWidth - margin,
                 y + halfHeight,
             ),
             halfHeight,

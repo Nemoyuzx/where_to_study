@@ -508,15 +508,11 @@ class ScheduleLogicTest {
         assertEquals(0.5f, CalendarTimelineLogic.position(15 * 60))
         assertEquals(1f, CalendarTimelineLogic.position(22 * 60))
         assertEquals(9 * 60 + 50, CalendarTimelineLogic.minuteOfDay("09:50"))
-        assertTrue(CalendarTimelineLogic.hourLabelIsObscured(17 * 60, 16 * 60 + 51))
-        assertFalse(CalendarTimelineLogic.hourLabelIsObscured(17 * 60, 16 * 60 + 47))
+        assertTrue(CalendarTimelineLogic.hourLabelIsObscured(72f, 61f, 5f, 9f))
+        assertFalse(CalendarTimelineLogic.hourLabelIsObscured(72f, 56f, 5f, 9f))
+        assertTrue(CalendarTimelineLogic.hourLabelIsObscured(72f, 56f, 10f, 13f))
+        assertFalse(CalendarTimelineLogic.hourLabelIsObscured(72f, 95f, 10f, 13f))
         assertEquals(312f to 468f, CalendarTimelineLogic.dayColumnBounds(2, 156f, 1_092f))
-        assertEquals(56, CalendarTimelineLogic.axisWidthDp(compact = true))
-        assertEquals(
-            56,
-            CalendarTimelineLogic.axisWidthDp(compact = true, showCourseSlots = false),
-        )
-        assertEquals(144, CalendarTimelineLogic.axisWidthDp(compact = false))
         assertEquals(132, CalendarTimelineLogic.dayWidthDp(compact = true))
         assertEquals(156, CalendarTimelineLogic.dayWidthDp(compact = false))
         assertEquals(28, CalendarTimelineLogic.courseSlotBoundaryMinutes().size)
@@ -526,8 +522,16 @@ class ScheduleLogicTest {
         assertEquals(1_026, CalendarTimelineLogic.totalHeightDp(compact = false, showDayHeader = true))
         assertEquals(0.10f, CalendarTimelineLogic.selectedColumnOpacity, 0.0001f)
         assertEquals(3, CalendarTimelineLogic.courseAccentWidthDp)
-        assertEquals(42, CalendarTimelineLogic.hourLineStartDp)
         assertEquals(38, CalendarTimelineLogic.courseMinimumHeightDp)
+    }
+
+    @Test
+    fun timelineAxisMeasuresTheClockWithoutASecondUnusedGutter() {
+        assertEquals(36, CalendarTimelineLogic.hourColumnPx(true, 1f, 22f))
+        assertEquals(48, CalendarTimelineLogic.hourColumnPx(false, 1f, 22f))
+        assertEquals(95, CalendarTimelineLogic.hourColumnPx(true, 2.625f, 62f))
+        assertEquals(125, CalendarTimelineLogic.hourColumnPx(true, 3f, 88.1f))
+        assertEquals(182, CalendarTimelineLogic.hourColumnPx(true, 3f, 146f))
     }
 
     @Test
@@ -947,9 +951,9 @@ class ScheduleLogicTest {
         assertEquals(40, TeachingCalendarLogic.phoneDateCellWidth(320))
         assertEquals(50, TeachingCalendarLogic.phoneDateCellWidth(390))
         assertEquals(63, TeachingCalendarLogic.phoneDateCellWidth(480))
-        assertEquals(34, TeachingCalendarLogic.phoneDateCellWidth(320, leadingWidthDp = 56))
-        assertEquals(42, TeachingCalendarLogic.phoneDateCellWidth(390, leadingWidthDp = 56))
-        assertEquals(55, TeachingCalendarLogic.phoneDateCellWidth(480, leadingWidthDp = 56))
+        assertEquals(35, TeachingCalendarLogic.phoneDateCellWidth(320, leadingWidthDp = 36))
+        assertEquals(45, TeachingCalendarLogic.phoneDateCellWidth(390, leadingWidthDp = 36))
+        assertEquals(58, TeachingCalendarLogic.phoneDateCellWidth(480, leadingWidthDp = 36))
     }
 
     @Test

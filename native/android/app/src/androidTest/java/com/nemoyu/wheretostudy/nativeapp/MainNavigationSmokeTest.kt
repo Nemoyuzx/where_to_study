@@ -1623,6 +1623,12 @@ class MainNavigationSmokeTest {
                     )
                     assertTrue(weekNumber.text.contains("公历"))
                     assertTrue(weekNumber.text.contains("教学"))
+                    val grid = activity.findViewById<ViewGroup>(R.id.calendar_timeline).getChildAt(0) as ViewGroup
+                    val axisWidth = grid.getChildAt(0).width
+                    assertEquals(CalendarTimelineLogic.axisWidthPx(activity, compact = true), axisWidth)
+                    assertEquals("Week header and time axis must align", axisWidth, weekNumber.width)
+                    assertEquals("Both week numbers must remain visible", 2, weekNumber.lineCount)
+                    assertEquals(weekNumber.text.length, weekNumber.layout.getLineEnd(1))
                 }
                 click(device, "calendar_overflow_button")
                 assertTrue(
@@ -1674,12 +1680,14 @@ class MainNavigationSmokeTest {
                     assertEquals(3, summary.childCount)
                     assertTrue((summary.getChildAt(0) as TextView).text.isNotBlank())
                     assertTrue((summary.getChildAt(1) as TextView).text.isNotBlank())
-                    assertTrue(
-                        "Compact timeline axis must leave more width for course content",
-                        (activity.findViewById<ViewGroup>(R.id.calendar_timeline)
-                            .getChildAt(0) as ViewGroup)
-                            .getChildAt(0).width <= activity.dp(56),
-                    )
+                    val grid = activity.findViewById<ViewGroup>(R.id.calendar_timeline).getChildAt(0) as ViewGroup
+                    val axisWidth = grid.getChildAt(0).width
+                    assertEquals(CalendarTimelineLogic.axisWidthPx(activity, compact = true), axisWidth)
+                    assertEquals(axisWidth, grid.getChildAt(1).left)
+                    assertEquals(grid.width, grid.getChildAt(1).right)
+                    if (activity.resources.configuration.fontScale <= 1.25f) {
+                        assertTrue("Standard text should leave more space for courses", axisWidth <= activity.dp(48))
+                    }
                 }
                 val dayBeforeSwipe = objectText(device, "calendar_period_label")
                 swipeResource(device, "calendar_timeline_scroll", horizontalDirection = 1)
