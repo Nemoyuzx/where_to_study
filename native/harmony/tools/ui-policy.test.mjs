@@ -139,6 +139,11 @@ test('service hours keep separate campus and category strips together by the tit
   assert.match(page, /this\.serviceHeader\(\)[\s\S]*this\.chooseDate\(\)[\s\S]*TextInput\(/);
   assert.match(page, /this\.openOnlyFilter\(\)/);
   assert.match(source, /CampusServiceHours\.currentMinute\(now\)/);
-  assert.doesNotMatch(source, /customMinute|showTimePickerDialog|查询时间|当前时间|选择地点/);
+  // The read-only time in the chart legend is independent of the header filters.
+  const controls = source.slice(source.indexOf('  serviceFilters('), source.indexOf('  selfServiceTrack('))
+  assert.doesNotMatch(controls, /查询时间|当前时间|选择地点/)
+  assert.doesNotMatch(source, /customMinute|showTimePickerDialog/)
+  assert.match(source, /timelineLegend\(\) \{[\s\S]*CampusServiceTimeline\.clock\(this\.queryMinute\)/)
+
   assert.match(page, /this\.serviceCard\(entry\)[\s\S]*this\.openOfficialPage\(\)/);
 });

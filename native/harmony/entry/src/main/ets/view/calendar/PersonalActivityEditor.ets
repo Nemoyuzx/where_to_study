@@ -206,6 +206,7 @@ export struct PersonalActivityEditor {
     .align(Alignment.Top)
     .scrollable(ScrollDirection.Vertical)
     .scrollBar(BarState.Auto)
+    .edgeEffect(EdgeEffect.Fade, { alwaysEnabled: true })
     .id('calendar.activity.editor')
   }
 }

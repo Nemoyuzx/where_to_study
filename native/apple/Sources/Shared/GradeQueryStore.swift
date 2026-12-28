@@ -7,7 +7,6 @@ final class GradeQueryStore: ObservableObject {
     @Published private(set) var terms: [AcademicTerm] = []
     @Published private(set) var isLoading = false
     @Published private(set) var errorMessage = ""
-    @Published private(set) var isSample = false
     @Published var selectedTerm: String?
     @Published var recordType = "1"
     private let client: any GradeFetching
@@ -29,7 +28,6 @@ final class GradeQueryStore: ObservableObject {
         attemptedKeys.removeAll()
         isLoading = false
         errorMessage = ""
-        isSample = false
     }
 
     func fail(message: String) {
@@ -71,7 +69,6 @@ final class GradeQueryStore: ObservableObject {
 
     func loadSample(termID: String?, recordType: String) async {
         reset()
-        isSample = true
         let term = termID ?? "2026-2027-1"
         terms = [.init(id: "2026-2027-1", name: "2026-2027-1")]
         snapshot = GradeSnapshot(termID: term, recordType: recordType, fetchedAt: SJDClassroomClient.timestamp(.now),
@@ -107,9 +104,6 @@ struct GradeQueryView: View {
             }
             .pickerStyle(.segmented)
             .onChange(of: store.recordType) { _ in load() }
-            if store.isSample {
-                Label(model.localized("示例成绩，未连接学校服务"), systemImage: "info.circle").foregroundStyle(theme.secondaryText)
-            }
             if store.isLoading { ProgressView(model.localized("正在获取成绩…")) }
             if !store.errorMessage.isEmpty {
                 Text(model.localized(store.errorMessage)).foregroundStyle(theme.secondaryText)

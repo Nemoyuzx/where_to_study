@@ -279,6 +279,7 @@ struct MobileTeachingCalendarView: View {
     @State private var activityPresentation: PersonalActivityPresentation?
     @State private var shareAfterDetailDismiss = false
     @Environment(\.appTheme) private var theme
+    @Environment(\.showsSampleModeInPageHeader) private var showsSampleMode
     @Environment(\.openURL) private var openURL
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var courseSession: CoursesViewSession
@@ -436,6 +437,7 @@ struct MobileTeachingCalendarView: View {
     private var compactHeader: some View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
+                if showsSampleMode { SampleModeIndicator() }
                 VStack(alignment: .leading, spacing: 0) {
                     ZStack(alignment: .leading) {
                         ViewThatFits(in: .horizontal) {

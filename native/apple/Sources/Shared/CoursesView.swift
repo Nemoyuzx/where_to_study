@@ -85,8 +85,8 @@ struct CoursesView: View {
         GeometryReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
-                        PageTitle(eyebrow: "Where To Study", title: model.localized("课程"), compact: proxy.size.height < 560)
-                            .accessibilityIdentifier("courses.page-title")
+                        PageTitle(eyebrow: "Where To Study", title: model.localized("课程"),
+                                  compact: proxy.size.height < 560, titleAccessibilityIdentifier: "courses.page-title")
                         QueryDestinationPicker(selection: $session.selectedMode, language: model.appLanguage,
                                                availableWidth: max(0, min(proxy.size.width, 1180) - 32),
                                                identifier: "courses.mode", titleKey: "课程类型")
@@ -173,9 +173,6 @@ struct CoursesView: View {
                         Task { await model.refreshTeachingCloudAssignments(in: assignmentStore) }
                     }.disabled(teachingCloud.isRefreshing || assignmentStore.isRefreshingAssignmentQuery)
                         .accessibilityIdentifier("courses.ucloud.refresh")
-                }
-                if model.isSampleMode {
-                    Text(model.localized("示例课程，未连接教学云")).font(.caption).foregroundStyle(theme.secondaryText)
                 }
                 if teachingCloud.isLoading || (teachingCloud.courses == nil && assignmentStore.isRefreshingAssignmentQuery) {
                     ProgressView(model.localized("正在获取本学期课程…"))

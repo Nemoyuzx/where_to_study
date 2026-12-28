@@ -15,6 +15,54 @@ final class MacInterfaceLanguageUITests: XCTestCase {
 
     private enum FixtureFailure: Error { case missing(String), timeout(String) }
 
+    func testSampleModeIndicatorOnPrimaryPages() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["WHERE_TO_STUDY_UI_LANGUAGE"] = "en"
+        app.launchArguments = ["--review-demo"]
+        app.launch()
+        defer { app.terminate() }
+
+        let window = app.windows.firstMatch
+        let indicator = app.buttons["indicator.sample-mode"].firstMatch
+        for (section, screen) in [("planner", "planner"), ("calendar", "calendar"), ("courses", "courses"),
+                                  ("queries", "information-queries"), ("settings", "settings")] {
+            if section != "planner" {
+                let destination = app.descendants(matching: .any)["navigation.\(section)"].firstMatch
+                XCTAssertTrue(destination.waitForExistence(timeout: 5))
+                destination.click()
+            }
+            XCTAssertTrue(app.descendants(matching: .any)["screen.\(screen)"].firstMatch.waitForExistence(timeout: 5))
+            XCTAssertTrue(indicator.waitForExistence(timeout: 5))
+            XCTAssertTrue(indicator.isHittable)
+            XCTAssertEqual(indicator.label, "Demo data · Not connected to BUPT academic services")
+            XCTAssertLessThan(indicator.frame.midX, window.frame.midX)
+            XCTAssertLessThan(indicator.frame.maxY, window.frame.minY + 76)
+            attach(window, name: "sample-indicator-macos-\(screen)")
+            if section == "calendar" {
+                let share = app.buttons["calendar.share-schedule"].firstMatch
+                XCTAssertTrue(share.waitForExistence(timeout: 5))
+                share.click()
+                XCTAssertTrue(app.descendants(matching: .any)["screen.schedule-sharing"].firstMatch.waitForExistence(timeout: 5))
+                app.buttons["schedule-sharing.done"].firstMatch.click()
+            }
+        }
+
+        indicator.click()
+        let popoverOpen = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !window.isEnabled || app.staticTexts["indicator.sample-mode.explanation"].exists
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [popoverOpen], timeout: 5), .completed)
+        attach(window, name: "sample-indicator-macos-explanation")
+
+        app.terminate()
+        app.launchArguments = ["--ui-testing-live"]
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["screen.planner"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(indicator.exists)
+        attach(window, name: "sample-indicator-macos-planner-live")
+    }
+
     func testRealRootLanguageRoundTripCoversSidebarAndSettingsBeforeRevealing() async throws {
         continueAfterFailure = false
         // Respect the user's accessibility policy rather than forcing motion.

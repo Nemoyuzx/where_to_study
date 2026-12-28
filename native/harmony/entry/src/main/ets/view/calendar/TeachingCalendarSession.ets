@@ -8,6 +8,7 @@ import { CalendarCourseSelection } from '../../common/CalendarCourseSelection';
 export class TeachingCalendarSession {
   @Trace selectedDate: DateParts = StrictDates.todayParts();
   @Trace modeRawValue: string = '周';
+  @Trace showingActions: boolean = false;
   @Trace monthSheetPosition: number = TeachingCalendarLogic.monthSheetExpandedPosition;
   readonly courseSelection: CalendarCourseSelection = new CalendarCourseSelection();
   private preferredDayOfMonth: number = this.selectedDate.day;

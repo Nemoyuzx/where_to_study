@@ -11,6 +11,7 @@ import { ScheduleShareTransport } from '../common/ScheduleShareTransport';
 import { Utf8 } from '../common/Utf8';
 import { DateParts, StrictDates } from '../common/StrictDates';
 import { AppModel } from '../model/AppModel';
+import { SampleModeIndicator } from './SampleModeIndicator';
 import { SampleData } from '../model/SampleData';
 import { SharedScheduleRecord, SharedScheduleStore } from '../store/SharedScheduleStore';
 import { ScheduleShareSystem } from './ShareSystem';
@@ -567,6 +568,7 @@ export struct ScheduleSharingView {
   header() {
     Column({ space: 8 }) {
       Row({ space: 8 }) {
+        if (this.model.isSampleMode()) { SampleModeIndicator({ standalone: true }) }
         Text(scheduleSharingTitle(this.model.resolvedLanguage()))
           .fontSize(20).fontWeight(FontWeight.Bold).fontColor(AppTheme.text()).layoutWeight(1)
         Button() {

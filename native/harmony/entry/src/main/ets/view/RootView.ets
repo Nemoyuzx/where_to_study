@@ -1,6 +1,6 @@
 // 与 Android MainActivity 对应的根布局：
 // 宽度 >= 700vp 时使用侧栏（对应 NavigationSplitView 的 regular 布局），
-// 否则使用底部 Tabs（对应 compact 布局）；示例模式顶部显示提示条。
+// 否则使用底部 Tabs（对应 compact 布局）。
 
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { FrameCallback, FrameNode, window } from '@kit.ArkUI';
@@ -12,6 +12,7 @@ import { CalendarSelectionPayload } from '../common/CalendarCourseSelection';
 import { HolidayDefaults, ScheduleSnapshot } from '../common/Models';
 import { StrictDates } from '../common/StrictDates';
 import { AppModel } from '../model/AppModel';
+import { SampleModeIndicator } from './SampleModeIndicator';
 import { AppLaunchConfiguration } from '../model/LaunchSupport';
 import { AppSection, AppSectionInfo } from '../common/AppSection';
 import { AppLanguage, AppLanguageInfo } from '../common/AppLocalization';
@@ -72,7 +73,7 @@ export struct RootView {
   @Local sharingSelectionSnapshot: ScheduleSnapshot | null = null;
   @Local currentSection: AppSection = AppSection.planner;
   // 初始值按屏幕宽度预估，避免宽屏启动首帧闪 Tabs（BUG-022 修复）。
-  @Local containerWidth: number = DeviceState.screenWidthVp();
+  @Provider('rootContentWidth') containerWidth: number = DeviceState.screenWidthVp();
   @Local settingsFavoriteManagerVisible: boolean = false;
   @Local settingsSession: SettingsSession = new SettingsSession();
   @Local calendarSession: TeachingCalendarSession = new TeachingCalendarSession();
@@ -80,7 +81,7 @@ export struct RootView {
   @Local keyboardHeight: number = 0;
   @Local consumedBottom: number = 0;
   @Local railHeight: number = 0;
-  @Local windowHeight: number = DeviceState.screenHeightVp();
+  @Provider('rootWindowHeight') windowHeight: number = DeviceState.screenHeightVp();
   private rootBottom: number = 0;
   @Local querySession: QuerySession = new QuerySession();
   @Local courseSession: CourseSession = new CourseSession();
@@ -264,6 +265,8 @@ export struct RootView {
       this.settingsFavoriteManagerVisible = false;
     } else if (this.currentSection === AppSection.courses && this.courseSession.selectedCourseSource.length > 0) {
       this.courseSession.closeCourse();
+    } else if (this.currentSection === AppSection.calendar && this.calendarSession.showingActions) {
+      this.calendarSession.showingActions = false;
     } else if (this.currentSection === AppSection.calendar && this.calendarSession.courseSelection.active) {
       this.calendarSession.courseSelection.clear();
     } else {
@@ -716,9 +719,7 @@ export struct RootView {
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
-        if (this.model.isSampleMode()) {
-          this.sampleModeBanner()
-        } else if (this.model.releaseUpdates.banner !== null && this.appVisibility.foreground &&
+        if (!this.model.isSampleMode() && this.model.releaseUpdates.banner !== null && this.appVisibility.foreground &&
           !this.sharingPresented && !this.settingsFavoriteManagerVisible && !this.settingsSession.showingPrivacyPolicy &&
           !this.languageOverlayVisible && !this.settingsSession.showingLanguagePicker && !this.qmPlusSession.loginPresented) {
           this.releaseUpdateBanner(this.model.releaseUpdates.banner as ReleaseUpdate)
@@ -874,23 +875,6 @@ export struct RootView {
   }
 
   @Builder
-  sampleModeBanner() {
-    Row({ space: 8 }) {
-      SymbolGlyph($r('sys.symbol.eye'))
-        .fontSize(14)
-        .fontColor([AppTheme.onAccent()])
-      Text(this.model.text('示例数据 · 不连接北邮教务服务'))
-        .fontSize(12)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(AppTheme.onAccent())
-    }
-    .width('100%')
-    .padding({ top: 8, bottom: 8 })
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(AppTheme.accent())
-  }
-
-  @Builder
   sidebarLayout() {
     Row() {
       if (this.usePhoneRail()) {
@@ -969,19 +953,18 @@ export struct RootView {
   sidebar() {
     Scroll() {
       Column({ space: 14 }) {
-        Column({ space: 4 }) {
-          Text('BUPT')
-            .fontSize(10)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(AppTheme.secondaryText())
-          Text('Where To Study')
-            .fontSize(13)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(AppTheme.text())
+        Row({ space: 8 }) {
+          if (this.model.isSampleMode()) { SampleModeIndicator({ standalone: true }) }
+          Column({ space: 4 }) {
+            Text('BUPT')
+              .fontSize(10).fontWeight(FontWeight.Bold).fontColor(AppTheme.secondaryText())
+            Text('Where To Study')
+              .fontSize(13).fontWeight(FontWeight.Bold).fontColor(AppTheme.text())
+          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
         }
-        .alignItems(HorizontalAlign.Start)
+        .alignItems(VerticalAlign.Center)
         .width('100%')
-        .padding({ left: 40, right: 40 })
+        .padding({ left: this.model.isSampleMode() ? 14 : 40, right: 16 })
 
         Divider()
           .color(AppTheme.border())
@@ -1128,27 +1111,6 @@ export struct RootView {
     .onClick(() => {
       this.selectSection(section);
     })
-  }
-
-  @Builder
-  sectionView(section: AppSection) {
-    if (section === AppSection.planner) {
-      PlannerView()
-    } else if (section === AppSection.calendar) {
-      CalendarSectionView({ session: this.calendarSession, onShare: (selection: CalendarSelectionPayload | null): void => {
-        this.openScheduleSharing(selection);
-      }, containerWidth: this.containerWidth, qmPlusSession: this.qmPlusSession,
-        onOpenCourse: (source: string, id: string): boolean => this.openCalendarCourse(source, id) })
-        .direction(Direction.Ltr)
-    } else if (section === AppSection.courses) {
-      CourseView({ session: this.courseSession, qmPlusSession: this.qmPlusSession,
-        onOpenSettings: () => this.selectSection(AppSection.settings) })
-    } else if (section === AppSection.query) {
-      QueryView({ session: this.querySession,
-        onOpenSettings: () => this.selectSection(AppSection.settings) })
-    } else {
-      SettingsView({ session: this.settingsSession, qmPlusSession: this.qmPlusSession })
-    }
   }
 
   private openCalendarCourse(source: string, id: string): boolean {

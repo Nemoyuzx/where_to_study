@@ -221,8 +221,10 @@ export default function primaryNavigationSmokeTest() {
     it('review_demo_shows_local_data_without_account', 0, async () => {
       await launchApp(true);
       const driver: Driver = Driver.create();
-      const banner: Component | null = await findText(driver, '示例数据 · 不连接北邮教务服务');
-      expect(banner !== null).assertTrue();
+      const indicator: Component = await driver.waitForComponent(ON.id('sample_mode_indicator'), 3000);
+      expect(await indicator.getDescription()).assertEqual('示例数据 · 不连接北邮教务服务');
+      const bounds = await indicator.getBounds();
+      expect(bounds.right - bounds.left < 200).assertTrue();
       // The sample timetable is below the fold on shorter phones. Exercise the
       // real scroll surface before asserting that the course is rendered.
       const sampleCourse: Component | null = await findTextByScrollingDown(driver, '数据挖掘');

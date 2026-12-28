@@ -214,7 +214,7 @@ export struct CalendarAllDayAgenda {
           }.width('100%').alignItems(HorizontalAlign.Start)
         }
         .scrollBar(BarState.Auto)
-        .edgeEffect(EdgeEffect.None)
+        .edgeEffect(EdgeEffect.Fade, { alwaysEnabled: true })
         .constraintSize({ maxHeight: Math.min(360, Math.max(0, this.availableHeight - 132)) })
         .width('100%')
       }

@@ -7,6 +7,7 @@ import { CoursePageContract, CoursePageTab, CourseQMPlusScope,
 import { AppLanguage } from '../common/AppLocalization';
 import { PhoneNavigationLayout } from '../common/DeviceState';
 import { AppModel } from '../model/AppModel';
+import { SampleModeIndicator } from './SampleModeIndicator';
 import { DisclosureClip, PageTitle } from './SharedComponents';
 import { AssignmentQueryView, ExamQueryView } from './AcademicQueryViews';
 import { GradeQueryView } from './GradeQueryView';
@@ -290,6 +291,7 @@ export struct CourseView {
       Column({ space: this.contentHeight < 440 ? 4 : 8 }) {
         if (this.session.selectedCourseSource.length > 0) {
           Row({ space: 10 }) {
+            if (this.model.isSampleMode()) { SampleModeIndicator() }
             Button(this.localized('返回', 'Back'))
               .type(ButtonType.Normal)
               .height(ControlMetrics.height)
@@ -306,11 +308,15 @@ export struct CourseView {
           }
           .width('100%')
         } else {
-          if (this.contentHeight < 440) {
-            Text(this.model.text('课程')).fontSize(20).fontWeight(FontWeight.Bold).fontColor(AppTheme.text())
-          } else {
-            PageTitle({ eyebrow: 'Where To Study', title: this.model.text('课程') })
-          }
+          Row({ space: 8 }) {
+            if (this.model.isSampleMode()) { SampleModeIndicator() }
+            if (this.contentHeight < 440) {
+              Text(this.model.text('课程')).fontSize(20).fontWeight(FontWeight.Bold).fontColor(AppTheme.text())
+                .layoutWeight(1)
+            } else {
+              PageTitle({ eyebrow: 'Where To Study', title: this.model.text('课程') }).layoutWeight(1)
+            }
+          }.width('100%').alignItems(VerticalAlign.Center)
           this.tabPicker(this.tabStyle())
         }
       }
@@ -432,11 +438,7 @@ export struct CourseView {
         .fontWeight(FontWeight.Bold)
         .fontColor(AppTheme.text())
       this.cloudCourseSection()
-      if (this.model.isSampleMode()) {
-        Text(this.model.text('示例模式不展示或连接真实 QMplus 数据。'))
-          .fontSize(13)
-          .fontColor(AppTheme.secondaryText())
-      } else if (this.model.qmplusEnabled) {
+      if (this.model.qmplusEnabled && !this.model.isSampleMode()) {
         this.qmPlusSection()
       }
     }

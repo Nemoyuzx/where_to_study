@@ -40,7 +40,12 @@ test('Harmony query session retains only UI state and a bounded scoped public sh
   const session = read('native/harmony/entry/src/main/ets/view/QuerySession.ets')
   assert.match(root, /@Local querySession: QuerySession = new QuerySession\(\)/)
   const queryViews = [...root.matchAll(/QueryView\(\{([^{}]*)\}\)/g)]
-  assert.equal(queryViews.length, 3)
+  assert.equal(queryViews.length, 2, 'Both the sidebar and tab roots share the page session')
+  for (const layout of ['sidebarLayout', 'tabLayout']) {
+    const start = root.indexOf('  ' + layout + '() {')
+    const subtree = root.slice(start, root.indexOf('  @Builder', start))
+    assert.match(subtree, /QueryView\(\{[^{}]*session: this\.querySession/)
+  }
   for (const [, parameters] of queryViews) assert.match(parameters, /\bsession: this\.querySession\b/)
   assert.match(query, /@Param session: QuerySession = new QuerySession\(\)/)
   assert.match(query, /private loadShuttle\(force: boolean = false\): void \{\s*this\.model\.refreshHolidayYears\(\);\s*void this\.session\.loadShuttle\(this\.shuttleClient, this\.model\.isSampleMode\(\), force\)/)

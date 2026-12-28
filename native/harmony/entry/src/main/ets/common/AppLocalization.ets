@@ -280,6 +280,7 @@ export class AppLocalization {
     '好友': 'Friends',
     '友': 'F',
     '课表分享': 'Schedule sharing',
+    '更多日历操作': 'More calendar actions',
     '已选 {count} 项': '{count} selected',
     '分享所选': 'Share selected',
     '取消多选': 'Cancel selection',

@@ -1112,6 +1112,9 @@ struct TeachingCalendarView: View {
     @State private var sharePresentation: CalendarSharePresentation?
     @State private var activityPresentation: PersonalActivityPresentation?
     @Environment(\.appTheme) private var theme
+    #if os(iOS)
+    @Environment(\.showsSampleModeInPageHeader) private var showsSampleMode
+    #endif
     @Environment(\.openURL) private var openURL
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var dailyInfo: DailyInfoStore
@@ -1316,6 +1319,16 @@ struct TeachingCalendarView: View {
     }
 
     private var animatedPageTitle: some View {
+        HStack(spacing: 8) {
+            #if os(iOS)
+            if showsSampleMode { SampleModeIndicator() }
+            #endif
+            periodTitleContent
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var periodTitleContent: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("WHERE TO STUDY")
                 .font(.caption.weight(.bold))
@@ -1335,7 +1348,6 @@ struct TeachingCalendarView: View {
             .clipped()
             .animation(TeachingCalendarNavigationMotion.pageAnimation, value: periodTitle)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var modePicker: some View {

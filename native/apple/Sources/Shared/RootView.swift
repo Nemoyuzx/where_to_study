@@ -1,5 +1,65 @@
 import SwiftUI
 
+#if os(iOS)
+extension EnvironmentValues {
+    @Entry var showsSampleModeInPageHeader = false
+}
+#endif
+
+struct SampleModeIndicator: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var showingExplanation = false
+
+    private var explanation: String { model.localized("示例数据 · 不连接北邮教务服务") }
+    private var explanationEdge: Edge {
+        #if os(macOS)
+        .bottom
+        #else
+        .top
+        #endif
+    }
+
+    var body: some View {
+        Button {
+            showingExplanation.toggle()
+        } label: {
+            Image(systemName: "eye")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color(red: 0.43, green: 0.25, blue: 0.03))
+                .frame(width: 28, height: 26)
+                .background(Color(red: 1, green: 0.9, blue: 0.69), in: RoundedRectangle(cornerRadius: 8))
+                #if os(iOS)
+                .frame(minHeight: 36)
+                #endif
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(explanation)
+        .accessibilityIdentifier("indicator.sample-mode")
+        .help(explanation)
+        .popover(isPresented: $showingExplanation, arrowEdge: explanationEdge) {
+            #if os(iOS)
+            if #available(iOS 16.4, *) {
+                explanationText.presentationCompactAdaptation(.popover)
+            } else {
+                explanationText
+            }
+            #else
+            explanationText
+            #endif
+        }
+    }
+
+    private var explanationText: some View {
+        Text(explanation)
+            .font(.subheadline)
+            .padding(16)
+            .frame(maxWidth: 260)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("indicator.sample-mode.explanation")
+    }
+}
+
 enum AdaptiveHorizontalClass: Equatable {
     case compact
     case regular
@@ -168,9 +228,6 @@ struct RootView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if model.isSampleMode {
-                sampleModeBanner
-            }
             AppReleaseUpdateWindow(
                 updates: model.releaseUpdates,
                 scene: model.releaseUpdateSceneID,
@@ -536,27 +593,6 @@ struct RootView: View {
         presentedAssignmentNotice = newAssignmentNotices.claim(owner: assignmentNoticePresenterID)
     }
 
-    private var sampleModeBanner: some View {
-        let message = model.localized("示例数据 · 不连接北邮教务服务")
-        return ViewThatFits(in: .horizontal) {
-            Label(message, systemImage: "eye").fixedSize()
-            Label(model.localized("示例数据"), systemImage: "eye")
-        }
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(theme.onAccent)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .padding(.horizontal, 12)
-        #if os(macOS)
-        .background(theme.accent, ignoresSafeAreaEdges: [])
-        #else
-        .background(theme.accent)
-        #endif
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(message)
-        .accessibilityIdentifier("banner.sample-mode")
-    }
-
     #if os(macOS)
     private var splitNavigation: some View {
         NavigationSplitView(columnVisibility: $macSidebarVisibility) {
@@ -564,6 +600,11 @@ struct RootView: View {
                 .navigationSplitViewColumnWidth(min: 210, ideal: 230, max: 250)
         } detail: {
             sectionView(selectedSection)
+                .toolbar {
+                    if model.isSampleMode {
+                        ToolbarItem(placement: .navigation) { SampleModeIndicator() }
+                    }
+                }
         }
         .navigationSplitViewStyle(.balanced)
     }
@@ -622,26 +663,33 @@ struct RootView: View {
 
             sectionView(selectedSection)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .environment(\.showsSampleModeInPageHeader, model.isSampleMode && !isRegularSidebarExpanded)
         }
         .background(theme.background)
     }
 
     private var regularSidebar: some View {
         VStack(alignment: isRegularSidebarExpanded ? .leading : .center, spacing: 12) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.22)) {
-                    isRegularSidebarExpanded.toggle()
+            HStack(spacing: 6) {
+                if model.isSampleMode && isRegularSidebarExpanded {
+                    SampleModeIndicator()
+                        .transition(.identity)
                 }
-            } label: {
-                Image(systemName: isRegularSidebarExpanded ? "sidebar.left" : "sidebar.right")
-                    .font(.system(size: 17, weight: .semibold))
-                    .frame(width: 40, height: 40)
-                    .contentShape(Rectangle())
+                Button {
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        isRegularSidebarExpanded.toggle()
+                    }
+                } label: {
+                    Image(systemName: isRegularSidebarExpanded ? "sidebar.left" : "sidebar.right")
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(theme.primary)
+                .accessibilityLabel(isRegularSidebarExpanded ? "收起侧栏" : "展开侧栏")
+                .accessibilityIdentifier("navigation.sidebar-toggle")
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(theme.primary)
-            .accessibilityLabel(isRegularSidebarExpanded ? "收起侧栏" : "展开侧栏")
-            .accessibilityIdentifier("navigation.sidebar-toggle")
 
             if isRegularSidebarExpanded {
                 VStack(alignment: .leading, spacing: 3) {
@@ -726,6 +774,7 @@ struct RootView: View {
             }
         }
         .tint(theme.primary)
+        .environment(\.showsSampleModeInPageHeader, model.isSampleMode)
         // Keep page/scroll/task identity; the native title probe refreshes the
         // tab bar's measured labels without replacing any hosted controller.
         .id(AdaptiveLayoutPolicy.compactTabIdentity(

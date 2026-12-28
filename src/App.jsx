@@ -147,6 +147,7 @@ import {forecastMatch, matchesCampusWeather, pastClassroomSlots} from './campus-
 import CourseHub, { CalendarAssignmentCourseDetail } from './CourseHub.jsx'
 import ColorThemeSettings, { useColorTheme } from './ColorThemeSettings.jsx'
 import { colorThemeHeatmap, resolvedColorTheme } from './color-themes.js'
+import SampleDataIndicator from './SampleDataIndicator.jsx'
 import './App.css'
 import uiCatalogs from './ui-catalogs.generated.json'
 import { UI_LANGUAGES, uiDirection, uiDateLocale, localizedWeek } from './ui-languages.js'
@@ -669,6 +670,10 @@ function PrivacyPolicyDialog({ onClose }) {
 
 function hasTauriRuntime() {
   return typeof window !== 'undefined' && Boolean(window.__TAURI_INTERNALS__?.invoke)
+}
+
+function isBrowserPreview() {
+  return BROWSER_PREVIEW_ENABLED && !hasTauriRuntime()
 }
 
 function browserPreviewSchedule(termId = '2026-2027-1', termStartDate = '2026-08-31') {
@@ -1517,11 +1522,9 @@ function CourseName({ course, t }) {
 }
 
 async function command(name, payload) {
+  if (isBrowserPreview()) return browserPreviewCommand(name, payload)
   if (!hasTauriRuntime()) {
-    if (!BROWSER_PREVIEW_ENABLED) {
-      throw new Error('应用后端未连接，请从安装后的桌面应用启动。')
-    }
-    return browserPreviewCommand(name, payload)
+    throw new Error('应用后端未连接，请从安装后的桌面应用启动。')
   }
 
   try {
@@ -4296,12 +4299,15 @@ function App() {
     }
   }
 
+  const sampleDataActive = isBrowserPreview()
+
   return (
     <main ref={appShellRef} className="app-shell" lang={uiLanguage} dir={uiDirection(uiLanguage)}
       data-language-transition={languageTransition.overlay.phase}>
       <div className="app-frame">
         <aside className="side-nav">
           <div className="side-brand">
+            {sampleDataActive && <SampleDataIndicator t={t} />}
             <p className="eyebrow">BUPT</p>
             <strong>Where To Study</strong>
           </div>
@@ -4331,7 +4337,8 @@ function App() {
           key={activePage}
           className={`page-content ${activePage}-page-content ${activePage === 'calendar' && calendarView === 'month' ? 'calendar-month-page' : ''}`}
         >
-          <header className={`topbar ${activePage}-topbar`}>
+          <header className={`topbar ${activePage}-topbar${sampleDataActive ? ' has-sample-data-indicator' : ''}`}>
+            {sampleDataActive && <SampleDataIndicator t={t} />}
             {activePage === 'settings' && favoriteManagerOpen ? (
               <div className="favorite-topbar-title">
                 <button type="button" onClick={() => setFavoriteManagerOpen(false)} aria-label={t('返回设置')}>

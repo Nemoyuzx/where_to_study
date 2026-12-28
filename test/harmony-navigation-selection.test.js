@@ -5,7 +5,7 @@ import {transformSync} from 'esbuild'
 
 const root=readFileSync(new URL('../native/harmony/entry/src/main/ets/view/RootView.ets',import.meta.url),'utf8').replace(/\r\n?/g,'\n')
 const sections=['planner','calendar','courses','query','settings']
-const navigation=root.slice(root.indexOf('  phoneNavigationItem(section:'),root.indexOf('  sectionView(section:'))
+const navigation=root.slice(root.indexOf('  phoneNavigationItem(section:'),root.indexOf('  private openCalendarCourse('))
 const selection=root.slice(root.indexOf('  selectSection(section:'),root.indexOf('  private setSettingsPrivacyPolicyVisible('))
 function fixture(){
   const events=[],pending=[]

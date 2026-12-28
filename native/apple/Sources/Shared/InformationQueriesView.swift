@@ -259,6 +259,7 @@ struct InformationQueriesView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.showsSampleModeInPageHeader) private var showsSampleMode
     #endif
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var calendarDeadlines: CalendarDeadlineStore
@@ -296,6 +297,14 @@ struct InformationQueriesView: View {
         #endif
     }
 
+    private var showsSampleModeBesidePicker: Bool {
+        #if os(iOS)
+        showsSampleMode && !showsPageTitle
+        #else
+        false
+        #endif
+    }
+
     var body: some View {
         GeometryReader { proxy in
             ScrollView {
@@ -307,11 +316,14 @@ struct InformationQueriesView: View {
                             compact: proxy.size.height < 560
                         )
                     }
-                    InformationQueryModePicker(
-                        selection: animatedModeSelection,
-                        language: model.appLanguage,
-                        availableWidth: max(0, min(proxy.size.width, 1180) - 32)
-                    )
+                    HStack(spacing: 8) {
+                        if showsSampleModeBesidePicker { SampleModeIndicator() }
+                        InformationQueryModePicker(
+                            selection: animatedModeSelection,
+                            language: model.appLanguage,
+                            availableWidth: max(0, min(proxy.size.width, 1180) - 32 - (showsSampleModeBesidePicker ? 36 : 0))
+                        )
+                    }
                     selectedQueryContent
                         .id(selectedMode)
                         .transition(.opacity)

@@ -33,6 +33,11 @@ async function openSharing(reviewDemo: boolean): Promise<Driver> {
       { 'uiTestingLive': true, 'privacyConsentAcceptedForTesting': true } });
   const driver: Driver = Driver.create();
   await (await driver.waitForComponent(ON.id('navigation.calendar'), 5000)).click();
+  const more: Component | null = await driver.findComponent(ON.id('calendar.more'));
+  if (more) {
+    expect(await driver.findComponent(ON.id('calendar.share')) === null).assertTrue();
+    await more.click();
+  }
   await (await driver.waitForComponent(ON.id('calendar.share'), 3000)).click();
   return driver;
 }

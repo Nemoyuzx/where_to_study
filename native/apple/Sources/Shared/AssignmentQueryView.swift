@@ -63,10 +63,6 @@ struct AssignmentQueryView: View {
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("assignments.search")
             Toggle(model.localized("显示已截止作业"), isOn: $session.showsEnded)
-            if model.isSampleMode {
-                Label(model.localized("示例作业，未连接教学云"), systemImage: "info.circle")
-                    .foregroundStyle(theme.secondaryText)
-            }
             if store.isLoadingAssignmentQuery { ProgressView(model.localized("正在获取课程作业…")) }
             if !store.assignmentQueryError.isEmpty {
                 Text(model.localized(store.assignmentQueryError)).foregroundStyle(theme.secondaryText)
@@ -127,9 +123,6 @@ struct ExamQueryView: View {
                 }
                 .disabled(model.isRefreshingSchedule || model.isSampleMode)
                 .accessibilityIdentifier("exams.refresh")
-            }
-            if model.isSampleMode {
-                Text(model.localized("示例考试，未连接学校服务")).foregroundStyle(theme.secondaryText)
             }
             if model.isRefreshingSchedule { ProgressView() }
             if let exams = model.schedule?.examSchedule {

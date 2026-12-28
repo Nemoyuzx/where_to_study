@@ -377,7 +377,7 @@ assert_text "返回空教室页" "联动查询"
 echo "[2] review-demo 示例模式展示本地数据"
 launch_app reviewDemo
 dump_layout || true
-assert_text "示例模式横幅" "示例数据 · 不连接北邮教务服务"
+assert_id_exists "示例模式图标" "sample_mode_indicator"
 swipe_up
 dump_layout || true
 assert_text "示例课表课程" "数据挖掘"

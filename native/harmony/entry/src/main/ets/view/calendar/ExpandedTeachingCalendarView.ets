@@ -11,6 +11,7 @@ import { CalendarCourseworkItem, CalendarCourseworkProjection, CalendarDeadlineM
 import { Course, HolidayItem } from '../../common/Models';
 import { CourseRemovalButton } from '../CourseRemovalButton';
 import { CalendarAllDayAgenda, CalendarAllDayItem } from './CalendarAllDayAgenda';
+import { scheduleSharingTitle } from '../ScheduleSharingView';
 import { StrictDates, DateParts } from '../../common/StrictDates';
 import { AppTheme } from '../../common/AppTheme';
 import { CalendarTypography } from '../../common/CalendarTypography';
@@ -54,6 +55,8 @@ export struct ExpandedTeachingCalendarView {
   @Consumer('sharedSchedules') sharedSchedules: SharedScheduleStore = new SharedScheduleStore();
   @Param session: TeachingCalendarSession = new TeachingCalendarSession();
   @Param qmPlusSession: QMPlusSession = new QMPlusSession();
+  @Event onAddActivity: () => void = () => {};
+  @Event onShareSchedule: () => void = () => {};
   @Event onEditActivity: (activity: PersonalActivity) => void = () => {};
   @Event onOpenCourse: (source: string, id: string) => boolean = () => false;
   @Local presentedDay: DateParts | null = null;
@@ -515,6 +518,24 @@ export struct ExpandedTeachingCalendarView {
     Row({ space: 24 }) {
       PageTitle({ eyebrow: 'BUPT Classroom Planner', title: this.periodTitle() })
         .layoutWeight(1)
+      if (!this.session.courseSelection.active) {
+        Row({ space: 8 }) {
+          if (!this.model.isSampleMode()) {
+            Button({ type: ButtonType.Normal }) {
+              SymbolGlyph($r('sys.symbol.plus')).fontSize(16).fontColor([AppTheme.primary()])
+            }.width(34).height(34).padding(0).borderRadius(10)
+            .backgroundColor(AppTheme.selectionSurface())
+            .id('calendar.expanded.activity.add').accessibilityText(this.model.text('添加活动'))
+            .onClick(() => this.onAddActivity())
+          }
+          Button({ type: ButtonType.Normal }) {
+            SymbolGlyph($r('sys.symbol.share')).fontSize(16).fontColor([AppTheme.primary()])
+          }.width(34).height(34).padding(0).borderRadius(10)
+          .backgroundColor(AppTheme.selectionSurface())
+          .id('calendar.share').accessibilityText(scheduleSharingTitle(this.model.resolvedLanguage()))
+          .onClick(() => this.onShareSchedule())
+        }
+      }
       Row({ space: 8 }) {
         Text(this.model.text('视图'))
           .fontSize(13)

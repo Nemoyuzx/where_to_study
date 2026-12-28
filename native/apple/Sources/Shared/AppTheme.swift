@@ -308,26 +308,37 @@ enum MobilePageLayoutPolicy {
 
 struct PageTitle: View {
     @Environment(\.appTheme) private var theme
+    #if os(iOS)
+    @Environment(\.showsSampleModeInPageHeader) private var showsSampleMode
+    #endif
     let eyebrow: String
     let title: String
     let compact: Bool
+    let titleAccessibilityIdentifier: String
 
-    init(eyebrow: String, title: String, compact: Bool = false) {
+    init(eyebrow: String, title: String, compact: Bool = false, titleAccessibilityIdentifier: String = "") {
         self.eyebrow = eyebrow
         self.title = title
         self.compact = compact
+        self.titleAccessibilityIdentifier = titleAccessibilityIdentifier
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(eyebrow.uppercased())
-                .font(.caption.weight(.bold))
-                .foregroundStyle(theme.secondaryText)
-            Text(title)
-                .font(compact ? .title2.bold() : .largeTitle.bold())
-                .foregroundStyle(theme.text)
+        HStack(spacing: 8) {
+            #if os(iOS)
+            if showsSampleMode { SampleModeIndicator() }
+            #endif
+            VStack(alignment: .leading, spacing: 4) {
+                Text(eyebrow.uppercased())
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(theme.secondaryText)
+                Text(title)
+                    .font(compact ? .title2.bold() : .largeTitle.bold())
+                    .foregroundStyle(theme.text)
+                    .accessibilityIdentifier(titleAccessibilityIdentifier)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

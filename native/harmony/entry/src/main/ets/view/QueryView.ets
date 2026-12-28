@@ -3,6 +3,7 @@ import { deviceInfo, settings } from '@kit.BasicServicesKit';
 import { accessibility } from '@kit.AccessibilityKit';
 import { LengthMetrics } from '@kit.ArkUI';
 import { AppModel } from '../model/AppModel';
+import { SampleModeIndicator } from './SampleModeIndicator';
 import { AppTheme } from '../common/AppTheme';
 import { ControlMetrics } from '../common/ControlMetrics';
 import { StrictDates } from '../common/StrictDates';
@@ -400,6 +401,7 @@ export struct QueryView {
   @Builder
   pageHeader() {
     Row({ space: 10 }) {
+      if (this.model.isSampleMode()) { SampleModeIndicator() }
       if (this.contentHeight < 440) {
         Text(this.model.text('信息查询')).fontSize(20).fontWeight(FontWeight.Bold).fontColor(AppTheme.text())
           .layoutWeight(1)

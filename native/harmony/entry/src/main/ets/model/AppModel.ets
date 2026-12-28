@@ -1180,8 +1180,8 @@ export class AppModel implements CalendarViewportPreloadTarget {
     }
     this.dailyCourseNotificationsEnabled = false;
     this.preClassNotificationsEnabled = false;
-    this.statusMessage = '正在展示内置示例课表，未连接北邮服务';
-    this.classroomStatusMessage = '正在展示内置示例空教室，未连接北邮服务';
+    this.statusMessage = '';
+    this.classroomStatusMessage = '';
     this.calendarImportStatusMessage = '';
     this.dailyCourseNotificationStatusMessage = '';
   }
@@ -2532,7 +2532,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
 
   async loadExamQuery(refresh: boolean = false): Promise<void> {
     if (this.examQueryLoading) { return; }
-    if (this.isSampleMode()) { this.examQueryError = '示例模式不查询真实考试。'; return; }
+    if (this.isSampleMode()) { this.examQueryError = ''; return; }
     const revision: number = ++this.examQueryRevision;
     const generation: number = this.localDataGeneration;
     const account: string = this.account.trim();
@@ -2599,7 +2599,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
 
   async loadAssignmentCatalog(refresh: boolean = false): Promise<void> {
     if (this.assignmentCatalogLoading || (!refresh && this.assignmentCatalogFetchedAt.length > 0)) { return; }
-    if (this.isSampleMode()) { this.assignmentCatalogError = '示例模式不查询真实作业。'; return; }
+    if (this.isSampleMode()) { this.assignmentCatalogError = ''; return; }
     const revision: number = ++this.assignmentCatalogRevision;
     const generation: number = this.localDataGeneration;
     const account: string = this.account.trim();
@@ -2640,7 +2640,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
     if (this.cloudCoursesLoading || (!refresh && this.cloudCoursesFetchedAtMillis > 0 &&
       Date.now() - this.cloudCoursesFetchedAtMillis < 10 * 60 * 1000)) { return; }
     if (this.isSampleMode()) {
-      this.cloudCoursesError = '示例模式不查询真实课程。';
+      this.cloudCoursesError = '';
       return;
     }
     const revision: number = ++this.cloudCoursesRevision;
@@ -2694,7 +2694,7 @@ export class AppModel implements CalendarViewportPreloadTarget {
       draftPassword === this.password;
     if (this.isSampleMode()) {
       this.gradeSnapshot = null;
-      this.gradeError = '示例模式不查询真实成绩。';
+      this.gradeError = '';
       return;
     }
     this.gradeLoading = true;
@@ -2752,7 +2752,6 @@ export class AppModel implements CalendarViewportPreloadTarget {
 
   async refreshSchedule(): Promise<void> {
     if (this.isSampleMode()) {
-      this.statusMessage = '正在展示内置示例课表，未连接北邮服务';
       return;
     }
     if (this.isRefreshingSchedule || this.isSavingAccountSettings || this.localDataClearWork !== null) {
@@ -3001,7 +3000,6 @@ export class AppModel implements CalendarViewportPreloadTarget {
   async refreshClassrooms(force: boolean = true): Promise<void> {
     this.synchronizePastClassroomSlots();
     if (this.isSampleMode()) {
-      this.classroomStatusMessage = '正在展示内置示例空教室，未连接北邮服务';
       return;
     }
     const campusID: string = this.queryCampusID;

@@ -11,6 +11,8 @@ import { CalendarCourseworkItem, CalendarCourseworkProjection, CalendarDeadlineM
 import { Course, HolidayItem } from '../../common/Models';
 import { CourseRemovalButton } from '../CourseRemovalButton';
 import { CalendarAllDayAgenda, CalendarAllDayItem } from './CalendarAllDayAgenda';
+import { scheduleSharingTitle } from '../ScheduleSharingView';
+import { SampleModeIndicator } from '../SampleModeIndicator';
 import { StrictDates, DateParts } from '../../common/StrictDates';
 import { AppTheme } from '../../common/AppTheme';
 import { CalendarTypography } from '../../common/CalendarTypography';
@@ -80,6 +82,8 @@ export struct MobileTeachingCalendarView {
   @Param hasPhoneNavigation: boolean = false;
   @Param phoneNavigationGlobalTop: number = -1;
   @Param phoneNavigationGlobalBottom: number = -1;
+  @Event onAddActivity: () => void = () => {};
+  @Event onShareSchedule: () => void = () => {};
   @Event onEditActivity: (activity: PersonalActivity) => void = () => {};
   @Event onOpenCourse: (source: string, id: string) => boolean = () => false;
   @Local presentedDay: DateParts | null = null;
@@ -87,7 +91,6 @@ export struct MobileTeachingCalendarView {
   @Local allDayDialogDay: DateParts | null = null;
   @Local momentDialogItems: CalendarCourseworkItem[] = [];
   @Local allDayDialogModeRawValue: string = CalendarMode.week;
-  @Local showingActions: boolean = false;
   @Local contentWidth: number = 350;
   private readonly isPc: boolean = DeviceState.isPc2in1();
   @Local contentHeight: number = 500;
@@ -176,6 +179,7 @@ export struct MobileTeachingCalendarView {
   }
 
   aboutToDisappear(): void {
+    this.session.showingActions = false;
     this.contentAreaMeasured = false;
     this.finishCourseMotionForNavigation();
     this.darkModeProbe.unregister();
@@ -790,7 +794,7 @@ export struct MobileTeachingCalendarView {
       if (this.allDayDialogDay !== null) {
         this.weekAllDayDialogOverlay()
       }
-      if (this.showingActions) {
+      if (this.session.showingActions) {
         this.actionsOverlay()
       }
     }
@@ -871,7 +875,11 @@ export struct MobileTeachingCalendarView {
   @Builder
   periodControls() {
     Row({ space: 0 }) {
+        if (this.model.isSampleMode()) {
+          SampleModeIndicator()
+        }
         Text(this.visiblePeriodTitle())
+          .margin({ left: this.model.isSampleMode() ? 7 : 0 })
           .fontSize(19)
           .minFontSize(14)
           .maxFontSize(19)
@@ -891,7 +899,7 @@ export struct MobileTeachingCalendarView {
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
           .fontColor(AppTheme.primary())
-          .width(52)
+          .width(this.rootWidth < 360 ? 46 : 52)
           .height(36)
           .textAlign(TextAlign.Center)
           .onClick(() => {
@@ -901,7 +909,7 @@ export struct MobileTeachingCalendarView {
         Text('‹')
           .fontSize(24)
           .fontColor(AppTheme.text())
-          .width(34)
+          .width(this.rootWidth < 360 ? 28 : 34)
           .height(36)
           .textAlign(TextAlign.Center)
           .onClick(() => {
@@ -911,14 +919,28 @@ export struct MobileTeachingCalendarView {
         Text('›')
           .fontSize(24)
           .fontColor(AppTheme.text())
-          .width(34)
+          .width(this.rootWidth < 360 ? 28 : 34)
           .height(36)
           .textAlign(TextAlign.Center)
           .onClick(() => {
             this.animateDate(1);
           })
 
+        if (!this.model.isSampleMode() && !this.session.courseSelection.active &&
+          !this.addEventInMenu()) {
+          Button({ type: ButtonType.Normal }) {
+            SymbolGlyph($r('sys.symbol.plus')).fontSize(16).fontWeight(FontWeight.Medium)
+              .fontColor([AppTheme.primary()]).accessibilityLevel('no')
+          }
+          .width(34).height(34).padding(0).borderRadius(17)
+          .backgroundColor(AppTheme.selectionSurface())
+          .id('calendar.activity.add')
+          .accessibilityText(this.model.text('添加活动'))
+          .onClick(() => this.onAddActivity())
+        }
         Text('⋯')
+          .id('calendar.more')
+          .accessibilityText(this.model.text('更多日历操作'))
           .fontSize(18)
           .fontWeight(FontWeight.Bold)
           .fontColor(AppTheme.text())
@@ -926,7 +948,7 @@ export struct MobileTeachingCalendarView {
           .height(36)
           .textAlign(TextAlign.Center)
           .onClick(() => {
-            this.showingActions = true;
+            this.session.showingActions = true;
           })
     }
     .width('100%')
@@ -1421,7 +1443,7 @@ export struct MobileTeachingCalendarView {
     }
     .align(Alignment.Start)
     .scrollable(ScrollDirection.Horizontal)
-    .scrollBar(BarState.Off).edgeEffect(EdgeEffect.None)
+    .scrollBar(BarState.Off).edgeEffect(EdgeEffect.Fade, { alwaysEnabled: true })
     .width('100%')
     .backgroundColor(AppTheme.surface())
     .border({ width: { bottom: 0.5 }, color: AppTheme.border() })
@@ -2577,91 +2599,65 @@ export struct MobileTeachingCalendarView {
 
   // ---------- 操作菜单 ----------
 
+  private addEventInMenu(): boolean {
+    return this.rootWidth < 360 || this.inlineCalendarHeader();
+  }
+
+  @Builder
+  actionItem(icon: Resource, label: string, id: string, enabled: boolean, action: () => void) {
+    Row({ space: 10 }) {
+      SymbolGlyph(icon).fontSize(16).fontColor([AppTheme.text()]).accessibilityLevel('no')
+      Text(label).fontSize(14).fontColor(AppTheme.text()).layoutWeight(1)
+    }
+    .width('100%').constraintSize({ minHeight: 40 })
+    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(AppTheme.background()).borderRadius(8)
+    .enabled(enabled).opacity(enabled ? 1 : 0.55)
+    .accessibilityGroup(true).accessibilityText(label)
+    .id(id).onClick(() => {
+      this.session.showingActions = false;
+      if (enabled) { action(); }
+    })
+  }
+
   @Builder
   actionsOverlay() {
     Stack({ alignContent: Alignment.TopEnd }) {
       Column()
-        .width('100%')
-        .height('100%')
+        .width('100%').height('100%')
         .backgroundColor('#33000000')
-        .onClick(() => {
-          this.showingActions = false;
-        })
-      Column({ space: 6 }) {
-        Row({ space: 8 }) {
-          SymbolGlyph($r('sys.symbol.arrow_clockwise'))
-            .fontSize(16)
-            .fontColor([AppTheme.text()])
-          Text(this.model.isRefreshingSchedule ? this.model.text('正在获取…') :
-            this.model.text('获取/刷新个人课表'))
-            .fontSize(14)
-            .fontColor(AppTheme.text())
-        }
-        .width('100%')
-        .height(40)
-        .padding({ left: 12, right: 12 })
-        .alignItems(VerticalAlign.Center)
-        .backgroundColor(AppTheme.background())
-        .borderRadius(8)
-        .onClick(() => {
-          this.showingActions = false;
-          if (!this.model.isRefreshingSchedule && !this.model.isImportingCalendar) {
-            this.model.refreshSchedule();
+        .onClick(() => { this.session.showingActions = false; })
+      Scroll() {
+        Column({ space: 6 }) {
+          if (!this.session.courseSelection.active) {
+            this.actionItem($r('sys.symbol.share'), scheduleSharingTitle(this.model.resolvedLanguage()),
+              'calendar.share', true, () => this.onShareSchedule())
+            if (!this.model.isSampleMode() && this.addEventInMenu()) {
+              this.actionItem($r('sys.symbol.plus'), this.model.text('添加活动'),
+                'calendar.activity.add', true, () => this.onAddActivity())
+            }
           }
-        })
-
-        Row({ space: 8 }) {
-          SymbolGlyph($r('sys.symbol.calendar_badge_plus'))
-            .fontSize(16)
-            .fontColor([AppTheme.text()])
-          Text(this.model.isImportingCalendar ? this.model.text('正在导入…') :
-            this.model.text('导入系统日历'))
-            .fontSize(14)
-            .fontColor(AppTheme.text())
-        }
-        .width('100%')
-        .height(40)
-        .padding({ left: 12, right: 12 })
-        .alignItems(VerticalAlign.Center)
-        .backgroundColor(AppTheme.background())
-        .borderRadius(8)
-        .onClick(() => {
-          this.showingActions = false;
-          if (this.model.schedule !== null && !this.model.isRefreshingSchedule &&
-            !this.model.isImportingCalendar) {
-            this.model.importScheduleToCalendar();
-          }
-        })
-
-        Row({ space: 8 }) {
-          SymbolGlyph($r('sys.symbol.star'))
-            .fontSize(16)
-            .fontColor([AppTheme.text()])
-          Text(this.model.isImportingCalendar ? this.model.text('正在导入…') :
-            this.model.text('导入已收藏日程'))
-            .fontSize(14)
-            .fontColor(AppTheme.text())
-        }
-        .width('100%')
-        .height(40)
-        .padding({ left: 12, right: 12 })
-        .alignItems(VerticalAlign.Center)
-        .backgroundColor(AppTheme.background())
-        .borderRadius(8)
-        .opacity(this.model.favoriteDeadlines.length > 0 && !this.model.isImportingCalendar ? 1 : 0.55)
-        .onClick(() => {
-          this.showingActions = false;
-          if (this.model.favoriteDeadlines.length > 0 && !this.model.isImportingCalendar) {
-            this.model.importFavoritesToCalendar();
-          }
-        })
+          this.actionItem($r('sys.symbol.arrow_clockwise'),
+            this.model.text(this.model.isRefreshingSchedule ? '正在获取…' : '获取/刷新个人课表'),
+            'calendar.refresh', !this.model.isRefreshingSchedule && !this.model.isImportingCalendar,
+            () => { this.model.refreshSchedule(); })
+          this.actionItem($r('sys.symbol.calendar_badge_plus'),
+            this.model.text(this.model.isImportingCalendar ? '正在导入…' : '导入系统日历'),
+            'calendar.import', this.model.schedule !== null && !this.model.isRefreshingSchedule &&
+              !this.model.isImportingCalendar, () => { this.model.importScheduleToCalendar(); })
+          this.actionItem($r('sys.symbol.star'),
+            this.model.text(this.model.isImportingCalendar ? '正在导入…' : '导入已收藏日程'),
+            'calendar.import-favorites', this.model.favoriteDeadlines.length > 0 && !this.model.isImportingCalendar,
+            () => { this.model.importFavoritesToCalendar(); })
+        }.width('100%').padding(8).alignItems(HorizontalAlign.Start)
       }
-      .padding(8)
-      .width(230)
-      .borderRadius(10)
-      .backgroundColor(AppTheme.elevated())
+      .width(Math.min(246, Math.max(0, this.rootWidth - 24)))
+      .constraintSize({ maxHeight: Math.max(0, this.safeRootHeight() - 56) })
+      .edgeEffect(EdgeEffect.Fade, { alwaysEnabled: true }).scrollBar(BarState.Auto)
+      .borderRadius(10).backgroundColor(AppTheme.elevated())
       .margin({ top: 44, right: 12 })
-      .alignItems(HorizontalAlign.Start)
+      .id('calendar.actions')
     }
     .width('100%')
     .height('100%')

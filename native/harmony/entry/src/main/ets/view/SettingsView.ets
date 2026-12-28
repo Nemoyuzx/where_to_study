@@ -1,6 +1,7 @@
 // 以原生 Android SettingsPage.kt 为手机端视觉与交互基准的设置页。
 import { LengthMetrics } from '@kit.ArkUI';
 import { AppModel } from '../model/AppModel';
+import { SampleModeIndicator } from './SampleModeIndicator';
 import { AppMeta } from '../common/AppMeta';
 import { ReleaseCheckStatus } from '../model/ReleaseUpdateSession';
 import { ReleaseUpdate } from '../net/ReleaseUpdateClient';
@@ -310,19 +311,22 @@ export struct SettingsView {
 
   @Builder
   settingsTitle() {
-    Column({ space: 3 }) {
-      Text('Where To Study')
-        .fontSize(this.isCompact() ? 11 : 12)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(AppTheme.secondaryText())
-      Text(this.model.text('设置'))
-        .fontSize(this.isCompact() ? 28 : 34)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(AppTheme.text())
-        .width('100%')
-    }
-    .alignItems(HorizontalAlign.Start)
-    .width('100%')
+    Row({ space: 8 }) {
+      if (this.model.isSampleMode()) { SampleModeIndicator() }
+      Column({ space: 3 }) {
+        Text('Where To Study')
+          .fontSize(this.isCompact() ? 11 : 12)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(AppTheme.secondaryText())
+        Text(this.model.text('设置'))
+          .fontSize(this.isCompact() ? 28 : 34)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(AppTheme.text())
+          .width('100%')
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+    }.width('100%').alignItems(VerticalAlign.Center)
   }
 
   @Builder

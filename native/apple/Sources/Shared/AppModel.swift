@@ -1212,12 +1212,11 @@ final class AppModel: ObservableObject {
         let year = Calendar.shanghai.component(.year, from: .now)
         holidaysByYear[year] = SampleData.holidays(year: year)
         dailyCourseNotificationsEnabled = false
-        statusMessage = "正在展示内置示例课表，未连接北邮服务"
+        setStatusMessage("")
         dailyCourseNotificationMinutes = DailyCourseNotificationSettings.defaultMinutes
         preClassNotificationsEnabled = false
         preClassNotificationOffsets = PreClassNotificationSettings.defaultOffsets
         preClassNotificationStatusMessage = ""
-        classroomGeneralStatusMessage = "正在展示内置示例空教室，未连接北邮服务"
         calendarImportStatusMessage = ""
         dailyCourseNotificationStatusMessage = ""
         customDeadlinesEnabled = false
@@ -1910,10 +1909,7 @@ final class AppModel: ObservableObject {
     }
 
     func refreshSchedule() {
-        guard !isSampleMode else {
-            statusMessage = "正在展示内置示例课表，未连接北邮服务"
-            return
-        }
+        guard !isSampleMode else { return }
         guard !isRefreshingSchedule else { return }
         if let initialLocalDataTask {
             let generation = localDataGeneration
@@ -2176,11 +2172,8 @@ final class AppModel: ObservableObject {
     }
 
     func refreshClassrooms(force: Bool = true, campusID: String? = nil) {
+        guard !isSampleMode else { return }
         let campusID = campusID ?? queryCampusID
-        guard !isSampleMode else {
-            classroomGeneralStatusMessage = "正在展示内置示例空教室，未连接北邮服务"
-            return
-        }
         guard ClassroomDefaults.campuses.contains(where: { $0.id == campusID }) else { return }
         let targetDate = Self.todayString
         guard classroomRefreshDays[campusID] != targetDate else { return }

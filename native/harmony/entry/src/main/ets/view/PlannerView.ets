@@ -1,5 +1,6 @@
 // 手机布局以 Android PlannerPage.kt 为视觉和交互基准。
 import { AppModel } from '../model/AppModel';
+import { SampleModeIndicator } from './SampleModeIndicator';
 import { AppTheme } from '../common/AppTheme';
 import { AppLanguage } from '../common/AppLocalization';
 import { ControlMetrics } from '../common/ControlMetrics';
@@ -306,38 +307,41 @@ export struct PlannerView {
 
   @Builder
   header() {
-    Column({ space: 3 }) {
-      Text('Where To Study')
-        .fontSize(this.isCompact() ? 11 : 12)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(AppTheme.secondaryText())
-      Row({ space: 12 }) {
-        Text(this.model.text('联动查询'))
-          .fontSize(this.isCompact() ? 28 : 34)
-          .minFontSize(19)
-          .maxFontSize(this.isCompact() ? 28 : 34)
-          .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST)
+    Row({ space: 8 }) {
+      if (this.model.isSampleMode()) { SampleModeIndicator() }
+      Column({ space: 3 }) {
+        Text('Where To Study')
+          .fontSize(this.isCompact() ? 11 : 12)
           .fontWeight(FontWeight.Bold)
-          .fontColor(AppTheme.text())
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-        Row({ space: 5 }) {
-          SymbolGlyph($r('sys.symbol.clock'))
-            .fontSize(14)
-            .fontColor([AppTheme.secondaryText()])
-          Text(this.model.classroomForecastDate || this.todayText)
-            .fontSize(this.isCompact() ? 13 : 14)
-            .fontColor(AppTheme.secondaryText())
+          .fontColor(AppTheme.secondaryText())
+        Row({ space: 12 }) {
+          Text(this.model.text('联动查询'))
+            .fontSize(this.isCompact() ? 28 : 34)
+            .minFontSize(19)
+            .maxFontSize(this.isCompact() ? 28 : 34)
+            .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(AppTheme.text())
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+          Row({ space: 5 }) {
+            SymbolGlyph($r('sys.symbol.clock'))
+              .fontSize(14)
+              .fontColor([AppTheme.secondaryText()])
+            Text(this.model.classroomForecastDate || this.todayText)
+              .fontSize(this.isCompact() ? 13 : 14)
+              .fontColor(AppTheme.secondaryText())
+          }
+          .alignItems(VerticalAlign.Center)
         }
+        .width('100%')
         .alignItems(VerticalAlign.Center)
       }
-      .width('100%')
-      .alignItems(VerticalAlign.Center)
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
-    .padding({ bottom: this.isCompact() ? 2 : 6 })
+      .alignItems(HorizontalAlign.Start)
+      .padding({ bottom: this.isCompact() ? 2 : 6 })
+      .layoutWeight(1)
+    }.width('100%').alignItems(VerticalAlign.Center)
   }
 
   @Builder

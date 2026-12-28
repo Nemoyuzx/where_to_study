@@ -138,7 +138,7 @@ test('Harmony language picker keeps its owner above settings without animating t
 
 test('Harmony phone navigation paints the single current route without crossfading old selection colors', () => {
   const navigation = root.slice(root.indexOf('  phoneNavigationItem(section: AppSection) {'),
-    root.indexOf('  sectionView(section: AppSection) {'))
+    root.indexOf('  private openCalendarCourse('))
   assert.ok(navigation.length > 0)
   assert.match(navigation, /\.backgroundColor\(this\.currentSection === section \? AppTheme\.background\(\) : Color\.Transparent\)/)
   assert.match(navigation, /SymbolGlyph\([\s\S]*?\.fontColor\(\[this\.currentSection === section/)

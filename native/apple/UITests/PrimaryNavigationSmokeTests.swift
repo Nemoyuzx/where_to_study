@@ -368,7 +368,7 @@ final class PrimaryNavigationSmokeTests: XCTestCase {
             XCUIDevice.shared.orientation = .portrait
         }
 
-        XCTAssertTrue(app.descendants(matching: .any)["banner.sample-mode"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["indicator.sample-mode"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["数据挖掘"].waitForExistence(timeout: 5))
         attachScreenshot(named: "store-iphone-planner")
         navigate(to: "教学日历", in: app)
@@ -393,6 +393,62 @@ final class PrimaryNavigationSmokeTests: XCTestCase {
         reminder.tap()
         XCTAssertTrue(app.staticTexts["示例模式已模拟开启每日课程摘要，未申请通知权限"]
             .waitForExistence(timeout: 5))
+    }
+
+    func testSampleModeIndicatorOnPrimaryPages() {
+        continueAfterFailure = false
+        let app = configuredApplication()
+        let onPad = UIDevice.current.userInterfaceIdiom == .pad
+        XCUIDevice.shared.orientation = onPad ? .landscapeLeft : .portrait
+        app.launchArguments = ["--review-demo"]
+        app.launch()
+        defer {
+            app.terminate()
+            XCUIDevice.shared.orientation = .portrait
+        }
+
+        let indicator = app.buttons["indicator.sample-mode"].firstMatch
+        let window = app.windows.firstMatch
+        for (name, screen) in [("空教室", "planner"), ("教学日历", "calendar"), ("课程", "courses"),
+                               ("查询", "information-queries"), ("设置", "settings")] {
+            if screen != "planner" { navigate(to: name, in: app) }
+            assertScreen("screen.\(screen)", in: app)
+            XCTAssertTrue(indicator.waitForExistence(timeout: 5))
+            XCTAssertTrue(indicator.isHittable)
+            XCTAssertEqual(indicator.label, "示例数据 · 不连接北邮教务服务")
+            XCTAssertLessThan(indicator.frame.maxX, window.frame.minX + 80)
+            XCTAssertLessThan(indicator.frame.maxY, window.frame.minY + 130)
+            attachScreenshot(named: "sample-indicator-\(onPad ? "ipad" : "iphone")-\(screen)")
+            if screen == "calendar" {
+                let actions = app.buttons["课表操作"].firstMatch
+                if actions.exists {
+                    XCTAssertGreaterThan(actions.frame.midX, window.frame.midX)
+                    actions.tap()
+                    attachScreenshot(named: "sample-indicator-iphone-calendar-share-menu")
+                }
+                let share = app.buttons["calendar.share-schedule"].firstMatch
+                XCTAssertTrue(share.waitForExistence(timeout: 5))
+                share.tap()
+                assertScreen("screen.schedule-sharing", in: app)
+                app.buttons["schedule-sharing.done"].firstMatch.tap()
+                if onPad {
+                    let toggle = app.buttons["navigation.sidebar-toggle"]
+                    let sidebar = app.descendants(matching: .any)["layout.regular-sidebar"].firstMatch
+                    toggle.tap()
+                    let collapsed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                        sidebar.frame.width < 80 && indicator.exists && indicator.frame.minX > window.frame.minX + 80
+                    }, object: nil)
+                    XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 5), .completed)
+                    XCTAssertTrue(indicator.isHittable)
+                    attachScreenshot(named: "sample-indicator-ipad-collapsed-sidebar")
+                    toggle.tap()
+                }
+            }
+        }
+
+        indicator.tap()
+        XCTAssertTrue(app.staticTexts["indicator.sample-mode.explanation"].waitForExistence(timeout: 5))
+        attachScreenshot(named: "sample-indicator-\(onPad ? "ipad" : "iphone")-explanation")
     }
 
     func testDailyCourseReminderTimePickerUsesBeijingTimeInBothLanguages() {
@@ -1422,7 +1478,7 @@ final class PrimaryNavigationSmokeTests: XCTestCase {
         let enterButton = app.descendants(matching: .any)["action.enter-sample-mode"]
         XCTAssertTrue(enterButton.waitForExistence(timeout: 5))
         enterButton.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["banner.sample-mode"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["indicator.sample-mode"].waitForExistence(timeout: 5))
 
         navigate(to: "空教室", in: app)
         let sampleWeather = app.buttons["weather.toggle"]
@@ -1431,6 +1487,21 @@ final class PrimaryNavigationSmokeTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [
             XCTNSPredicateExpectation(predicate: sampleWeatherLoaded, object: sampleWeather)
         ], timeout: 5), .completed, "Returning to Planner must load the mode-scoped weather store")
+        XCTAssertTrue(app.buttons["indicator.sample-mode"].isHittable)
+        XCTAssertFalse(app.staticTexts["正在展示内置示例空教室，未连接北邮服务"].exists)
+        app.buttons["获取空教室信息"].tap()
+        XCTAssertFalse(app.staticTexts["正在展示内置示例空教室，未连接北邮服务"].exists)
+        attachScreenshot(named: "sample-indicator-runtime-planner")
+
+        navigate(to: "教学日历", in: app)
+        assertScreen("screen.calendar", in: app)
+        XCTAssertTrue(app.buttons["indicator.sample-mode"].isHittable)
+        XCTAssertFalse(app.staticTexts["正在展示内置示例课表，未连接北邮服务"].exists)
+        let calendarActions = app.buttons["课表操作"]
+        if calendarActions.exists { calendarActions.tap() }
+        app.buttons["获取/刷新个人课表"].tap()
+        XCTAssertFalse(app.staticTexts["正在展示内置示例课表，未连接北邮服务"].exists)
+        attachScreenshot(named: "sample-indicator-runtime-calendar")
 
         navigate(to: "查询", in: app)
         let sampleShuttle = app.descendants(matching: .any)["queries.shuttle.snapshot"].firstMatch
@@ -1445,7 +1516,8 @@ final class PrimaryNavigationSmokeTests: XCTestCase {
         let exitButton = app.descendants(matching: .any)["action.exit-sample-mode"]
         XCTAssertTrue(exitButton.waitForExistence(timeout: 5))
         exitButton.tap()
-        XCTAssertFalse(app.descendants(matching: .any)["banner.sample-mode"].waitForExistence(timeout: 1))
+        XCTAssertFalse(app.buttons["indicator.sample-mode"].waitForExistence(timeout: 1))
+        attachScreenshot(named: "sample-indicator-iphone-settings-live")
     }
 
     func testSettingsKeyboardDismissesAfterEnteringCredentials() {

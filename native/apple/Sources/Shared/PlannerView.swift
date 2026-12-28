@@ -127,8 +127,7 @@ struct PlannerView: View {
             guard let forecast, !forecast.isHoliday, !forecast.rooms.isEmpty, !forecast.sampleDates.isEmpty else { return nil }
             return "推测"
         }
-        guard let todayClassrooms else { return nil }
-        if model.isSampleMode { return "示例数据" }
+        guard !model.isSampleMode, let todayClassrooms else { return nil }
         return todayClassrooms.realtime ? "真实数据" : nil
     }
     private var queryCourses: [Course] { isForecast ? model.courses(on: queryDate) : model.todayCourses }
@@ -350,13 +349,15 @@ struct PlannerView: View {
                                     }
                                 }
                             }
-                            HStack {
-                                Text(weather.reportTime)
-                                Spacer()
-                                Link("数据：UAPI", destination: URL(string: "https://uapis.cn/docs/api-reference/get-misc-weather")!)
+                            if !model.isSampleMode {
+                                HStack {
+                                    Text(weather.reportTime)
+                                    Spacer()
+                                    Link("数据：UAPI", destination: URL(string: "https://uapis.cn/docs/api-reference/get-misc-weather")!)
+                                }
+                                .font(.caption2)
+                                .foregroundStyle(theme.secondaryText)
                             }
-                            .font(.caption2)
-                            .foregroundStyle(theme.secondaryText)
                         }
                     }
                     .transition(.opacity.combined(with: .move(edge: .top)))

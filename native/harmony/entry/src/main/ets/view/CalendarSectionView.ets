@@ -13,7 +13,6 @@ import { AppTheme } from '../common/AppTheme';
 import { CalendarSelectionKind, CalendarSelectionPayload } from '../common/CalendarCourseSelection';
 import { ScheduleSharingLocalization } from '../common/ScheduleSharingLocalization';
 import { QMPlusSession } from './QMPlusSession';
-import { scheduleSharingTitle } from './ScheduleSharingView';
 import { PersonalActivity } from '../common/PersonalActivity';
 import { PersonalActivityEditor } from './calendar/PersonalActivityEditor';
 
@@ -113,8 +112,8 @@ export struct CalendarSectionView {
 
   build() {
     Column() {
-      Row({ space: 8 }) {
-        if (this.session.courseSelection.active) {
+      if (this.session.courseSelection.active) {
+        Row({ space: 8 }) {
           Text(this.selectionText('已选 {count} 项', '{count} selected')
             .replace('{count}', this.session.courseSelection.entries.length.toString()))
             .fontSize(13).fontWeight(FontWeight.Medium).fontColor(AppTheme.text()).layoutWeight(1)
@@ -135,38 +134,16 @@ export struct CalendarSectionView {
                 (kind: CalendarSelectionKind): string => this.selectionKindLabel(kind), this.model.text('无时间'));
               if (selection !== null) { this.onShare(selection); }
             })
-        } else {
-          if (this.containerWidth >= 460 && ((this.model.schedule?.courses.length ?? 0) > 0 ||
-            this.model.personalActivitiesOn(this.session.selectedDate).length > 0)) {
-            Text(this.model.text('长按日程可多选分享'))
-              .fontSize(11).fontColor(AppTheme.secondaryText()).layoutWeight(1).maxLines(2)
-          } else { Blank() }
-          if (!this.model.isSampleMode()) {
-            Button('＋ ' + this.model.text('添加活动'))
-              .type(ButtonType.Normal).stateEffect(true).borderRadius(11)
-              .fontSize(13).fontWeight(FontWeight.Medium).fontColor(AppTheme.onPrimary())
-              .backgroundColor(AppTheme.primaryFill())
-              .padding({ left: 12, right: 12, top: 4, bottom: 4 })
-              .constraintSize({ minHeight: 36, maxWidth: '50%' }).labelStyle({ maxLines: 2 })
-              .accessibilityText(this.model.text('添加活动'))
-              .id('calendar.activity.add').onClick(() => this.openActivityEditor(null))
-          }
-          Button(scheduleSharingTitle(this.model.resolvedLanguage()))
-            .fontSize(13).fontWeight(FontWeight.Medium).fontColor(AppTheme.primary()).backgroundColor(AppTheme.surfaceVariant())
-            .type(ButtonType.Normal).stateEffect(true).borderRadius(11)
-            .padding({ left: 12, right: 12, top: 4, bottom: 4 })
-            .constraintSize({ minHeight: 32, maxWidth: '48%' })
-            .labelStyle({ maxLines: 2 })
-            .id('calendar.share')
-            .onClick(() => this.onShare(null))
         }
+        .width('100%')
+        .justifyContent(FlexAlign.End)
+        .padding({ left: 16, right: 16, top: this.compactLandscape ? 6 : 10, bottom: 6 })
       }
-      .width('100%')
-      .justifyContent(FlexAlign.End)
-      .padding({ left: 16, right: 16, top: this.compactLandscape ? 6 : 10, bottom: 6 })
       Column() {
         if (!this.compactLandscape && AdaptiveLayoutPolicy.useExpandedCalendar(this.containerWidth)) {
           ExpandedTeachingCalendarView({ session: this.session, qmPlusSession: this.qmPlusSession,
+            onShareSchedule: (): void => this.onShare(null),
+            onAddActivity: (): void => this.openActivityEditor(null),
             onOpenCourse: this.onOpenCourse,
             onEditActivity: (activity: PersonalActivity): void => this.openActivityEditor(activity) })
         } else {
@@ -174,6 +151,8 @@ export struct CalendarSectionView {
             hasPhoneNavigation: this.hasPhoneNavigation,
             phoneNavigationGlobalTop: this.phoneNavigationGlobalTop,
             phoneNavigationGlobalBottom: this.phoneNavigationGlobalBottom,
+            onShareSchedule: (): void => this.onShare(null),
+            onAddActivity: (): void => this.openActivityEditor(null),
             onOpenCourse: this.onOpenCourse,
             onEditActivity: (activity: PersonalActivity): void => this.openActivityEditor(activity) })
         }

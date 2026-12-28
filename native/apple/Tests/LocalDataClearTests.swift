@@ -883,30 +883,19 @@ final class LocalDataClearTests: XCTestCase {
 
         model.account = "must-not-save"
         model.password = "must-not-save"
-        XCTAssertFalse(model.saveSettings())
-        XCTAssertNil(try credentialStore.load())
-
         model.refreshSchedule()
         model.refreshClassrooms()
+        XCTAssertTrue(model.statusMessage.isEmpty)
+        XCTAssertTrue(model.classroomStatusMessage.isEmpty)
+        XCTAssertFalse(model.isRefreshingSchedule)
+        XCTAssertFalse(model.isRefreshingClassrooms)
+
+        XCTAssertFalse(model.saveSettings())
+        XCTAssertNil(try credentialStore.load())
         model.importScheduleToCalendar()
         model.setDailyCourseNotificationsEnabled(true)
 
-        XCTAssertEqual(
-            model.statusMessage,
-            "正在展示内置示例课表，未连接北邮服务"
-        )
-        XCTAssertEqual(
-            model.localized(model.statusMessage),
-            "Showing the built-in demo schedule; not connected to BUPT services"
-        )
-        XCTAssertEqual(
-            model.classroomStatusMessage,
-            "正在展示内置示例空教室，未连接北邮服务"
-        )
-        XCTAssertEqual(
-            model.localized(model.classroomStatusMessage),
-            "Showing built-in demo rooms; not connected to BUPT services"
-        )
+        XCTAssertEqual(model.statusMessage, "示例模式不会保存账户或设置")
         let importedCount = (try? CalendarImportLogic.eventDrafts(from: Self.schedule).count) ?? 0
         XCTAssertEqual(
             model.calendarImportStatusMessage,
@@ -1033,11 +1022,14 @@ final class LocalDataClearTests: XCTestCase {
             defaults: defaults
         )
 
+        model.statusMessage = "早先的真实课表状态"
         model.enterReviewDemo()
 
         XCTAssertTrue(model.isReviewDemo)
         XCTAssertTrue(model.canExitSampleMode)
         XCTAssertEqual(model.schedule?.termID, "review-demo")
+        XCTAssertTrue(model.statusMessage.isEmpty)
+        XCTAssertTrue(model.classroomStatusMessage.isEmpty)
         XCTAssertTrue(model.account.isEmpty)
         XCTAssertEqual(
             try credentialStore.load(),

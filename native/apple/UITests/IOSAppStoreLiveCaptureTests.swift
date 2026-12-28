@@ -124,7 +124,7 @@ final class IOSAppStoreLiveCaptureTests: XCTestCase {
     }
 
     private func assertLiveMainPage(in app: XCUIApplication) {
-        XCTAssertFalse(app.descendants(matching: .any)["banner.sample-mode"].exists)
+        XCTAssertFalse(app.buttons["indicator.sample-mode"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["screen.settings"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["field.account"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["field.password"].exists)
