@@ -36,6 +36,7 @@ function disabledSettingsButton(configuration: ButtonConfiguration) {
     .backgroundColor(AppTheme.surfaceVariant())
 }
 
+// 禁用时由内容独自绘制底色和内边距，外层按钮不再添加边框或第二层留白。
 // 原生 Button 的 disabled alpha 会再乘 opacity；仅禁用时改用内容定制，
 // 保留 enabled(false) 的交互/无障碍语义，同时由主题完整控制文字与底色。
 class DisabledSettingsButtonContent implements ContentModifier<ButtonConfiguration> {
@@ -239,12 +240,12 @@ export struct SettingsView {
   @Builder
   settingsContent() {
     Scroll(this.settingsScroller) {
-      Column({ space: 16 }) {
+      Column({ space: 10 }) {
         this.settingsTitle()
         this.referenceNotice()
         if (AdaptiveLayoutPolicy.useTwoColumn(this.contentWidth)) {
           Row({ space: 16 }) {
-            Column({ space: 16 }) {
+            Column({ space: 10 }) {
               this.accountSurface()
               this.qmPlusConnectionSurface()
               this.removedCoursesSurface()
@@ -253,7 +254,7 @@ export struct SettingsView {
             .layoutWeight(1)
             .alignItems(HorizontalAlign.Start)
 
-            Column({ space: 16 }) {
+            Column({ space: 10 }) {
               this.notificationSurface()
               this.dailyInfoSurface()
               this.networkSurface()
@@ -269,7 +270,7 @@ export struct SettingsView {
           .alignItems(VerticalAlign.Top)
           .width('100%')
         } else {
-          Column({ space: 16 }) {
+          Column({ space: 10 }) {
             this.accountSurface()
             this.qmPlusConnectionSurface()
             this.removedCoursesSurface()
@@ -290,7 +291,7 @@ export struct SettingsView {
       .padding({
         left: 20,
         right: 20,
-        top: this.isCompact() ? 16 : 20,
+        top: this.isCompact() ? 10 : 14,
         bottom: Math.max(28, this.phoneContentBottomInset >= 0 ? this.phoneContentBottomInset :
           this.isCompact() ? PhoneNavigationLayout.minimumContentBottomInsetVp : 0)
       })
@@ -337,7 +338,7 @@ export struct SettingsView {
         .fontWeight(FontWeight.Medium)
         .fontColor(AppTheme.text())
     }
-    .padding(12)
+    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -346,7 +347,7 @@ export struct SettingsView {
 
   @Builder
   reviewDemoSurface() {
-    Column({ space: 8 }) {
+    Column({ space: 6 }) {
       if (this.model.isSampleMode()) {
         Text(this.model.text('内置示例模式已开启，不会连接教务服务或读写真实用户数据。'))
           .fontSize(13)
@@ -371,18 +372,18 @@ export struct SettingsView {
       }
     }
     .width('100%')
-    .margin({ bottom: 8 })
+    .margin({ bottom: 6 })
     .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
-  sectionTitle(title: string) {
+  sectionTitle(title: string, bottomGap: number = 7) {
     Text(this.model.text(title))
       .fontSize(17)
       .fontWeight(FontWeight.Bold)
       .fontColor(AppTheme.text())
       .width('100%')
-      .padding({ bottom: 12 })
+      .padding({ bottom: bottomGap })
   }
 
   @Builder
@@ -422,7 +423,7 @@ export struct SettingsView {
 
   @Builder
   languageSurface() {
-    Column({ space: 8 }) {
+    Column() {
       this.sectionTitle('语言')
       Button() {
         Row({ space: 8 }) {
@@ -456,7 +457,7 @@ export struct SettingsView {
         this.session.showingLanguagePicker = true;
       })
     }
-    .padding(16)
+    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -470,8 +471,8 @@ export struct SettingsView {
 
   @Builder
   removedCoursesSurface() {
-    Column({ space: 10 }) {
-      this.sectionTitle('已删除课程')
+    Column({ space: 6 }) {
+      this.sectionTitle('已删除课程', 0)
       Text(this.model.text('恢复后将重新计入个人课表、空闲节次、卡片和课程提醒。'))
         .fontSize(12)
         .fontColor(AppTheme.secondaryText())
@@ -507,7 +508,7 @@ export struct SettingsView {
         }, (record: CourseRemovalRecord): string => record.id)
       }
     }
-    .padding(16)
+    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -516,7 +517,7 @@ export struct SettingsView {
 
   @Builder
   qmPlusConnectionSurface() {
-    Column({ space: 12 }) {
+    Column({ space: 8 }) {
       Row({ space: 8 }) {
         Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Baseline }) {
           Text('QMplus')
@@ -559,8 +560,8 @@ export struct SettingsView {
       }
       .width('100%')
       DisclosureClip({ expanded: this.session.qmplusDetailsExpanded }) {
-        Column({ space: 16 }) {
-          Column({ space: 8 }) {
+        Column({ space: 10 }) {
+          Column({ space: 5 }) {
             Text(this.model.text('登录与同步在后台完成，只在需要验证码或 MFA 时自动显示官方窗口。无法识别的页面会暂停，您可手动继续。'))
               .fontSize(12)
               .fontColor(AppTheme.secondaryText())
@@ -610,7 +611,7 @@ export struct SettingsView {
               this.qmPlusSession.openLogin();
             })
           if (!this.model.isSampleMode()) {
-            Column({ space: 8 }) {
+            Column({ space: 5 }) {
               Row({ space: 8 }) {
                 Text(this.model.text('允许官方登录页自动填写'))
                   .fontSize(13)
@@ -648,7 +649,7 @@ export struct SettingsView {
             .width('100%')
             .alignItems(HorizontalAlign.Start)
             if (this.qmPlusSession.savedLoginAvailable ? this.qmPlusSession.autoFillEnabled : this.session.qmPlusSaveLoginSelected) {
-              Column({ space: 12 }) {
+              Column({ space: 8 }) {
                 this.labeledField('QMplus Microsoft 登录邮箱', this.session.qmPlusAccountDraft, InputType.Normal,
                   (value: string): void => { this.session.qmPlusAccountDraft = value; },
                   !this.qmPlusSession.loginSettingsBusy, 'settings.qmplus.account')
@@ -681,7 +682,7 @@ export struct SettingsView {
                   });
                 })
             }
-            Column({ space: 8 }) {
+            Column({ space: 5 }) {
               Text(this.model.text('关闭“启用 QMplus”只暂停连接和同步，保留登录资料、会话及课程缓存。关闭自动填写、删除登录资料或退出并清除数据，请使用对应操作。'))
                 .fontSize(11)
                 .fontColor(AppTheme.secondaryText())
@@ -718,7 +719,7 @@ export struct SettingsView {
         .enabled(this.session.qmplusDetailsExpanded)
       }
     }
-    .padding(16)
+    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -727,7 +728,7 @@ export struct SettingsView {
 
   @Builder
   accountSurface() {
-    Column({ space: 16 }) {
+    Column({ space: 10 }) {
       Column({ space: 0 }) {
         this.sectionTitle('个人账户')
         this.field('教务账号', this.model.account, InputType.Normal, (value: string): void => {
@@ -736,7 +737,7 @@ export struct SettingsView {
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
-      Column({ space: 8 }) {
+      Column({ space: 5 }) {
         this.field('教务密码', this.model.password, InputType.Password, (value: string): void => {
           this.model.editPassword(value);
         }, true, 'settings_password_input')
@@ -755,7 +756,7 @@ export struct SettingsView {
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
-      Column({ space: 8 }) {
+      Column({ space: 5 }) {
         this.field('教学云平台密码', this.model.cloudPassword, InputType.Password, (value: string): void => {
           this.model.editCloudPassword(value);
         }, true, 'settings_cloud_password_input')
@@ -803,7 +804,7 @@ export struct SettingsView {
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
-      Column({ space: 8 }) {
+      Column({ space: 5 }) {
         Text(this.model.text('默认校区'))
           .fontSize(13)
           .fontColor(AppTheme.secondaryText())
@@ -817,7 +818,7 @@ export struct SettingsView {
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
-      Column({ space: 12 }) {
+      Column({ space: 7 }) {
         Button(this.model.text(this.model.isSavingAccountSettings ? '正在保存…' : '保存设置'))
           .type(ButtonType.Normal)
           .stateEffect(true)
@@ -829,7 +830,7 @@ export struct SettingsView {
           .width('100%')
           .constraintSize({ minHeight: ControlMetrics.height })
           .labelStyle({ maxLines: 3 })
-          .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+          .padding(this.model.isSampleMode() || this.model.isSavingAccountSettings ? 0 : { left: 12, right: 12, top: 5, bottom: 5 })
           .enabled(!this.model.isSampleMode() && !this.model.isSavingAccountSettings)
           .contentModifier(this.model.isSampleMode() || this.model.isSavingAccountSettings ?
             new DisabledSettingsButtonContent() : undefined)
@@ -852,13 +853,11 @@ export struct SettingsView {
           .fontWeight(FontWeight.Bold)
           .fontColor(AppTheme.primary())
           .borderRadius(6)
-          .border({ width: 1, radius: 6, color: this.model.isRefreshingSchedule || this.model.isSampleMode() ?
-            AppTheme.border() : AppTheme.primary() })
-          .backgroundColor(AppTheme.surface())
+          .backgroundColor(AppTheme.selectionSurface())
           .width('100%')
           .constraintSize({ minHeight: ControlMetrics.height })
           .labelStyle({ maxLines: 3 })
-          .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+          .padding(this.model.isRefreshingSchedule || this.model.isSampleMode() || this.model.isSavingAccountSettings ? 0 : { left: 12, right: 12, top: 5, bottom: 5 })
           .enabled(!this.model.isRefreshingSchedule && !this.model.isSampleMode() && !this.model.isSavingAccountSettings)
           .contentModifier(this.model.isRefreshingSchedule || this.model.isSampleMode() || this.model.isSavingAccountSettings ?
             new DisabledSettingsButtonContent() : undefined)
@@ -877,7 +876,7 @@ export struct SettingsView {
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
-      Column({ space: 8 }) {
+      Column({ space: 5 }) {
         Text(this.model.text('账号和密码仅保存于本机，并由 HarmonyOS ASSET 安全存储保护。'))
           .fontSize(12)
           .fontColor(AppTheme.secondaryText())
@@ -889,8 +888,7 @@ export struct SettingsView {
           .fontWeight(FontWeight.Bold)
           .fontColor(AppTheme.primary())
           .borderRadius(6)
-          .border({ width: 1, radius: 6, color: AppTheme.primary() })
-          .backgroundColor(AppTheme.surface())
+          .backgroundColor(AppTheme.selectionSurface())
           .width('100%')
           .constraintSize({ minHeight: ControlMetrics.height })
           .labelStyle({ maxLines: 3 })
@@ -913,7 +911,7 @@ export struct SettingsView {
       .width('100%')
       .alignItems(HorizontalAlign.Start)
     }
-    .padding(16)
+    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -923,7 +921,7 @@ export struct SettingsView {
   @Builder
   labeledField(label: string, value: string, inputType: InputType,
     onChangeValue: (value: string) => void, enabled: boolean, accessibilityID: string) {
-    Column({ space: 5 }) {
+    Column({ space: 4 }) {
       Text(this.model.text(label))
         .fontSize(13)
         .fontColor(AppTheme.text())
@@ -989,11 +987,11 @@ export struct SettingsView {
       .constraintSize({ minHeight: ControlMetrics.height })
       .alignItems(VerticalAlign.Center)
 
-      Blank().height(7)
+      Blank().height(6)
       this.field('学期编号', this.model.termID, InputType.Normal, (value: string): void => {
         this.model.termID = value;
       }, !this.model.automaticTermDetection)
-      Blank().height(7)
+      Blank().height(6)
       this.field('第一周周一（YYYY-MM-DD）', this.model.termStartDate, InputType.Normal,
         (value: string): void => {
           this.model.termStartDate = value;
@@ -1006,9 +1004,9 @@ export struct SettingsView {
         .fontColor(AppTheme.secondaryText())
         .lineHeight(17)
         .width('100%')
-        .padding({ left: 2, right: 2, top: 8 })
+        .padding({ left: 2, right: 2, top: 5 })
 
-      Blank().height(this.isCompact() ? 10 : 12)
+      Blank().height(8)
       Button(this.model.text('保存学期设置'))
         .type(ButtonType.Normal)
         .stateEffect(true)
@@ -1016,8 +1014,7 @@ export struct SettingsView {
         .fontWeight(FontWeight.Bold)
         .fontColor(AppTheme.primary())
         .borderRadius(6)
-        .border({ width: 1, radius: 6, color: AppTheme.primary() })
-        .backgroundColor(AppTheme.surface())
+        .backgroundColor(AppTheme.selectionSurface())
         .width('100%')
         .constraintSize({ minHeight: ControlMetrics.height })
         .labelStyle({ maxLines: 3 })
@@ -1034,7 +1031,7 @@ export struct SettingsView {
           });
         })
     }
-    .padding(16)
+    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -1088,7 +1085,7 @@ export struct SettingsView {
         .fontSize(13)
         .fontColor(AppTheme.secondaryText())
         .width('100%')
-        .padding({ top: this.isCompact() ? 10 : 14, bottom: 5 })
+        .padding({ top: 6, bottom: 4 })
       this.segmentedOptions(['1', '2', '3', '4', '5', '6'],
         () => this.model.widgetCourseLimit - 1, (index: number): void => {
           this.model.setWidgetCourseLimit(index + 1);
@@ -1097,7 +1094,7 @@ export struct SettingsView {
       Divider()
         .strokeWidth(1)
         .color(AppTheme.border())
-        .margin({ top: 14, bottom: 12 })
+        .margin({ top: 8, bottom: 8 })
 
       Text(this.model.text('样式预览 · 示例内容'))
         .fontSize(14)
@@ -1113,7 +1110,7 @@ export struct SettingsView {
 
       this.widgetPreview()
     }
-    .padding(16)
+    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -1127,7 +1124,7 @@ export struct SettingsView {
       this.widgetPreviewRow()
     }
     .padding(12)
-    .margin({ top: 8 })
+    .margin({ top: 6 })
     .width(this.session.previewDimension === 2 ? 160 : '100%')
     .height(this.session.previewDimension === 4 ? 320 : 160)
     .borderRadius(16)
@@ -1263,8 +1260,8 @@ export struct SettingsView {
 
   @Builder
   networkSurface() {
-    Column({ space: 8 }) {
-      this.sectionTitle('网络与流量')
+    Column({ space: 5 }) {
+      this.sectionTitle('网络与流量', 0)
       Row({ space: 8 }) {
         Text(this.model.text('使用移动网络改善数据获取'))
           .fontSize(15)
@@ -1290,7 +1287,7 @@ export struct SettingsView {
         .fontColor(AppTheme.secondaryText())
         .width('100%')
     }
-    .padding(16)
+    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -1310,7 +1307,7 @@ export struct SettingsView {
       })
       Divider()
         .color(AppTheme.border())
-        .margin({ top: 8, bottom: 8 })
+        .margin({ top: 5, bottom: 5 })
       this.deadlineLegend('课程作业 DDL', AppTheme.assignment())
       this.featureToggle('学科竞赛 DDL', this.model.competitionDeadlinesEnabled,
         (value: boolean): void => {
@@ -1335,7 +1332,7 @@ export struct SettingsView {
 
       Divider()
         .color(AppTheme.border())
-        .margin({ top: 8, bottom: 8 })
+        .margin({ top: 5, bottom: 5 })
       this.field('自定义日程 HTTPS 地址', this.session.customDeadlineURLDraft, InputType.Normal,
         (value: string): void => {
           this.session.editCustomDeadlineURL(value);
@@ -1367,9 +1364,9 @@ export struct SettingsView {
         .fontColor(AppTheme.secondaryText())
         .lineHeight(17)
         .width('100%')
-        .padding({ top: 7 })
+        .padding({ top: 5 })
     }
-    .padding(16)
+    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -1444,7 +1441,7 @@ export struct SettingsView {
     }
     .width('100%')
     .constraintSize({ minHeight: ControlMetrics.height })
-    .margin({ top: 12 })
+    .margin({ top: 7 })
     Row({ space: 8 }) {
       Text(this.model.text('提前分钟') + '：' + this.model.preClassNotificationLeadMinutes.join(' / '))
         .fontSize(14)
@@ -1601,6 +1598,10 @@ export struct SettingsView {
           .layoutWeight(1)
         Button(DailyCourseNotificationSettings.timeText(this.model.dailyCourseNotificationMinutes))
           .id('settings_daily_course_notification_time')
+          .type(ButtonType.Normal)
+          .borderRadius(8)
+          .constraintSize({ minHeight: ControlMetrics.height })
+          .padding({ left: 12, right: 12, top: 4, bottom: 4 })
           .fontSize(16)
           .fontColor(AppTheme.primary())
           .backgroundColor(AppTheme.surfaceVariant())
@@ -1619,7 +1620,7 @@ export struct SettingsView {
           })
       }
       .width('100%')
-      .constraintSize({ minHeight: 44 })
+      .constraintSize({ minHeight: ControlMetrics.height })
       .alignItems(VerticalAlign.Center)
 
       Text(this.model.text('仅在当天有课时通知；课表更新或账号变更后会自动重排。'))
@@ -1637,7 +1638,7 @@ export struct SettingsView {
           .transition(TransitionEffect.OPACITY.animation({ duration: 160, curve: Curve.EaseOut }))
       }
     }
-    .padding(16)
+    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -1653,7 +1654,7 @@ export struct SettingsView {
         .fontColor(AppTheme.secondaryText())
         .lineHeight(17)
         .width('100%')
-        .padding({ bottom: this.isCompact() ? 8 : 12 })
+        .padding({ bottom: 6 })
       Button(this.model.text('清除本地数据'))
         .type(ButtonType.Normal)
         .stateEffect(true)
@@ -1661,12 +1662,11 @@ export struct SettingsView {
         .fontWeight(FontWeight.Bold)
         .fontColor(AppTheme.danger())
         .borderRadius(6)
-        .border({ width: 1, radius: 6, color: this.model.isSampleMode() ? AppTheme.border() : AppTheme.danger() })
         .backgroundColor('#14FF3B30')
         .width('100%')
         .constraintSize({ minHeight: ControlMetrics.height })
         .labelStyle({ maxLines: 3 })
-        .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+        .padding(this.model.isSampleMode() ? 0 : { left: 12, right: 12, top: 5, bottom: 5 })
         .enabled(!this.model.isSampleMode())
         .contentModifier(this.model.isSampleMode() ? new DisabledSettingsButtonContent() : undefined)
         .clickEffect({ level: ClickEffectLevel.MIDDLE, scale: 0.98 })
@@ -1704,7 +1704,7 @@ export struct SettingsView {
           });
         })
     }
-    .padding(16)
+    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -1714,7 +1714,7 @@ export struct SettingsView {
 
   @Builder
   favoriteManagerView() {
-    Column({ space: 14 }) {
+    Column({ space: 10 }) {
       Row({ space: 10 }) {
         Button() {
           SymbolGlyph($r('sys.symbol.chevron_left'))
@@ -1756,7 +1756,7 @@ export struct SettingsView {
                 .textAlign(TextAlign.Center)
                 .width('100%')
             }
-            .padding(22)
+            .padding(16)
             .width('100%')
             .borderRadius(8)
             .backgroundColor(AppTheme.surface())
@@ -1784,7 +1784,7 @@ export struct SettingsView {
         })
       }
     }
-    .padding({ left: 20, right: 20, top: 18, bottom: 28 })
+    .padding({ left: 20, right: 20, top: 12, bottom: 28 })
     .width('100%')
     .height('100%')
     .backgroundColor(AppTheme.background())
@@ -1827,7 +1827,7 @@ export struct SettingsView {
         });
       })
     }
-    .padding(13)
+    .padding({ left: 13, right: 13, top: 9, bottom: 9 })
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -1854,7 +1854,7 @@ export struct SettingsView {
         .fontColor(AppTheme.secondaryText())
         .lineHeight(18)
         .width('100%')
-        .padding({ bottom: this.isCompact() ? 8 : 12 })
+        .padding({ bottom: 6 })
 
       if (this.model.releaseUpdates.allowed) {
         this.releaseUpdateSettings()
@@ -1868,8 +1868,7 @@ export struct SettingsView {
         .fontWeight(FontWeight.Bold)
         .fontColor(AppTheme.primary())
         .borderRadius(6)
-        .border({ width: 1, radius: 6, color: AppTheme.border() })
-        .backgroundColor(AppTheme.surface())
+        .backgroundColor(AppTheme.background())
         .width('100%')
         .constraintSize({ minHeight: ControlMetrics.height })
         .labelStyle({ maxLines: 3 })
@@ -1889,7 +1888,7 @@ export struct SettingsView {
         this.setPrivacyPolicyVisible(true);
       }, true, 'settings_privacy_policy')
     }
-    .padding(16)
+    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())
@@ -1955,7 +1954,7 @@ export struct SettingsView {
       }
     }
     .width('100%')
-    .padding({ bottom: 12 })
+    .padding({ bottom: 7 })
   }
 
   @Builder
@@ -1975,12 +1974,11 @@ export struct SettingsView {
       .fontWeight(FontWeight.Bold)
       .fontColor(AppTheme.primary())
       .borderRadius(6)
-      .border({ width: 1, radius: 6, color: AppTheme.border() })
-      .backgroundColor(AppTheme.surface())
+      .backgroundColor(AppTheme.background())
       .width('100%')
       .constraintSize({ minHeight: ControlMetrics.height })
       .labelStyle({ maxLines: 3 })
-      .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+      .padding(!enabled ? 0 : { left: 12, right: 12, top: 5, bottom: 5 })
       .id(accessibilityID)
       .enabled(enabled)
       .contentModifier(enabled ? undefined : new DisabledSettingsButtonContent())

@@ -12,9 +12,9 @@ const localization = read('common/AppLocalization.ets')
 const picker = read('view/LanguagePickerView.ets')
 const sessionSource = read('view/SettingsSession.ets')
 
-function transitionFixture({reducedMotion = false, motionScale = 1, rootSource = root, session = sessionSource} = {}) {
+function transitionFixture({reducedMotion = false, rootSource = root, session = sessionSource} = {}) {
   const root = normalizeSource(rootSource)
-  const start = root.indexOf('  private readLanguageMotionScale(')
+  const start = root.indexOf('  private reduceLanguageMotion(')
   const end = root.indexOf('  @Builder\n  languageCompletionMark(')
   assert.ok(start >= 0 && end > start, 'load the production transition coordinator')
   const callbackStart = root.indexOf('class LanguageLayoutFrameCallback extends FrameCallback')
@@ -47,8 +47,7 @@ function transitionFixture({reducedMotion = false, motionScale = 1, rootSource =
     AppSection: {settings: 'settings'},
     AppLanguageInfo: {normalize: value => value, systemLanguage: () => 'synthetic-system', all: ['zh', 'en', 'ar']},
     Curve: {EaseOut: 'ease-out'},
-    settings: {display: {ANIMATOR_DURATION_SCALE: 'animator', TRANSITION_ANIMATION_SCALE: 'transition'},
-      getValueSync: () => reducedMotion ? '0' : String(motionScale)},
+    accessibility: {isAnimationReduceEnabledSync: () => reducedMotion},
     setTimeout: (work, delay) => {const id = ++sequence; timers.set(id, {work, delay}); return id},
     clearTimeout: id => timers.delete(id),
   }
@@ -313,7 +312,7 @@ test('Harmony rapid replacement and returning to current language retire every p
 
 test('Harmony cancellation preserves the last accepted choice and retires frame, timer, and window owners', () => {
   const disappear = root.slice(root.indexOf('  aboutToDisappear(): void'), root.indexOf('  onPageShow(): void'))
-  const windowOwner = root.slice(root.indexOf('  private attachPhoneNavigationAvoidance('), root.indexOf('  private readLanguageMotionScale('))
+  const windowOwner = root.slice(root.indexOf('  private attachPhoneNavigationAvoidance('), root.indexOf('  private reduceLanguageMotion('))
   const navigation = root.slice(root.indexOf('  selectSection('), root.indexOf('  private setSettingsPrivacyPolicyVisible('))
   assert.match(disappear, /this\.cancelLanguageTransition\(true\)/)
   assert.match(disappear, /this\.detachPhoneNavigationAvoidance\(\)/)
@@ -377,7 +376,7 @@ test('Harmony a missing first mark frame is bounded and cannot revive the overla
   fixture.nextFrame()
   fixture.nextFrame()
   assert.equal(fixture.owner.languageOverlayFading, true)
-  fixture.deadline(1800)
+  fixture.deadline(4100)
   assert.equal(fixture.owner.languageOverlayVisible, false)
   assert.equal(fixture.timers.size, 0)
   assert.deepEqual(fixture.writes, ['en'])
@@ -396,7 +395,7 @@ test('Harmony a late fade callback cannot dismiss a newer transition after timeo
   f.nextFrame()
   f.deadline(250)
   assert.equal(f.owner.languageOverlayVisible, true)
-  f.deadline(340)
+  f.deadline(2400)
   assert.equal(f.owner.languageOverlayVisible, false)
   assert.equal(f.timers.size, 0)
   f.owner.beginLanguageTransition('ar')
@@ -435,7 +434,7 @@ test('Harmony keeps the complete check visible for a frame and a hold, and cance
 
 for (const motionScale of [1, 2, 5, 10]) {
   test(`Harmony at ${motionScale}x duration lets both the mark and fade finish before cleanup`, () => {
-    const f = transitionFixture({motionScale})
+    const f = transitionFixture()
     applyCoveredSelection(f)
     for (let i = 0; i < 4; i++) f.nextFrame()
     assert.equal(f.timers.size, 1)

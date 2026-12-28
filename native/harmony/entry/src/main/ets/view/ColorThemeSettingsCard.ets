@@ -72,7 +72,6 @@ export struct ColorThemeSettingsCard {
       if (role === 'surface') { return AppTheme.surface(); }
       if (role === 'elevated') { return AppTheme.elevated(); }
       if (role === 'surfaceVariant') { return AppTheme.surfaceVariant(); }
-      if (role === 'border') { return AppTheme.border(); }
       if (role === 'secondaryText') { return AppTheme.secondaryText(); }
       return AppTheme.text();
     }
@@ -81,7 +80,6 @@ export struct ColorThemeSettingsCard {
     if (role === 'surface') { return surfaces.surface; }
     if (role === 'elevated') { return surfaces.elevated; }
     if (role === 'surfaceVariant') { return surfaces.surfaceVariant; }
-    if (role === 'border') { return surfaces.border; }
     if (role === 'secondaryText') { return surfaces.secondaryText; }
     return surfaces.text;
   }
@@ -110,23 +108,24 @@ export struct ColorThemeSettingsCard {
   @Builder
   colorField(chinese: string, english: string, value: string, identifier: string,
     onChange: (value: string) => void) {
-    Column({ space: 6 }) {
+    Row({ space: 8 }) {
       Text(this.text(chinese, english))
         .fontSize(14)
         .fontColor(AppTheme.text())
+        .layoutWeight(1)
       TextInput({ text: value, placeholder: '#RRGGBB' })
         .id(identifier)
         .fontSize(ControlMetrics.inputFontSize)
         .placeholderFont({ size: ControlMetrics.inputFontSize })
         .fontFamily('monospace')
         .fontColor(AppTheme.text())
-        .backgroundColor(this.model.colorTheme.selection.preset === 'default' ?
-          AppTheme.background() : AppTheme.inputSurface())
+        .backgroundColor(AppTheme.surfaceVariant())
         .borderRadius(8)
         .height(ControlMetrics.height)
         .padding({ left: 16, right: 16, top: 0, bottom: 0 })
         .align(Alignment.Center)
-        .width('100%')
+        .width('48%')
+        .constraintSize({ minWidth: 100, maxWidth: 160 })
         .enableKeyboardOnFocus(!this.seedOnlyScene)
         .accessibilityText(this.text(chinese, english) + ' HEX RGB')
         .onChange((next: string) => {
@@ -136,11 +135,11 @@ export struct ColorThemeSettingsCard {
         })
     }
     .width('100%')
-    .alignItems(HorizontalAlign.Start)
+    .alignItems(VerticalAlign.Center)
   }
 
   build() {
-    Column({ space: 12 }) {
+    Column({ space: 8 }) {
       Text(this.text('颜色主题', 'Color Theme'))
         .fontSize(17)
         .fontWeight(FontWeight.Bold)
@@ -175,16 +174,13 @@ export struct ColorThemeSettingsCard {
           .padding({ left: 10, right: 10, top: 5, bottom: 5 })
           .borderRadius(8)
           .backgroundColor(this.model.colorTheme.selection.preset === seed.id ?
-            AppTheme.selectionSurface() : AppTheme.background())
-          .border({ width: this.model.colorTheme.selection.preset === seed.id ? 2 : 1, radius: 8,
-            color: this.model.colorTheme.selection.preset === seed.id ? AppTheme.primary() : AppTheme.border() })
+            AppTheme.selectionSurface() : Color.Transparent)
           .accessibilityText(this.text(seed.nameZh, seed.nameEn) +
             (this.model.colorTheme.selection.preset === seed.id ? this.text('，已选中', ', selected') : ''))
           .onClick(() => { this.choosePreset(seed.id); })
         }, (seed: ColorThemeSeed) => seed.id + seed.primary + seed.accent + seed.selectedDate)
       }
       .width('100%')
-      .margin({ bottom: 4 })
 
       this.colorField('主色', 'Primary', this.primaryDraft, 'color_theme_primary',
         (value: string) => { this.primaryDraft = value; })
@@ -212,12 +208,12 @@ export struct ColorThemeSettingsCard {
           Text(this.text('课程 · 08:00–09:35', 'Course · 08:00–09:35'))
             .fontSize(14)
             .fontColor('#FFFFFF')
-            .padding(10)
+            .padding(8)
             .width('100%')
             .borderRadius(8)
             .backgroundColor(this.previewPrimary())
-          Row({ space: 12 }) {
-            Text('12').fontSize(15).fontColor('#FFFFFF').padding(10).borderRadius(8)
+          Row({ space: 8 }) {
+            Text('12').fontSize(15).fontColor('#FFFFFF').padding(8).borderRadius(8)
               .backgroundColor(this.previewSelectedDate())
             this.swatch(this.previewAccent())
             Text(this.text('选中日期', 'Selected Date')).fontSize(13)
@@ -226,18 +222,17 @@ export struct ColorThemeSettingsCard {
           .padding(8)
           .borderRadius(8)
           .backgroundColor(this.previewLayer('surfaceVariant'))
-          .border({ width: 1, radius: 8, color: this.previewLayer('border') })
           .width('100%')
           Text(this.text('日程详情浮层', 'Event Details Panel')).fontSize(12)
             .fontColor(this.previewLayer('secondaryText')).padding(8).width('100%')
             .backgroundColor(this.previewLayer('elevated')).borderRadius(6)
         }
-        .padding(10)
+        .padding(8)
         .borderRadius(8)
         .backgroundColor(this.previewLayer('surface'))
         .width('100%')
       }
-      .padding(12)
+      .padding(8)
       .borderRadius(8)
       .backgroundColor(this.previewLayer('background'))
       .width('100%')
@@ -276,7 +271,7 @@ export struct ColorThemeSettingsCard {
           .fontColor(AppTheme.danger())
       }
     }
-    .padding(16)
+    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     .width('100%')
     .borderRadius(8)
     .backgroundColor(AppTheme.surface())

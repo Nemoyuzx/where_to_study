@@ -54,6 +54,14 @@ async function openSettings(driver: Driver): Promise<void> {
   expect(await hasID(driver, 'settings_scroll')).assertTrue();
 }
 
+async function waitForLanguageOption(driver: Driver, id: string): Promise<Component> {
+  // The menu fades in after click() returns. Wait for its accessibility node
+  // before measuring it or starting the transition timer.
+  const option: Component | null = await driver.waitForComponent(ON.id(id), 3000);
+  if (option === null) { throw new Error('语言菜单未显示选项 ' + id); }
+  return option;
+}
+
 async function visibleSetting(driver: Driver, id: string): Promise<Component | null> {
   try {
     const scroll: Component = await driver.findComponent(ON.id('settings_scroll'));
@@ -143,6 +151,7 @@ class LanguageBlurObservation {
   coveredWholeApp: boolean = false;
   sawTargetUnderCover: boolean = false;
   stableTargetSamples: number = 0;
+  sawCompletionCheck: boolean = false;
   finishedAfterMs: number = -1;
 }
 
@@ -168,6 +177,11 @@ async function observeLanguageBlur(ui: UIContext, targetLanguage: string, starte
     const scroll: FrameNode | null = attachedNode(ui, 'settings_scroll');
     if (overlay !== null) {
       observed.sawCover = true;
+      const check: FrameNode | null = attachedNode(ui, 'language_transition_check');
+      if (check !== null && check.isVisible() && check.getOpacity() >= 0.99 &&
+        check.getMeasuredSize().width > 0 && check.getMeasuredSize().height > 0) {
+        observed.sawCompletionCheck = true;
+      }
       if (scroll !== null) {
         const coverSize = overlay.getMeasuredSize();
         const scrollSize = scroll.getMeasuredSize();
@@ -528,8 +542,9 @@ export default function settingsPresentationDeviceTest() {
         const languageRow: Component = await scrollToSetting(driver, 'settings.language.open');
         const before = await languageRow.getBounds();
         await languageRow.click();
+        const english = await waitForLanguageOption(driver, 'settings.language.option.en');
         expect(await hasID(driver, 'settings.language.back')).assertTrue();
-        await (await driver.findComponent(ON.id('settings.language.option.en'))).click();
+        await english.click();
         await observeLanguageAnchorUntilStable(
           driver, 'settings.language.open', 'settings.language.current', 'English', before);
         await waitForLanguageOverlayToFinish();
@@ -549,8 +564,9 @@ export default function settingsPresentationDeviceTest() {
         expect(await hasID(driver, 'settings_scroll')).assertTrue();
 
         await afterEnglish.click();
+        const chinese = await waitForLanguageOption(driver, 'settings.language.option.zh-Hans');
         expect(await hasID(driver, 'settings.language.back')).assertTrue();
-        await (await driver.findComponent(ON.id('settings.language.option.zh-Hans'))).click();
+        await chinese.click();
         await observeLanguageAnchorUntilStable(
           driver, 'settings.language.open', 'settings.language.current', '简体中文', before);
         await waitForLanguageOverlayToFinish();
@@ -587,7 +603,7 @@ export default function settingsPresentationDeviceTest() {
       try {
         await openSettings(driver);
         await (await scrollToSetting(driver, 'settings.language.open')).click();
-        const english: Component = await driver.findComponent(ON.id('settings.language.option.en'));
+        const english: Component = await waitForLanguageOption(driver, 'settings.language.option.en');
         const rect: Rect = await english.getBounds();
         const ui: UIContext = await targetUIContext();
         const startedAt: number = Date.now();
@@ -609,18 +625,19 @@ export default function settingsPresentationDeviceTest() {
           expect(captured).assertTrue();
         }
         if (!observed.sawCover || !observed.coveredWholeApp || !observed.sawTargetUnderCover ||
-          observed.stableTargetSamples < 1 || observed.finishedAfterMs < 0 ||
+          !observed.sawCompletionCheck || observed.stableTargetSamples < 1 || observed.finishedAfterMs < 0 ||
           observed.finishedAfterMs >= 4500) {
           throw new Error('语言遮罩/目标布局未按中间帧结束：cover=' + observed.sawCover.toString() +
             ' whole=' + observed.coveredWholeApp.toString() +
             ' target=' + observed.sawTargetUnderCover.toString() +
+            ' check=' + observed.sawCompletionCheck.toString() +
             ' stable=' + observed.stableTargetSamples.toString() +
             ' elapsed=' + observed.finishedAfterMs.toString());
         }
         expect(await (await driver.findComponent(ON.id('settings.language.current'))).getText())
           .assertEqual('English');
         expect(attachedNode(ui, 'settings.language.current.target.en') !== null).assertTrue();
-        console.info('HarmonyLanguageBlur covered=true target=true stable=' +
+        console.info('HarmonyLanguageBlur covered=true target=true check=true stable=' +
           observed.stableTargetSamples.toString() + ' elapsedMs=' + observed.finishedAfterMs.toString());
       } catch (e) {
         throw await withFailureEvidence(driver, 'language-blur-layout', e);
@@ -638,7 +655,7 @@ export default function settingsPresentationDeviceTest() {
       try {
         await openSettings(driver);
         await (await scrollToSetting(driver, 'settings.language.open')).click();
-        const english: Component = await driver.findComponent(ON.id('settings.language.option.en'));
+        const english: Component = await waitForLanguageOption(driver, 'settings.language.option.en');
         const rect: Rect = await english.getBounds();
         const mainWindow: window.Window = await targetWindow();
         const ui: UIContext = mainWindow.getUIContext();
